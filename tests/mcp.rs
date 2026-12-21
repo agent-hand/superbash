@@ -24,6 +24,19 @@ async fn initialize_list_and_call() {
 
     let d = description(&c).await;
     for want in [
+        "read_background は別ツールではなく",
+        "\"run_in_background\":true",
+        "structuredContent.id",
+        "\"action\":\"read_background\"",
+        "\"job_id\":\"<起動応答の id>\"",
+        "同じ接続先の superbash-command",
+        "name・args・run_in_background・timeout・path は渡さない",
+        "next_offset を offset に渡す",
+        "has_more=false は現時点の未読分が無いだけ",
+        "state=running なら完了ではない",
+        "終了時 JSON を先に待つ",
+        "別接続先・再起動前の job は対象外",
+        "報告や別のログに転載しない",
         "name: hello",
         "name: fail",
         "name: nap",
@@ -177,6 +190,176 @@ async fn background_returns_id_and_readable_output() {
         (Some("exited"), Some(0))
     );
     assert_eq!(st["id"], id);
+    c.cancel().await.unwrap();
+}
+
+// 出力・状態をローカル file ではなく MCP 応答だけで取得する回帰 test。
+#[tokio::test]
+async fn background_can_be_read_and_paged_through_mcp() {
+    let sb = Sandbox::new("mcp-bg-read");
+    let c = start(&sb, demo(), None).await;
+    let r = call(
+        &c,
+        json!({
+            "name": "nap", "args": {"ms": 100}, "run_in_background": true
+        }),
+    )
+    .await;
+    assert!(!is_error(&r), "{}", text(&r));
+    let id = r.structured_content.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut offset = 0u64;
+    let mut output = String::new();
+    loop {
+        let r = call(
+            &c,
+            json!({
+                "action": "read_background", "job_id": id,
+                "offset": offset, "max_bytes": 3
+            }),
+        )
+        .await;
+        assert!(!is_error(&r), "{}", text(&r));
+        let data = r.structured_content.unwrap();
+        assert_eq!(data["id"], id);
+        assert_eq!(data["offset"], offset);
+        let chunk = data["output"].as_str().unwrap();
+        let next = data["next_offset"].as_u64().unwrap();
+        let available = data["available_bytes"].as_u64().unwrap();
+        assert!(next >= offset && next - offset <= 3);
+        assert!(next <= available);
+        assert_eq!(data["has_more"], next < available);
+        // fixture の出力は ASCII。byte offset の連続性も確認する。
+        assert_eq!(next - offset, chunk.len() as u64);
+        output.push_str(chunk);
+        offset = next;
+        if data["state"] != "running" && data["has_more"] == false {
+            assert_eq!(data["state"], "exited");
+            assert_eq!(data["exit_code"], 0);
+            break;
+        }
+        assert!(Instant::now() < deadline, "MCP 経由の終了待ちが時間切れ");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(output.contains("started") && output.contains("finished"));
+    let r = call(
+        &c,
+        json!({"action": "read_background", "job_id": id, "offset": offset}),
+    )
+    .await;
+    assert!(!is_error(&r));
+    let data = r.structured_content.unwrap();
+    assert_eq!(data["output"], "");
+    assert_eq!(data["next_offset"], offset);
+    assert_eq!(data["has_more"], false);
+    c.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn background_read_rejects_paths_unknown_jobs_and_invalid_arguments() {
+    let sb = Sandbox::new("mcp-bg-read-invalid");
+    let c = start(&sb, demo(), None).await;
+    let r = call(
+        &c,
+        json!({"name": "hello", "args": {"who": "reader"}, "run_in_background": true}),
+    )
+    .await;
+    assert!(!is_error(&r));
+    let id = r.structured_content.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for args in [
+        json!({"action": "read_background"}),
+        json!({"action": "read_background", "job_id": ""}),
+        json!({"action": "read_background", "job_id": 42}),
+        json!({"action": "read_background", "job_id": "unknown-job"}),
+        json!({"action": "read_background", "job_id": "../../etc/passwd"}),
+        json!({"action": "read_background", "job_id": id, "path": "/etc/passwd"}),
+        json!({"action": "read_background", "job_id": id, "name": "hello"}),
+        json!({"action": "read_background", "job_id": id, "offset": -1}),
+        json!({"action": "read_background", "job_id": id, "offset": "0"}),
+        json!({"action": "read_background", "job_id": id, "offset": 1.5}),
+        json!({"action": "read_background", "job_id": id, "offset": u64::MAX}),
+        json!({"action": "read_background", "job_id": id, "max_bytes": 0}),
+        json!({"action": "read_background", "job_id": id, "max_bytes": 65537}),
+        json!({"action": "read_background", "job_id": id, "max_bytes": "3"}),
+        json!({"action": "read_background", "job_id": id, "max_bytes": 1.5}),
+        json!({"action": "unknown", "job_id": id}),
+    ] {
+        let r = call(&c, args.clone()).await;
+        assert!(is_error(&r), "不正な入力を受理: {args}");
+        assert!(r.structured_content.is_none());
+    }
+    // 境界値と既定値は受理する。
+    for max_bytes in [1, 65536] {
+        let r = call(
+            &c,
+            json!({"action": "read_background", "job_id": id, "max_bytes": max_bytes}),
+        )
+        .await;
+        assert!(!is_error(&r), "{}", text(&r));
+    }
+    let r = call(&c, json!({"action": "read_background", "job_id": id})).await;
+    assert!(!is_error(&r));
+    c.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn background_read_uses_issued_handle_and_memory_status_only() {
+    use std::os::unix::fs::symlink;
+
+    let sb = Sandbox::new("mcp-bg-read-handles");
+    let c = start(&sb, demo(), None).await;
+    let r = call(
+        &c,
+        json!({"name": "hello", "args": {"who": "original-job"}, "run_in_background": true}),
+    )
+    .await;
+    assert!(!is_error(&r));
+    let sc = r.structured_content.unwrap();
+    let id = sc["id"].as_str().unwrap();
+    let out = PathBuf::from(sc["output_path"].as_str().unwrap());
+    let status = PathBuf::from(sc["status_path"].as_str().unwrap());
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let r = call(&c, json!({"action": "read_background", "job_id": id})).await;
+        assert!(!is_error(&r));
+        if r.structured_content.unwrap()["state"] == "exited" {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let saved = out.with_file_name("original-output");
+    std::fs::rename(&out, &saved).unwrap();
+    let unrelated = out.with_file_name("unrelated-secret");
+    std::fs::write(&unrelated, "UNRELATED_SECRET_SENTINEL").unwrap();
+    symlink(&unrelated, &out).unwrap();
+    std::fs::write(&status, r#"{"state":"forged","exit_code":99}"#).unwrap();
+
+    let r = call(&c, json!({"action": "read_background", "job_id": id})).await;
+    assert!(!is_error(&r));
+    let data = r.structured_content.unwrap();
+    assert!(data["output"].as_str().unwrap().contains("original-job"));
+    assert!(
+        !data["output"]
+            .as_str()
+            .unwrap()
+            .contains("UNRELATED_SECRET_SENTINEL")
+    );
+    assert_eq!(data["state"], "exited");
+    assert_eq!(data["exit_code"], 0);
+
+    let other_sb = Sandbox::new("mcp-bg-read-other-server");
+    let other = start(&other_sb, demo(), None).await;
+    let r = call(&other, json!({"action": "read_background", "job_id": id})).await;
+    assert!(is_error(&r));
+    assert!(r.structured_content.is_none());
+    other.cancel().await.unwrap();
     c.cancel().await.unwrap();
 }
 

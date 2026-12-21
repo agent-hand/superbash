@@ -28,6 +28,22 @@ client の設定（Claude Code の例）:
 - 数十秒以上かかりうる command（build・publish など）は、`run_in_background: true` で呼ぶ。
 - 打ち切られても、command は最後まで走る（呼び出しが切れても、command の process は止まらない）。「時間切れ」と出ても、結果は出ている事がある。公開・作成のように呼び直すと二重になる command は、呼び直す前に結果（公開されたか・作られたか）を確かめる。
 
+### background の出力・状態を MCP で読む
+
+修正版の `superbash-command` は、実行に加えて `action: "read_background"` を受け取る。`resources/read` や任意ファイル読み取りは使わない。
+
+1. 起動: `{"name":"macbuild upload","args":{"listen":"127.0.0.1:0","ttl":"60"},"run_in_background":true}`
+2. 返った `id` で読む: `{"action":"read_background","job_id":"<返った id>","offset":0,"max_bytes":16384}`
+3. 続きは返った `next_offset` を `offset` に渡す。`state` が `running` の間は、`has_more: false` でも後から出力が増えうるので間隔を空けて再取得する。
+
+返り値は `id`・`state`（`running` / `exited` / `failed`）・`exit_code`・`output`（stdout/stderr 混合）・`offset`・`next_offset`・`available_bytes`・`has_more`。offset は byte 単位。`max_bytes` は既定 16384、1〜65536。UTF-8 の途中で区切った場合や不正な byte は置換文字になる。
+
+- 読めるのは、その server の稼働中に発行した job だけ。別 server・再起動前の job は対象外。既存の `output_path`・`status_path` は互換のため残すが、読み取り引数には使わない。
+- `read_background` が受け取るのは `action`・`job_id`・`offset`・`max_bytes` だけ。出力は発行時に開いた file、状態はメモリ上の値から読み、後から path を差し替えても別ファイルは読まない。
+- POST URL・uploadKey などの秘密が `output` に含まれることがある。必要な client だけで取得し、応答本文を会話・通常ログへ転記しない。MCP server に認証は無いので、同じ server に接続できて job_id を知る client 間を隔離する機能ではない。
+- upload は ZIP 受信後も TTL まで動く。POST 成功は HTTP 201、TTL 終了後は `exit_code: 0` と終了 JSON の `received: true` で確認する。TTL で保存 ZIP も削除される。
+- 古い server の `tools/list` に `action` / `job_id` が無ければ、この読み取りは未対応。toolset だけでなく core の修正版への更新と server の再起動が必要。
+
 ### command の作業 dir
 
 `superbash-command` に作業 dir の引数は無い。http の server では、command の作業 dir は **server を起動した dir** になる。「省略時は今の dir」の command は、その dir で動く。dir が要る時は、command の引数で path を渡す（設計 4 章 3）。

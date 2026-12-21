@@ -13,7 +13,7 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use serde_json::{Map, Value, json};
 
-use super::exec::{Outcome, Runner, resolve_timeout};
+use super::exec::{MAX_BACKGROUND_BYTES, Outcome, Runner, resolve_timeout};
 use crate::config::{Command, PositionalDef, Resolved, resolve, split_seq};
 
 pub const TOOL_NAME: &str = "superbash-command";
@@ -40,6 +40,14 @@ impl SuperbashServer {
         let schema = json!({
             "type": "object",
             "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["execute", "read_background"],
+                    "description": "省略時 execute。read_background はこの server が発行した job の出力と状態だけを読む。任意の path は受け取らない"
+                },
+                "job_id": {"type": "string", "description": "background 起動時に返った id。read_background の時に必須"},
+                "offset": {"type": "integer", "minimum": 0, "description": "出力の byte offset。省略時 0。次は next_offset を渡す"},
+                "max_bytes": {"type": "integer", "minimum": 1, "maximum": 65536, "description": "読む byte 数の上限。省略時 16384"},
                 "name": {
                     "type": "string",
                     "description": "実行する command の名前。サブコマンドは空白で区切った並び（例: \"a b c\"）。呼べるのは葉だけ"
@@ -56,10 +64,13 @@ impl SuperbashServer {
                 },
                 "run_in_background": {
                     "type": "boolean",
-                    "description": "true なら background で実行し、実行の id と出力 file の path を返す（出力はその file を読む）"
+                    "description": "true なら background で実行する。返された id を action=read_background の job_id に渡して出力と状態を読む"
                 }
             },
-            "required": ["name"]
+            "oneOf": [
+                {"properties": {"action": {"const": "execute"}}, "required": ["name"]},
+                {"properties": {"action": {"const": "read_background"}}, "required": ["action", "job_id"]}
+            ]
         });
         let Value::Object(schema) = schema else {
             unreachable!()
@@ -71,7 +82,69 @@ impl SuperbashServer {
         )
     }
 
+    fn read_background(&self, args: Map<String, Value>) -> CallToolResult {
+        if args
+            .keys()
+            .any(|key| !matches!(key.as_str(), "action" | "job_id" | "offset" | "max_bytes"))
+        {
+            return error_result(
+                "read_background は action・job_id・offset・max_bytes だけを受け取る（path は不可）",
+            );
+        }
+        let Some(id) = args
+            .get("job_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+        else {
+            return error_result("job_id（string）が必要");
+        };
+        let offset = match args.get("offset") {
+            None => 0,
+            Some(value) => match value.as_u64() {
+                Some(value) => value,
+                None => return error_result("offset は 0 以上の整数"),
+            },
+        };
+        let max_bytes = match args.get("max_bytes") {
+            None => 16384,
+            Some(value) => match value.as_u64() {
+                Some(value) if (1..=MAX_BACKGROUND_BYTES as u64).contains(&value) => value as usize,
+                _ => return error_result("max_bytes は 1..=65536 の整数"),
+            },
+        };
+        match self.inner.runner.read_background(id, offset, max_bytes) {
+            Ok(read) => {
+                let data = json!({
+                    "id": id,
+                    "state": read.status["state"],
+                    "exit_code": read.status["exit_code"],
+                    "output": read.output,
+                    "offset": offset,
+                    "next_offset": read.next_offset,
+                    "available_bytes": read.available_bytes,
+                    "has_more": read.next_offset < read.available_bytes,
+                });
+                // 出力には秘密が含まれうる。要求した MCP 応答以外には出さない。
+                let mut result =
+                    CallToolResult::success(vec![ContentBlock::text(data.to_string())]);
+                result.structured_content = Some(data);
+                result
+            }
+            Err(_) => error_result(
+                "job の読み取り不可。発行元 server・job_id・offset を確認（再起動前の job は対象外）",
+            ),
+        }
+    }
+
     async fn call(&self, args: Map<String, Value>) -> CallToolResult {
+        match args.get("action") {
+            None => {}
+            Some(Value::String(action)) if action == "execute" => {}
+            Some(Value::String(action)) if action == "read_background" => {
+                return self.read_background(args);
+            }
+            _ => return error_result("action は execute または read_background"),
+        }
         let Some(name) = args.get("name").and_then(Value::as_str) else {
             return error_result("name（string）が必要");
         };
@@ -120,7 +193,7 @@ impl SuperbashServer {
             return match runner.start_background(name, &args_json).await {
                 Ok(bg) => {
                     let mut r = CallToolResult::success(vec![ContentBlock::text(format!(
-                        "background で起動した。id: {}\n出力: {}\n状態: {}",
+                        "background で起動した。id: {}\n出力: {}\n状態: {}\nMCP で読む: action=read_background, job_id=上記 id（offset は byte 単位）",
                         bg.id,
                         bg.output.display(),
                         bg.status.display()
@@ -210,7 +283,20 @@ fn leaf_sequences(c: &Command, prefix: &str, out: &mut Vec<String>) {
 /// 葉は name・description・usage・in を全部、out は短く（stdout.format と終了 code の意味だけ）。
 pub fn describe_commands(commands: &[Command]) -> String {
     let mut s = String::from(
-        "toolset の command を 1 つ実行する。name に command の名前（サブコマンドは空白で区切った並び）、args に引数（JSON の object）を渡す。\n",
+        r#"superbash-command は command の実行と background job の出力取得を行う単一の MCP ツール。read_background は別ツールではなく、このツールの action に指定する。
+
+実行: action は省略時 execute。name に下記の葉の名前（サブコマンドは空白区切り）、args にその葉の in に従う JSON object を渡す。
+background 起動例（<葉の名前> と args は下記の定義に置き換える）: {"action":"execute","name":"<葉の名前>","args":{},"run_in_background":true}
+起動応答の structuredContent.id（text にも id として表示）を job_id に使う。起動成功は command の完了・成功を意味しない。
+出力取得例（同じ接続先の superbash-command を呼ぶ）: {"action":"read_background","job_id":"<起動応答の id>","offset":0,"max_bytes":16384}
+read_background では action・job_id・offset・max_bytes だけを渡す。name・args・run_in_background・timeout・path は渡さない。output_path/status_path を resources/read や任意ファイル読み取りで開く必要はない。
+読み取り応答: output は stdout/stderr 混合。state・exit_code は job の状態。offset・next_offset・available_bytes は byte 単位。次回は返った next_offset を offset に渡す（文字数から計算しない）。
+has_more=true なら未読分を続けて読む。has_more=false は現時点の未読分が無いだけで、state=running なら完了ではない。必要な途中出力がまだ無ければ、短い間隔を空けて同じ job_id と next_offset で再取得する。分割された行は結合して読む。
+終了確認は state が running でなくなり、未読出力も読み切ってから exit_code を確認する。read_background 自体の成功は command の成功を意味しない。
+入力待ち・受信待ちの command は、必要な途中出力を取得して相手側の送信などへ進む。command の終了や終了時 JSON を先に待つと進めなくなる場合がある。
+job は発行元の同じ稼働中 server だけで読める。別接続先・再起動前の job は対象外。入力定義に action=read_background が無い旧 server では利用できないため、定義を再取得し、対応する接続先を確認する。
+出力には token・一時認証 URL などの秘密が含まれうる。必要な操作にだけ使い、利用者向けの報告や別のログに転載しない。
+"#,
     );
     if commands.is_empty() {
         s.push_str("\n実行できる command は無い。\n");
