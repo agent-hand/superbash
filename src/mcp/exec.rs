@@ -3,7 +3,9 @@
 //! `npx --yes --package=<tarball> -- <wrapper の bin> <name> <args の JSON>` を shell を通さず起動し、
 //! foreground は時間の上限で止める。background は出力を file に書き、実行の id と path を返す（上限は掛けない）。
 
-use std::fs::{self, File};
+use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions};
+use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
@@ -11,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde_json::json;
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
@@ -50,7 +52,24 @@ pub struct Background {
     pub status: PathBuf,
 }
 
+/// MCP で返す量の上限。offset と next_offset は UTF-8 の文字数ではなく byte 数。
+pub const MAX_BACKGROUND_BYTES: usize = 65536;
+
+struct JobRecord {
+    // 発行時に開いた file だけを読む。後から path を差し替えても別の file は読まない。
+    output: File,
+    status: Arc<Mutex<serde_json::Value>>,
+}
+
+pub struct BackgroundRead {
+    pub status: serde_json::Value,
+    pub output: String,
+    pub next_offset: u64,
+    pub available_bytes: u64,
+}
+
 pub struct Runner {
+    jobs: Mutex<HashMap<String, JobRecord>>,
     npm: Npm,
     tarball: PathBuf,
     runs_dir: PathBuf,
@@ -94,6 +113,7 @@ fn exit_code(status: ExitStatus) -> Option<i32> {
 impl Runner {
     pub fn new(npm: Npm, tarball: PathBuf, runs_dir: PathBuf) -> Self {
         Runner {
+            jobs: Mutex::new(HashMap::new()),
             npm,
             tarball,
             runs_dir,
@@ -184,13 +204,24 @@ impl Runner {
             self.seq.fetch_add(1, Ordering::Relaxed)
         );
         let dir = self.runs_dir.join(&id);
-        fs::create_dir_all(&dir).with_context(|| format!("{} を作れない", dir.display()))?;
+        fs::create_dir_all(&self.runs_dir)?;
+        // 最後の dir は既存なら拒否する。過去の job や symlink を再利用しない。
+        fs::DirBuilder::new()
+            .create(&dir)
+            .with_context(|| "job の dir を作れない")?;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
         let bg = Background {
             id: id.clone(),
             output: dir.join("output"),
             status: dir.join("status.json"),
         };
-        let file = File::create(&bg.output)?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&bg.output)?;
+        let reader = file.try_clone()?;
 
         let mut cmd = self.command(name, args_json)?;
         cmd.stdout(Stdio::from(file.try_clone()?))
@@ -199,6 +230,16 @@ impl Runner {
         let guard = GroupKill::new(&child);
         write_status(&bg.status, &id, "running", None)?;
 
+        let live_status = Arc::new(Mutex::new(json!({
+            "id": id, "state": "running", "exit_code": null,
+        })));
+        self.jobs.lock().unwrap().insert(
+            id.clone(),
+            JobRecord {
+                output: reader,
+                status: live_status.clone(),
+            },
+        );
         let status_path = bg.status.clone();
         tokio::spawn(async move {
             let (state, code) = match child.wait().await {
@@ -207,8 +248,49 @@ impl Runner {
             };
             guard.disarm();
             let _ = write_status(&status_path, &id, state, code);
+            *live_status.lock().unwrap() = json!({
+                "id": id, "state": state, "exit_code": code,
+            });
         });
         Ok(bg)
+    }
+
+    /// この server が発行した job だけを読む。path は受け取らず、disk の走査もしない。
+    pub fn read_background(
+        &self,
+        id: &str,
+        offset: u64,
+        max_bytes: usize,
+    ) -> Result<BackgroundRead> {
+        if !(1..=MAX_BACKGROUND_BYTES).contains(&max_bytes) {
+            bail!("max_bytes は 1..=65536");
+        }
+        let (file, status) = {
+            let jobs = self.jobs.lock().unwrap();
+            let job = jobs
+                .get(id)
+                .context("この server が発行した job ではない（再起動前の job も対象外）")?;
+            (job.output.try_clone()?, job.status.clone())
+        };
+        // 完了状態を先に取得してから出力を読む。終了した直後の出力の取りこぼしを防ぐ。
+        let status = status.lock().unwrap().clone();
+        let available_bytes = file.metadata()?.len();
+        if offset > available_bytes {
+            bail!("offset が現在の出力サイズを超えている");
+        }
+        let mut bytes =
+            vec![
+                0;
+                max_bytes.min((available_bytes - offset).min(MAX_BACKGROUND_BYTES as u64) as usize)
+            ];
+        let n = file.read_at(&mut bytes, offset)?;
+        bytes.truncate(n);
+        Ok(BackgroundRead {
+            status,
+            output: String::from_utf8_lossy(&bytes).into_owned(),
+            next_offset: offset + n as u64,
+            available_bytes,
+        })
     }
 }
 

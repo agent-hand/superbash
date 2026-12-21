@@ -393,7 +393,11 @@ argv = [上の要素の spec.subcommand（あれば）]
 
 | 引数 | 意味 |
 |---|---|
-| `name` | command の名前。サブコマンドは空白で区切った並び（例 `github release create`）。呼べるのは葉だけ |
+| `action` | 省略時 `execute`。`read_background` は発行済み job の出力・状態の取得 |
+| `job_id` | `read_background` で必須。起動時に返った `id` |
+| `offset` | 読み始めの byte offset。既定 0。続きは `next_offset` を渡す |
+| `max_bytes` | 取得 byte 数の上限。既定 16384、1〜65536 |
+| `name` | execute の時に必須の command 名。サブコマンドは空白で区切った並び（例 `github release create`）。呼べるのは葉だけ |
 | `args` | command への引数（JSON）。wrapper が `spec.in` の規則で普通の引数に組み立てる |
 | `timeout` | この実行の時間の上限。省略時は 10 分 |
 | `run_in_background` | background で実行する |
@@ -404,7 +408,10 @@ argv = [上の要素の spec.subcommand（あれば）]
 ### 返り値
 
 - Claude Code の普通の Bash と同じく、出力（stdout・stderr）と終了 code を返す。
-- background の時は、実行の id と出力を読む先を返し、後から出力を読める。利用者の決定「普通の Bash と同じ」に従い、出力を file に書き、その path を返す。
+- background の時は、実行の `id` と互換用の `output_path`・`status_path` を返す。出力は file に保存する。
+- 後から同じ道具に `{"action":"read_background","job_id":"<id>","offset":0,"max_bytes":16384}` を渡すと、`id`・`state`・`exit_code`・`output`（stdout/stderr 混合）・`offset`・`next_offset`・`available_bytes`・`has_more` を返す。状態は running / exited / failed。running 中は has_more が false でも後から増えうる。
+- 読み取りはその server の稼働中に発行した job のみ。path の入力・disk の走査は行わず、発行時に開いた出力 file とメモリ上の状態を使う。別 server・再起動前の job は対象外。read_background では action・job_id・offset・max_bytes 以外の引数を拒否する。
+- offset は byte 単位。UTF-8 の途中で区切った場合や不正な byte は置換文字になる。出力に含まれる秘密は要求された MCP 応答以外へ記録しない。認証や client ごとの job 所有権の管理は追加しない。
 
 ### 失敗の形
 
