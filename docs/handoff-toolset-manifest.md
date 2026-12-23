@@ -227,6 +227,37 @@
 - **未実施**: PR #33 の統合 branch への merge（Sam の回答と CI の後）、PR #32 の Draft 解除と main への統合、PR #32 のレビューの minor・nit、版上げ、release、npm publish、後始末（remote branch `feat/toolset-fetch-next`・`feat/toolset-config-next`・`feat/host-cidr`（merge 後）、B/C の worktree、`.scratch/ts-a` の log・`linux-cache`・`gh-example.ZZ28e9`・`convert/`）。
 - **次に再開する手順**: (1) `gh pr checks 33 -R agent-hand/superbash` と #25 の Sam の回答を確かめる。(a) なら `Cidr::parse` で prefix 0 を誤りにして test と README・help を直す。(b) なら README・help に書く。(2) PR #33 の本文の検証・未検証を今の状態に直し、checks が通れば統合 branch へ通常の merge。(3) 統合後の先頭で fmt・clippy・全 test・fresh npx の受入を流し直し、PR #32 の本文に未検証を明記する。(4) 受入条件が揃えば PR #32 の Draft を外して通常の PR で main へ統合する（公開・版上げは別判断）。(5) 後始末は main への合流の後。
 
+## 2026-12-24 03:00 頃 追記: Sam の指示による安全中断（この節が最新。上の 01:40 の節の「この節が最新」「先頭 6360aa3」「prefix 0 は質問中」「PR #33 の本文は古い」は古い）
+
+- **中断の理由**: Sam（agent-messenger、2026-12-23T17:54:26Z）から、光部さんの指示による安全中断・引継ぎの指示。以降は superbash-cap 経由のリモート worker へ移管。TS-A は追加の実装・試験・レビューを始めずに止めた。
+- **対象**: 統合 branch `feat/toolset-manifest-next`（worktree `.scratch/ts-a/wt`、この追記の前の先頭 1b1f59f、PR #32 = main 向け、Draft、OPEN）。CIDR は branch `feat/host-cidr`（worktree `.scratch/ts-a/wt-cidr`、先頭 ef1210b、remote も同じ、PR #33 = 統合 branch 向け、Draft、OPEN、**未 merge**）。中断の時点で 3 つの worktree とも未 commit の差分は 0。
+- **01:40 の節の後の実施内容**:
+  - Sam の回答（#25 issuecomment-8000332615）: 案 (a)。prefix 0 は IPv4・IPv6 とも拒否して起動しない。独立レビューの指摘の反映後に親へ統合。
+  - 57f2353: `Cidr::parse` で prefix 0 を誤りにした。unit test・統合 test（`0.0.0.0/0`・`::/0`）、README、`--help` を直した。
+  - 追加の独立レビュー（別のサブエージェント、読み取り専用、ef203aa..57f2353）: 判定「可」。blocker 無し、minor 1・nit 3。レビュー側は試験を実行していない。
+  - ef1210b: その指摘の反映。link-local だけの時に起動しない事を README と `http.rs` の説明に追記、`mask()` の prefix 0 の分岐に注記、test の `status_from` で connect の失敗は SKIP・応答待ちは 15 秒で打ち切り。製品の判定の code は変えていない。**ef1210b は独立レビューを受けていない**。
+  - PR #33 の本文を ef1210b の状態に書き換えた（読み戻しで `ef1210b` を含む事を確認）。
+- **通過した試験（実測）**:
+  - ef1210b と同じ内容の作業 tree、macOS arm64 の手元: `cargo fmt --check` 終了 0、`cargo clippy --all-targets -- -D warnings` 終了 0、`cargo test`（全部）終了 0 で合格 160・失敗 0・ignored 2。log は `.scratch/ts-a/test-cidr-review2.log`。
+  - 同じ作業 tree、Linux の container（`node:22-bookworm`）: `--lib` と `--test mcp` が終了 0、`peer_outside_checked=3`。log は `.scratch/ts-a/test-cidr-review2-linux.log`。
+  - ef1210b、macOS arm64 の手元で CI の sandbox job と同じ試験: `cargo test --test sandbox` 合格 6、`cargo test --lib sandbox` 合格 12、SKIP 0。
+  - merge 後の tree（`refs/pull/33/merge` = 7afa172、親は 1b1f59f と ef1210b）、macOS arm64 の手元: fmt・clippy 終了 0、`cargo test` 終了 0 で合格 160・失敗 0・ignored 2。log は `.scratch/ts-a/test-cidr-merge-local.log`。双方が触った file は無い。**この追記の commit で統合 branch の先頭が進むので、7afa172 は古い merge ref になる**（差は本文書だけ）。
+  - PR #33 の CI（ef1210b）: push 側の run 51384721049 は全 job success。pull_request 側の run 51384735108 は darwin-arm64 の 1 件だけ cancelled で、他の job は pass。
+- **未合格・未検証**:
+  - PR #33 の pull_request 側の darwin-arm64（npx-smoke）。cancelled の annotation は「The job was not acquired by Runner of type hosted even after multiple attempts」で、failure の job は 0。一度 `--failed` で再実行したが、同じ job が再び cancelled になった。
+  - その job と同じ step（release build、npx-smoke、stage・pack-check、127.0.0.1 の verdaccio での registry-e2e）を merge 後の tree で手元に流す command は、release build の途中で中止した。**結果は無い**。残った process は 0。
+  - PR #32 の checks（1b1f59f）: pull_request 側の run 51382563628 の darwin-arm64 が cancelled（失敗した step は無い。annotation は未確認）。push 側の run 51382549983 は全 job success。
+  - ef1210b の独立レビュー、loopback 以外の実 interface での待ち受けと疎通、IPv6 の実接続、PR #33 を統合した後の先頭での全回帰と fresh npx の受入。
+  - 00:58・01:40 の節の「未検証」の残り（その節のまま）。
+- **変更 file**: 統合 branch ではこの追記の本文書だけ。`feat/host-cidr` はこの中断で変えていない。
+- **未実施**: PR #33 の Draft 解除と統合 branch への merge、PR #32 の Draft 解除と main への統合、PR #32 のレビューの minor・nit、版上げ、release、npm publish、後始末。
+- **残してある物（消していない）**: worktree `.scratch/ts-a/wt`・`wt-cidr`・`wt-cidr-merge`（detached、7afa172）、B/C の worktree、remote branch、`.scratch/ts-a` の log・`notes`・`linux-cache`・`gh-example.ZZ28e9`・`tmp-smoke-merge.z3F2ho`（中止した command の一時 dir）・`tmp-files-*.txt`。
+- **次に再開する最小手順**:
+  1. `gh pr checks 33 -R agent-hand/superbash` を読む。この追記の push で PR #33 の merge ref は作り直される。pull_request 側の darwin-arm64 が cancelled のままなら `gh run rerun <run id> -R agent-hand/superbash --failed` を出すか、`dist.yml` の npx-smoke job の step を merge 後の tree で macOS arm64 の手元に流す（registry への publish はしない）。
+  2. darwin-arm64 の証拠が取れ、remote の `feat/host-cidr` が ef1210b のままなら、`gh pr ready 33` の後に `gh pr merge 33 --merge --match-head-commit <ef1210b の完全な SHA>` で統合 branch へ merge する（Sam の回答に基づく）。
+  3. `.scratch/ts-a/wt` を fast-forward し、統合後の先頭で fmt・clippy・全 test・fresh npx の受入を流し直し、PR #32 の本文に検証と未検証を書く。
+  4. PR #32 の main への統合は、受入条件と独立レビューが揃った時だけ通常の PR で行う（#25 の 2026-12-23T15:44:12Z の回答）。公開・版上げ・本番変更は別判断。
+
 ## 経緯（古い状態）
 
 - 2026-12-23 22:30 頃: 2.1 と 2.2 の生成側まで。`--toolset-file` は仮の枝で終了 code 1、B/C の PR は未着。この時点の記録は `.scratch/ts-a/notes/handoff.md`（上の節が最新）。
