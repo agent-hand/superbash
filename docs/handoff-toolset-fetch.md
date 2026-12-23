@@ -71,3 +71,14 @@
 - 上の節の検証結果は実装 commit 56befae に対する物。文書だけの commit の後に `cargo test` は流し直していない（code の差分が無い事は `git diff --stat 56befae HEAD` で確認）。
 - #27 に Sam・TS-A 宛の引継ぎコメントを投稿済み（PR・最終 SHA・検証結果・未検証）。
 - TS-B の作業はここまで。マージの待機はしない。
+
+## 2026-12-23 追記 2: マージ後の状態（最新。上の節の「OPEN」は古い）
+
+- PR #28 は MERGED（merge commit 50aa257、2026-12-23T13:45:27Z、マージは TS-A）。PR の head は c83ae89、実装の commit は 56befae。
+- 取得層は統合 branch `feat/toolset-manifest-next` に入っている。705f326 の時点で merge commit と c83ae89 が履歴に含まれる事を `git merge-base --is-ancestor` で確認した。
+- 統合 branch の 705f326（TS-A が prepare への接合と TS-C の PR #29 の合流を済ませた状態）を一時 worktree に出して確認した結果: `cargo fmt --check` 通過、`cargo clippy --all-targets -- -D warnings` 通過、`cargo test` は 146 件合格・失敗 0・ignored 1（実 GitHub の試験。この回は流していない）。実行環境は macOS の手元 1 台。
+- CI: PR #28 の head c83ae89 と統合 branch の 705f326 のどちらも、cargo・linux-x64・linux-arm64・sandbox-linux-x64 は pass。darwin-arm64・darwin-x64・sandbox-darwin-arm64 は待機中のままで、TS-B は結果を確認していない（未検証）。
+- この追記は `feat/toolset-fetch-next` を統合 branch の 705f326 へ fast-forward した上の、文書だけの commit。統合 branch へ入れる PR の番号は #27 のコメントにある。この commit の後に `cargo test` は流していない。
+- 未検証のまま残る物: darwin の CI、実 GitHub での過去の commit・side branch の commit の SHA 指定、非公開 repo・認証の無い環境・GitHub 以外の git host・Windows・履歴の大きい repo、実 repo に `.superbash.json` がある場合の実 GitHub からの取得。
+- 再開の手順: `gh pr checks 28` と `gh api repos/agent-hand/superbash/commits/<統合 branch の先頭>/check-runs` で darwin の job の結果を見る。失敗していたら `gh run view --job <id> --log-failed` で原因を見る。
+- TS-B の作業はここまで。
