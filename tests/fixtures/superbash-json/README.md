@@ -1,6 +1,6 @@
 # superbash-json fixture（`.superbash.json`）
 
-索引は `cases.json`。正例は 23 件（`valid`）、異常例は 79 件（`invalid`）。
+索引は `cases.json`。正例は 22 件（`valid`）、異常例は 80 件（`invalid`）。
 期待値は `expected/<正例名>@<選ばれる version の記載値>.json`（`{toolconfig, shas}`）。
 
 ## 正例（valid/）
@@ -11,7 +11,7 @@
 | nested-tools.json / nested-tools-notool.json | 3 段入れ子、spec.subcommand 無しの群 | 省略 → 1.0.0 |
 | sandbox-tools.json / sandbox-tools-notool.json | sandbox 3 種（無し・network false・network true）。**commands の連結順が変わる** | 省略 → 0.1.0 |
 | box-tools.json / box-tools-notool.json | module あり・無し | 省略 → 0.1.0 |
-| multi-version.json | 0.1.0 / 0.1.1（40 桁 sha）/ 0.2.0 / 0.3.0-rc.1（40 桁 sha）/ v0.1.2 / nightly | 省略 → 0.2.0、`v0.2.0` → 0.2.0、`0.1.0` → 0.1.0、`v0.1.1` → 0.1.1（v 無し記載に当たる）、`0.1.1` → 0.1.1、`0.1.2` → v0.1.2（v 付き記載に当たる）、`v0.1.2` → v0.1.2、`0.3.0-rc.1` → 0.3.0-rc.1、`nightly` → nightly、`vnightly` → nightly（先頭の v を 1 つ外して比べる） |
+| multi-version.json | 0.1.0 / 0.1.1（40 桁 sha）/ 0.2.0 / 0.3.0-rc.1（40 桁 sha）/ v0.1.2 / nightly | 省略 → 0.2.0、`v0.2.0` → 0.2.0、`0.1.0` → 0.1.0、`v0.1.1` → 0.1.1（v 無し記載に当たる）、`0.1.1` → 0.1.1、`0.1.2` → v0.1.2（v 付き記載に当たる）、`v0.1.2` → v0.1.2、`0.3.0-rc.1` → 0.3.0-rc.1、`nightly` → nightly |
 | prerelease-only.json | prerelease のみ 4 件（build metadata 付き含む） | 省略 → 0.2.0-rc.2+build.7、`0.2.0-rc.1` → 0.2.0-rc.1 |
 | minimal.json | 最小 | 省略 → 0.1.0 |
 | sha-upper.json | 大文字 40 桁の sha（期待値の shas は小文字） | 省略 → 0.1.0 |
@@ -31,7 +31,7 @@
 | empty-commands | 1 | commands が `[]` |
 | invalid-version | 2 | 空文字、空白入り |
 | duplicate-version | 6 | `0.1.1`+`v0.1.1`（順序違いも）、完全重複、非 SemVer 重複、重複していない版を select しても不正、build metadata だけが違う 2 版を省略で選ぶ |
-| version-not-found | 5 | 9.9.9、v0.9.0、0.3.0（rc.1 のみ有る）、Nightly（大文字）、minimal に nightly |
+| version-not-found | 6 | 9.9.9、v0.9.0、0.3.0（rc.1 のみ有る）、Nightly（大文字）、vnightly（nightly に当たらない）、minimal に nightly |
 | no-default-version | 2 | SemVer の版が無く省略 |
 | invalid-tool-name | 7 | 空白、`superbash-run`、空、`/`、`\`、`.`、`..` |
 | duplicate-tool | 1 | 同 version 内で name 重複 |
@@ -64,6 +64,6 @@
 - sha の値は形のみの検査で、実在確認はしない前提。
 - `0.2.0-rc.2+build.7` のように build metadata 付き版が選ばれる時、期待値ファイル名に `+` を含む。ファイルシステム上は問題ないが URL 化する場合は注意。
 - `version-not-found` で `0.3.0` が `0.3.0-rc.1` に当たらない扱いは、SemVer 比較（prerelease は別の版）による。
-- `vnightly` は `nightly` に当たる（先頭の v を 1 つ外して比べる。SemVer かどうかは見ない）。
+- `vnightly` は `nightly` に当たらない（v を外すのは残りが SemVer の時だけ。契約 3.1、Sam 2026-12-23 決定）。
 - 親が定める code の判定順（複数の規則に当たる時）は、各 invalid が 1 原因なので試験していない。
 - `parse-not-json.json` は意図的に JSON でない。

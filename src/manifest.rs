@@ -215,7 +215,7 @@ impl Manifest {
         let mut keys = BTreeSet::new();
         for d in &self.versions {
             let v = d.version.as_str();
-            if version_key(v).is_empty() || v.chars().any(char::is_whitespace) {
+            if v.is_empty() || v.chars().any(char::is_whitespace) {
                 return fail(
                     ErrorCode::InvalidVersion,
                     format!("version が空か、空白を含む: {v:?}"),
@@ -235,7 +235,7 @@ impl Manifest {
     }
 
     /// version を選ぶ。
-    /// 明示: 両方の先頭の `v` を 1 つだけ外して比べる（`v0.1.1` と `0.1.1` は同じ版。SemVer かは見ない）。
+    /// 明示: 先頭の `v` を 1 つ外すのは残りが SemVer の時だけ（`v0.1.1` と `0.1.1` は同じ版。`vnext` と `next` は別）。
     /// 省略: SemVer の版の最新。安定版を優先し、安定版が無ければ最新の prerelease。
     /// SemVer でない版は明示でしか選べない。build metadata だけが違う版が候補にあれば重複で失敗にする。
     pub fn select(&self, want: Option<&str>) -> R<&VersionDef> {
@@ -572,9 +572,13 @@ pub fn is_full_sha(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// 比較用の key。先頭の `v` を 1 つだけ外す（契約 3.1。SemVer かどうかは見ない）。
+/// 比較用の key。先頭の `v` を 1 つ外すのは、外した残りが SemVer 2.0.0 として読める時だけ
+/// （契約 3.1。`vnext` と `next` は別の物で、SemVer でない version は別の文字列に変えない）。
 fn version_key(v: &str) -> &str {
-    v.strip_prefix('v').unwrap_or(v)
+    match v.strip_prefix('v') {
+        Some(rest) if SemVer::parse(rest).is_some() => rest,
+        _ => v,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -713,8 +717,15 @@ mod tests {
         assert_eq!(pick(&["v0.1.1", "0.2.0"], Some("0.1.1")), ok("v0.1.1"));
         assert_eq!(pick(&["0.1.1"], Some("v0.1.1")), ok("0.1.1"));
         assert_eq!(pick(&["nightly", "0.1.0"], Some("nightly")), ok("nightly"));
-        assert_eq!(pick(&["nightly"], Some("vnightly")), ok("nightly"));
-        assert_eq!(pick(&["vnightly"], Some("nightly")), ok("vnightly"));
+        assert_eq!(
+            pick(&["nightly"], Some("vnightly")),
+            Err(ErrorCode::VersionNotFound)
+        );
+        assert_eq!(
+            pick(&["vnightly"], Some("nightly")),
+            Err(ErrorCode::VersionNotFound)
+        );
+        assert_eq!(pick(&["vnightly"], Some("vnightly")), ok("vnightly"));
         for (versions, want) in [
             (&["0.1.1"][..], "vv0.1.1"),
             (&["V1.0.0"][..], "1.0.0"),
@@ -756,11 +767,18 @@ mod tests {
             pick(&["1.0.0+a", "1.0.0+b", "1.1.0"], None),
             Err(ErrorCode::DuplicateVersion)
         );
+        // SemVer でない物は v を外さないので、別の版として並べられる
         assert_eq!(
             pick(&["vnightly", "nightly"], Some("nightly")),
-            Err(ErrorCode::DuplicateVersion)
+            ok("nightly")
         );
-        assert_eq!(pick(&["v"], None), Err(ErrorCode::InvalidVersion));
+        assert_eq!(
+            pick(&["vnightly", "nightly"], Some("vnightly")),
+            ok("vnightly")
+        );
+        // `v` だけは SemVer でない 1 つの version（v を外さない）
+        assert_eq!(pick(&["v"], None), Err(ErrorCode::NoDefaultVersion));
+        assert_eq!(pick(&["v"], Some("v")), ok("v"));
         assert_eq!(pick(&[""], None), Err(ErrorCode::InvalidVersion));
         assert_eq!(pick(&["1.0 .0"], None), Err(ErrorCode::InvalidVersion));
     }

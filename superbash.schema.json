@@ -19,7 +19,7 @@
       "additionalProperties": false,
       "properties": {
         "version": {
-          "description": "選択の key。明示の指定は、両方の先頭の v を 1 つだけ外して比べる。省略時は SemVer の最新（安定版を優先、無ければ最新の prerelease）。SemVer でない値は明示した時だけ選べる。build metadata だけが違う版は省略の時に重複で誤り",
+          "description": "選択の key。明示の指定は、先頭の v を 1 つ外した残りが SemVer の時だけ外して比べる（v0.1.1 と 0.1.1 は同じ。vnext と next は別）。省略時は SemVer の最新（安定版を優先、無ければ最新の prerelease）。SemVer でない値は明示した時だけ選べる。build metadata だけが違う版は省略の時に重複で誤り",
           "type": "string",
           "minLength": 1,
           "pattern": "^\\S+$"

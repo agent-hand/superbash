@@ -148,13 +148,6 @@
       "expected": "expected/sha-upper@0.1.0.json"
     },
     {
-      "file": "valid/multi-version.json",
-      "name": "fixture-toolset",
-      "select": "vnightly",
-      "selected": "nightly",
-      "expected": "expected/multi-version@nightly.json"
-    },
-    {
       "file": "valid/tool-name-odd.json",
       "name": "fixture-toolset",
       "select": null,
@@ -636,6 +629,12 @@
       "select": null,
       "code": "duplicate-version",
       "note": "build metadata だけが違う 2 版・省略（明示なら選べる。unit test）"
+    },
+    {
+      "file": "valid/multi-version.json",
+      "select": "vnightly",
+      "code": "version-not-found",
+      "note": "v を外すのは残りが SemVer の時だけ（vnightly は nightly に当たらない）"
     }
   ]
 }
