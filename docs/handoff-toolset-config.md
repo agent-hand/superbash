@@ -2,7 +2,7 @@
 
 - 担当: TS-C。Issue: agent-hand/superbash #26。契約: `docs/toolset-manifest.md`（#25）の 3 章・3.1・6 章。
 - branch: `feat/toolset-config-next`（worktree `.scratch/ts-c/wt`）。PR 先: `feat/toolset-manifest-next`。マージは TS-A。
-- この文書の時点: 2026-12-23。base は `54921ce`。実装の最後の commit は `ca99a74`（これより後は docs だけ）。最終 SHA と PR 番号は #26 のコメントと PR 本文に書く。
+- この文書の時点: 2026-12-23。base は `54921ce`。実装の最後の commit は `ca99a74`（これより後は docs だけ）。merge 後の最新の状態は 9 章（1〜8 章は merge 前の時点の記録）。
 
 ## 1. 実施内容
 
@@ -74,7 +74,7 @@ pub fn select(text: &str, name: &str, version: Option<&str>) -> anyhow::Result<S
 - 初めは sha に 64 桁も受け、`v` は SemVer かどうかを見ずに外していた。契約の 3 章と 3.1 の更新に合わせて改めた（上の 2 章が正）
 - commit は rebase で 2 回付け替わった（`cc53339` → `999edb6` → `a0d1aaf`、`1e1415c` → `ca99a74`）。古い SHA は remote に無い
 
-## 8. 再開の手順
+## 8. 再開の手順（merge 前の時点。古い。今は 9 章の手順を使う）
 
 ```sh
 cd .scratch/ts-c/wt            # branch feat/toolset-config-next
@@ -85,3 +85,38 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 - 契約 3 章・3.1 が変わったら: `src/manifest.rs` の `version_key`・`Manifest::select`・`is_full_sha` と unit test、`tests/fixtures/superbash-json/cases.json`・`README.md`、`superbash.schema.json` の description を合わせる
 - fixture を足したら `cases.json` に載せる（載っていないファイルは `every_fixture_file_is_listed_in_cases` が落とす）
 - 結合（A）: `fetch_local`／`fetch_toolset` の `manifest` の文面を `manifest::select(text, name, version)` に渡し、`Selected.toolconfig` を `GenerateInput.toolconfig` へ、`Selected.shas` を `fetch_tool_at` へ渡す。その後 `toolset_file_succeeds_after_wiring` の `#[ignore]` を外す
+
+## 9. merge 後の状態（2026-12-23。最新）
+
+確認できた事実:
+
+- PR: https://github.com/agent-hand/superbash/pull/29 （`feat/toolset-config-next` → `feat/toolset-manifest-next`）。2026-12-23T14:02:58Z に merge 済み。merge commit は `eb3aa2a`
+- TS-C の最終 SHA（PR #29 の head）: `74d46f0c06ff2c6026d10e9ba7e3d9d85ca0084c`。統合 branch がこれを含む事を `git merge-base --is-ancestor` で確かめた
+- merge の後、統合 branch に A の commit が載った（題からの把握。TS-C は中身を review していない）: `31042d1`（`prepare` での version 選択・SHA 指定 tool の接合）、`090d489`（定義 file の名前を `manifest::MANIFEST_PATH` へ寄せる）、`9ea0849`（mcp の説明文の並びを `preserve_order` に依らない形に）、`b0a9694`（新記法は `.superbash.json` 必須）。6 章の 1・2 と 5 章の 1 項目目は A の側で対応済み
+- A の引継ぎは `docs/handoff-toolset-manifest.md`、B の引継ぎは `docs/handoff-toolset-fetch.md`
+
+検証の結果（実測）:
+
+- 統合 branch `bd02c06`（macOS、手元）: `cargo fmt --check` 通過、`cargo clippy --all-targets -- -D warnings` 警告無し、`cargo test` 147 件合格・失敗 0・ignored 2（`github_real_snapshot_and_sha`、`github_real_new_notation_requires_manifest`。どちらも実 GitHub を使う試験で、実行していない）
+- PR #29 の CI（head `74d46f0`、2 run で計 14 job）: pass 10（`cargo`・`linux-x64`・`linux-arm64`・`sandbox-linux-x64`・`darwin-x64` が各 2 件）、fail 0、pending 4（`darwin-arm64` 2 件、`sandbox-darwin-arm64` 2 件）。5 章で未実行とした Linux は、この CI の範囲で確認できた
+
+未検証（残り）:
+
+- CI の `darwin-arm64`・`sandbox-darwin-arm64` の 4 job は queued のままで、結果を確認していない
+- 実 GitHub の repo にある `.superbash.json` での確認
+- 一般の JSON Schema 検査器（ajv など）での schema の確認
+- 複数の規則に同時に当たる入力での code の判定順
+- node が無い環境（schema の試験 1 件が失敗する）、Windows
+
+残作業: TS-C の範囲には無い。この 9 章の追記は docs だけの commit で、統合 branch 宛の PR にしてある（番号は #26 のコメント）。
+
+再開の手順:
+
+```sh
+cd .scratch/ts-c/wt            # branch feat/toolset-config-next
+git fetch origin feat/toolset-manifest-next && git merge --ff-only FETCH_HEAD
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+gh pr checks 29 --repo agent-hand/superbash   # darwin-arm64 の残りを見る
+```
+
+契約 3 章・3.1 が変わった時と fixture を足す時の手順は 8 章のまま有効。8 章の「結合（A）」の項は A が実装済みなので不要。
