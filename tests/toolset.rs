@@ -38,6 +38,9 @@ fn gen_bins(name: &str, allow: AllowCmd, with_wrapper: bool) -> Vec<String> {
             allow: &allow,
             with_wrapper,
             root: &sb.dir("root"),
+            tool_dirs: &Default::default(),
+            toolconfig: None,
+            selected: None,
         },
     )
     .unwrap();
@@ -114,6 +117,9 @@ fn dependencies_are_copied_from_toolset_package_json() {
             allow: &AllowCmd::All,
             with_wrapper: true,
             root: &sb.dir("root"),
+            tool_dirs: &Default::default(),
+            toolconfig: None,
+            selected: None,
         },
     )
     .unwrap();

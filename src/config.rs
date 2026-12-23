@@ -4,36 +4,38 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub const TOOLCONFIG_PATH: &str = ".manifest/toolconfig.json";
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ToolConfig {
-    #[serde(rename = "$schema")]
+    #[serde(rename = "$schema", default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<String>,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<serde_json::Value>,
     pub tools: BTreeMap<String, ToolDef>,
     pub commands: Vec<Command>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ToolDef {
     /// `tools/<name>/` からの相対 path の入口
     pub entry: String,
     /// `tools/<name>/` からの相対 path の module（読み込んでも走らない。`main` と `run` を export する）。
     /// ある tool は振り分けの file から呼ばれる（設計 3 章・作法 5.4）。無ければ entry を直に起動する。
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub module: Option<String>,
     /// `--sandbox` の時の方針（書き込みとネットワークだけ。無ければ既定）
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<SandboxDef>,
 }
 
 /// `tools.<名前>.sandbox`（設計 2 章「sandbox の中での実行」）。宛先・アドレスは持たない。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SandboxDef {
     /// 書き込みを許す path。`~`・`$TMPDIR`・`.` で始められる（展開は superbash）。それ以外は絶対 path
@@ -46,17 +48,22 @@ pub struct SandboxDef {
 
 /// 要素（設計 3.2）。`commands[]` の 1 つ（上の要素）か、その下の `subcommands[]` の 1 つ。
 /// 同じ形で、`tool`・`category`・`version`・`spec.subcommand` は上の要素だけが持つ。
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Command {
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
     /// `tools` の key（上の要素は必須。検査は validate）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     /// 葉は必須、群（子を持つ要素）は省ける（検査は validate）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec: Option<Spec>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subcommands: Vec<Command>,
 }
 
@@ -139,22 +146,25 @@ pub fn all_sequences(commands: &[Command]) -> Vec<String> {
     out
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Spec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subcommand: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<String>,
-    #[serde(rename = "in", default)]
+    #[serde(rename = "in", default, skip_serializing_if = "SpecIn::is_empty")]
     pub input: SpecIn,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub out: Option<serde_json::Value>,
 }
 
 /// spec.in の形（設計 3.3 の例を基に確定）。
 /// wrapper は、subcommand、options（定義の順）、positionals（定義の順）の順に argv を組む。
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct SpecIn {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "OrderedMap::is_empty")]
     pub options: OrderedMap<OptionDef>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub positionals: Vec<PositionalDef>,
 }
 
@@ -204,25 +214,44 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for OrderedMap<T> {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+/// 書いた順のまま object として書き出す（内部 manifest の生成用）。
+impl<T: Serialize> Serialize for OrderedMap<T> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_map(self.0.iter().map(|(k, v)| (k, v)))
+    }
+}
+
+impl SpecIn {
+    pub fn is_empty(&self) -> bool {
+        self.options.is_empty() && self.positionals.is_empty()
+    }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct OptionDef {
     pub flag: String,
     #[serde(rename = "type")]
     pub ty: ArgType,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PositionalDef {
     pub name: String,
     #[serde(rename = "type")]
     pub ty: ArgType,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub optional: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ArgType {
     Boolean,
@@ -244,7 +273,7 @@ impl ToolConfig {
     /// 参照の整合と、要素の形の検査（設計 3.2）。
     /// 兄弟の名前の重複、`name` の空白、`spec.subcommand` は上の要素だけ、葉は `spec` が必須、
     /// `help`（bin の直後の予約の語）、tool の参照先。
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         for (name, t) in &self.tools {
             if t.module.as_deref() == Some("") {
                 bail!("tools.{name}.module が空");

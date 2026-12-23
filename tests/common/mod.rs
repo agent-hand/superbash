@@ -15,6 +15,8 @@ use rmcp::transport::StreamableHttpClientTransport;
 use serde_json::Value;
 use superbash::npm::Npm;
 
+pub mod gitfix;
+
 pub fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/example-tools")
 }
@@ -193,9 +195,12 @@ pub async fn start_server_with(
     for (k, v) in sb.env() {
         cmd.env(k, v);
     }
-    cmd.current_dir(&sb.root)
-        .args(["--host", "127.0.0.1", "--port", "0"])
-        .args(extra);
+    cmd.current_dir(&sb.root).args(["--port", "0"]);
+    // extra が --host を持つ時は、既定の host を足さない（同じ option を 2 度は渡せない）
+    if !extra.contains(&"--host") {
+        cmd.args(["--host", "127.0.0.1"]);
+    }
+    cmd.args(extra);
     if let Some(a) = allow {
         cmd.arg("--allow-cmd").arg(a);
     }

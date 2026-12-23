@@ -1,0 +1,22 @@
+{
+  "toolconfig": {
+    "name": "fixture-toolset",
+    "tools": {
+      "macbuild": {
+        "entry": "dist/cli.mjs"
+      }
+    },
+    "commands": [
+      {
+        "name": "build",
+        "description": "build の説明",
+        "spec": {
+          "subcommand": "build",
+          "usage": "x build"
+        },
+        "tool": "macbuild"
+      }
+    ]
+  },
+  "shas": {}
+}

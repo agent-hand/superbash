@@ -1,0 +1,728 @@
+[
+  {
+    "input": "agent-hand@superbash-bantou",
+    "note": "新記法の基本形。規則6: @ 1個で右側 superbash-bantou は版の形でない → GitHub、version なし",
+    "expect": {
+      "kind": "github",
+      "owner": "agent-hand",
+      "repo": "superbash-bantou",
+      "version": null
+    }
+  },
+  {
+    "input": "agent-hand@superbash-bantou@0.1.1",
+    "note": "新記法 + version。規則6: @ 2個 → 新記法",
+    "expect": {
+      "kind": "github",
+      "owner": "agent-hand",
+      "repo": "superbash-bantou",
+      "version": "0.1.1"
+    }
+  },
+  {
+    "input": "github:agent-hand@superbash-bantou",
+    "note": "github: 接頭辞付き。規則4: 残りに / が無く @ がある → 新記法",
+    "expect": {
+      "kind": "github",
+      "owner": "agent-hand",
+      "repo": "superbash-bantou",
+      "version": null
+    }
+  },
+  {
+    "input": "github:agent-hand@superbash-bantou@0.1.1",
+    "note": "github: 接頭辞 + version。規則4",
+    "expect": {
+      "kind": "github",
+      "owner": "agent-hand",
+      "repo": "superbash-bantou",
+      "version": "0.1.1"
+    }
+  },
+  {
+    "input": "github:agent-hand@superbash-bantou@v0.1.1",
+    "note": "version の v を取らず書いたまま保持する（契約）",
+    "expect": {
+      "kind": "github",
+      "owner": "agent-hand",
+      "repo": "superbash-bantou",
+      "version": "v0.1.1"
+    }
+  },
+  {
+    "input": "owner@repo@v0.1.1",
+    "note": "github: 無しでも version の v を保持。規則6: @ 2個",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "repo",
+      "version": "v0.1.1"
+    }
+  },
+  {
+    "input": "owner@repo@1.0.0-rc.1",
+    "note": "prerelease の version をそのまま保持",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "repo",
+      "version": "1.0.0-rc.1"
+    }
+  },
+  {
+    "input": "owner@repo@1.0.0+b1",
+    "note": "build metadata の version をそのまま保持（+ は禁止文字でない）",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "repo",
+      "version": "1.0.0+b1"
+    }
+  },
+  {
+    "input": "owner@repo@stable",
+    "note": "非 SemVer の version。version は manifest の選択キーなので何でもよい",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "repo",
+      "version": "stable"
+    }
+  },
+  {
+    "input": "owner@my.repo_name",
+    "note": "repo 名に . と _ を使える",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "my.repo_name",
+      "version": null
+    }
+  },
+  {
+    "input": "owner@my.repo_name@2.0",
+    "note": "repo 名に . と _ + version",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "my.repo_name",
+      "version": "2.0"
+    }
+  },
+  {
+    "input": "GitHub:owner@repo",
+    "note": "scheme の大文字小文字は区別しない → 新記法",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "repo",
+      "version": null
+    }
+  },
+  {
+    "input": "GITHUB:owner@repo@1.0.0",
+    "note": "scheme 全大文字でも新記法",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "repo",
+      "version": "1.0.0"
+    }
+  },
+  {
+    "input": "github:owner@2048",
+    "note": "数字で始まる repo 名は github: を付けると版と見なさず repo になる（doc 末尾）",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "2048",
+      "version": null
+    }
+  },
+  {
+    "input": "github:owner@latest",
+    "note": "github: 付きは規則6の「版の形なら旧」を行わない → repo 名 latest",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "latest",
+      "version": null
+    }
+  },
+  {
+    "input": "owner@repo@main",
+    "note": "version は ref ではない。main も書いたまま version として保持",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "repo",
+      "version": "main"
+    }
+  },
+  {
+    "input": "owner@repo@v1.2.3",
+    "note": "tag に見えても version は書いたまま（v を取らない）",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "repo",
+      "version": "v1.2.3"
+    }
+  },
+  {
+    "input": "owner@vtools",
+    "note": "境界: v の次が数字でない → 版の形でない（規則6）→ 新記法の repo vtools",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "vtools",
+      "version": null
+    }
+  },
+  {
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@repo",
+    "note": "境界: owner 39 字ちょうど（a を 39 個）は有効",
+    "expect": {
+      "kind": "github",
+      "owner": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "repo": "repo",
+      "version": null
+    }
+  },
+  {
+    "input": "a-b@repo",
+    "note": "owner の途中の - は有効",
+    "expect": {
+      "kind": "github",
+      "owner": "a-b",
+      "repo": "repo",
+      "version": null
+    }
+  },
+  {
+    "input": "tools",
+    "note": "旧: npm の名前だけ。規則6: @ 0個",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "tools@1.0.0",
+    "note": "旧: name@版。規則6: 右側が数字始まり",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "tools@^1.2",
+    "note": "契約2.1 #9: @ の右が数字始まりでないので新記法に読むが、repo に ^ は使えない → invalid（npm に流さない）",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "tools@latest",
+    "note": "契約2.1 #9 の互換の差: scope 無しの name@dist-tag は新記法（owner=tools, repo=latest）",
+    "expect": {
+      "kind": "github",
+      "owner": "tools",
+      "repo": "latest",
+      "version": null
+    }
+  },
+  {
+    "input": "tools@v1",
+    "note": "契約2.1 #8 は数字始まりだけが旧。v1 は数字始まりでないので新記法",
+    "expect": {
+      "kind": "github",
+      "owner": "tools",
+      "repo": "v1",
+      "version": null
+    }
+  },
+  {
+    "input": "@example/tools@1.2.0",
+    "note": "旧: npm の scoped。規則2: @ 始まりで / あり",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "@example/tools",
+    "note": "旧: scoped、版なし。規則2",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "github:agent-hand/superbash-bantou",
+    "note": "旧: github:owner/repo。規則4: 残りに /",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "github:owner/repo#semver:^1",
+    "note": "旧: # 以降は npm 側の解釈。文字列は変えない（規則4）",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "github:owner/repo#main",
+    "note": "旧: ref 指定は旧記法。新記法の owner@repo@main（version）とは別物",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "owner/repo",
+    "note": "旧: owner/repo。規則5: / を含む",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "file:./x",
+    "note": "旧: file:。規則4（@ 無し）",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "file:/abs/x",
+    "note": "旧: file: の絶対 path。規則4",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "https://example.com/t.tgz",
+    "note": "旧: URL。規則4",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "git+https://github.com/a/b.git",
+    "note": "旧: git+https。規則4",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "git+file:///tmp/repo",
+    "note": "旧: git+file。規則4",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "git+ssh://git@github.com/a/b.git",
+    "note": "旧: git+ssh。残りに / があるので @ があっても旧（規則4）",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "git@github.com:a/b.git",
+    "note": "旧: scp 形式。scheme の形でなく（@ を含む）、規則5: / か : を含む",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "gitlab:owner/repo",
+    "note": "旧: gitlab: で / あり → npm に任せる（規則4）",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": ".",
+    "note": "旧: カレント。規則3",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "..",
+    "note": "旧: 親 dir。規則3",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "./tools",
+    "note": "旧: 相対 path。規則3",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "../tools",
+    "note": "旧: 親相対 path。規則3",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "/abs",
+    "note": "旧: 絶対 path。規則3",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "~/tools",
+    "note": "旧: home 相対。規則3",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "./a@b@c",
+    "note": "旧: . 始まりは @ があっても path（規則3が先）",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "owner@1password-tools",
+    "note": "境界: 右側が数字始まりなので npm の版と見なし旧（規則6）。新記法で書くなら github:owner@1password-tools",
+    "expect": {
+      "kind": "legacy"
+    }
+  },
+  {
+    "input": "owner@v2tools",
+    "note": "契約2.1 #8/#9: v 始まりは数字始まりでないので新記法",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "v2tools",
+      "version": null
+    }
+  },
+  {
+    "input": "owner@latest",
+    "note": "契約2.1 #9 の互換の差: latest も repo 名として新記法",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "latest",
+      "version": null
+    }
+  },
+  {
+    "input": "",
+    "note": "空文字。規則1",
+    "expect": {
+      "kind": "error",
+      "error": "empty"
+    }
+  },
+  {
+    "input": "   ",
+    "note": "空白だけ。規則1",
+    "expect": {
+      "kind": "error",
+      "error": "empty"
+    }
+  },
+  {
+    "input": "\t\n",
+    "note": "tab と改行だけ。規則1",
+    "expect": {
+      "kind": "error",
+      "error": "empty"
+    }
+  },
+  {
+    "input": "a@b@c@d",
+    "note": "@ 3個 → invalid（規則6）",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "a@b@",
+    "note": "version が空 → invalid（@ 2個で新記法、version 空）",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "a@@1.0.0",
+    "note": "repo が空 → invalid",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "owner@repo@1.0.0@",
+    "note": "境界: @ 3個（末尾の空 version 付き）→ invalid（規則6）",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "-a@b",
+    "note": "契約2.1: owner は [A-Za-z0-9._-]+ なので - 始まりも形としては通る（GitHub 側の命名制限は取得で失敗する）",
+    "expect": {
+      "kind": "github",
+      "owner": "-a",
+      "repo": "b",
+      "version": null
+    }
+  },
+  {
+    "input": "a-@b",
+    "note": "契約2.1: owner は [A-Za-z0-9._-]+ なので - 終わりも形としては通る",
+    "expect": {
+      "kind": "github",
+      "owner": "a-",
+      "repo": "b",
+      "version": null
+    }
+  },
+  {
+    "input": "github:-a@b",
+    "note": "契約2.1 #5: github: 付きでも owner の形は [A-Za-z0-9._-]+",
+    "expect": {
+      "kind": "github",
+      "owner": "-a",
+      "repo": "b",
+      "version": null
+    }
+  },
+  {
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@repo",
+    "note": "契約2.1 に長さの上限は無い（40 字の owner も形としては通る）",
+    "expect": {
+      "kind": "github",
+      "owner": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "repo": "repo",
+      "version": null
+    }
+  },
+  {
+    "input": "ow_ner@repo",
+    "note": "契約2.1: owner の字に _ を含む",
+    "expect": {
+      "kind": "github",
+      "owner": "ow_ner",
+      "repo": "repo",
+      "version": null
+    }
+  },
+  {
+    "input": "ow ner@repo",
+    "note": "owner に空白は不可 → invalid",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "owner@..",
+    "note": "repo が .. → invalid",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "owner@.",
+    "note": "repo が . → invalid",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "owner@repo!",
+    "note": "repo に不正文字 → invalid",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "owner@repo@1 0",
+    "note": "version に空白 → invalid",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "owner@repo@v1#x",
+    "note": "契約2.1: version の禁止字は @・/・空白だけ。version は manifest の選択キーで ref にも npm にも渡さないので # は害が無い",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "repo",
+      "version": "v1#x"
+    }
+  },
+  {
+    "input": "github:owner@",
+    "note": "境界: github: 付きで repo が空。規則4で新記法と決まり、repo 空 → invalid（ambiguous の owner@ とは違う）",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "@owner@repo",
+    "note": "@ 始まりで / 無し → ambiguous（規則2）",
+    "expect": {
+      "kind": "error",
+      "error": "ambiguous"
+    }
+  },
+  {
+    "input": "@owner",
+    "note": "@ 始まりで / 無し → ambiguous（規則2）",
+    "expect": {
+      "kind": "error",
+      "error": "ambiguous"
+    }
+  },
+  {
+    "input": "@",
+    "note": "@ だけ → ambiguous（規則2）",
+    "expect": {
+      "kind": "error",
+      "error": "ambiguous"
+    }
+  },
+  {
+    "input": "github:foo",
+    "note": "github: で / も @ も無い → ambiguous（規則4）",
+    "expect": {
+      "kind": "error",
+      "error": "ambiguous"
+    }
+  },
+  {
+    "input": "github:",
+    "note": "github: の残りが空 → ambiguous（規則4）",
+    "expect": {
+      "kind": "error",
+      "error": "ambiguous"
+    }
+  },
+  {
+    "input": "owner@",
+    "note": "@ の後が空 → ambiguous（新旧どちらとも決められない）",
+    "expect": {
+      "kind": "error",
+      "error": "ambiguous"
+    }
+  },
+  {
+    "input": "gitlab:owner@repo",
+    "note": "github 以外の scheme に新記法 → unsupported_service（規則4）",
+    "expect": {
+      "kind": "error",
+      "error": "unsupported_service"
+    }
+  },
+  {
+    "input": "gitlab:owner@repo@1.0.0",
+    "note": "version 付きでも unsupported_service（規則4）",
+    "expect": {
+      "kind": "error",
+      "error": "unsupported_service"
+    }
+  },
+  {
+    "input": "npm:name@1",
+    "note": "規則4: npm: は registry の明示。接頭辞を外した指定を旧記法として渡す",
+    "expect": {
+      "kind": "legacy",
+      "spec": "name@1"
+    }
+  },
+  {
+    "input": "owner@v",
+    "note": "規則6: v だけ（後ろに数字が無い）は版の形でないので新記法。repo は v",
+    "expect": {
+      "kind": "github",
+      "owner": "owner",
+      "repo": "v",
+      "version": null
+    }
+  },
+  {
+    "input": "npm:name@latest",
+    "note": "Sam 2026-12-23 回答1: dist-tag は npm: で明示。旧の name@latest に直す",
+    "expect": {
+      "kind": "legacy",
+      "spec": "name@latest"
+    }
+  },
+  {
+    "input": "npm:tools@v1",
+    "note": "npm: の明示なら v1 も registry の tag",
+    "expect": {
+      "kind": "legacy",
+      "spec": "tools@v1"
+    }
+  },
+  {
+    "input": "npm:@scope/pkg@next",
+    "note": "npm: + scoped",
+    "expect": {
+      "kind": "legacy",
+      "spec": "@scope/pkg@next"
+    }
+  },
+  {
+    "input": "npm:name",
+    "note": "npm: + 名前だけ",
+    "expect": {
+      "kind": "legacy",
+      "spec": "name"
+    }
+  },
+  {
+    "input": "npm:",
+    "note": "npm: の後が空",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "npm:./x",
+    "note": "npm: の後が path（registry の名前でない）",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "npm:owner/repo",
+    "note": "npm: の後が owner/repo（registry の名前でない）",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "npm:name@",
+    "note": "npm: の tag が空",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  }
+]

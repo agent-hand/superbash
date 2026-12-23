@@ -9,9 +9,10 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let npm = Npm::default();
     let allow = cli.allow();
+    let input = cli.input();
     let result = match cli.mode() {
-        Mode::Mcp => modes::mcp(&npm, &cli.toolset, &allow, &cli.host, cli.port, cli.sandbox),
-        Mode::Install => modes::install(&npm, &cli.toolset, &allow),
+        Mode::Mcp => modes::mcp(&npm, &input, &allow, &cli.host, cli.port, cli.sandbox),
+        Mode::Install => modes::install(&npm, &input, &allow),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -1,0 +1,22 @@
+[
+  {
+    "version": "0.1.0",
+    "toolset": {
+      "my-set": [
+        {
+          "name": "hello",
+          "entry": "main.js",
+          "commands": [
+            {
+              "name": "hello",
+              "description": "挨拶",
+              "spec": {
+                "subcommand": "hello"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

@@ -20,6 +20,9 @@ fn tarball(sb: &Sandbox) -> std::path::PathBuf {
             allow: &AllowCmd::All,
             with_wrapper: true,
             root: &sb.dir("root"),
+            tool_dirs: &Default::default(),
+            toolconfig: None,
+            selected: None,
         },
     )
     .unwrap()

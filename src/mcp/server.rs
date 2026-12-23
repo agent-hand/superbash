@@ -365,6 +365,9 @@ fn short_out(out: Option<&Value>) -> Option<String> {
         parts.push(format!("stdout={f}"));
     }
     if let Some(codes) = out.get("exitCodes").and_then(Value::as_object) {
+        // serde_json の preserve_order に依らず、code の辞書順で並べる（従来の並び）
+        let mut codes: Vec<(&String, &Value)> = codes.iter().collect();
+        codes.sort_by(|a, b| a.0.cmp(b.0));
         let list: Vec<String> = codes
             .iter()
             .map(|(k, v)| format!("{k}={}", v.as_str().unwrap_or_default()))

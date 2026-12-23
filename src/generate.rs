@@ -37,6 +37,21 @@ pub struct GenerateInput<'a> {
     pub with_wrapper: bool,
     /// `<npm cache>/_superbash`
     pub root: &'a Path,
+    /// tool の名前 → 写す元の dir（SHA で固定した tool）。無い tool は `toolset_dir/tools/<name>`
+    pub tool_dirs: &'a BTreeMap<String, PathBuf>,
+    /// Some なら `.manifest/toolconfig.json` をこの内容で書く（None は toolset_dir から写す = 旧）
+    pub toolconfig: Option<&'a Value>,
+    /// 新記法で選んだ version と SHA（package.json の `superbash` の項に書き、中身の hash に入る）
+    pub selected: Option<&'a SelectedInfo>,
+}
+
+/// `.superbash.json` から選んだ物の記録（docs/toolset-manifest.md 6 章）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SelectedInfo {
+    /// 選んだ要素の version（記載のまま）
+    pub manifest_version: String,
+    /// tool の名前 → 小文字 40 桁の SHA（sha のある tool だけ）
+    pub shas: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -166,17 +181,30 @@ fn build_package(
 ) -> Result<()> {
     // tools/<name>/
     for tool in bins_tools(selected) {
-        let src = input.toolset_dir.join("tools").join(&tool);
+        let src = input
+            .tool_dirs
+            .get(&tool)
+            .cloned()
+            .unwrap_or_else(|| input.toolset_dir.join("tools").join(&tool));
         if !src.is_dir() {
             bail!("toolset に tools/{tool}/ が無い");
+        }
+        // 新記法と SHA で取った tool は、写す前に置き場の形を確かめる（旧の経路は今のまま）
+        if input.selected.is_some() || input.tool_dirs.contains_key(&tool) {
+            check_tool_dir(&tool, &src, &input.config.tools[&tool])?;
         }
         copy_dir(&src, &pkg.join("tools").join(&tool))?;
     }
 
-    // .manifest/toolconfig.json（写す）
+    // .manifest/toolconfig.json（旧は写す。新は正規化した内容を書く）
     let dst = pkg.join(TOOLCONFIG_PATH);
     fs::create_dir_all(dst.parent().unwrap())?;
-    fs::copy(input.toolset_dir.join(TOOLCONFIG_PATH), &dst)?;
+    match input.toolconfig {
+        Some(v) => fs::write(&dst, serde_json::to_string_pretty(v)? + "\n")?,
+        None => {
+            fs::copy(input.toolset_dir.join(TOOLCONFIG_PATH), &dst)?;
+        }
+    }
 
     // 振り分けの file（module のある tool が 1 つでもある時）
     if selected
@@ -206,6 +234,12 @@ fn build_package(
     let deps = toolset_dependencies(input.toolset_dir)?;
     if let Some(deps) = deps {
         pkg_json["dependencies"] = deps;
+    }
+    if let Some(sel) = input.selected {
+        pkg_json["superbash"] = json!({
+            "manifestVersion": sel.manifest_version,
+            "shas": sel.shas,
+        });
     }
     fs::write(
         pkg.join("package.json"),
@@ -252,6 +286,29 @@ fn hash_walk(base: &Path, rel: &Path, h: &mut Sha256) -> Result<()> {
             h.update(if exec { b"x\0" } else { b"f\0" });
             h.update((body.len() as u64).to_le_bytes());
             h.update(&body);
+        }
+    }
+    Ok(())
+}
+
+/// `tools/<name>/` の置き場の形の検査（docs/toolset-manifest.md 6 章「安全」）。
+/// dir 自体が symlink でない事、`entry`・`module` が実在の file で `tools/<name>/` の中に解ける事。
+fn check_tool_dir(tool: &str, src: &Path, def: &crate::config::ToolDef) -> Result<()> {
+    let meta = fs::symlink_metadata(src).with_context(|| format!("tools/{tool}/ を読めない"))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        bail!("tools/{tool}/ が dir でない（symlink は使えない）");
+    }
+    let base = src
+        .canonicalize()
+        .with_context(|| format!("tools/{tool}/ を解けない"))?;
+    for (key, rel) in [("entry", Some(&def.entry)), ("module", def.module.as_ref())] {
+        let Some(rel) = rel else { continue };
+        let p = base
+            .join(rel)
+            .canonicalize()
+            .with_context(|| format!("tools/{tool}/ に {key} の {rel} が無い"))?;
+        if !p.starts_with(&base) || !p.is_file() {
+            bail!("tool {tool} の {key}（{rel}）が tools/{tool}/ の外か、file でない");
         }
     }
     Ok(())

@@ -31,6 +31,9 @@ fn generated(sb: &Sandbox, with_wrapper: bool) -> superbash::generate::Generated
             allow: &AllowCmd::All,
             with_wrapper,
             root: &sb.dir("root"),
+            tool_dirs: &Default::default(),
+            toolconfig: None,
+            selected: None,
         },
     )
     .unwrap()
@@ -76,6 +79,9 @@ fn package_without_module_has_no_dispatcher() {
             allow: &AllowCmd::All,
             with_wrapper: true,
             root: &sb.dir("root"),
+            tool_dirs: &Default::default(),
+            toolconfig: None,
+            selected: None,
         },
     )
     .unwrap();
@@ -127,7 +133,12 @@ fn dispatcher_selects_tool_by_first_argument_and_rejects_unknown() {
 #[test]
 fn only_install_link_names_select_the_tool() {
     let sb = Sandbox::new("box-install");
-    modes::install(&sb.npm(), box_fixture().to_str().unwrap(), &AllowCmd::All).unwrap();
+    modes::install(
+        &sb.npm(),
+        &superbash::cli::ToolsetInput::Spec(box_fixture().to_str().unwrap().to_string()),
+        &AllowCmd::All,
+    )
+    .unwrap();
     let bin = sb.root.join("prefix/bin");
     let mut names: Vec<String> = std::fs::read_dir(&bin)
         .unwrap()

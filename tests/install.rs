@@ -9,7 +9,12 @@ use superbash::modes;
 
 /// 使い捨ての prefix に only-install し、prefix/bin の bin の名前（昇順）を返す。
 fn install(sb: &Sandbox, allow: AllowCmd) -> Vec<String> {
-    modes::install(&sb.npm(), fixture().to_str().unwrap(), &allow).unwrap();
+    modes::install(
+        &sb.npm(),
+        &superbash::cli::ToolsetInput::Spec(fixture().to_str().unwrap().to_string()),
+        &allow,
+    )
+    .unwrap();
     let bin = sb.root.join("prefix/bin");
     let mut names: Vec<String> = match std::fs::read_dir(&bin) {
         Ok(rd) => rd

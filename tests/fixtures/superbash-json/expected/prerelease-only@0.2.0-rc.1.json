@@ -1,0 +1,22 @@
+{
+  "toolconfig": {
+    "name": "fixture-toolset",
+    "tools": {
+      "t1": {
+        "entry": "a.mjs"
+      }
+    },
+    "commands": [
+      {
+        "name": "a",
+        "description": "a の説明",
+        "spec": {
+          "subcommand": "a",
+          "usage": "x a"
+        },
+        "tool": "t1"
+      }
+    ]
+  },
+  "shas": {}
+}
