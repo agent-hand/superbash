@@ -13,6 +13,7 @@ superbash [option...] --toolset-file <path> [--toolset-version <version>]
 MCP の mode（既定）は、Streamable HTTP の MCP server として待ち受ける（利用者の決定: stdio の口は持たない）。
 
 - toolset は `owner@repo[@version]`（任意で `github:` を前置）でも渡せる。GitHub の repo の既定の branch にある定義 file `.superbash.json` から version を選ぶ（version は定義の選択キーで Git の ref ではない。省略時は SemVer の最大の安定版）。`--toolset-file <path>` はローカルの定義 file を使い、`--toolset-version` で version を選ぶ（`<toolset>` とは同時に使えない）。新記法で取った repo の直下に `.superbash.json` が無い時は、version を省いても誤りで止まる（旧の定義へは落とさない）。旧記法（npm の package、`github:owner/repo`、local の path、URL）はそのまま使え、`.superbash.json` の無い toolset は旧の定義 `.manifest/toolconfig.json` で動く。scope 無しの `name@latest` の形は新記法と読むので、dist-tag は `npm:name@latest` と書く。記法の見分けと定義 file の形は [docs/toolset-manifest.md](docs/toolset-manifest.md)。
+- toolset を作る側: `.superbash.json` は、toolset の `package.json` の `files` に足す。足さないと npm の tarball に入らず、旧記法（npm の package・local の path など）で渡した時に `.superbash.json` が無い物として扱われ、旧の定義 `.manifest/toolconfig.json` があればそれで動く（「.superbash.json を使う」の行は出ない）。
 - toolset には local の path も渡せる。相対の path は `./` か `../` か `file:` で始めて書き、起動した dir から解く。
 - 既定の待ち受けは `127.0.0.1:7391`、endpoint は `/mcp`。`--host`・`--port` で変える。`--port 0` は空き port。
 - 起動すると、待ち受けの address を 1 行（stdout）に出す: `superbash: listening on http://127.0.0.1:7391/mcp`

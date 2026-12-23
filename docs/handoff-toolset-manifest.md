@@ -160,6 +160,15 @@
 - **未実施**: PR #32 の merge、版上げ、release、npm publish、superbash-bantou の repo への `.superbash.json` と `files` の追加（#21 の確定後に別 branch・PR）、後始末（保留）。
 - **次に再開する手順**: 1) `gh pr checks 32 -R agent-hand/superbash` で darwin の 3 job を確かめる。2) #25 と PR #32 のレビューの指摘を確かめ、直す時は統合 branch に commit して通常の push。3) merge は Sam の指示を受けてから。4) #21 の確定後、superbash-bantou の別 branch で `python3 convert.py .manifest/toolconfig.json package.json .superbash.json` を流し、`package.json` の `files` に `.superbash.json` を足して PR を作り、新記法での取得と version 選択を実 GitHub で確かめる。5) 後始末は main への合流の後、Sam の指示を受けてから。
 
+## 2026-12-24 00:16 追記: README の確認と `files` の作法の追記（この節が最新。上の 00:10 の節の「この節が最新」は古い）
+
+- **対象**: branch `feat/toolset-manifest-next`（worktree `.scratch/ts-a/wt`）。PR #32（main 向け、Draft）。
+- **実施内容**（Sam の 2026-12-23T15:00:58Z の回答の「待ち時間は既存手順/README の確認へ」）: README と `docs/` に新記法の記載があるかを grep で確かめ、README に 1 行足した。
+- **確認できた事実**: README の「使い方」に `owner@repo[@version]`・`--toolset-file`・`--toolset-version`・`npm:name@latest` の書き方がある。`--help` に出る option のうち README に無いのは `--help`・`--version` だけ。`package.json` の `files` に `.superbash.json` を足す作法は `docs/toolset-manifest.md` の 5 章にしか無かったので、README の「使い方」に 1 行足した（足さない時の動きは上の 00:10 の節の実測のとおり）。README に `[version-not-found]` などの誤りの種類の説明は無い（足していない）。
+- **変更 file**: `README.md`（+1 行）、本文書。`src`・`tests` の変更は無い。
+- **検証**: `cargo test --test static_checks` は 成功。他の試験は流し直していない（b0a9694 より後は文書だけ）。PR #32 の checks は、この追記の前の先頭 4d4a217 で `cargo`・`linux-x64`・`linux-arm64`・`sandbox-linux-x64` が pass、darwin の 3 job は pending。この追記の commit での checks は未確認。
+- **未検証・未実施・次に再開する手順**: 上の 00:10 の節のまま（darwin の CI の 3 job、実 GitHub での version 選択、変換後の定義での `tools/call`、Windows、node の無い環境／PR #32 の merge、版上げ、release、npm publish、superbash-bantou への `.superbash.json` と `files` の追加、後始末）。
+
 ## 経緯（古い状態）
 
 - 2026-12-23 22:30 頃: 2.1 と 2.2 の生成側まで。`--toolset-file` は仮の枝で終了 code 1、B/C の PR は未着。この時点の記録は `.scratch/ts-a/notes/handoff.md`（上の節が最新）。
