@@ -569,7 +569,13 @@ async fn host_cidr_binds_in_range_and_rejects_bad_range() {
     );
     server.stop().await;
 
-    for bad in ["127.0.0.1/33", "127.0.0.5/24", "192.0.2.0/24"] {
+    // 読めない範囲（prefix が幅を超える・prefix より下の bit が立っている）と、
+    // 合う address の無い範囲（説明用の 192.0.2.0/24。この address を持つ環境では成り立たない）
+    for (bad, why) in [
+        ("127.0.0.1/33", "prefix が 0〜32 で無い"),
+        ("127.0.0.5/24", "prefix より下の bit"),
+        ("192.0.2.0/24", "interface が無い"),
+    ] {
         let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_superbash"));
         cmd.env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap());
@@ -588,6 +594,71 @@ async fn host_cidr_binds_in_range_and_rejects_bad_range() {
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "{bad}: {err}");
         assert!(err.contains("--host"), "{bad}: {err}");
+        assert!(err.contains(why), "{bad}: {err}");
         assert!(out.stdout.is_empty(), "{bad}: 待ち受けの 1 行が出た");
     }
+}
+
+/// 接続元の address を指定して生の HTTP/1.1 の要求を送り、status を返す。
+/// 接続元の address を持てない環境（loopback の alias の無い macOS など）は None。
+async fn status_from(
+    src: std::net::IpAddr,
+    addr: std::net::SocketAddr,
+    method: &str,
+) -> Option<u16> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let sock = tokio::net::TcpSocket::new_v4().unwrap();
+    if sock.bind(std::net::SocketAddr::new(src, 0)).is_err() {
+        return None;
+    }
+    let mut s = sock.connect(addr).await.unwrap();
+    let body = if method == "POST" {
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2025-03-26","capabilities":{},
+            "clientInfo":{"name":"raw","version":"0"}}})
+        .to_string()
+    } else {
+        String::new()
+    };
+    let req = format!(
+        "{method} /mcp HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
+         Accept: application/json, text/event-stream\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{body}",
+        body.len()
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut head = vec![0u8; 12];
+    s.read_exact(&mut head).await.unwrap();
+    Some(String::from_utf8(head).unwrap()[9..12].parse().unwrap())
+}
+
+/// `--host` の CIDR: 範囲の外の実際の TCP peer は、method を問わず 403。
+/// 接続元を 127.0.0.2 に出来る環境（Linux）でだけ確かめられる。Linux では 3 件とも必須。
+#[tokio::test]
+async fn host_cidr_rejects_peer_outside_range() {
+    let sb = Sandbox::new("mcp-cidr-peer");
+    let server = common::start_server_with(&sb, demo(), None, &["--host", "127.0.0.1/32"]).await;
+    let addr = server.addr;
+    let inside: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    let outside: std::net::IpAddr = "127.0.0.2".parse().unwrap();
+
+    // 対照: 同じ送り方で、範囲の中の peer は通る
+    assert_eq!(status_from(inside, addr, "POST").await, Some(200));
+
+    let mut checked = 0;
+    for m in ["POST", "GET", "DELETE"] {
+        match status_from(outside, addr, m).await {
+            Some(st) => {
+                assert_eq!(st, 403, "{m}");
+                checked += 1;
+            }
+            None => eprintln!("SKIP: {m}: 接続元を {outside} に出来ない環境"),
+        }
+    }
+    eprintln!("peer_outside_checked={checked}");
+    if cfg!(target_os = "linux") {
+        assert_eq!(checked, 3);
+    }
+    server.stop().await;
 }

@@ -95,6 +95,10 @@ fn pick_bind(cidr: Cidr, shown: &str, addrs: &[IpAddr]) -> Result<IpAddr> {
         .filter(|a| cidr.contains(*a))
         .collect();
     match hit.as_slice() {
+        // link-local は zone が要り、address だけでは待ち受けられない
+        [IpAddr::V6(v6)] if v6.is_unicast_link_local() => {
+            bail!("--host: {shown} に入る address は link-local（{v6}）だけで、待ち受けに使えない")
+        }
         [one] => Ok(*one),
         [] => bail!("--host: {shown} に入る address を持つ interface が無い"),
         many => bail!(
@@ -124,7 +128,7 @@ fn local_addrs() -> std::io::Result<Vec<IpAddr>> {
             // SAFETY: ifa_addr は null で無く、sa_family の示す型の sockaddr を指す。
             // 位置合わせを仮定しないよう read_unaligned で写す。
             unsafe {
-                match libc::c_int::from((*ifa.ifa_addr).sa_family) {
+                match libc::c_int::from((&raw const (*ifa.ifa_addr).sa_family).read_unaligned()) {
                     libc::AF_INET => {
                         let sin = ifa.ifa_addr.cast::<libc::sockaddr_in>().read_unaligned();
                         out.push(IpAddr::V4(Ipv4Addr::from(u32::from_be(
@@ -341,5 +345,17 @@ mod tests {
     fn loopback_addresses_are_listed() {
         let addrs = local_addrs().unwrap();
         assert!(addrs.contains(&ip("127.0.0.1")), "{addrs:?}");
+    }
+}
+
+#[cfg(test)]
+mod link_local_tests {
+    use super::*;
+
+    #[test]
+    fn link_local_only_is_rejected() {
+        let c = Cidr::parse("fe80::/10").unwrap();
+        let e = pick_bind(c, "fe80::/10", &["fe80::1".parse().unwrap()]).unwrap_err();
+        assert!(format!("{e:#}").contains("link-local"), "{e:#}");
     }
 }
