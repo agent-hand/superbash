@@ -602,7 +602,8 @@ async fn host_cidr_binds_in_range_and_rejects_bad_range() {
 }
 
 /// 接続元の address を指定して生の HTTP/1.1 の要求を送り、status を返す。
-/// 接続元の address を持てない環境（loopback の alias の無い macOS など）は None。
+/// 接続元の address を持てない環境（loopback の alias の無い macOS など）と、そこから繋げない環境は None。
+/// 応答の先頭を 15 秒以内に読めなければ test を落とす。
 async fn status_from(
     src: std::net::IpAddr,
     addr: std::net::SocketAddr,
@@ -614,7 +615,11 @@ async fn status_from(
     if sock.bind(std::net::SocketAddr::new(src, 0)).is_err() {
         return None;
     }
-    let mut s = sock.connect(addr).await.unwrap();
+    let limit = std::time::Duration::from_secs(15);
+    let Ok(Ok(mut s)) = tokio::time::timeout(limit, sock.connect(addr)).await else {
+        eprintln!("SKIP: {method}: {src} から {addr} へ繋げない");
+        return None;
+    };
     let body = if method == "POST" {
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "protocolVersion":"2025-03-26","capabilities":{},
@@ -631,7 +636,11 @@ async fn status_from(
     );
     s.write_all(req.as_bytes()).await.unwrap();
     let mut head = vec![0u8; 12];
-    s.read_exact(&mut head).await.unwrap();
+    let read = tokio::time::timeout(limit, s.read_exact(&mut head)).await;
+    assert!(
+        matches!(read, Ok(Ok(_))),
+        "{method}: {src} からの応答の先頭を読めない: {read:?}"
+    );
     Some(String::from_utf8(head).unwrap()[9..12].parse().unwrap())
 }
 

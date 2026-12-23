@@ -5,7 +5,7 @@
 //!
 //! `--host` が CIDR（`<address>/<prefix>`）の時は、その範囲に入る自 host の address 1 つで待ち受け、
 //! 繋いで来た TCP の相手（peer）の address がその範囲に入る要求だけを通す。
-//! 転送 header（`X-Forwarded-For` など）は見ない。範囲を読めない・合う address が無い・複数ある時は起動しない。
+//! 転送 header（`X-Forwarded-For` など）は見ない。範囲を読めない・prefix が 0・合う address が無い・複数ある・link-local だけの時は起動しない。
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
@@ -69,6 +69,7 @@ impl Cidr {
 
     fn mask(&self) -> u128 {
         let width = bits(self.net).1;
+        // parse は prefix 0 を受け付けないので、ここには来ない。下の shift の量が幅と同じにならない為に残す
         if self.prefix == 0 {
             return 0;
         }
