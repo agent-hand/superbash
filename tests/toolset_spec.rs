@@ -36,7 +36,8 @@ fn mismatch(case: &Value) -> Option<String> {
                 && expect["repo"].as_str() == Some(repo.as_str())
                 && expect["version"].as_str() == version.as_deref()
         }
-        ("legacy", Ok(ToolsetSpec::Legacy(s))) => s == input,
+        // 旧記法は書いたまま。`npm:` だけは接頭辞を外すので、期待値に `spec` を書く。
+        ("legacy", Ok(ToolsetSpec::Legacy(s))) => s == expect["spec"].as_str().unwrap_or(input),
         ("error", Err(e)) => expect["error"].as_str() == Some(e.kind.as_str()),
         _ => false,
     };
@@ -113,7 +114,13 @@ fn legacy_keeps_input_string_exactly() {
         let input = input_of(c);
         match parse_toolset_spec(input) {
             Ok(ToolsetSpec::Legacy(s)) => {
-                assert_eq!(s, input, "Legacy の文字列が入力と違う");
+                // `npm:` だけは接頭辞を外すので、期待値の `spec` と比べる（他は入力のまま）
+                let want = c["expect"]["spec"].as_str().unwrap_or(input);
+                assert_eq!(s, want, "Legacy の文字列が期待と違う");
+                assert!(
+                    want == input || input.to_ascii_lowercase().starts_with("npm:"),
+                    "spec を書けるのは npm: の case だけ: {input:?}"
+                );
                 checked += 1;
             }
             other => {

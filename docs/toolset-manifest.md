@@ -32,7 +32,7 @@ superbash [option...] --toolset-file <path> [--toolset-version <version>]
 | 3 | `@` で始まる（`@scope/pkg[@版]`） | 旧: npm の scoped package |
 | 4 | `github:` で始まり、残りに `/` がある（`github:owner/repo[#ref]`） | 旧: npm の github 指定 |
 | 5 | `github:` で始まり、残りが `owner@repo[@version]` | **新** |
-| 6 | `github:` 以外の `<語>:` で始まる（`gitlab:`・`bitbucket:`・`gist:`・`npm:` など） | 旧のまま npm に渡す。新記法の取得先としては**未対応**（`gitlab:owner@repo` の形は誤りで返す） |
+| 6 | `github:` 以外の `<語>:` で始まる（`gitlab:`・`bitbucket:`・`gist:` など。`npm:` は別扱いで、接頭辞を外した registry の指定を旧として渡す） | 旧のまま npm に渡す。新記法の取得先としては**未対応**（`gitlab:owner@repo` の形は誤りで返す） |
 | 7 | `/` を含む（`owner/repo[#ref]`） | 旧: npm の github の省略形 |
 | 8 | `name@<数字で始まる語>`（`tools@1.0.0`） | 旧: npm の `name@版` |
 | 9 | `owner@repo` または `owner@repo@version`（`@` が 1 つか 2 つ、各部が空でない） | **新**（取得先は既定の GitHub） |
@@ -172,7 +172,7 @@ pub selected: Option<&'a SelectedInfo>,
 
 ## 8. 未決・未検証
 
-- 2.1 の互換の差（`name@<dist-tag>`）は Sam の 2026-12-23 の回答で決定（新記法に読む。dist-tag は `npm:name@<tag>` の明示）。`npm:name@<tag>` を旧の `name@<tag>` に直して npm に渡す所は未実装（今は `npm:` の付いたまま渡す）。
+- 2.1 の互換の差（`name@<dist-tag>`）は Sam の 2026-12-23 の回答で決定（新記法に読む。dist-tag は `npm:name@<tag>` の明示）。`npm:name@<tag>` を旧の `name@<tag>` に直して npm に渡す所は `src/toolset_spec.rs` に実装した（`npm:` の後が registry の名前でない形は誤り）。
 - 3.1 の `v` の扱い、4 章の `dependencies` の照合、6 章の生成 package の `version` は、上の各節のとおり決定済みで実装は合流の後（A）。
 - GitHub からの実取得（`github:owner/repo` を npm に渡す形）は、この契約の時点では未実測。
 - superbash-bantou の新定義への変換の例は、署名側 #21 の候補が決まってから別 branch で用意する。

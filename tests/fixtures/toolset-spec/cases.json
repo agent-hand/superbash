@@ -645,9 +645,10 @@
   },
   {
     "input": "npm:name@1",
-    "note": "規則4: npm: は npm の alias なので unsupported_service にせず旧記法",
+    "note": "規則4: npm: は registry の明示。接頭辞を外した指定を旧記法として渡す",
     "expect": {
-      "kind": "legacy"
+      "kind": "legacy",
+      "spec": "name@1"
     }
   },
   {
@@ -658,6 +659,70 @@
       "owner": "owner",
       "repo": "v",
       "version": null
+    }
+  },
+  {
+    "input": "npm:name@latest",
+    "note": "Sam 2026-12-23 回答1: dist-tag は npm: で明示。旧の name@latest に直す",
+    "expect": {
+      "kind": "legacy",
+      "spec": "name@latest"
+    }
+  },
+  {
+    "input": "npm:tools@v1",
+    "note": "npm: の明示なら v1 も registry の tag",
+    "expect": {
+      "kind": "legacy",
+      "spec": "tools@v1"
+    }
+  },
+  {
+    "input": "npm:@scope/pkg@next",
+    "note": "npm: + scoped",
+    "expect": {
+      "kind": "legacy",
+      "spec": "@scope/pkg@next"
+    }
+  },
+  {
+    "input": "npm:name",
+    "note": "npm: + 名前だけ",
+    "expect": {
+      "kind": "legacy",
+      "spec": "name"
+    }
+  },
+  {
+    "input": "npm:",
+    "note": "npm: の後が空",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "npm:./x",
+    "note": "npm: の後が path（registry の名前でない）",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "npm:owner/repo",
+    "note": "npm: の後が owner/repo（registry の名前でない）",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
+    }
+  },
+  {
+    "input": "npm:name@",
+    "note": "npm: の tag が空",
+    "expect": {
+      "kind": "error",
+      "error": "invalid"
     }
   }
 ]

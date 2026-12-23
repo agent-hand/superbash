@@ -12,7 +12,8 @@
 //!    - `github:` … 残りに `/` があれば旧（`github:owner/repo`）。`/` が無く `@` があれば新記法。
 //!      どちらも無ければ誤り（ambiguous）
 //!    - それ以外 … 残りに `/` が無く `@` がある（`gitlab:owner@repo` の形）なら誤り（unsupported_service）。
-//!      ただし `npm:` は除く（`npm:name@版` は npm の alias で、旧）。
+//!    - `npm:` … registry の package の明示。接頭辞を外した指定（`name@latest` など）を旧として渡す。
+//!      registry の名前でない形（path・URL・`owner/repo`）は誤り（invalid）
 //!      他は旧（`file:` `https:` `git+ssh:` `gitlab:owner/repo` など。npm に任せる）
 //! 5. `/` か `:` を含む → 旧（`owner/repo`・`git@host:path` など）
 //! 6. `@` の数: 0 個 → 旧（npm の名前）。1 個 → 右側が数字で始まれば旧（`name@版`）、それ以外は
@@ -130,8 +131,20 @@ pub fn parse_toolset_spec(spec: &str) -> Result<ToolsetSpec, SpecError> {
                 ),
             );
         }
-        // `npm:` は npm の alias（`npm:name@版`）なので旧記法のまま npm に任せる
-        if new_form && !scheme.eq_ignore_ascii_case("npm") {
+        // `npm:` は registry の package の明示（`npm:name@latest` など）。接頭辞を外した旧の指定に直す。
+        // scope 無しの `name@<dist-tag>` は新記法に読むので、dist-tag はこの形で書く（契約 2.1 の互換の差）。
+        if scheme.eq_ignore_ascii_case("npm") {
+            if !valid_registry_spec(rest) {
+                return err(
+                    Invalid,
+                    format!(
+                        "toolset の指定 {spec:?} が不正（npm: の後は registry の name[@版・tag] か @scope/name[@版・tag]）"
+                    ),
+                );
+            }
+            return Ok(ToolsetSpec::Legacy(rest.to_string()));
+        }
+        if new_form {
             return err(
                 UnsupportedService,
                 format!(
@@ -218,6 +231,32 @@ fn parse_new(spec: &str, body: &str, explicit: bool) -> Result<ToolsetSpec, Spec
     })
 }
 
+/// `npm:` の後に書ける registry の指定（`name[@版・tag]`・`@scope/name[@版・tag]`）。
+/// path・URL・別の接頭辞になる形は通さない（明示した npm 以外の取得に化けさせない）。
+fn valid_registry_spec(rest: &str) -> bool {
+    if rest.is_empty()
+        || rest.starts_with(['.', '/', '~'])
+        || rest.contains(':')
+        || rest.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return false;
+    }
+    let name = match rest.strip_prefix('@') {
+        // @scope/name[@x]
+        Some(scoped) => match scoped.split_once('/') {
+            Some((scope, tail)) if !scope.is_empty() && !tail.contains('/') => tail,
+            _ => return false,
+        },
+        None if rest.contains('/') => return false,
+        None => rest,
+    };
+    let (name, tag) = match name.split_once('@') {
+        Some((n, t)) => (n, Some(t)),
+        None => (name, None),
+    };
+    !name.is_empty() && tag.is_none_or(|t| !t.is_empty())
+}
+
 /// owner・repo の形（契約 2.1: `[A-Za-z0-9._-]+`）。path の `.`・`..` になる物は除く。
 fn valid_name(s: &str) -> bool {
     !s.is_empty()
@@ -271,7 +310,6 @@ mod tests {
             "https://example.com/t.tgz",
             "git+ssh://git@github.com/a/b.git",
             "git@github.com:a/b.git",
-            "npm:name@1",
             "./tools",
             "/abs/tools",
             "~/tools",
@@ -279,6 +317,39 @@ mod tests {
             let p = parse_toolset_spec(s).unwrap();
             assert_eq!(p, ToolsetSpec::Legacy(s.into()), "{s}");
             assert_eq!(p.npm_spec(), s);
+        }
+    }
+
+    #[test]
+    fn npm_prefix_is_stripped_to_a_registry_spec() {
+        for (input, want) in [
+            ("npm:name@latest", "name@latest"),
+            ("npm:name@1", "name@1"),
+            ("npm:name", "name"),
+            ("npm:@scope/pkg@next", "@scope/pkg@next"),
+            ("NPM:tools@v1", "tools@v1"),
+        ] {
+            let p = parse_toolset_spec(input).unwrap();
+            assert_eq!(p, ToolsetSpec::Legacy(want.into()), "{input}");
+            assert_eq!(p.npm_spec(), want);
+        }
+        for bad in [
+            "npm:",
+            "npm:./x",
+            "npm:/abs",
+            "npm:~/x",
+            "npm:owner/repo",
+            "npm:file:x",
+            "npm:name@",
+            "npm:@scope",
+            "npm:@/pkg",
+            "npm:na me",
+        ] {
+            assert_eq!(
+                parse_toolset_spec(bad).unwrap_err().kind,
+                SpecErrorKind::Invalid,
+                "{bad}"
+            );
         }
     }
 
