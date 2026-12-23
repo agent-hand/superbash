@@ -204,6 +204,29 @@
 - **未実施**: レビューの minor・nit の修正、`--host` の CIDR、候補 `v0.10.0-rc.1` からの変換例の branch・PR（superbash-bantou）、PR #32 の merge、版上げ、release、npm publish、後始末。
 - **次に再開する手順**: (1) `gh pr checks 32 -R agent-hand/superbash` で、この commit の CI を確かめる。(2) superbash-bantou で、候補 a134bb0 から別 branch を切り、`python3 .scratch/ts-a/convert/convert.py .manifest/toolconfig.json package.json .superbash.json` を流し、`package.json` の `files` に `.superbash.json` を足して Draft PR を作る（候補の tag と既存 branch は変えない）。その branch で、新記法 `agent-hand@superbash-bantou[@version]` の取得と version 選択を確かめる。(3) `--host` の CIDR を `src/mcp/http.rs` 中心に実装し、限定 test を流す（同 PR か独立の小 PR）。(4) 未検証を PR #32 に明記し、受入条件が揃えば Draft を外して通常の PR で main へ統合する。(5) 後始末は main への合流の後。
 
+## 2026-12-24 01:40 追記: `--host` の CIDR（PR #33）と変換例（superbash-bantou PR #31）（この節が最新。上の 00:58 の節の「この節が最新」「`--host` の CIDR は未着手」「変換例の branch・PR は未実施」「実 GitHub にある `.superbash.json` からの version 選択は未検証」は古い）
+
+- **対象**: 統合 branch `feat/toolset-manifest-next`（worktree `.scratch/ts-a/wt`、この追記の前の先頭 7d4ee3c、PR #32 = main 向け Draft）。CIDR は branch `feat/host-cidr`（worktree `.scratch/ts-a/wt-cidr`、先頭 6360aa3、remote も同じ、PR #33 = 統合 branch 向け Draft）。変換例は superbash-bantou の branch `feat/superbash-json-example`（clone `.scratch/ts-a/convert/bantou-cand`、先頭 90df5ee、PR #31 = `feat/r10-on-demand-clean` 向け Draft）。
+- **CIDR の実施内容**（Sam の仕様追記 issuecomment-7998897684）:
+  - ef203aa: `--host <address>/<prefix>` を足した。範囲に入る自 host の address 1 つで待ち受け、TCP の peer がその範囲に入る要求だけを通す（外は 403）。転送 header は読まない。読めない CIDR・合う interface 無し・複数候補は起動しない。CIDR で無い `--host` は今のとおり。file は `src/mcp/http.rs`・`src/cli.rs`（help）・`README.md`・`tests/mcp.rs`・`tests/common/mod.rs`。
+  - 独立レビュー（別のサブエージェント、読み取り専用、ef203aa）: 判定「可」。blocker 無し、minor 2・nit 3。レビュー側は cargo の試験を実行していない。
+  - 6360aa3（レビュー指摘の反映）: 範囲に入る address が link-local だけの時は誤りで終了。`sa_family` を `read_unaligned` で読む。統合 test の誤りの理由を 3 つに分けて確かめる。範囲外の実 TCP peer（接続元 127.0.0.2）が POST・GET・DELETE で 403 になる test `host_cidr_rejects_peer_outside_range` を足した（接続元を持てない環境は SKIP、Linux では 3 件必須）。6360aa3 は独立レビューを受けていない。
+- **CIDR の検証**（6360aa3 と同じ内容の作業 tree。commit の前に実行）:
+  - macOS arm64 の手元: `cargo test`（全部）終了 0、合格 159・失敗 0・ignored 2。範囲外 peer の test は 3 件とも SKIP（`peer_outside_checked=0`）。log は `.scratch/ts-a/test-cidr-review-fix.log`。
+  - Linux aarch64 の container（`node:22-bookworm`、rustc 1.100.1、`.scratch/ts-a/linux-cidr-test.sh`）: `--lib` 64 合格、`--test mcp` 14 合格で `peer_outside_checked=3`（範囲外 peer の 403 を実接続で確認）、`--test cli_args` 5 合格。失敗 0。終了後の process の残り無し。log は `.scratch/ts-a/test-cidr-linux.log`。container では fmt・clippy・他の test は流していない。
+  - PR #33 の checks（01:38 頃）: linux-x64・linux-arm64・sandbox-linux-x64 は pass。cargo・darwin-x64・darwin-arm64・sandbox-darwin-arm64 は pending。
+- **CIDR の未決**: prefix 0（`0.0.0.0/0`・`::/0`）の扱いを #25 で Sam に質問中（issuecomment-8000196935。(a) 誤りにする＝TS-A の案、(b) 今のまま許して文書に書く）。この追記の時点で回答は未着。今の実装は prefix 0 を受け取る。
+- **CIDR の未検証**: 6360aa3 の CI の pending の job、loopback 以外の実 interface（LAN）での待ち受けと疎通、IPv6 の実接続、Windows（対象外）。PR #33 の本文の「未検証」は ef203aa の時点のままで古い。
+- **変換例の実施内容**: 候補 `v0.10.0-rc.1`（a134bb0）から branch を切り、`.superbash.json`（version `0.10.0-rc.1` の 1 つ、tool は macbuild・publish・release）を足し、`package.json` の `files` に足し、`tests/spec.test.js` の期待値を合わせた（3 file、commit 1 件）。旧定義 `.manifest/`・候補の tag・既存の branch は変えていない。
+- **変換例の検証**:
+  - `node --test`（macOS arm64 の手元）: tests 230・pass 229・fail 0・skipped 1。PR #31 の checks（01:38 頃）: linux は pass、macos は 1 pass・1 pending。
+  - 実 GitHub からの取得（macOS arm64、`.scratch/ts-a/wt/target/debug/superbash`、npm の prefix・cache は使い捨ての `.scratch/ts-a/gh-example.ZZ28e9`）: `--only-install github:agent-hand/superbash-bantou#feat/superbash-json-example` は終了 0、stderr に「.superbash.json を使う」、生成された `package.json` に `superbash.manifestVersion = 0.10.0-rc.1`・`shas = {}`、bin 3 つ。対照の `#feat/r10-on-demand-clean`（旧定義だけ）は終了 0 で、その行も `superbash` の項も無い。
+  - network を使う ignored の 2 件（`wire` と `fetch_sha` の `github_real`）: 各 1 合格。既定の branch（main、0.9.0）は `.superbash.json` が無く、新記法は誤りになる（期待どおり）。
+- **変換例の未検証**: 新記法 `agent-hand@superbash-bantou[@version]` での取得（既定の branch に `.superbash.json` が入るまで確かめられない）、複数 version を持つ実 repo での version 選択、明示の `sha` を持つ実定義、`publish`・`release`・`macbuild` の `info` 以外。実 GitHub からの取得の結果は、この追記の時点で #25 に未記録。
+- **変更 file**: 統合 branch では本文書だけ。
+- **未実施**: PR #33 の統合 branch への merge（Sam の回答と CI の後）、PR #32 の Draft 解除と main への統合、PR #32 のレビューの minor・nit、版上げ、release、npm publish、後始末（remote branch `feat/toolset-fetch-next`・`feat/toolset-config-next`・`feat/host-cidr`（merge 後）、B/C の worktree、`.scratch/ts-a` の log・`linux-cache`・`gh-example.ZZ28e9`・`convert/`）。
+- **次に再開する手順**: (1) `gh pr checks 33 -R agent-hand/superbash` と #25 の Sam の回答を確かめる。(a) なら `Cidr::parse` で prefix 0 を誤りにして test と README・help を直す。(b) なら README・help に書く。(2) PR #33 の本文の検証・未検証を今の状態に直し、checks が通れば統合 branch へ通常の merge。(3) 統合後の先頭で fmt・clippy・全 test・fresh npx の受入を流し直し、PR #32 の本文に未検証を明記する。(4) 受入条件が揃えば PR #32 の Draft を外して通常の PR で main へ統合する（公開・版上げは別判断）。(5) 後始末は main への合流の後。
+
 ## 経緯（古い状態）
 
 - 2026-12-23 22:30 頃: 2.1 と 2.2 の生成側まで。`--toolset-file` は仮の枝で終了 code 1、B/C の PR は未着。この時点の記録は `.scratch/ts-a/notes/handoff.md`（上の節が最新）。
