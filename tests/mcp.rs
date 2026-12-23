@@ -569,10 +569,12 @@ async fn host_cidr_binds_in_range_and_rejects_bad_range() {
     );
     server.stop().await;
 
-    // 読めない範囲（prefix が幅を超える・prefix より下の bit が立っている）と、
+    // 読めない範囲（prefix が幅を超える・prefix が 0・prefix より下の bit が立っている）と、
     // 合う address の無い範囲（説明用の 192.0.2.0/24。この address を持つ環境では成り立たない）
     for (bad, why) in [
-        ("127.0.0.1/33", "prefix が 0〜32 で無い"),
+        ("127.0.0.1/33", "prefix が 1〜32 で無い"),
+        ("0.0.0.0/0", "prefix 0"),
+        ("::/0", "prefix 0"),
         ("127.0.0.5/24", "prefix より下の bit"),
         ("192.0.2.0/24", "interface が無い"),
     ] {

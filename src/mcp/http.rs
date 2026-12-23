@@ -39,7 +39,7 @@ fn bits(ip: IpAddr) -> (u128, u8) {
 }
 
 impl Cidr {
-    /// `<address>/<prefix>` を読む。prefix が幅を超える・数字で無い・host の bit が立っている物は誤り。
+    /// `<address>/<prefix>` を読む。prefix が 0・幅を超える・数字で無い・host の bit が立っている物は誤り。
     fn parse(s: &str) -> Result<Self> {
         let Some((addr, prefix)) = s.split_once('/') else {
             bail!("--host: CIDR で無い: {s}");
@@ -54,8 +54,12 @@ impl Cidr {
         }
         let prefix: u8 = match prefix.parse::<u16>() {
             Ok(p) if p <= u16::from(width) => p as u8,
-            _ => bail!("--host: CIDR の prefix が 0〜{width} で無い: {s}"),
+            _ => bail!("--host: CIDR の prefix が 1〜{width} で無い: {s}"),
         };
+        // prefix 0 は全部の接続元を通す範囲になるので、IPv4・IPv6 とも受け付けない（#25 の Sam の回答 (a)）
+        if prefix == 0 {
+            bail!("--host: CIDR の prefix 0 は使えない（全部の接続元を通す範囲になる）: {s}");
+        }
         let c = Cidr { net, prefix };
         if bits(net).0 & c.mask() != bits(net).0 {
             bail!("--host: CIDR の address に prefix より下の bit が立っている: {s}");
@@ -248,7 +252,6 @@ mod tests {
         let c = Cidr::parse("192.0.2.0/24").unwrap();
         assert_eq!((c.net, c.prefix), (ip("192.0.2.0"), 24));
         assert_eq!(Cidr::parse("127.0.0.1/32").unwrap().prefix, 32);
-        assert_eq!(Cidr::parse("0.0.0.0/0").unwrap().prefix, 0);
         assert_eq!(Cidr::parse("2001:db8::/32").unwrap().prefix, 32);
         assert_eq!(Cidr::parse("[::1]/128").unwrap().net, ip("::1"));
     }
@@ -268,6 +271,10 @@ mod tests {
             "2001:db8::/129",
             "2001:db8::1/32",
             "192.0.2.0/0024",
+            "0.0.0.0/0",
+            "192.0.2.0/00",
+            "::/0",
+            "[::]/0",
         ] {
             assert!(Cidr::parse(s).is_err(), "{s}");
         }
@@ -292,13 +299,6 @@ mod tests {
         assert!(v6.contains(ip("2001:db8::1")));
         assert!(!v6.contains(ip("2001:db9::1")));
         assert!(!v6.contains(ip("192.0.2.1")));
-
-        assert!(
-            Cidr::parse("0.0.0.0/0")
-                .unwrap()
-                .contains(ip("203.0.113.7"))
-        );
-        assert!(!Cidr::parse("0.0.0.0/0").unwrap().contains(ip("::1")));
     }
 
     #[test]
@@ -357,5 +357,22 @@ mod link_local_tests {
         let c = Cidr::parse("fe80::/10").unwrap();
         let e = pick_bind(c, "fe80::/10", &["fe80::1".parse().unwrap()]).unwrap_err();
         assert!(format!("{e:#}").contains("link-local"), "{e:#}");
+    }
+}
+
+#[cfg(test)]
+mod prefix_zero_tests {
+    use super::*;
+
+    #[test]
+    fn prefix_zero_is_rejected_for_both_families() {
+        for s in ["0.0.0.0/0", "::/0", "[::]/0"] {
+            let e = Cidr::parse(s).unwrap_err();
+            assert!(format!("{e:#}").contains("prefix 0"), "{s}: {e:#}");
+            assert!(resolve(s).is_err(), "{s}");
+        }
+        // 1 は読める
+        assert_eq!(Cidr::parse("128.0.0.0/1").unwrap().prefix, 1);
+        assert_eq!(Cidr::parse("8000::/1").unwrap().prefix, 1);
     }
 }
