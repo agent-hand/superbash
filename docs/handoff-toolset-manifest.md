@@ -261,3 +261,24 @@
 ## 経緯（古い状態）
 
 - 2026-12-23 22:30 頃: 2.1 と 2.2 の生成側まで。`--toolset-file` は仮の枝で終了 code 1、B/C の PR は未着。この時点の記録は `.scratch/ts-a/notes/handoff.md`（上の節が最新）。
+
+## 2026-12-24 03:55 頃 追記: PR #33 の合流と 0.5.0 の配布候補（この節が最新。これより上の節の「この節が最新」「PR #33 は未 merge」「版上げは未実施」は古い）
+
+- **対象**: 統合 branch `feat/toolset-manifest-next`（worktree `.scratch/ts-a/wt`、PR #32 = main 向け、Draft、OPEN）。配布候補の code の先頭は `e9fb9f71258a599610619e17e650960357c02c68`（この追記の commit はその上の文書だけの 1 件）。
+- **実施内容**:
+  - PR #33（`feat/host-cidr`、先頭 ef1210bc43a3129e9fa6be63fcaf06c16435245d）の独立レビュー: 判定「可」。blocker・major 無し、minor 1（macOS では範囲外 peer の 3 method が全部 SKIP でも test が成功する。Linux で `peer_outside_checked=3` を見る事）、nit 2（`--help` に link-local だけの時の記述が無い、IPv6 peer・転送 header の HTTP レベルの test が無い）。minor・nit は未反映。
+  - PR #33 を Draft 解除して統合 branch へ通常の merge（`--match-head-commit` 付き）。merge commit `64de62e98576018baa4dd3fe366fcb38019e7ded`（2026-12-23T18:38:36Z）。branch `feat/host-cidr` は残してある。
+  - Sam の指示（#25 issuecomment-8004301643）: 次の版は 0.5.0。npm 公開は既存の認可済みの経路を使い、新しい token の発行・secret の設定・資格の移動はしない。TS-A は pack・SHA・CI・手順の準備まで。
+  - 版上げ e9fb9f7: `Cargo.toml`・`Cargo.lock`・`npm/` の package.json 5 つ・`tests/cli_args.rs` の 0.4.2 を 0.5.0 にした（8 file、通常の commit 1 件、force 無し）。
+- **検証（実測）**:
+  - 64de62e（macOS arm64 の手元）: `cargo fmt --check`・`cargo clippy --all-targets -- -D warnings`・`cargo test` は終了 0、合格 160・失敗 0・ignored 2。事前に検証した merge 後 tree 7afa172 との差は本文書 1 file だけ。
+  - e9fb9f7（macOS arm64 の手元、push の前）: fmt・clippy・`cargo build --release --locked`・`cargo test`（合格 160・失敗 0・ignored 2）・`scripts/npx-smoke.mjs`・`scripts/stage-npm.mjs`・`scripts/pack-check.mjs`（5 package とも 0.5.0）は終了 0。`superbash 0.5.0`、binary の SHA-256 は `005e83c96514a37d65b59a534dd50c40c43104dc754437485ccd4cee894540de`。macOS では範囲外 peer の 403 は SKIP になり得るので、ここでは確かめた扱いにしない。log は `.scratch/ts-a/test-0.5.0-mac.log`・`test-0.5.0-mac-cargo-test.log`。
+  - e9fb9f7（Linux aarch64 の container `node:22-bookworm`、`--privileged`、bubblewrap 0.12.0、`.scratch/ts-a/linux-accept-050.sh`）: build rc=0、binary の SHA-256 は `c6385942e6fb03e8fb7b0b1f99b0548ccd9f28691817a11a58599c788eea4ad8`（`superbash-linux-arm64-0.5.0.tgz` の中の binary と一致）、npx-smoke rc=0、`--toolset-file` の install（default・v0.1.0・nightly・allow）rc=0、存在しない版は rc=1 で拒否、MCP（default・v0.1.0・allow・`--sandbox`）rc=0。`install-sandbox` の rc=2 は `--sandbox` と `--only-install` の排他による拒否で、受入 script 側の組合せの問題。log は `.scratch/ts-a/test-0.5.0-linux-accept-bwrap2.log`。その前の 1 回（`test-0.5.0-linux-accept-bwrap.log`）は、受入 script が tarball 名 `superbash-0.4.2.tgz` を固定で持っていたための ENOENT で install・MCP が全部失敗した（script の写しを 0.5.0 に合わせて流し直した）。
+  - e9fb9f7（Linux aarch64 の container、`.scratch/ts-a/linux-cidr-test.sh`）: `--lib` 65 合格、`--test mcp` 14 合格で `peer_outside_checked=3`、`--test cli_args` 5 合格、失敗 0。log は `.scratch/ts-a/test-0.5.0-linux-cidr.log`。
+  - CIDR の手動確認（7afa172、macOS）: `0.0.0.0/0`・`::/0`・`127.0.0.0/33`・該当 interface 無し・候補複数は理由を出して終了 1。`127.0.0.0/8` は 127.0.0.1 で待ち受け、initialize 200、不正な Host・Origin は 403。
+- **未検証**: e9fb9f7 とこの追記の commit の CI（追記の時点で push・pull_request の run とも queued）。0.5.0 の darwin-x64・linux-x64 の build と npx-smoke、4 platform の実 binary を入れた 5 つの tarball（CI の `npm-packages` job の artifact で作られる。手元には darwin-arm64 と linux-arm64 の binary しか無い）、`scripts/registry-e2e.mjs`（手元では流していない）、公開 npm からの `npx -y superbash@0.5.0`（未公開なので不可）、loopback 以外の実 interface（LAN）での CIDR の待ち受け、IPv6 の実接続、mac200 での起動。
+- **npm 公開の状況**: 未公開（npm の最新は本体・platform 4 package とも 0.4.2）。`publish.yml` は `workflow_dispatch` だけで `secrets.NPM_TOKEN` と `--provenance` を使うが、repo の secret は API で 0 件、repo から見える organization secret も 0 件、`publish.yml` の実行は 0 件。0.4.2 は npm user `tamamushi` の公開で attestations 無し。手元の npm は未 login。既存の公開経路がどれかは TS-A では特定できていない（Sam へ報告済み）。
+- **mac200**: 隔離の証跡では入口は `npx -y superbash@0.4.2 …` の版固定。`rc1-switch.sh` が書き換えるのは末尾の toolset の指定だけ。0.5.0 への切替は公開後の別作業で、TS-A は本番構成・署名サービスを触っていない。
+- **変更 file（この節の範囲）**: 64de62e の merge（README.md・src/cli.rs・src/mcp/http.rs・tests/common/mod.rs・tests/mcp.rs）、e9fb9f7 の版上げ 8 file、本文書。
+- **未実施**: PR #32 の Draft 解除と main への統合、tag・Release、npm publish、mac200 の入口の版の切替、PR #33 のレビューの minor・nit、PR #32 のレビューの minor・nit、後始末（remote branch `feat/host-cidr`・`feat/toolset-fetch-next`・`feat/toolset-config-next`、`.scratch/ts-a` の worktree・log・`linux-cache`・`tmp-050.*`）。
+- **次に再開する手順**: (1) `gh pr checks 32 -R agent-hand/superbash` で先頭の CI を確かめる（darwin 系は hosted runner が job を取らずに cancelled になった事がある。その時は失敗 step が 0 かを見て再実行する）。(2) CI が通れば `npm-packages` の artifact（5 つの `.tgz`）を取り、各 tarball と中の binary の SHA-256 を #25 に記録する。(3) Sam の判断で PR #32 の Draft を外して通常の PR で main へ統合する。(4) 公開は権限を持つ既存の経路で行う（5 package を platform 4 つ→本体の順）。公開後に `npx -y superbash@0.5.0` の fresh 取得と起動を確かめる。(5) mac200 の入口の版の切替は別指示の後。
