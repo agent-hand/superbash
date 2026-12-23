@@ -259,6 +259,15 @@ pub fn fetch_tool_at(
     tool_dir(&root, tool).with_context(|| format!("commit {sha} の tool {tool:?} を使えない"))
 }
 
+/// `fetch_tool_at` が取った commit `sha` の root（その commit の `package.json`（あれば）と `tools/` がある）。
+pub fn commit_root(workdir: &Path, sha: &str) -> PathBuf {
+    workdir
+        .join("sha")
+        .join(sha)
+        .join("extract")
+        .join("package")
+}
+
 /// `root/tools/<tool>` が、symlink でない dir で、中の symlink が tool の dir の外を向かない事を確かめて返す。
 /// SHA の無い tool（snapshot・local の親 dir）にも使える。
 pub fn tool_dir(root: &Path, tool: &str) -> Result<PathBuf> {
@@ -438,6 +447,11 @@ fn local_commit(npm: &Npm, file: &Path, sha: &str, root: &Path) -> Result<()> {
     Archive::new(Cursor::new(archive.stdout))
         .unpack(root)
         .context("git archive の出力を展開できない")?;
+    // dependencies の照合（契約 4 章）に使う。その commit に package.json が無ければ置かない
+    let pj = run_git(npm, dir, &["show", &format!("{sha}:package.json")])?;
+    if pj.status.success() {
+        fs::write(root.join("package.json"), &pj.stdout)?;
+    }
     Ok(())
 }
 

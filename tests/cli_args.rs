@@ -73,18 +73,61 @@ fn invalid_arguments_exit_2_immediately() {
     }
 }
 
-/// 2.2 の接合後に成功する事を期待する（今は main.rs の仮の枝で終了 code 1）。
-/// 接合後の期待: `--toolset-file` の定義 file から最大の安定版（0.1.1）を選び、
-/// `--only-install` で置き場へ入れて終了 code 0。
+/// `--toolset-file` の定義 file から version を選び、`--only-install` で使い捨ての prefix へ入れる。
+/// 実環境の npm の cache・prefix に触れないよう、環境は引き継がない。`prefix/bin` の名前（昇順）を返す。
+fn only_install_from_file(name: &str, extra: &[&str]) -> (Output, Vec<String>) {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    if root.exists() {
+        fs::remove_dir_all(&root).unwrap();
+    }
+    fs::create_dir_all(root.join("home")).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_superbash"))
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("HOME", root.join("home"))
+        .env("npm_config_cache", root.join("npm-cache"))
+        .env("npm_config_prefix", root.join("prefix"))
+        .env("npm_config_userconfig", root.join("home/.npmrc"))
+        .env("npm_config_update_notifier", "false")
+        .args([
+            "--toolset-file",
+            "tests/fixtures/manifest-tools/.superbash.json",
+            "--only-install",
+        ])
+        .args(extra)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("binary を起こせない");
+    let mut bins: Vec<String> = match fs::read_dir(root.join("prefix/bin")) {
+        Ok(rd) => rd
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    bins.sort();
+    (o, bins)
+}
+
 #[test]
-#[ignore = "2.2 の接合後に親が有効化"]
-fn toolset_file_succeeds_after_wiring() {
-    let (o, _) = run(&[
-        "--toolset-file",
-        "tests/fixtures/manifest-tools/.superbash.json",
-        "--only-install",
-    ]);
+fn toolset_file_only_install_selects_version() {
+    // 省略: 最大の安定版（0.1.1）
+    let (o, bins) = only_install_from_file("cli-args-file-default", &[]);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    // bin は tool 名（command 名ではない。旧来の生成と同じ）
+    assert_eq!(bins, ["alpha", "beta"]);
+
+    // 明示: 0.1.0 は alpha だけ（先頭の v は SemVer の時だけ外す）
+    let (o, bins) = only_install_from_file("cli-args-file-010", &["--toolset-version", "v0.1.0"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert_eq!(bins, ["alpha"]);
+
+    // 無い version の明示: 終了 code 1、何も入れない
+    let (o, bins) =
+        only_install_from_file("cli-args-file-missing", &["--toolset-version", "9.9.9"]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o.stderr));
+    assert!(text(&o.stderr).contains("9.9.9"), "{}", text(&o.stderr));
+    assert!(o.stdout.is_empty());
+    assert!(bins.is_empty(), "{bins:?}");
 }
 
 fn fixture() -> PathBuf {

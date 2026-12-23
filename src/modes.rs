@@ -1,30 +1,36 @@
 //! mode 振り分けの入口。MCP server 本体と npm link は次のまとまり。
+//! `prepare` が両 mode 共通の接合（docs/toolset-manifest.md 6 章）:
+//! 引数の解釈 → 取得 → 新旧の見分け → 選択・正規化 → SHA の tool の取得 → 生成。
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use serde_json::Value;
 
 use crate::cli::{AllowCmd, ToolsetInput};
-use crate::config::ToolConfig;
-use crate::fetch::fetch_toolset;
-use crate::generate::{GenerateInput, Generated, generate};
+use crate::config::{TOOLCONFIG_PATH, ToolConfig};
+use crate::fetch::{self, FetchedToolset, ToolsetSpec};
+use crate::generate::{GenerateInput, Generated, SelectedInfo, generate};
+use crate::manifest::{self, SemVer};
 use crate::npm::Npm;
 
 /// 取得 → 定義の読み込み → package の生成（両 mode 共通）。
+/// 途中の失敗は作業 dir を消して返す（置き場の key の dir・npm link・待ち受けは始めない）。
 pub fn prepare(
     npm: &Npm,
     input: &ToolsetInput,
     allow: &AllowCmd,
     with_wrapper: bool,
 ) -> Result<Generated> {
-    // 置き場・作業 dir を作る前に返す誤り
-    let toolset = match input {
-        ToolsetInput::Spec(s) => s.as_str(),
-        // 仮の枝: 取得（#27 fetch_local）と選択（#26 manifest::select）の合流で差し替える
-        ToolsetInput::File { path, .. } => bail!(
-            "--toolset-file {} は未接合（取得 #27・選択 #26 の合流待ち）",
-            path.display()
-        ),
+    // 置き場・作業 dir を作る前に返す誤り（記法の誤り、local の定義 file が無い・読めない）
+    let (local, want) = match input {
+        ToolsetInput::Spec(s) => match fetch::parse_spec(s)? {
+            ToolsetSpec::GitHub { version, .. } => (None, version),
+            ToolsetSpec::Legacy(_) => (None, None),
+        },
+        ToolsetInput::File { path, version } => (Some(fetch::fetch_local(path)?), version.clone()),
     };
     let root = npm.cache_dir()?.join("_superbash");
     fs::create_dir_all(&root)?;
@@ -35,12 +41,50 @@ pub fn prepare(
     fs::create_dir_all(&work)?;
 
     let result = (|| {
-        let fetched = fetch_toolset(npm, toolset, &work)?;
-        let config = ToolConfig::load(&fetched.dir)?;
-        for n in allow.unknown_names(&config.commands) {
-            eprintln!("superbash: --allow-cmd の {n} は toolset に無い");
+        let fetched = match local {
+            Some(f) => f,
+            None => {
+                let ToolsetInput::Spec(s) = input else {
+                    unreachable!("local は上で取った")
+                };
+                fetch::fetch_toolset(npm, s, &work)?
+            }
+        };
+        build(
+            npm,
+            &fetched,
+            want.as_deref(),
+            allow,
+            with_wrapper,
+            &root,
+            &work,
+        )
+    })();
+    fs::remove_dir_all(&work).context("取得の作業 dir を消せない")?;
+    result
+}
+
+/// 取った物の新旧を見分けて生成する（docs/toolset-manifest.md 5 章）。
+fn build(
+    npm: &Npm,
+    fetched: &FetchedToolset,
+    want: Option<&str>,
+    allow: &AllowCmd,
+    with_wrapper: bool,
+    root: &Path,
+    work: &Path,
+) -> Result<Generated> {
+    let Some(text) = &fetched.manifest else {
+        // 旧: `.superbash.json` が無い。version の明示があれば誤り（旧へは落とさない）
+        if let Some(v) = want {
+            bail!(
+                "version {v:?} を指定したが、取った toolset の root に {} が無い",
+                manifest::MANIFEST_PATH
+            );
         }
-        generate(
+        let config = ToolConfig::load(&fetched.dir)?;
+        warn_unknown(allow, &config);
+        return generate(
             npm,
             &GenerateInput {
                 toolset_dir: &fetched.dir,
@@ -49,15 +93,120 @@ pub fn prepare(
                 config: &config,
                 allow,
                 with_wrapper,
-                root: &root,
+                root,
                 tool_dirs: &Default::default(),
                 toolconfig: None,
                 selected: None,
             },
-        )
-    })();
-    fs::remove_dir_all(&work).context("取得の作業 dir を消せない")?;
-    result
+        );
+    };
+
+    // 新: `.superbash.json` がある。不正・version 無しは誤りで、旧の定義が一緒にあっても落とさない
+    if fetched.dir.join(TOOLCONFIG_PATH).exists() {
+        eprintln!(
+            "superbash: {} を使う（{TOOLCONFIG_PATH} は読まない）",
+            manifest::MANIFEST_PATH
+        );
+    }
+    let sel = manifest::select(text, &fetched.name, want)?;
+    warn_unknown(allow, &sel.config);
+
+    // SHA のある tool はその commit の物、無い tool は snapshot の物（置き場の形はここで確かめる）
+    let mut tool_dirs = BTreeMap::new();
+    for name in sel.config.tools.keys() {
+        match sel.shas.get(name) {
+            Some(sha) => {
+                let dir = fetch::fetch_tool_at(npm, &fetched.source, sha, name, work)?;
+                tool_dirs.insert(name.clone(), dir);
+            }
+            None => {
+                fetch::tool_dir(&fetched.dir, name)
+                    .with_context(|| format!("tool {name:?} を使えない"))?;
+            }
+        }
+    }
+    let snapshot_deps = dependencies(&fetched.dir)?;
+    for sha in sel.shas.values().collect::<BTreeSet<_>>() {
+        let commit_deps = dependencies(&fetch::commit_root(work, sha))?;
+        check_dependencies(&snapshot_deps, &commit_deps, sha)?;
+    }
+
+    let version = package_version(&sel.version).unwrap_or_else(|| fetched.version.clone());
+    let info = SelectedInfo {
+        manifest_version: sel.version.clone(),
+        shas: sel.shas.clone(),
+    };
+    generate(
+        npm,
+        &GenerateInput {
+            toolset_dir: &fetched.dir,
+            name: &fetched.name,
+            version: &version,
+            config: &sel.config,
+            allow,
+            with_wrapper,
+            root,
+            tool_dirs: &tool_dirs,
+            toolconfig: Some(&sel.toolconfig),
+            selected: Some(&info),
+        },
+    )
+}
+
+fn warn_unknown(allow: &AllowCmd, config: &ToolConfig) {
+    for n in allow.unknown_names(&config.commands) {
+        eprintln!("superbash: --allow-cmd の {n} は toolset に無い");
+    }
+}
+
+/// 生成 package の version（docs/toolset-manifest.md 6 章）。選んだ manifest の version が SemVer として
+/// 読める時は、先頭の `v` を外した形。SemVer でない選択キー（`nightly` など）は None（toolset の版を使う）。
+fn package_version(manifest_version: &str) -> Option<String> {
+    let core = manifest_version
+        .strip_prefix('v')
+        .filter(|rest| SemVer::parse(rest).is_some())
+        .unwrap_or(manifest_version);
+    SemVer::parse(core).map(|_| core.to_string())
+}
+
+/// `dir/package.json` の `dependencies`。file が無い・項が無い時は空。
+fn dependencies(dir: &Path) -> Result<BTreeMap<String, Value>> {
+    let path = dir.join("package.json");
+    let text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(e).with_context(|| format!("{} を読めない", path.display())),
+    };
+    let v: Value =
+        serde_json::from_str(&text).with_context(|| format!("{} が不正", path.display()))?;
+    Ok(v.get("dependencies")
+        .and_then(Value::as_object)
+        .map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default())
+}
+
+/// SHA の commit の `dependencies` を snapshot の物と照らす（docs/toolset-manifest.md 4 章）。
+/// 同じ名前で版の指定が違う物、commit 側にだけある物が 1 つでもあれば誤り（混ぜて生成しない）。
+fn check_dependencies(
+    snapshot: &BTreeMap<String, Value>,
+    commit: &BTreeMap<String, Value>,
+    sha: &str,
+) -> Result<()> {
+    let mut bad = Vec::new();
+    for (name, spec) in commit {
+        match snapshot.get(name) {
+            Some(s) if s == spec => {}
+            Some(s) => bad.push(format!("{name}（commit は {spec}、今の branch は {s}）")),
+            None => bad.push(format!("{name}（commit は {spec}、今の branch には無い）")),
+        }
+    }
+    if bad.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "sha {sha} の commit の dependencies が、起動の時に取った物と合わない: {}",
+        bad.join("、")
+    )
 }
 
 /// MCP の mode（既定）。Streamable HTTP の MCP server として `host:port` で待ち受ける（path は /mcp）。
@@ -121,4 +270,50 @@ pub fn mcp(
 pub fn install(npm: &Npm, input: &ToolsetInput, allow: &AllowCmd) -> Result<()> {
     let generated = prepare(npm, input, allow, false)?;
     crate::install::link(npm, &generated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn package_version_follows_semver_only() {
+        assert_eq!(package_version("0.1.1").as_deref(), Some("0.1.1"));
+        assert_eq!(package_version("v0.1.1").as_deref(), Some("0.1.1"));
+        assert_eq!(
+            package_version("v0.2.0-rc.1").as_deref(),
+            Some("0.2.0-rc.1")
+        );
+        for v in ["nightly", "vnext", "v1", "1.0", "vv1.0.0", ""] {
+            assert_eq!(package_version(v), None, "{v}");
+        }
+    }
+
+    fn deps(v: Value) -> BTreeMap<String, Value> {
+        v.as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn commit_dependencies_must_be_covered_by_snapshot() {
+        let snap = deps(json!({"a": "^1.0.0", "b": "2.0.0"}));
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        // 同じ・commit 側が少ない・空は通る
+        for ok in [
+            json!({"a": "^1.0.0", "b": "2.0.0"}),
+            json!({"a": "^1.0.0"}),
+            json!({}),
+        ] {
+            check_dependencies(&snap, &deps(ok), sha).unwrap();
+        }
+        // 版の指定が違う・commit 側にだけある物は誤り
+        for bad in [json!({"a": "^2.0.0"}), json!({"c": "1.0.0"})] {
+            let e = check_dependencies(&snap, &deps(bad), sha).unwrap_err();
+            assert!(e.to_string().contains(sha), "{e}");
+        }
+    }
 }
