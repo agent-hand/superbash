@@ -144,6 +144,22 @@
 - **未実施（変わらず）**: PR #32 の merge、版上げ、release、npm publish、superbash-bantou の新定義への変換例（#21 の確定後に別 branch・PR）、後始末（保留。消す物の一覧に `.scratch/ts-a/linux-cache/`（container 用の cargo・rustup・target）と `linux-accept.sh`・`accept-linux-arm64.log` が増えた）。
 - **次に再開する手順**: 00:05 の節の 1〜5 のとおり。
 
+## 2026-12-24 00:10 追記: 変換例の準備（superbash-bantou の旧定義 → `.superbash.json`。手元だけ）（この節が最新。上の 00:05・00:06 の節の「この節が最新」と「PR #32 の checks は全 job pending」は古い）
+
+- **対象**: branch `feat/toolset-manifest-next`（worktree `.scratch/ts-a/wt`、この追記の前の先頭 d4c245a）。PR #32（main 向け、Draft）。
+- **実施内容**（Sam の 2026-12-23T15:00:58Z の回答の「待ち時間は変換例の準備へ」）: 実 repo `agent-hand/superbash-bantou`（HEAD f1445ef、package の version 0.9.0）を `.scratch/ts-a/convert/bantou-old` に shallow clone し、旧 `.manifest/toolconfig.json`（45294 bytes）を `tests/fixtures/superbash-json/README.md` の対応表のとおりに `.superbash.json`（1 version、49595 bytes）へ変えた。script は `.scratch/ts-a/convert/convert.py`。**repo の外（`.scratch`）だけ**で、superbash・superbash-bantou の repo と remote は変えていない。契約 8 章のとおり、変換例を repo に入れるのは #21 の確定後の別 branch・PR。
+- **確認できた事実**（macOS arm64 の手元、release binary 0.4.2 = b0a9694 と同じ `src`。npm の prefix・cache は使い捨て）:
+  - 変換: tool 3 つ（macbuild・publish・release）、上の要素の command 5 つ（macbuild / npm・github・gitea / release）。連結順は旧と同じ。対応表に無い key は無かった。
+  - `--only-install`: 旧（local path）と新（`--toolset-file`）で同じ 3 つの bin が入った（どちらも終了 code 0）。`--toolset-version v0.9.0` も同じ。`--toolset-version 9.9.9` は終了 code 1 で `[version-not-found]`（ある版: 0.9.0）、何も入らない。`--allow-cmd npm` は `publish` だけ。
+  - MCP の mode の `tools/list`（`initialize` と `tools/list` だけ。**`tools/call` は呼んでいない**。実 tool は publish などの外部操作を持つため）: 旧と新で全体が byte 単位で一致（説明の長さ 17533）。`--allow-cmd npm` でも一致（3255）。終了後に process の残りは無い。
+  - **気付き（作法の落とし穴）**: `.superbash.json` を repo に置いても、`package.json` の `files` に足さないと、local path（旧記法）で渡した時に `npm pack` の tarball に入らず、**旧定義が黙って使われる**（stderr に「.superbash.json を使う」の行が出ない。実 repo の今の `files` は `.manifest/`・`tools/`・`service/dist/`・`service/keychain/`）。`files` に足した写し（`bantou-new2`）では新が使われ、`tools/list` は旧と一致した。契約 5 章の末尾の「`files` に足す事（作法）」のとおりの動きで、誤りではない。`npm pack --dry-run` でも、足す前は 84 file で `.superbash.json` 無し、足した後は 85 file で有り。
+  - `files` に足した時、npm が置いた先（`prefix/lib/node_modules/superbash-bantou` → cache の `package/`）には `.superbash.json` が無い（`.manifest`・`dispatch`・`package.json`・`tools` だけ）。cache に残った tarball（79 entry）には `package/.superbash.json` が入っていない（`tarfile` で実測）。superbash がどの時点の物から読んでいるかは、source を追って確かめていない。
+  - PR #32 の checks（head d4c245a）: `cargo`・`linux-x64`・`linux-arm64`・`sandbox-linux-x64` は pass。`darwin-arm64`・`darwin-x64`・`sandbox-darwin-arm64` は pending のまま。reviews 0・comments 0。
+- **変更 file**: repo では本文書だけ。`.scratch/ts-a/convert/`（repo の外）に `convert.py`・`desc.mjs`・`compare.sh`・`bothdir.sh`・`bantou.superbash.json`・log を残してある。
+- **未検証**: darwin の CI の 3 job（一度も結果を見ていない）、実 GitHub にある `.superbash.json` からの version 選択（新記法 `agent-hand@superbash-bantou[@version]` での取得。実 repo に定義がまだ無い）、変換後の定義での `tools/call`（呼んでいない）、Windows、node の無い環境。この節の確認は macOS arm64 の 1 台だけ。
+- **未実施**: PR #32 の merge、版上げ、release、npm publish、superbash-bantou の repo への `.superbash.json` と `files` の追加（#21 の確定後に別 branch・PR）、後始末（保留）。
+- **次に再開する手順**: 1) `gh pr checks 32 -R agent-hand/superbash` で darwin の 3 job を確かめる。2) #25 と PR #32 のレビューの指摘を確かめ、直す時は統合 branch に commit して通常の push。3) merge は Sam の指示を受けてから。4) #21 の確定後、superbash-bantou の別 branch で `python3 convert.py .manifest/toolconfig.json package.json .superbash.json` を流し、`package.json` の `files` に `.superbash.json` を足して PR を作り、新記法での取得と version 選択を実 GitHub で確かめる。5) 後始末は main への合流の後、Sam の指示を受けてから。
+
 ## 経緯（古い状態）
 
 - 2026-12-23 22:30 頃: 2.1 と 2.2 の生成側まで。`--toolset-file` は仮の枝で終了 code 1、B/C の PR は未着。この時点の記録は `.scratch/ts-a/notes/handoff.md`（上の節が最新）。
