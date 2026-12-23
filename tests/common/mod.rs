@@ -15,6 +15,8 @@ use rmcp::transport::StreamableHttpClientTransport;
 use serde_json::Value;
 use superbash::npm::Npm;
 
+pub mod gitfix;
+
 pub fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/example-tools")
 }

@@ -33,6 +33,11 @@ impl Npm {
         self.program("npx")
     }
 
+    /// host の git（SHA 指定の tool の確かめ・local の repo からの取り出しに使う）。環境の扱いは npm と同じ。
+    pub fn git(&self) -> Command {
+        self.program("git")
+    }
+
     fn program(&self, name: &str) -> Command {
         let mut c = Command::new(name);
         if self.clear_env {

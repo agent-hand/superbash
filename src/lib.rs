@@ -9,3 +9,4 @@ pub mod mcp;
 pub mod modes;
 pub mod npm;
 pub mod sandbox;
+pub mod toolset_spec;
