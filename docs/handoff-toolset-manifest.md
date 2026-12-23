@@ -118,6 +118,32 @@
 - **未実施**: PR #32 の merge、版上げ、release、npm publish、既存 superbash-bantou の新定義への変換例（#21 の確定後に別 branch・PR）、後始末（保留。3 節の一覧のまま残してある）。
 - **次に再開する手順**: 1) `gh pr checks 32 -R agent-hand/superbash` で CI（特に darwin の 3 job）を確かめる。2) #25 と PR #32 のレビューの指摘を確かめ、直す時は統合 branch に commit して通常の push（force push はしない）。3) merge は Sam の指示を受けてから。4) #21 の候補が確定したら、変換例と実 GitHub での版の解決の検証を別 branch・PR で行う。5) 後始末は main への合流の後、Sam の指示を受けてから。
 
+## 2026-12-24 00:06 追記: Linux の手元での fresh npx（docker）（この節が最新。上の節の「未検証: Linux の手元での fresh npx」と「PR #32 の checks は未確認」は古い）
+
+- **実施**: `d6745f3`（未 commit の変更 0 件）の作業 tree を docker の `node:22-bookworm`（linux/aarch64、Debian 12、glibc 2.36、node v22.24.0、npm 10.9.9、uid 0、rustc 1.100.1）に読み取り専用で mount し、container の中の写しで `cargo build --release --locked` して受入を流した。script は `.scratch/ts-a/linux-accept.sh`、log は `.scratch/ts-a/accept-linux-arm64.log`（どちらも repo の外）。repo の file は変えていない。
+- **結果（実測、linux/aarch64 の container 1 つ）**:
+  - build: 成功。binary の SHA-256 は `7f3063c25d822bca87685c8bf6d177f74d925251f05434a879266f85a322d4f0`。`npm pack` した `superbash-linux-arm64-0.4.2.tgz` の中の binary と一致。
+  - `scripts/npx-smoke.mjs`（旧 fixture、fresh npx）: initialize / tools/list / tools/call が OK（終了 code 0）。
+  - `--toolset-file <manifest-tools の fixture> --only-install`（fresh npx、使い捨ての cache・prefix・userconfig）:
+
+| 追加の引数 | 終了 code | prefix/bin に入った物 |
+|---|---|---|
+| 無し | 0 | alpha, beta |
+| `--toolset-version v0.1.0` | 0 | alpha |
+| `--toolset-version nightly` | 0 | alpha, beta |
+| `--toolset-version 9.9.9` | 1 | 無し（`version-not-found`、ある版の一覧を出す） |
+| `--allow-cmd beta-show` | 0 | beta |
+| `--sandbox` | 2 | 無し（clap の誤り） |
+
+  - 終了 code と入った bin は mac の表と同じ。置き場の dir 名（`manifest-tools-<版>-install-…`）は Linux では見ていない（`prefix/lib/node_modules` に `manifest-tools` がある事だけ見た）。
+  - MCP の mode（`.scratch/ts-a/accept-mcp.mjs`）: 省略（0.1.1）・`v0.1.0`・`--allow-cmd alpha-run`（説明に alpha-run は出て beta-show は出ない）は script の終了 code 0。initialize・tools/list・tools/call が通った。
+  - MCP の mode の `--sandbox`: **未検証**。container に `bwrap` が無く、superbash は「--sandbox: bwrap（bubblewrap）が PATH に無い」の誤りで終了した（script の終了 code 1）。sandbox の中での tools/call は Linux の手元では通していない。
+  - 終了後、container の中の `pgrep -fl superbash` の出力は空。
+- **PR #32 の checks（`d6745f3`、この追記の push の前）**: linux-x64・linux-arm64・sandbox-linux-x64 は pass。cargo・darwin-arm64・darwin-x64・sandbox-darwin-arm64 は pending（**結果は未確認**）。この追記の push で CI は走り直す。
+- **未検証（今の状態）**: darwin の CI の 3 job、Linux の手元での `--sandbox` の MCP の mode、linux/x64 の手元での fresh npx（CI の job だけ）、実 GitHub にある `.superbash.json` からの version 選択、Windows、node の無い環境。
+- **未実施（変わらず）**: PR #32 の merge、版上げ、release、npm publish、superbash-bantou の新定義への変換例（#21 の確定後に別 branch・PR）、後始末（保留。消す物の一覧に `.scratch/ts-a/linux-cache/`（container 用の cargo・rustup・target）と `linux-accept.sh`・`accept-linux-arm64.log` が増えた）。
+- **次に再開する手順**: 00:05 の節の 1〜5 のとおり。
+
 ## 経緯（古い状態）
 
 - 2026-12-23 22:30 頃: 2.1 と 2.2 の生成側まで。`--toolset-file` は仮の枝で終了 code 1、B/C の PR は未着。この時点の記録は `.scratch/ts-a/notes/handoff.md`（上の節が最新）。
