@@ -169,6 +169,22 @@
 - **検証**: `cargo test --test static_checks` は 成功。他の試験は流し直していない（b0a9694 より後は文書だけ）。PR #32 の checks は、この追記の前の先頭 4d4a217 で `cargo`・`linux-x64`・`linux-arm64`・`sandbox-linux-x64` が pass、darwin の 3 job は pending。この追記の commit での checks は未確認。
 - **未検証・未実施・次に再開する手順**: 上の 00:10 の節のまま（darwin の CI の 3 job、実 GitHub での version 選択、変換後の定義での `tools/call`、Windows、node の無い環境／PR #32 の merge、版上げ、release、npm publish、superbash-bantou への `.superbash.json` と `files` の追加、後始末）。
 
+## 2026-12-24 00:23 追記: 変換後の定義での `tools/call`（`macbuild info`）（この節が最新。上の 00:10・00:16 の節の「未検証: 変換後の定義での `tools/call`」と 00:16 の節の「この節が最新」は古い）
+
+- **対象**: branch `feat/toolset-manifest-next`（worktree `.scratch/ts-a/wt`）。PR #32（main 向け、Draft）。検証は repo の外の `.scratch/ts-a/convert/`（`call.mjs`・`call.sh`・`call.log`）。
+- **実施内容**: superbash-bantou の旧定義と、変換後の `.superbash.json` で、MCP の mode の `tools/call` を `macbuild info` の 1 command だけ呼んで比べた。binary は `target/release/superbash`（`src` は b0a9694 と同じ）、macOS arm64、隔離した npm の cache・prefix。
+- **呼ぶ前の確認**: `macbuild info` の実装（`src/command/info.ts`・`src/lib/info.ts`・`lock.ts` の `inspect`）を読み、file の書き込みと通信の呼び出しが無い事を確かめた（行うのは設定の読み取り、道具の版の照会、lock の file の読み取り）。`call.sh` でも dist の `collect`・`inspect`・`probe`・`readOwner`・`loadConfig` に書き込みの呼び出しが無い事を検査してから呼んだ。旧と新の `dist/cli.mjs` は同じ。
+- **確認できた事実**:
+  - 旧定義の dir、`--toolset-file <変換後の .superbash.json>`、両方の定義を持つ dir の 3 通りとも、initialize・tools/list・`tools/call`（`macbuild info`）が `isError=false`（結果の長さ 1940、tool の終了 code 0）。
+  - `tools/call` の結果は 3 通りで全体が一致（`cmp`）。
+  - 呼ぶ前と後で `~/Library/Caches/superbash-bantou`・`~/Library/Logs/superbash-bantou` はどちらも「無い」のまま。終了後に superbash の process の残りは無い。
+- **この確認の範囲**: 呼んだのは `macbuild info` だけ。`publish`（npm・github・gitea）・`release`・`macbuild` の他の子は、公開・build の外部操作を持つので呼んでいない。`--sandbox` 付きでは呼んでいない。Linux では呼んでいない。
+- **変更 file**: 本文書だけ。`src`・`tests`・README の変更は無い。
+- **検証**: 試験は流し直していない（b0a9694 より後は文書だけ）。PR #32 の checks は、この追記の前の先頭 7593346 で `cargo`・`linux-x64`・`linux-arm64`・`sandbox-linux-x64` が pass、darwin の 3 job は pending（#25 の issuecomment-7997988208）。この追記の commit での checks は未確認。
+- **未検証**: darwin の CI の 3 job（一度も結果を見ていない）、実 GitHub にある `.superbash.json` からの version 選択（#21 の候補確定後に別 PR）、変換後の定義での `macbuild info` 以外の command の `tools/call`、変換後の定義での `--sandbox`、Windows、node の無い環境。
+- **未実施**: PR #32 の merge、版上げ、release、npm publish、superbash-bantou への `.superbash.json` と `files` の追加、後始末（remote branch `feat/toolset-fetch-next`・`feat/toolset-config-next`、B/C の worktree、log）。
+- **次に再開する手順**: (1) `gh pr checks 32 -R agent-hand/superbash` で darwin の 3 job を確かめる。(2) #25 と PR #32 のレビュー指摘を確かめ、直す時は統合 branch に commit して通常の push。(3) merge は Sam の指示を受けてから。(4) #21 の確定後に、変換例と実 GitHub での版解決を別 PR で検証する。(5) 後始末は main への合流の後、Sam の指示を受けてから。
+
 ## 経緯（古い状態）
 
 - 2026-12-23 22:30 頃: 2.1 と 2.2 の生成側まで。`--toolset-file` は仮の枝で終了 code 1、B/C の PR は未着。この時点の記録は `.scratch/ts-a/notes/handoff.md`（上の節が最新）。
