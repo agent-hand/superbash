@@ -1,0 +1,5 @@
+{
+  "name": "manifest-tools",
+  "version": "1.0.0",
+  "files": [".superbash.json", "tools/"]
+}

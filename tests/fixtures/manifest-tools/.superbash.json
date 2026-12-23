@@ -1,0 +1,166 @@
+[
+  {
+    "version": "0.1.0",
+    "toolset": [
+      {
+        "name": "alpha",
+        "entry": "main.js",
+        "commands": [
+          {
+            "name": "alpha-run",
+            "description": "alpha を走らせる（0.1.0）。",
+            "spec": {
+              "subcommand": "run",
+              "usage": "alpha run [<target>]",
+              "in": {
+                "positionals": [
+                  { "name": "target", "type": "string", "description": "対象", "optional": true }
+                ]
+              },
+              "out": {
+                "stdout": { "format": "json", "description": "argv を JSON で 1 行" },
+                "exitCodes": { "0": "成功" }
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.1.1",
+    "toolset": [
+      {
+        "name": "alpha",
+        "entry": "main.js",
+        "commands": [
+          {
+            "name": "alpha-run",
+            "description": "alpha を走らせる（0.1.1）。",
+            "spec": {
+              "subcommand": "run",
+              "usage": "alpha run [--fast] [<target>]",
+              "in": {
+                "options": {
+                  "fast": { "flag": "--fast", "type": "boolean", "description": "速く走らせる" }
+                },
+                "positionals": [
+                  { "name": "target", "type": "string", "description": "対象", "optional": true }
+                ]
+              },
+              "out": {
+                "stdout": { "format": "json", "description": "argv を JSON で 1 行" },
+                "exitCodes": { "0": "成功" }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "beta",
+        "entry": "main.js",
+        "commands": [
+          {
+            "name": "beta-show",
+            "description": "beta で表示する（0.1.1）。",
+            "spec": {
+              "subcommand": "show",
+              "usage": "beta show <item>",
+              "in": {
+                "positionals": [
+                  { "name": "item", "type": "string", "description": "表示する物" }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.2.0-rc.1",
+    "toolset": [
+      {
+        "name": "alpha",
+        "entry": "main.js",
+        "commands": [
+          {
+            "name": "alpha-run",
+            "description": "alpha を走らせる（0.2.0-rc.1）。",
+            "spec": {
+              "subcommand": "run",
+              "usage": "alpha run [--fast] [<target>]",
+              "in": {
+                "options": {
+                  "fast": { "flag": "--fast", "type": "boolean", "description": "速く走らせる" }
+                },
+                "positionals": [
+                  { "name": "target", "type": "string", "description": "対象", "optional": true }
+                ]
+              }
+            }
+          },
+          {
+            "name": "alpha-list",
+            "description": "alpha の一覧（0.2.0-rc.1 で追加）。",
+            "spec": { "subcommand": "list", "usage": "alpha list" }
+          }
+        ]
+      },
+      {
+        "name": "beta",
+        "entry": "main.js",
+        "commands": [
+          {
+            "name": "beta-show",
+            "description": "beta で表示する（0.2.0-rc.1）。",
+            "spec": {
+              "subcommand": "show",
+              "usage": "beta show [--json] <item>",
+              "in": {
+                "options": {
+                  "json": { "flag": "--json", "type": "boolean", "description": "JSON で出す" }
+                },
+                "positionals": [
+                  { "name": "item", "type": "string", "description": "表示する物" }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": "nightly",
+    "toolset": [
+      {
+        "name": "alpha",
+        "entry": "main.js",
+        "commands": [
+          {
+            "name": "alpha-run",
+            "description": "alpha を走らせる（nightly）。",
+            "spec": { "subcommand": "run", "usage": "alpha run" }
+          }
+        ]
+      },
+      {
+        "name": "beta",
+        "entry": "main.js",
+        "commands": [
+          {
+            "name": "beta-show",
+            "description": "beta で表示する（nightly）。",
+            "spec": { "subcommand": "show", "usage": "beta show <item>" }
+          },
+          {
+            "name": "beta-nightly-only",
+            "description": "nightly だけの command。",
+            "spec": { "subcommand": "nightly", "usage": "beta nightly" }
+          }
+        ]
+      }
+    ]
+  }
+]
