@@ -33,6 +33,9 @@ fn gen_tarball(sb: &Sandbox, toolset: &Path, allow: AllowCmd, with_wrapper: bool
             allow: &allow,
             with_wrapper,
             root: &sb.dir("root"),
+            tool_dirs: &Default::default(),
+            toolconfig: None,
+            selected: None,
         },
     )
     .unwrap();
@@ -171,6 +174,9 @@ fn concurrent_generation_shares_one_complete_tarball() {
                             allow: &AllowCmd::All,
                             with_wrapper: true,
                             root,
+                            tool_dirs: &Default::default(),
+                            toolconfig: None,
+                            selected: None,
                         },
                     )
                     .unwrap();

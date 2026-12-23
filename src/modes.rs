@@ -41,6 +41,9 @@ pub fn prepare(
                 allow,
                 with_wrapper,
                 root: &root,
+                tool_dirs: &Default::default(),
+                toolconfig: None,
+                selected: None,
             },
         )
     })();

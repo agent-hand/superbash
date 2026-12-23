@@ -31,6 +31,9 @@ fn generated(sb: &Sandbox, with_wrapper: bool) -> superbash::generate::Generated
             allow: &AllowCmd::All,
             with_wrapper,
             root: &sb.dir("root"),
+            tool_dirs: &Default::default(),
+            toolconfig: None,
+            selected: None,
         },
     )
     .unwrap()
@@ -76,6 +79,9 @@ fn package_without_module_has_no_dispatcher() {
             allow: &AllowCmd::All,
             with_wrapper: true,
             root: &sb.dir("root"),
+            tool_dirs: &Default::default(),
+            toolconfig: None,
+            selected: None,
         },
     )
     .unwrap();
