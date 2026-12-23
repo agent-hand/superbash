@@ -101,10 +101,11 @@ superbash [option...] --toolset-file <path> [--toolset-version <version>]
 | 取った snapshot | 扱い |
 |---|---|
 | `.superbash.json` がある | 新。`.manifest/toolconfig.json` が一緒にあっても新を使う（stderr に 1 行） |
-| `.superbash.json` が無く `.manifest/toolconfig.json` がある | 旧（今のとおり） |
+| `.superbash.json` が無く `.manifest/toolconfig.json` がある | 旧記法で取った時だけ旧（今のとおり）。新記法で取った時は誤り（下） |
 | どちらも無い | 誤り。実行を始めない |
 
-- 新記法（`owner@repo`）で取って `.superbash.json` が無い時: version の明示があれば誤り。無ければ旧として動かす。
+- 新記法（`owner@repo[@version]`）で取って `.superbash.json` が無い時: version の明示の有無に関わらず誤り。旧へ黙って落とさない（Sam 2026-12-23 決定。#25 の「Sam回答： (b)」。それまでは「version の明示が無ければ旧として動かす」だった）。誤りの文に、旧の定義を使う時の書き方（`github:owner/repo`）を出す。
+- 旧の明示の形（`github:owner/repo`・npm の package・local の path・URL）で取って `.superbash.json` が無い時: 今のとおり旧として動かす（互換は別の規則として保つ）。`--toolset-version` は `--toolset-file` 専用なので、この経路に version の明示は無い。
 - 旧記法で取って `.superbash.json` がある時: 新として読み、version は省略の規則。
 - `.superbash.json` があって不正な時・指定の version が無い時は誤り。`.manifest/toolconfig.json` が一緒にあっても旧へは落とさない（Sam 2026-12-23 決定）。
 - npm の tarball に入るよう、toolset の `package.json` の `files` に `.superbash.json` を足す事（作法）。
@@ -175,5 +176,5 @@ pub selected: Option<&'a SelectedInfo>,
 - 2.1 の互換の差（`name@<dist-tag>`）は Sam の 2026-12-23 の回答で決定（新記法に読む。dist-tag は `npm:name@<tag>` の明示）。`npm:name@<tag>` を旧の `name@<tag>` に直して npm に渡す所は `src/toolset_spec.rs` に実装した（`npm:` の後が registry の名前でない形は誤り）。
 - 3.1 の `v` の扱い、4 章の `dependencies` の照合、6 章の生成 package の `version` は、上の各節のとおり決定済みで実装済み（`v` は ca99a74、他は 31042d1。試験は `tests/superbash_json.rs`・`tests/wire.rs`）。
 - GitHub からの実取得（`github:owner/repo` を npm に渡す形）は、この契約の時点では未実測だった。2026-12-23 に実測した（`tests/fetch_sha.rs` の `github_real_snapshot_and_sha` と fresh npx。結果は `docs/handoff-toolset-manifest.md`）。
-- 新記法で取った repo に `.superbash.json` が無く version の明示も無い時に旧として動かす事（5 章）は、#25 の本文の「新記法は `.superbash.json` 必須」と読みが分かれる。2026-12-23 に #25 で Sam へ確認中（未決。実装は 5 章のとおり）。
+- 新記法で取った repo に `.superbash.json` が無く version の明示も無い時の扱いは、2026-12-23 に #25 で Sam が決定した（誤りで止める。5 章）。未決ではない。
 - superbash-bantou の新定義への変換の例は、署名側 #21 の候補が決まってから別 branch で用意する。

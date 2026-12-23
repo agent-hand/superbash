@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::cli::{AllowCmd, ToolsetInput};
 use crate::config::{TOOLCONFIG_PATH, ToolConfig};
-use crate::fetch::{self, FetchedToolset, ToolsetSpec};
+use crate::fetch::{self, FetchedToolset, Source, ToolsetSpec};
 use crate::generate::{GenerateInput, Generated, SelectedInfo, generate};
 use crate::manifest::{self, SemVer};
 use crate::npm::Npm;
@@ -75,13 +75,8 @@ fn build(
     work: &Path,
 ) -> Result<Generated> {
     let Some(text) = &fetched.manifest else {
-        // 旧: `.superbash.json` が無い。version の明示があれば誤り（旧へは落とさない）
-        if let Some(v) = want {
-            bail!(
-                "version {v:?} を指定したが、取った toolset の root に {} が無い",
-                manifest::MANIFEST_PATH
-            );
-        }
+        // `.superbash.json` が無い。旧として動かすのは旧記法で version の明示が無い時だけ
+        missing_manifest(&fetched.source, want)?;
         let config = ToolConfig::load(&fetched.dir)?;
         warn_unknown(allow, &config);
         return generate(
@@ -151,6 +146,25 @@ fn build(
             selected: Some(&info),
         },
     )
+}
+
+/// `.superbash.json` が無い時に旧として動かしてよいかを決める（docs/toolset-manifest.md 5 章）。
+/// version の明示がある時と、新記法（`owner@repo`）で取った時は誤り（旧へ黙って落とさない。Sam 2026-12-23 決定）。
+/// 旧記法（`github:owner/repo`・npm・local の path など）は今のとおり旧として動かす。
+fn missing_manifest(source: &Source, want: Option<&str>) -> Result<()> {
+    if let Some(v) = want {
+        bail!(
+            "version {v:?} を指定したが、取った toolset の root に {} が無い",
+            manifest::MANIFEST_PATH
+        );
+    }
+    if let Source::GitHub { owner, repo } = source {
+        bail!(
+            "新記法 {owner}@{repo} で取った toolset の root に {} が無い（旧の定義 {TOOLCONFIG_PATH} を使う時は github:{owner}/{repo} と書く）",
+            manifest::MANIFEST_PATH
+        );
+    }
+    Ok(())
 }
 
 fn warn_unknown(allow: &AllowCmd, config: &ToolConfig) {
@@ -315,5 +329,37 @@ mod tests {
             let e = check_dependencies(&snap, &deps(bad), sha).unwrap_err();
             assert!(e.to_string().contains(sha), "{e}");
         }
+    }
+
+    /// `.superbash.json` が無い時の対照（docs/toolset-manifest.md 5 章。Sam 2026-12-23 決定）。
+    #[test]
+    fn missing_manifest_only_legacy_falls_back() {
+        use crate::fetch::Source;
+        let new = Source::GitHub {
+            owner: "agent-hand".into(),
+            repo: "superbash-bantou".into(),
+        };
+        // 新記法: version を省いても誤り。旧の書き方を文に出す
+        let e = super::missing_manifest(&new, None).unwrap_err().to_string();
+        assert!(e.contains(".superbash.json"), "{e}");
+        assert!(e.contains("github:agent-hand/superbash-bantou"), "{e}");
+        // 新記法 + version の明示: 誤り
+        let e = super::missing_manifest(&new, Some("9.9.9"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("9.9.9"), "{e}");
+        // 旧の明示の形（npm に渡した文字列）: 旧として動かす
+        for s in [
+            "github:agent-hand/superbash-bantou",
+            "/abs/example-tools",
+            "@example/tools@1.2.0",
+        ] {
+            assert!(
+                super::missing_manifest(&Source::Npm(s.into()), None).is_ok(),
+                "{s}"
+            );
+        }
+        // local の定義 file は manifest が必ずあるが、version の明示があれば同じく誤り
+        assert!(super::missing_manifest(&Source::Npm("./x".into()), Some("0.1.0")).is_err());
     }
 }

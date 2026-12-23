@@ -72,6 +72,32 @@
 - 開いている PR は無い（#28・#29・#30 は MERGED）。main 向けの PR は作っていない。
 - 残作業と再開の手順は上の 3・4 節のとおりで変わらない。
 
+## 2026-12-23 23:40 追記: Sam 回答 (b) の反映（この節が最新。上の「未決」と表の該当行は古い）
+
+- **決定**: #25 の「Sam回答： (b)」（2026-12-23T14:30:03Z）。新記法 `owner@repo[@version]` は repo 直下の `.superbash.json` が必須。version を省いても欠落は明示の誤りで、旧へ黙って落とさない。旧の明示の形（`github:owner/repo` など）の互換は別の規則として保つ。
+- **古くなった記述**: 上の 2 節の表の `agent-hand@superbash-bantou --only-install` の行（終了 code 0・旧として入る）と、3 節の「未決（Sam へ確認中）」、23:29 追記の「回答未着」。今は下の表のとおり。
+- **変更 file**: `src/modes.rs`（`missing_manifest` を足し、`build` の `.superbash.json` が無い時の分岐から呼ぶ。出どころが `Source::GitHub` なら誤り。unit test `missing_manifest_only_legacy_falls_back`）、`tests/wire.rs`（実 GitHub の対照 `github_real_new_notation_requires_manifest`。ignored）、`docs/toolset-manifest.md`（5 章の表と箇条、8 章）、`README.md`、この文書。
+- **試験（macOS の手元 1 台、この変更を入れた作業 tree）**: `cargo fmt --check`・`cargo clippy --all-targets -- -D warnings` は成功。`cargo test` は 147 件合格・失敗 0・ignored 2。ignored の 2 件（実 GitHub: `wire` の `github_real_new_notation_requires_manifest`、`fetch_sha` の `github_real_snapshot_and_sha`）は別に流して各 1 件合格。
+- **fresh npx（macOS arm64。release を build し直し、`scripts/npx-smoke.mjs` で tarball を作り直した。tarball の中の binary は `target/release/superbash` と SHA-256 が一致。どれも `--only-install`、使い捨ての prefix）**:
+
+| 起動 | 終了 code | 入った bin | 置き場 |
+|---|---|---|---|
+| `agent-hand@superbash-bantou`（実 GitHub、直下に `.superbash.json` は無い） | 1 | 無し | 無し（誤りの文に `github:agent-hand/superbash-bantou` と書く事を出す） |
+| `github:agent-hand@superbash-bantou` | 1 | 無し | 無し（同じ文） |
+| `agent-hand@superbash-bantou@9.9.9` | 1 | 無し | 無し |
+| `github:agent-hand/superbash-bantou`（旧の明示の形） | 0 | macbuild, publish, release | `superbash-bantou-0.9.0-install-…` |
+| `--toolset-file <fixture>` | 0 | alpha, beta | `manifest-tools-0.1.1-install-…` |
+| 同 `--toolset-version v0.1.0` | 0 | alpha | `manifest-tools-0.1.0-install-…` |
+| 同 `--toolset-version 9.9.9` | 1 | 無し | 無し（`version-not-found`） |
+| `tests/fixtures/example-tools`（旧の local の path） | 0 | count-cli, lint-cli | `example-tools-1.2.0-install-…` |
+
+- `scripts/npx-smoke.mjs`（fresh npx からの MCP の initialize・tools/list・tools/call、旧 fixture）はこの binary で成功。
+- **この変更の後に流し直していない物**: `.scratch/ts-a/accept-mcp.mjs` による MCP の mode の `--toolset-file`・`--allow-cmd`・`--sandbox` の各通り、`--toolset-version nightly` の fresh npx（この経路の code は変えていない。上の 2 節の結果は変更前の binary の物）。
+- **未検証（変わらず）**: 実 GitHub にある `.superbash.json` からの version 選択（置いてある repo が無い）、darwin の CI の 3 job（queued のまま）、Linux の手元での fresh npx、Windows、node の無い環境。
+- **未実施（変わらず）**: 既存 superbash-bantou の新定義への変換例（#21 の正規候補の確定後に別 branch・PR）、main への合流、版上げ、release、後始末（3 節の一覧。#25 で Sam の了承を待っている）。
+- **注意**: `agent-hand/superbash-bantou` を新記法で起こしている利用者がいれば、この変更で誤りになる。`github:agent-hand/superbash-bantou` に書き換えるか、repo の直下に `.superbash.json` を置く。
+- **次に再開する手順**: 1) この commit の CI の run の結果を確かめる。2) #25 で後始末の了承と main への合流の指示を確かめる。3) 指示が来たら、後始末は 3 節の一覧のとおり、main へは PR で（直接 push・force push はしない）。
+
 ## 経緯（古い状態）
 
 - 2026-12-23 22:30 頃: 2.1 と 2.2 の生成側まで。`--toolset-file` は仮の枝で終了 code 1、B/C の PR は未着。この時点の記録は `.scratch/ts-a/notes/handoff.md`（上の節が最新）。

@@ -237,3 +237,33 @@ fn local_sha_failures_do_not_fall_back() {
     }
     assert!(store_entries(&sb).is_empty(), "{:?}", store_entries(&sb));
 }
+
+/// 実 GitHub（network と、npm・git が GitHub に届く認証が要る）。新記法は `.superbash.json` が必須で、
+/// 旧の明示の形（`github:owner/repo`）は旧として動く事の対照（docs/toolset-manifest.md 5 章）。
+/// `agent-hand/superbash-bantou` の直下に `.superbash.json` が無い事が前提（置かれたらこの試験は直す）。
+/// `cargo test --test wire -- --ignored --nocapture github_real`
+#[test]
+#[ignore = "network: 実 GitHub から取る"]
+fn github_real_new_notation_requires_manifest() {
+    let sb = Sandbox::new("wire-github-missing");
+    let npm = superbash::npm::Npm {
+        clear_env: false,
+        envs: vec![("npm_config_cache".into(), sb.cache().to_path_buf().into())],
+    };
+    for s in [
+        "agent-hand@superbash-bantou",
+        "github:agent-hand@superbash-bantou",
+    ] {
+        let e = prepare(&npm, &ToolsetInput::Spec(s.into()), &AllowCmd::All, false).unwrap_err();
+        let msg = format!("{e:#}");
+        eprintln!("{s}: {msg}");
+        assert!(msg.contains(".superbash.json"), "{msg}");
+        assert!(msg.contains("github:agent-hand/superbash-bantou"), "{msg}");
+        assert!(store_entries(&sb).is_empty(), "{:?}", store_entries(&sb));
+    }
+    let old = ToolsetInput::Spec("github:agent-hand/superbash-bantou".into());
+    let g = prepare(&npm, &old, &AllowCmd::All, false).unwrap();
+    let pj = package_json(&g);
+    eprintln!("legacy: name={} version={}", pj["name"], pj["version"]);
+    assert!(pj.get("superbash").is_none(), "{pj}");
+}
