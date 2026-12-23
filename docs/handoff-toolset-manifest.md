@@ -185,6 +185,25 @@
 - **未実施**: PR #32 の merge、版上げ、release、npm publish、superbash-bantou への `.superbash.json` と `files` の追加、後始末（remote branch `feat/toolset-fetch-next`・`feat/toolset-config-next`、B/C の worktree、log）。
 - **次に再開する手順**: (1) `gh pr checks 32 -R agent-hand/superbash` で darwin の 3 job を確かめる。(2) #25 と PR #32 のレビュー指摘を確かめ、直す時は統合 branch に commit して通常の push。(3) merge は Sam の指示を受けてから。(4) #21 の確定後に、変換例と実 GitHub での版解決を別 PR で検証する。(5) 後始末は main への合流の後、Sam の指示を受けてから。
 
+## 2026-12-24 00:58 追記: PR #32 の独立レビューと major 指摘の修正（この節が最新。上の 00:23 の節の「この節が最新」「darwin の CI の 3 job（一度も結果を見ていない）」「merge は Sam の指示を受けてから」は古い）
+
+- **対象**: branch `feat/toolset-manifest-next`（worktree `.scratch/ts-a/wt`、この追記の前の先頭 6a05ffc）。PR #32（main 向け、Draft）。
+- **Sam の回答（#25、2026-12-23T15:44:12Z）**: 署名側 #21 で正規候補 `v0.10.0-rc.1`（a134bb0778486b7be80f750cfcc11d814724d18f）が確定。PR #32 の独立レビュー・必要な修正・最新 SHA の限定回帰を先行し、候補から新定義の変換例を別 branch・PR で作って GitHub 取得と manifest の version 選択を検証する。受入条件と独立レビューが揃えば通常の PR で main へ統合してよい（未検証・未合格は明記し、無理に統合しない）。公開・版上げ・本番変更は別判断。
+- **Sam の仕様追記（#25、2026-12-23T15:47:02Z）**: 既存 `--host` に CIDR 指定を足す（`src/mcp/http.rs` 中心）。**この節の時点では未着手**。
+- **独立レビュー（別のサブエージェント、読み取り専用、6a05ffc）**: 判定は「指摘の修正後に可」。
+  - major: `src/modes.rs` の `prepare` で、作業 dir の削除の失敗が `?` で返り、生成の成功も元の誤り（原因の文）も潰していた。→ **直した**（下）。
+  - minor: `src/fetch.rs` の `fetch_tool_at` は同じ SHA の取り掛けに lock が無い（cache は `workdir/sha/<sha>/.done` の有無だけ）。作業 dir は `.fetch-{pid}` で process ごとに分かれ、今の CLI は `prepare` を逐次に呼ぶので通常は踏まない。**直していない**（follow-up）。
+  - nit: `src/fetch.rs` の `check_tool_name` は `src/manifest.rs` の `is_tool_name` より緩い。今の経路は正規化後の名前だけを渡す。**直していない**（follow-up）。
+  - レビューが問題を見つけなかった観点: 記法の見分け、version の選択、新旧の見分け、SHA の照合、path の検査、互換、panic、fmt・clippy。
+  - レビューで未読だった `tests/install.rs` の削除 1 行は、TS-A が差分を読んで、引数の型を `ToolsetInput::Spec` に合わせただけと確かめた。
+- **修正**: `prepare` の末尾を `finish(result, fs::remove_dir_all(&work), &work)` に変えた。削除の失敗は stderr に警告を 1 行出すだけにし、`result` をそのまま返す。unit test を 2 件足した（`finish_tests::removal_failure_keeps_success`・`removal_failure_keeps_original_error`）。
+- **変更 file**: `src/modes.rs`（+37 -1）、本文書。
+- **検証（macOS arm64 の手元、修正後の作業 tree）**: `cargo fmt --check` は終了 0。`cargo clippy --all-targets -- -D warnings` は終了 0。`cargo test`（全部）は終了 0 で、合格 149・失敗 0・ignored 2（network を使う 2 件）。log は `.scratch/ts-a/test-review-fix.log`（repo の外）。fresh npx の受入は、この修正の後では流し直していない。
+- **PR #32 の checks（head 6a05ffc、この commit の前）**: `cargo`・`linux-x64`・`linux-arm64`・`sandbox-linux-x64`・`darwin-x64` は pass。`darwin-arm64`・`sandbox-darwin-arm64` は pending（結果は未確認）。この commit の push で CI は走り直す。
+- **未検証**: 修正後の commit での CI、`darwin-arm64`・`sandbox-darwin-arm64` の CI、両方の定義がある時の stderr の 1 行を確かめる自動 test（`tests/` に無い。両方の定義を持つ fixture も無い。手元の実測は 00:10・00:23 の節）、`pack_and_extract` と `git archive` の展開が `../` を拒むか（未読）、`npm pack github:owner/repo#<40桁>` が事前の `merge-base` と同じ commit を取るか（未実測）、実 GitHub にある `.superbash.json` からの version 選択、Linux の手元での `--sandbox` の MCP の mode、Windows、node の無い環境。
+- **未実施**: レビューの minor・nit の修正、`--host` の CIDR、候補 `v0.10.0-rc.1` からの変換例の branch・PR（superbash-bantou）、PR #32 の merge、版上げ、release、npm publish、後始末。
+- **次に再開する手順**: (1) `gh pr checks 32 -R agent-hand/superbash` で、この commit の CI を確かめる。(2) superbash-bantou で、候補 a134bb0 から別 branch を切り、`python3 .scratch/ts-a/convert/convert.py .manifest/toolconfig.json package.json .superbash.json` を流し、`package.json` の `files` に `.superbash.json` を足して Draft PR を作る（候補の tag と既存 branch は変えない）。その branch で、新記法 `agent-hand@superbash-bantou[@version]` の取得と version 選択を確かめる。(3) `--host` の CIDR を `src/mcp/http.rs` 中心に実装し、限定 test を流す（同 PR か独立の小 PR）。(4) 未検証を PR #32 に明記し、受入条件が揃えば Draft を外して通常の PR で main へ統合する。(5) 後始末は main への合流の後。
+
 ## 経緯（古い状態）
 
 - 2026-12-23 22:30 頃: 2.1 と 2.2 の生成側まで。`--toolset-file` は仮の枝で終了 code 1、B/C の PR は未着。この時点の記録は `.scratch/ts-a/notes/handoff.md`（上の節が最新）。

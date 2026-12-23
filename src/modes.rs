@@ -60,7 +60,18 @@ pub fn prepare(
             &work,
         )
     })();
-    fs::remove_dir_all(&work).context("取得の作業 dir を消せない")?;
+    finish(result, fs::remove_dir_all(&work), &work)
+}
+
+/// 作業 dir を消した結果を、生成の結果に重ねる。
+/// 削除の失敗は警告だけにして、生成の成功も元の誤り（原因の文）も潰さない。
+fn finish<T>(result: Result<T>, removed: std::io::Result<()>, work: &Path) -> Result<T> {
+    if let Err(e) = removed {
+        eprintln!(
+            "superbash: 警告: 取得の作業 dir {} を消せない: {e}",
+            work.display()
+        );
+    }
     result
 }
 
@@ -361,5 +372,30 @@ mod tests {
         }
         // local の定義 file は manifest が必ずあるが、version の明示があれば同じく誤り
         assert!(super::missing_manifest(&Source::Npm("./x".into()), Some("0.1.0")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod finish_tests {
+    use super::*;
+
+    fn removal_failure() -> std::io::Result<()> {
+        Err(std::io::Error::other("消せない"))
+    }
+
+    #[test]
+    fn removal_failure_keeps_success() {
+        let r = finish(Ok(7), removal_failure(), Path::new("/nonexistent/work"));
+        assert_eq!(r.unwrap(), 7);
+    }
+
+    #[test]
+    fn removal_failure_keeps_original_error() {
+        let r: Result<()> = finish(
+            Err(anyhow::anyhow!("元の誤り")),
+            removal_failure(),
+            Path::new("/nonexistent/work"),
+        );
+        assert_eq!(format!("{:#}", r.unwrap_err()), "元の誤り");
     }
 }
