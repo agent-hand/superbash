@@ -91,7 +91,7 @@ superbash [option...] --toolset-file <path> [--toolset-version <version>]
 - `sha` の無い tool: 起動の時に取った repo の snapshot（1 回の `npm pack`）の `tools/<name>/` を使う。`.superbash.json` もこの同じ snapshot から読む。
 - `sha` のある tool: 同じ repo の、その commit の `tools/<name>/` だけを使う。他の tool には波及しない。同じ SHA は 1 回だけ取る。
 - 失敗（どれも fallback しない。既定の branch の物で代えない）: 形の違う SHA、届かない SHA、その commit に `tools/<name>/` が無い、別の repo。
-- `dependencies` は起動の時の snapshot の `package.json` から写す。`sha` のある tool がある時は、その commit の `package.json` の `dependencies` を snapshot の物と照らし、同じ名前で版の指定が違う物、または commit 側にだけある物が 1 つでもあれば誤りで止める（混ぜて生成しない。Sam 2026-12-23 決定。状態: 未実装、A が接合で実装）。
+- `dependencies` は起動の時の snapshot の `package.json` から写す。`sha` のある tool がある時は、その commit の `package.json` の `dependencies` を snapshot の物と照らし、同じ名前で版の指定が違う物、または commit 側にだけある物が 1 つでもあれば誤りで止める（混ぜて生成しない。Sam 2026-12-23 決定。状態: 実装済み（commit 31042d1。試験は `tests/wire.rs`））。
 - local（`--toolset-file`）: 定義 file を直に読む。tool の置き場は **定義 file の親 dir** の `tools/<name>/`。`package.json`（name・version・dependencies）も親 dir の物。元の file・repo は書き換えない。
 - local で `sha` のある tool: 定義 file の親 dir が Git の作業 tree の根で、その commit が local の object にある時だけ、その commit の `tools/<name>/` を local の Git から取り出す。それ以外は拒む（remote に取りに行かない）。
 - 旧の local の経路（`./x`・`file:`）は今のとおり npm に渡す。
@@ -160,7 +160,7 @@ pub selected: Option<&'a SelectedInfo>,
 ```
 
 - 内部の toolconfig の `name` は、取った package の `name`（`npm pack` の返り値）。
-- 生成 package の `version` は、新では選んだ manifest の version が SemVer として読める時はその正規化した形（先頭の `v` を外した物）。SemVer でない選択キー（`nightly` など）の時と旧の経路は、今のとおり toolset の `package.json` の版（Sam 2026-12-23 決定。状態: 未実装、A が接合で実装）。選んだ manifest の version は `package.json` の `superbash.manifestVersion`、tool ごとの SHA は `superbash.shas` に書く（中身の hash に入るので、同じ版で中身・選択が違う物は置き場の dir が分かれる）。
+- 生成 package の `version` は、新では選んだ manifest の version が SemVer として読める時はその正規化した形（先頭の `v` を外した物）。SemVer でない選択キー（`nightly` など）の時と旧の経路は、今のとおり toolset の `package.json` の版（Sam 2026-12-23 決定。状態: 実装済み（commit 31042d1。試験は `tests/wire.rs`））。選んだ manifest の version は `package.json` の `superbash.manifestVersion`、tool ごとの SHA は `superbash.shas` に書く（中身の hash に入るので、同じ版で中身・選択が違う物は置き場の dir が分かれる）。
 - `prepare`（`modes.rs`）が両 mode 共通で: 引数の解釈 → 取得（B）→ 新旧の見分け → 選択・正規化（C）→ SHA の tool の取得（B）→ 生成（A）。途中の失敗は作業 dir を消して返し、置き場の key の dir・`npm link`・待ち受けは始めない。
 - 安全: 取った物の `tools/<name>/` が dir でない・symlink で外を向く時、`entry`・`module` が `tools/<name>/` の外へ解ける時は生成の前に誤り。秘密（環境変数・token）は log に出さない。
 
@@ -173,6 +173,7 @@ pub selected: Option<&'a SelectedInfo>,
 ## 8. 未決・未検証
 
 - 2.1 の互換の差（`name@<dist-tag>`）は Sam の 2026-12-23 の回答で決定（新記法に読む。dist-tag は `npm:name@<tag>` の明示）。`npm:name@<tag>` を旧の `name@<tag>` に直して npm に渡す所は `src/toolset_spec.rs` に実装した（`npm:` の後が registry の名前でない形は誤り）。
-- 3.1 の `v` の扱い、4 章の `dependencies` の照合、6 章の生成 package の `version` は、上の各節のとおり決定済みで実装は合流の後（A）。
-- GitHub からの実取得（`github:owner/repo` を npm に渡す形）は、この契約の時点では未実測。
+- 3.1 の `v` の扱い、4 章の `dependencies` の照合、6 章の生成 package の `version` は、上の各節のとおり決定済みで実装済み（`v` は ca99a74、他は 31042d1。試験は `tests/superbash_json.rs`・`tests/wire.rs`）。
+- GitHub からの実取得（`github:owner/repo` を npm に渡す形）は、この契約の時点では未実測だった。2026-12-23 に実測した（`tests/fetch_sha.rs` の `github_real_snapshot_and_sha` と fresh npx。結果は `docs/handoff-toolset-manifest.md`）。
+- 新記法で取った repo に `.superbash.json` が無く version の明示も無い時に旧として動かす事（5 章）は、#25 の本文の「新記法は `.superbash.json` 必須」と読みが分かれる。2026-12-23 に #25 で Sam へ確認中（未決。実装は 5 章のとおり）。
 - superbash-bantou の新定義への変換の例は、署名側 #21 の候補が決まってから別 branch で用意する。
