@@ -1,0 +1,29 @@
+[
+  {
+    "version": "0.1.0",
+    "toolset": [
+      {
+        "name": "hello",
+        "entry": "main.js",
+        "commands": [
+          {
+            "name": "hello",
+            "description": "挨拶",
+            "spec": {
+              "subcommand": "hello"
+            },
+            "subcommands": [
+              {
+                "name": "low",
+                "description": "d",
+                "spec": {
+                  "subcommand": "low"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,335 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "superbash.schema.json",
+  "title": "superbash .superbash.json",
+  "description": "toolset の repo 直下の .superbash.json。最上位は配列で、1 要素が 1 version の定義。version は定義を選ぶ key で、Git の tag を checkout する物ではない（code の固定は tool の sha）。同じ版（先頭の v の有無だけの違いを含む）の重複、tool・command の名前の重複、help の予約は superbash が検査する",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "$ref": "#/definitions/version"
+  },
+  "definitions": {
+    "version": {
+      "description": "1 version の定義。toolset は tool の配列で、名前付きの階層は持たない",
+      "type": "object",
+      "required": [
+        "version",
+        "toolset"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "description": "選択の key。明示の指定は、両方の先頭の v を 1 つだけ外して比べる。省略時は SemVer の最新（安定版を優先、無ければ最新の prerelease）。SemVer でない値は明示した時だけ選べる。build metadata だけが違う版は省略の時に重複で誤り",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S+$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          }
+        },
+        "toolset": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/tool"
+          }
+        }
+      }
+    },
+    "tool": {
+      "description": "toolset[] の 1 つ。name が tools/<name>/ と bin の名前になる。同じ version の中で name は重ならない",
+      "type": "object",
+      "required": [
+        "name",
+        "entry",
+        "commands"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "tools/<name>/ の <name>（path の 1 要素。/・\\・..・.・空・空白は不可）。superbash-run は予約",
+          "type": "string",
+          "pattern": "^(?!\\.{1,2}$)[^/\\\\\\s]+$",
+          "not": {
+            "enum": [
+              "superbash-run"
+            ]
+          }
+        },
+        "entry": {
+          "description": "tools/<name>/ からの相対 path の入口（空・絶対・.. は不可）",
+          "type": "string",
+          "pattern": "^(?!/)(?!(.*/)?\\.\\.(/|$)).+$"
+        },
+        "module": {
+          "description": "tools/<name>/ からの相対 path の module（toolconfig.schema.json の tool.module と同じ意味。空・絶対・.. は不可）",
+          "type": "string",
+          "pattern": "^(?!/)(?!(.*/)?\\.\\.(/|$)).+$"
+        },
+        "sandbox": {
+          "$ref": "#/definitions/sandbox"
+        },
+        "sha": {
+          "description": "任意。この tool だけを同じ repo の指定 commit から取る時の完全な Git commit SHA（16 進の 40 桁。大文字も可で、superbash が小文字に直す）。省略時は起動時に取得した repo の同じ snapshot を使う",
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{40}$"
+        },
+        "commands": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/command"
+          }
+        }
+      }
+    },
+    "sandbox": {
+      "description": "superbash --sandbox の時のこの tool の方針。絞るのは書き込みとネットワークだけ（読み取りは絞らない）。宛先・アドレスは書かない。項が無い tool の既定は network false、write は superbash の置き場と一時の dir だけ。docs/superbash-design.md の 2 章",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "write": {
+          "description": "書き込みを許す path。`~`（home）・`$TMPDIR`・`.`（superbash の作業 dir）で始められる。それ以外は絶対 path",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(/|~(/|$)|\\$TMPDIR(/|$)|\\.(/|$))"
+          }
+        },
+        "network": {
+          "description": "外への通信を許すか（既定 false）",
+          "type": "boolean"
+        }
+      }
+    },
+    "command": {
+      "description": "tool の commands[] の 1 つ（上の要素）。toolconfig.schema.json の command と同じ形で、tool だけ省ける。上の要素の name は同じ version の全 tool を通して重ならない",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "description": "空白を含めない。並びの名前の先頭",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S+$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "tool": {
+          "description": "省略可。書く時は所属する tool の name と同じ値だけ（正規化で必ず所属する tool の name になる）",
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "spec": {
+          "$ref": "#/definitions/spec"
+        },
+        "subcommands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/subcommand"
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "spec"
+          ]
+        },
+        {
+          "required": [
+            "subcommands"
+          ],
+          "properties": {
+            "subcommands": {
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    },
+    "subcommand": {
+      "description": "下の要素。command と同じ形（tool・category・version・spec.subcommand は上の要素だけ）。兄弟の name は重ならない",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "description": "空白を含めない。argv の語にもなる",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S+$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "spec": {
+          "$ref": "#/definitions/subspec"
+        },
+        "subcommands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/subcommand"
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "spec"
+          ]
+        },
+        {
+          "required": [
+            "subcommands"
+          ],
+          "properties": {
+            "subcommands": {
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    },
+    "subspec": {
+      "description": "下の要素の spec（spec.subcommand は持てない）",
+      "type": "object",
+      "not": {
+        "required": [
+          "subcommand"
+        ]
+      },
+      "properties": {
+        "usage": {
+          "type": "string"
+        },
+        "in": {
+          "$ref": "#/definitions/in"
+        },
+        "out": {
+          "$ref": "#/definitions/out"
+        }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "properties": {
+        "subcommand": {
+          "description": "bin の直後に付ける語（上の要素だけ。help は予約）",
+          "type": "string"
+        },
+        "usage": {
+          "type": "string"
+        },
+        "in": {
+          "$ref": "#/definitions/in"
+        },
+        "out": {
+          "$ref": "#/definitions/out"
+        }
+      }
+    },
+    "in": {
+      "description": "wrapper は bin の後に spec.subcommand と下の名前の並び、options（書いた順）、`--`、positionals（書いた順）の順に argv を組む。args は呼ぶ葉の in だけで読む",
+      "type": "object",
+      "properties": {
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "flag",
+              "type"
+            ],
+            "properties": {
+              "flag": {
+                "description": "boolean は true の時だけ flag を出す。string・number は flag と値の 2 引数",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "boolean",
+                  "string",
+                  "number"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "positionals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "type"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "string",
+                  "number"
+                ]
+              },
+              "description": {
+                "type": "string"
+              },
+              "optional": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "out": {
+      "type": "object",
+      "properties": {
+        "stdout": {
+          "type": "object",
+          "properties": {
+            "format": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            }
+          }
+        },
+        "stderr": {
+          "type": "string"
+        },
+        "exitCodes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

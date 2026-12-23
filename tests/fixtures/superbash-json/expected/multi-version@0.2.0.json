@@ -1,0 +1,76 @@
+{
+  "toolconfig": {
+    "name": "fixture-toolset",
+    "description": "最新の安定版",
+    "tools": {
+      "macbuild": {
+        "entry": "dist/cli.mjs",
+        "module": "dist/main.mjs",
+        "sandbox": {
+          "write": [
+            "~",
+            "$TMPDIR/mb",
+            "./out"
+          ],
+          "network": false
+        }
+      },
+      "pkgtool": {
+        "entry": "bin/pkg.mjs"
+      }
+    },
+    "commands": [
+      {
+        "name": "build",
+        "description": "build の説明",
+        "spec": {
+          "subcommand": "build",
+          "usage": "x build"
+        },
+        "tool": "macbuild"
+      },
+      {
+        "name": "clean",
+        "description": "clean の説明",
+        "spec": {
+          "subcommand": "clean",
+          "usage": "x clean"
+        },
+        "tool": "macbuild"
+      },
+      {
+        "name": "pkg",
+        "description": "pkg 群",
+        "spec": {
+          "subcommand": "pkg"
+        },
+        "subcommands": [
+          {
+            "name": "add",
+            "description": "追加",
+            "spec": {
+              "usage": "pkgtool pkg add <n>",
+              "in": {
+                "positionals": [
+                  {
+                    "name": "n",
+                    "type": "string"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "rm",
+            "description": "削除",
+            "spec": {
+              "usage": "pkgtool pkg rm <n>"
+            }
+          }
+        ],
+        "tool": "pkgtool"
+      }
+    ]
+  },
+  "shas": {}
+}

@@ -5,6 +5,7 @@ pub mod config;
 pub mod fetch;
 pub mod generate;
 pub mod install;
+pub mod manifest;
 pub mod mcp;
 pub mod modes;
 pub mod npm;

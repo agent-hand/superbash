@@ -1,0 +1,224 @@
+[
+  {
+    "version": "0.1.0",
+    "toolset": [
+      {
+        "name": "macbuild",
+        "entry": "dist/cli.mjs",
+        "commands": [
+          {
+            "name": "build",
+            "description": "build の説明",
+            "spec": {
+              "subcommand": "build",
+              "usage": "x build"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.1.1",
+    "description": "sha 付き",
+    "owner": {
+      "name": "tester"
+    },
+    "toolset": [
+      {
+        "name": "macbuild",
+        "entry": "dist/cli.mjs",
+        "module": "dist/main.mjs",
+        "sandbox": {
+          "write": [
+            "~"
+          ],
+          "network": true
+        },
+        "sha": "0123456789abcdef0123456789abcdef01234567",
+        "commands": [
+          {
+            "name": "build",
+            "description": "build の説明",
+            "spec": {
+              "subcommand": "build",
+              "usage": "x build"
+            },
+            "tool": "macbuild"
+          },
+          {
+            "name": "clean",
+            "description": "clean の説明",
+            "spec": {
+              "subcommand": "clean",
+              "usage": "x clean"
+            },
+            "tool": "macbuild"
+          }
+        ]
+      },
+      {
+        "name": "lintx",
+        "entry": "lint.mjs",
+        "commands": [
+          {
+            "name": "lint",
+            "description": "lint の説明",
+            "spec": {
+              "subcommand": "lint",
+              "usage": "x lint"
+            },
+            "tool": "lintx"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "description": "最新の安定版",
+    "toolset": [
+      {
+        "name": "macbuild",
+        "entry": "dist/cli.mjs",
+        "module": "dist/main.mjs",
+        "sandbox": {
+          "write": [
+            "~",
+            "$TMPDIR/mb",
+            "./out"
+          ],
+          "network": false
+        },
+        "commands": [
+          {
+            "name": "build",
+            "description": "build の説明",
+            "spec": {
+              "subcommand": "build",
+              "usage": "x build"
+            }
+          },
+          {
+            "name": "clean",
+            "description": "clean の説明",
+            "spec": {
+              "subcommand": "clean",
+              "usage": "x clean"
+            }
+          }
+        ]
+      },
+      {
+        "name": "pkgtool",
+        "entry": "bin/pkg.mjs",
+        "commands": [
+          {
+            "name": "pkg",
+            "description": "pkg 群",
+            "spec": {
+              "subcommand": "pkg"
+            },
+            "subcommands": [
+              {
+                "name": "add",
+                "description": "追加",
+                "spec": {
+                  "usage": "pkgtool pkg add <n>",
+                  "in": {
+                    "positionals": [
+                      {
+                        "name": "n",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "rm",
+                "description": "削除",
+                "spec": {
+                  "usage": "pkgtool pkg rm <n>"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.3.0-rc.1",
+    "toolset": [
+      {
+        "name": "macbuild",
+        "entry": "dist/cli.mjs",
+        "sha": "89abcdef0123456789abcdef0123456789abcdef",
+        "commands": [
+          {
+            "name": "build",
+            "description": "build の説明",
+            "spec": {
+              "subcommand": "build",
+              "usage": "x build"
+            }
+          }
+        ]
+      },
+      {
+        "name": "rcextra",
+        "entry": "rc.mjs",
+        "commands": [
+          {
+            "name": "rcx",
+            "description": "rcx の説明",
+            "spec": {
+              "subcommand": "rcx",
+              "usage": "x rcx"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": "v0.1.2",
+    "toolset": [
+      {
+        "name": "macbuild",
+        "entry": "dist/cli.mjs",
+        "commands": [
+          {
+            "name": "build",
+            "description": "build の説明",
+            "spec": {
+              "subcommand": "build",
+              "usage": "x build"
+            },
+            "tool": "macbuild"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": "nightly",
+    "toolset": [
+      {
+        "name": "nightly-tool",
+        "entry": "n.mjs",
+        "commands": [
+          {
+            "name": "nt",
+            "description": "nt の説明",
+            "spec": {
+              "subcommand": "nt",
+              "usage": "x nt"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

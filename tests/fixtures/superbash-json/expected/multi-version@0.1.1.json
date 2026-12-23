@@ -1,0 +1,56 @@
+{
+  "toolconfig": {
+    "name": "fixture-toolset",
+    "description": "sha 付き",
+    "owner": {
+      "name": "tester"
+    },
+    "tools": {
+      "macbuild": {
+        "entry": "dist/cli.mjs",
+        "module": "dist/main.mjs",
+        "sandbox": {
+          "write": [
+            "~"
+          ],
+          "network": true
+        }
+      },
+      "lintx": {
+        "entry": "lint.mjs"
+      }
+    },
+    "commands": [
+      {
+        "name": "build",
+        "description": "build の説明",
+        "spec": {
+          "subcommand": "build",
+          "usage": "x build"
+        },
+        "tool": "macbuild"
+      },
+      {
+        "name": "clean",
+        "description": "clean の説明",
+        "spec": {
+          "subcommand": "clean",
+          "usage": "x clean"
+        },
+        "tool": "macbuild"
+      },
+      {
+        "name": "lint",
+        "description": "lint の説明",
+        "spec": {
+          "subcommand": "lint",
+          "usage": "x lint"
+        },
+        "tool": "lintx"
+      }
+    ]
+  },
+  "shas": {
+    "macbuild": "0123456789abcdef0123456789abcdef01234567"
+  }
+}

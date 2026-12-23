@@ -1,0 +1,21 @@
+[
+  {
+    "version": "0.1.0",
+    "toolset": [
+      {
+        "name": "hello",
+        "entry": "main.js",
+        "commands": [
+          {
+            "name": "hello",
+            "description": "挨拶",
+            "spec": {
+              "subcommand": "hello"
+            }
+          }
+        ],
+        "sha": "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"
+      }
+    ]
+  }
+]
