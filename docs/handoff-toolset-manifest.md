@@ -108,6 +108,16 @@
 - **受入 script の判定の誤り（直した）**: `accept-mcp.mjs` は定義の全 command が説明に出る事を求めていたので、`--allow-cmd` で外した command が出ないと終了 code 1 になった。環境変数 `ACCEPT_ABSENT`（出ない事を期待する command の JSON の配列）を足した。23:08 の変更前の log（`accept-mcp-allow.log`）は今回の log と同じ内容で、その時の script の終了 code は記録に無い。上の 2 節の「`--allow-cmd alpha-run` では説明に beta-show が出ない」は log の内容のとおり。script は `.scratch/ts-a/` にあり repo には入っていない。
 - 未検証・未実施・次に再開する手順は 23:40 の節のとおり（darwin の CI の 3 job は queued のまま、後始末の了承は未着）。
 
+## 2026-12-24 00:05 頃 追記: #31 の合流と main 向けの Draft PR（この節が最新。上の節の「後始末の了承は未着」「main への合流は指示待ち」は古い）
+
+- **Sam の回答（#25、2026-12-23T15:00:58Z）**: TS-B/C は合流済みと確認。後始末（remote branch・worktree・log の削除）は、main への合流の前で実機の証跡を含むので**保留**。統合 branch から main への Draft PR を作ってレビューを先行してよい（merge・tag・publish はまだしない）。実 GitHub 上の manifest の版の解決は、#21 の候補の確定後に新定義の別 PR で検証する。darwin の CI が queued の事は未確認のまま明記する。長時間の無関係な再試験は不要。
+- **#31（TS-C、`docs/handoff-toolset-config.md` への追記。文書 1 file・+37 -2）**: 差分を読み、文書だけなので merge commit で統合 branch に合流した（merge commit `507131e`、マージは TS-A）。統合 branch 向けの開いている PR は、この時点で他に見ていない。
+- **main 向けの Draft PR**: #32（`feat/toolset-manifest-next` → `main`、Draft）。作った時点の main は `3a6c58d`（統合 branch は main から 25 commit 先、behind 0、150 file・+11101 -70）。merge はしていない。
+- **試験**: `src`・`tests` は `b0a9694` から変えていない（その後の commit は文書だけ）。試験は 23:40・23:50 の節の結果のままで、流し直していない。
+- **未検証（変わらず）**: darwin の CI の 3 job（`bd02c06` の run 51360186827 で queued のまま。`507131e` 以降の run と PR #32 の checks は未確認）、実 GitHub にある `.superbash.json` からの version 選択、Linux の手元での fresh npx、Windows、node の無い環境。
+- **未実施**: PR #32 の merge、版上げ、release、npm publish、既存 superbash-bantou の新定義への変換例（#21 の確定後に別 branch・PR）、後始末（保留。3 節の一覧のまま残してある）。
+- **次に再開する手順**: 1) `gh pr checks 32 -R agent-hand/superbash` で CI（特に darwin の 3 job）を確かめる。2) #25 と PR #32 のレビューの指摘を確かめ、直す時は統合 branch に commit して通常の push（force push はしない）。3) merge は Sam の指示を受けてから。4) #21 の候補が確定したら、変換例と実 GitHub での版の解決の検証を別 branch・PR で行う。5) 後始末は main への合流の後、Sam の指示を受けてから。
+
 ## 経緯（古い状態）
 
 - 2026-12-23 22:30 頃: 2.1 と 2.2 の生成側まで。`--toolset-file` は仮の枝で終了 code 1、B/C の PR は未着。この時点の記録は `.scratch/ts-a/notes/handoff.md`（上の節が最新）。
