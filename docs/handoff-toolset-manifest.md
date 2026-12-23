@@ -98,6 +98,16 @@
 - **注意**: `agent-hand/superbash-bantou` を新記法で起こしている利用者がいれば、この変更で誤りになる。`github:agent-hand/superbash-bantou` に書き換えるか、repo の直下に `.superbash.json` を置く。
 - **次に再開する手順**: 1) この commit の CI の run の結果を確かめる。2) #25 で後始末の了承と main への合流の指示を確かめる。3) 指示が来たら、後始末は 3 節の一覧のとおり、main へは PR で（直接 push・force push はしない）。
 
+## 2026-12-23 23:50 追記: (b) の後の MCP の mode の流し直し（この節が最新。23:40 の節の「流し直していない物」は古い）
+
+- b0a9694 の release から作った tarball（`target/tmp/accept-smoke-b`）で、fresh npx の `--toolset-file` を流し直した（macOS arm64 の手元 1 台）。
+  - `--toolset-version nightly --only-install`: 終了 code 0、bin は alpha・beta、置き場は `manifest-tools-1.0.0-install-…`。
+  - MCP の mode（`.scratch/ts-a/accept-mcp.mjs`）の省略（0.1.1）・`v0.1.0`・`--sandbox`: script の終了 code 0。initialize・tools/list・tools/call が通った。`--sandbox` は `sandbox-exec`。
+  - MCP の mode の `--allow-cmd alpha-run`: initialize・tools/list・tools/call が通り、説明に alpha-run は出て beta-show は出ない。script の終了 code は、判定を直した後の流し直しで 0。
+  - 終了後に `pgrep -fl accept-b-mcp` の出力は空。
+- **受入 script の判定の誤り（直した）**: `accept-mcp.mjs` は定義の全 command が説明に出る事を求めていたので、`--allow-cmd` で外した command が出ないと終了 code 1 になった。環境変数 `ACCEPT_ABSENT`（出ない事を期待する command の JSON の配列）を足した。23:08 の変更前の log（`accept-mcp-allow.log`）は今回の log と同じ内容で、その時の script の終了 code は記録に無い。上の 2 節の「`--allow-cmd alpha-run` では説明に beta-show が出ない」は log の内容のとおり。script は `.scratch/ts-a/` にあり repo には入っていない。
+- 未検証・未実施・次に再開する手順は 23:40 の節のとおり（darwin の CI の 3 job は queued のまま、後始末の了承は未着）。
+
 ## 経緯（古い状態）
 
 - 2026-12-23 22:30 頃: 2.1 と 2.2 の生成側まで。`--toolset-file` は仮の枝で終了 code 1、B/C の PR は未着。この時点の記録は `.scratch/ts-a/notes/handoff.md`（上の節が最新）。
