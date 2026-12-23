@@ -25,7 +25,7 @@ use crate::npm::{Npm, PackResult};
 pub use crate::toolset_spec::{SpecError, SpecErrorKind, ToolsetSpec};
 
 /// repo の root の定義 file の名前。
-pub const MANIFEST_FILE: &str = ".superbash.json";
+pub const MANIFEST_FILE: &str = crate::manifest::MANIFEST_PATH;
 
 /// 取った物の出どころ（SHA 指定の tool の取得に使う）。
 #[derive(Debug, Clone, PartialEq, Eq)]
