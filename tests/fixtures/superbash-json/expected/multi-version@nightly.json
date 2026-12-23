@@ -1,0 +1,22 @@
+{
+  "toolconfig": {
+    "name": "fixture-toolset",
+    "tools": {
+      "nightly-tool": {
+        "entry": "n.mjs"
+      }
+    },
+    "commands": [
+      {
+        "name": "nt",
+        "description": "nt の説明",
+        "spec": {
+          "subcommand": "nt",
+          "usage": "x nt"
+        },
+        "tool": "nightly-tool"
+      }
+    ]
+  },
+  "shas": {}
+}
