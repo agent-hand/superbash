@@ -63,6 +63,15 @@
 
 - main への直接変更・force push・無断 release・稼働 host の変更はしない。質問は #25 で Sam 宛だけ。署名側（SB-A）の作業とは分ける。
 
+## 2026-12-23 23:29 追記（最新。上の節の CI の行と「回答は未着」はこの節の状態で読む）
+
+- PR #30（TS-B の `docs/handoff-toolset-fetch.md` への追記。文書 1 file・+11 行、code の変更は無い）を差分で確認し、統合 branch へ merge commit で合流した（1ad0fff が合流後の先頭。この追記の commit はその次）。合流後に `cargo test` は流し直していない（変わったのは文書だけである事を `git diff --stat 705f326 HEAD` で確認）。
+- 705f326 と同じ `src`・`tests` での最後の全回帰（`.scratch/ts-a/test-final.log`、macOS の手元）: 146 件合格・失敗 0・ignored 1。
+- CI（この追記の時点の最新 run）: run 705f326: cargo=success, darwin-arm64=未完了, sandbox-linux-x64=success, linux-x64=success, linux-arm64=success, sandbox-darwin-arm64=未完了, darwin-x64=未完了。darwin の 3 job は全 branch で待機中のまま進んでおらず、**結果は未確認**。
+- Sam への確認（#25 issuecomment-7995737092、新記法で `.superbash.json` が無く version の明示も無い時の扱い）は**回答未着**。実装は契約 5 章のとおり（旧として動かす）のまま。
+- 開いている PR は無い（#28・#29・#30 は MERGED）。main 向けの PR は作っていない。
+- 残作業と再開の手順は上の 3・4 節のとおりで変わらない。
+
 ## 経緯（古い状態）
 
 - 2026-12-23 22:30 頃: 2.1 と 2.2 の生成側まで。`--toolset-file` は仮の枝で終了 code 1、B/C の PR は未着。この時点の記録は `.scratch/ts-a/notes/handoff.md`（上の節が最新）。
