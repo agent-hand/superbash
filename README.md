@@ -64,6 +64,7 @@ client の設定（Claude Code の例）:
 
 - 既定は `127.0.0.1` だけで待ち受ける。
 - MCP の仕様が localhost の server に求める DNS rebinding の対策として、Host は loopback だけ、Origin は loopback の物だけを通す（Origin を付けない非 browser の client は通る）。違えば 403。`--host` に loopback 以外を渡した時は、その host も許可に足す。
+- `--host` に CIDR（`<address>/<prefix>`。例 `--host 192.0.2.0/24`）を渡すと、その範囲に入る自 host の address 1 つで待ち受け、繋いで来た TCP の相手の address がその範囲に入る要求だけを通す（範囲の外は 403）。転送 header（`X-Forwarded-For` など）は見ない。範囲を読めない・prefix が 0（`0.0.0.0/0`・`::/0`。全部の接続元を通す範囲になる）・範囲に入る address を持つ interface が無い・複数ある・link-local（`fe80::/10`）の address だけの時は、待ち受けずに誤りで終了する。Host と Origin の確かめは、選んだ address に対して今のとおり行う。
 - 認証は無い（仕様に無い）。待ち受けられる範囲 = 使える範囲なので、`--host` を広げる時は注意する。
 
 ## 常駐（macOS の launchd）

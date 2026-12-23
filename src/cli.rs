@@ -33,7 +33,8 @@ pub struct Cli {
     #[arg(long, conflicts_with = "only_install")]
     pub sandbox: bool,
 
-    /// MCP の mode で待ち受ける host（既定 127.0.0.1）
+    /// MCP の mode で待ち受ける host（既定 127.0.0.1）。CIDR（例 192.0.2.0/24）なら、その範囲の自 host の address で待ち受け、
+    /// 接続元がその範囲の要求だけを通す（prefix 0 は使えない）
     #[arg(long, default_value = DEFAULT_HOST)]
     pub host: String,
 
