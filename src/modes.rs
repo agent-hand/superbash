@@ -2,9 +2,9 @@
 
 use std::fs;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
-use crate::cli::AllowCmd;
+use crate::cli::{AllowCmd, ToolsetInput};
 use crate::config::ToolConfig;
 use crate::fetch::fetch_toolset;
 use crate::generate::{GenerateInput, Generated, generate};
@@ -13,10 +13,19 @@ use crate::npm::Npm;
 /// 取得 → 定義の読み込み → package の生成（両 mode 共通）。
 pub fn prepare(
     npm: &Npm,
-    toolset: &str,
+    input: &ToolsetInput,
     allow: &AllowCmd,
     with_wrapper: bool,
 ) -> Result<Generated> {
+    // 置き場・作業 dir を作る前に返す誤り
+    let toolset = match input {
+        ToolsetInput::Spec(s) => s.as_str(),
+        // 仮の枝: 取得（#27 fetch_local）と選択（#26 manifest::select）の合流で差し替える
+        ToolsetInput::File { path, .. } => bail!(
+            "--toolset-file {} は未接合（取得 #27・選択 #26 の合流待ち）",
+            path.display()
+        ),
+    };
     let root = npm.cache_dir()?.join("_superbash");
     fs::create_dir_all(&root)?;
     let work = root.join(format!(".fetch-{}", std::process::id()));
@@ -55,7 +64,7 @@ pub fn prepare(
 /// `sandbox` が true なら、tool の process を sandbox の中で起こす（仕組みが使えなければ、起動せず誤りで返す）。
 pub fn mcp(
     npm: &Npm,
-    toolset: &str,
+    input: &ToolsetInput,
     allow: &AllowCmd,
     host: &str,
     port: u16,
@@ -81,7 +90,7 @@ pub fn mcp(
     } else {
         None
     };
-    let generated = prepare(npm, toolset, allow, true)?;
+    let generated = prepare(npm, input, allow, true)?;
     let config = ToolConfig::load(&generated.package_dir)?;
     let commands = allow.select(&config.commands);
     let runs_dir = npm.cache_dir()?.join("_superbash").join("runs");
@@ -109,7 +118,7 @@ pub fn mcp(
 }
 
 /// `--only-install`（wrapper 無しで生成し、置き場の dir で npm link する）。
-pub fn install(npm: &Npm, toolset: &str, allow: &AllowCmd) -> Result<()> {
-    let generated = prepare(npm, toolset, allow, false)?;
+pub fn install(npm: &Npm, input: &ToolsetInput, allow: &AllowCmd) -> Result<()> {
+    let generated = prepare(npm, input, allow, false)?;
     crate::install::link(npm, &generated)
 }
