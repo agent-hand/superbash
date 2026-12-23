@@ -552,3 +552,42 @@ async fn relative_path_toolset_resolves_from_launch_dir() {
         c.cancel().await.unwrap();
     }
 }
+
+/// `--host` の CIDR: 範囲に入る自 host の address で待ち受け、範囲の中の peer は通る。
+/// 読めない範囲・合う address の無い範囲では起動しない。
+#[tokio::test]
+async fn host_cidr_binds_in_range_and_rejects_bad_range() {
+    let sb = Sandbox::new("mcp-cidr");
+    let server = common::start_server_with(&sb, demo(), None, &["--host", "127.0.0.1/32"]).await;
+    let addr = server.addr;
+    assert_eq!(addr.ip().to_string(), "127.0.0.1");
+    assert_eq!(post_status(addr, "/mcp", &[]).await, 200);
+    // Host の確かめは CIDR の時も効く
+    assert_eq!(
+        post_status(addr, "/mcp", &[("Host", "evil.example")]).await,
+        403
+    );
+    server.stop().await;
+
+    for bad in ["127.0.0.1/33", "127.0.0.5/24", "192.0.2.0/24"] {
+        let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_superbash"));
+        cmd.env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap());
+        for (k, v) in sb.env() {
+            cmd.env(k, v);
+        }
+        let out = cmd
+            .current_dir(&sb.root)
+            .args(["--host", bad, "--port", "0"])
+            .arg(demo())
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .output()
+            .await
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{bad}: {err}");
+        assert!(err.contains("--host"), "{bad}: {err}");
+        assert!(out.stdout.is_empty(), "{bad}: 待ち受けの 1 行が出た");
+    }
+}

@@ -2,11 +2,19 @@
 //!
 //! MCP の仕様が localhost の server に求める DNS rebinding の対策（Host と Origin の確かめ）は、
 //! rmcp の設定で有効にする。認証は仕様に無いので足さない。
+//!
+//! `--host` が CIDR（`<address>/<prefix>`）の時は、その範囲に入る自 host の address 1 つで待ち受け、
+//! 繋いで来た TCP の相手（peer）の address がその範囲に入る要求だけを通す。
+//! 転送 header（`X-Forwarded-For` など）は見ない。範囲を読めない・合う address が無い・複数ある時は起動しない。
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+use axum::extract::{ConnectInfo, Request};
+use axum::http::StatusCode;
+use axum::middleware::Next;
+use axum::response::IntoResponse;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use tokio::net::TcpListener;
@@ -14,6 +22,144 @@ use tokio::net::TcpListener;
 use super::server::SuperbashServer;
 
 pub const ENDPOINT: &str = "/mcp";
+
+/// 接続元の範囲（`--host` の CIDR）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Cidr {
+    net: IpAddr,
+    prefix: u8,
+}
+
+/// address を (値, bit 幅) にする。
+fn bits(ip: IpAddr) -> (u128, u8) {
+    match ip {
+        IpAddr::V4(a) => (u128::from(u32::from(a)), 32),
+        IpAddr::V6(a) => (u128::from(a), 128),
+    }
+}
+
+impl Cidr {
+    /// `<address>/<prefix>` を読む。prefix が幅を超える・数字で無い・host の bit が立っている物は誤り。
+    fn parse(s: &str) -> Result<Self> {
+        let Some((addr, prefix)) = s.split_once('/') else {
+            bail!("--host: CIDR で無い: {s}");
+        };
+        let addr = addr.trim_start_matches('[').trim_end_matches(']');
+        let Ok(net) = addr.parse::<IpAddr>() else {
+            bail!("--host: CIDR の address を読めない: {s}");
+        };
+        let width = bits(net).1;
+        if prefix.is_empty() || prefix.len() > 3 || !prefix.bytes().all(|b| b.is_ascii_digit()) {
+            bail!("--host: CIDR の prefix を読めない: {s}");
+        }
+        let prefix: u8 = match prefix.parse::<u16>() {
+            Ok(p) if p <= u16::from(width) => p as u8,
+            _ => bail!("--host: CIDR の prefix が 0〜{width} で無い: {s}"),
+        };
+        let c = Cidr { net, prefix };
+        if bits(net).0 & c.mask() != bits(net).0 {
+            bail!("--host: CIDR の address に prefix より下の bit が立っている: {s}");
+        }
+        Ok(c)
+    }
+
+    fn mask(&self) -> u128 {
+        let width = bits(self.net).1;
+        if self.prefix == 0 {
+            return 0;
+        }
+        let all = !0u128 >> (128 - u32::from(width));
+        all & (!0u128 << (u32::from(width) - u32::from(self.prefix)))
+    }
+
+    /// `ip` が範囲に入るか。IPv4 を写した IPv6（`::ffff:a.b.c.d`）は IPv4 として比べる。family が違えば入らない。
+    fn contains(&self, ip: IpAddr) -> bool {
+        let ip = ip.to_canonical();
+        if ip.is_ipv4() != self.net.is_ipv4() {
+            return false;
+        }
+        bits(ip).0 & self.mask() == bits(self.net).0
+    }
+}
+
+/// 範囲の指定が無ければ全部通す（従来どおり）。あれば、peer が範囲に入る時だけ通す。
+fn peer_allowed(allow: Option<Cidr>, peer: IpAddr) -> bool {
+    allow.is_none_or(|c| c.contains(peer))
+}
+
+/// 範囲に入る自 host の address を 1 つ選ぶ。無い・複数ある時は誤り（どちらも待ち受けない）。
+fn pick_bind(cidr: Cidr, shown: &str, addrs: &[IpAddr]) -> Result<IpAddr> {
+    let hit: Vec<IpAddr> = addrs
+        .iter()
+        .copied()
+        .filter(|a| cidr.contains(*a))
+        .collect();
+    match hit.as_slice() {
+        [one] => Ok(*one),
+        [] => bail!("--host: {shown} に入る address を持つ interface が無い"),
+        many => bail!(
+            "--host: {shown} に入る address が複数ある（{}）。1 つに絞れる範囲を指定する",
+            many.iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
+/// 動いている interface の address（重複無し）。
+fn local_addrs() -> std::io::Result<Vec<IpAddr>> {
+    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs は成功時に head へ list の先頭を書く。失敗時は使わない。
+    if unsafe { libc::getifaddrs(&mut head) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut out = Vec::new();
+    let mut cur = head;
+    while !cur.is_null() {
+        // SAFETY: cur は getifaddrs の返した list の要素で、freeifaddrs まで有効。
+        let ifa = unsafe { &*cur };
+        let up = ifa.ifa_flags & (libc::IFF_UP as libc::c_uint) != 0;
+        if up && !ifa.ifa_addr.is_null() {
+            // SAFETY: ifa_addr は null で無く、sa_family の示す型の sockaddr を指す。
+            // 位置合わせを仮定しないよう read_unaligned で写す。
+            unsafe {
+                match libc::c_int::from((*ifa.ifa_addr).sa_family) {
+                    libc::AF_INET => {
+                        let sin = ifa.ifa_addr.cast::<libc::sockaddr_in>().read_unaligned();
+                        out.push(IpAddr::V4(Ipv4Addr::from(u32::from_be(
+                            sin.sin_addr.s_addr,
+                        ))));
+                    }
+                    libc::AF_INET6 => {
+                        let sin6 = ifa.ifa_addr.cast::<libc::sockaddr_in6>().read_unaligned();
+                        out.push(IpAddr::V6(Ipv6Addr::from(sin6.sin6_addr.s6_addr)));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        cur = ifa.ifa_next;
+    }
+    // SAFETY: head は getifaddrs の返した list で、ここより後では使わない。
+    unsafe { libc::freeifaddrs(head) };
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+/// `--host` を、待ち受ける host と接続元の範囲に解く。
+/// CIDR で無ければ今までどおり（その host で待ち受け、接続元は絞らない）。
+fn resolve(host: &str) -> Result<(String, Option<Cidr>)> {
+    if !host.contains('/') {
+        let bare = host.trim_start_matches('[').trim_end_matches(']');
+        return Ok((bare.to_string(), None));
+    }
+    let cidr = Cidr::parse(host)?;
+    let addrs = local_addrs().context("--host: interface の address を調べられない")?;
+    let ip = pick_bind(cidr, host, &addrs)?;
+    Ok((ip.to_string(), Some(cidr)))
+}
 
 /// Host と Origin の許可（loopback）。`host` が loopback で無ければ、その host も足す。
 fn config(host: &str) -> StreamableHttpServerConfig {
@@ -40,7 +186,8 @@ fn config(host: &str) -> StreamableHttpServerConfig {
 
 /// 待ち受けを始め、address を 1 行（stdout）出し、SIGINT / SIGTERM まで動く。
 pub async fn serve(server: SuperbashServer, host: &str, port: u16) -> Result<()> {
-    let listener = TcpListener::bind((host.trim_start_matches('[').trim_end_matches(']'), port))
+    let (bind, allow) = resolve(host)?;
+    let listener = TcpListener::bind((bind.as_str(), port))
         .await
         .with_context(|| format!("{host}:{port} で待ち受けられない"))?;
     let addr: SocketAddr = listener.local_addr()?;
@@ -48,15 +195,29 @@ pub async fn serve(server: SuperbashServer, host: &str, port: u16) -> Result<()>
     let service = StreamableHttpService::new(
         move || Ok(server.clone()),
         Arc::new(LocalSessionManager::default()),
-        config(host),
+        // Host と Origin の確かめは、解いた待ち受けの address に対して行う
+        config(&bind),
     );
-    let app = axum::Router::new().route_service(ENDPOINT, service);
+    // 接続元の範囲は TCP の peer の address だけで決める（header は見ない）。範囲の外は 403。
+    let app = axum::Router::new().route_service(ENDPOINT, service).layer(
+        axum::middleware::from_fn(
+            move |ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request, next: Next| async move {
+                if peer_allowed(allow, peer.ip()) {
+                    next.run(req).await
+                } else {
+                    StatusCode::FORBIDDEN.into_response()
+                }
+            },
+        ),
+    );
 
     println!("superbash: listening on http://{addr}{ENDPOINT}");
     // 信号が来たら、開いたままの接続（SSE など）を待たずに抜ける。抜けると server が落ち、
     // background で走っている command も止まる（exec.rs の GroupKill）。
     tokio::select! {
-        r = axum::serve(listener, app) => r.context("MCP server が異常終了"),
+        r = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()) => {
+            r.context("MCP server が異常終了")
+        }
         () = shutdown_signal() => Ok(()),
     }
 }
@@ -67,5 +228,118 @@ async fn shutdown_signal() {
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {}
         _ = term.recv() => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn cidr_parses_valid_forms() {
+        let c = Cidr::parse("192.0.2.0/24").unwrap();
+        assert_eq!((c.net, c.prefix), (ip("192.0.2.0"), 24));
+        assert_eq!(Cidr::parse("127.0.0.1/32").unwrap().prefix, 32);
+        assert_eq!(Cidr::parse("0.0.0.0/0").unwrap().prefix, 0);
+        assert_eq!(Cidr::parse("2001:db8::/32").unwrap().prefix, 32);
+        assert_eq!(Cidr::parse("[::1]/128").unwrap().net, ip("::1"));
+    }
+
+    #[test]
+    fn cidr_rejects_invalid_forms() {
+        for s in [
+            "192.0.2.0/33",
+            "192.0.2.0/",
+            "192.0.2.0/-1",
+            "192.0.2.0/+8",
+            "192.0.2.0/8x",
+            "192.0.2.0/24/1",
+            "192.0.2.5/24",
+            "/24",
+            "example.com/24",
+            "2001:db8::/129",
+            "2001:db8::1/32",
+            "192.0.2.0/0024",
+        ] {
+            assert!(Cidr::parse(s).is_err(), "{s}");
+        }
+    }
+
+    #[test]
+    fn cidr_contains_only_its_range() {
+        let c = Cidr::parse("192.0.2.0/24").unwrap();
+        assert!(c.contains(ip("192.0.2.1")));
+        assert!(c.contains(ip("192.0.2.255")));
+        assert!(!c.contains(ip("192.0.3.1")));
+        assert!(!c.contains(ip("127.0.0.1")));
+        // IPv4 を写した IPv6 は IPv4 として比べる。他の IPv6 は入らない
+        assert!(c.contains(ip("::ffff:192.0.2.9")));
+        assert!(!c.contains(ip("::1")));
+
+        let one = Cidr::parse("127.0.0.1/32").unwrap();
+        assert!(one.contains(ip("127.0.0.1")));
+        assert!(!one.contains(ip("127.0.0.2")));
+
+        let v6 = Cidr::parse("2001:db8::/32").unwrap();
+        assert!(v6.contains(ip("2001:db8::1")));
+        assert!(!v6.contains(ip("2001:db9::1")));
+        assert!(!v6.contains(ip("192.0.2.1")));
+
+        assert!(
+            Cidr::parse("0.0.0.0/0")
+                .unwrap()
+                .contains(ip("203.0.113.7"))
+        );
+        assert!(!Cidr::parse("0.0.0.0/0").unwrap().contains(ip("::1")));
+    }
+
+    #[test]
+    fn peer_check_is_off_without_cidr_and_strict_with_it() {
+        assert!(peer_allowed(None, ip("203.0.113.7")));
+        let c = Some(Cidr::parse("192.0.2.0/24").unwrap());
+        assert!(peer_allowed(c, ip("192.0.2.10")));
+        assert!(!peer_allowed(c, ip("203.0.113.7")));
+        assert!(!peer_allowed(c, ip("127.0.0.1")));
+    }
+
+    #[test]
+    fn bind_address_must_be_unique_in_range() {
+        let c = Cidr::parse("192.0.2.0/24").unwrap();
+        let addrs = [ip("127.0.0.1"), ip("192.0.2.4"), ip("::1")];
+        assert_eq!(
+            pick_bind(c, "192.0.2.0/24", &addrs).unwrap(),
+            ip("192.0.2.4")
+        );
+
+        let none = pick_bind(c, "192.0.2.0/24", &[ip("127.0.0.1")]).unwrap_err();
+        assert!(format!("{none:#}").contains("interface が無い"), "{none:#}");
+
+        let two = [ip("192.0.2.4"), ip("192.0.2.5")];
+        let many = pick_bind(c, "192.0.2.0/24", &two).unwrap_err();
+        assert!(format!("{many:#}").contains("複数ある"), "{many:#}");
+    }
+
+    #[test]
+    fn plain_host_keeps_old_behavior() {
+        assert_eq!(
+            resolve("127.0.0.1").unwrap(),
+            ("127.0.0.1".to_string(), None)
+        );
+        assert_eq!(resolve("[::1]").unwrap(), ("::1".to_string(), None));
+        assert_eq!(
+            resolve("localhost").unwrap(),
+            ("localhost".to_string(), None)
+        );
+        assert!(resolve("192.0.2.0/33").is_err());
+    }
+
+    #[test]
+    fn loopback_addresses_are_listed() {
+        let addrs = local_addrs().unwrap();
+        assert!(addrs.contains(&ip("127.0.0.1")), "{addrs:?}");
     }
 }
