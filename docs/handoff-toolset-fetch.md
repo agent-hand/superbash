@@ -63,3 +63,11 @@
 4. 再開の時は `cd ts-b-fetch && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`。
 
 阻害要因: 無し。
+
+## 2026-12-23 追記: push・PR 作成後の状態（最新。上の節の「残作業」は有効のまま）
+
+- push 済み: origin `feat/toolset-fetch-next`。PR: https://github.com/agent-hand/superbash/pull/28 （#28、base `feat/toolset-manifest-next`、OPEN。マージは TS-A）。
+- 最終 SHA はこの文書の commit を含む PR #28 の head（`gh pr view 28 --json headRefOid`）。実装の commit は 56befae で、それより後の commit は `docs/handoff-toolset-fetch.md` だけを変える。
+- 上の節の検証結果は実装 commit 56befae に対する物。文書だけの commit の後に `cargo test` は流し直していない（code の差分が無い事は `git diff --stat 56befae HEAD` で確認）。
+- #27 に Sam・TS-A 宛の引継ぎコメントを投稿済み（PR・最終 SHA・検証結果・未検証）。
+- TS-B の作業はここまで。マージの待機はしない。
