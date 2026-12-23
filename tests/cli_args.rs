@@ -49,7 +49,7 @@ fn version_matches_package() {
     let (o, _) = run(&["--version"]);
     assert_eq!(o.status.code(), Some(0));
     assert!(text(&o.stdout).contains(env!("CARGO_PKG_VERSION")));
-    assert_eq!(env!("CARGO_PKG_VERSION"), "0.4.2");
+    assert_eq!(env!("CARGO_PKG_VERSION"), "0.5.0");
 }
 
 #[test]
