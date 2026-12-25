@@ -28,7 +28,6 @@ fn tarball(sb: &Sandbox) -> PathBuf {
             version: &f.version,
             config: &cfg,
             allow: &AllowCmd::All,
-            with_wrapper: true,
             root: &sb.dir("root"),
             tool_dirs: &Default::default(),
             toolconfig: None,
@@ -273,36 +272,4 @@ async fn allow_cmd_accepts_groups_leaves_and_warns_on_unknown() {
     let c = start(&sb, nested(), Some("nope")).await;
     assert!(description(&c).await.contains("実行できる command は無い"));
     c.cancel().await.unwrap();
-}
-
-fn bins(name: &str, allow: &str) -> Vec<String> {
-    let sb = Sandbox::new(name);
-    let npm = sb.npm();
-    let f = fetch_toolset(&npm, nested().to_str().unwrap(), &sb.dir("w")).unwrap();
-    let cfg = ToolConfig::load(&f.dir).unwrap();
-    let g = generate(
-        &npm,
-        &GenerateInput {
-            toolset_dir: &f.dir,
-            name: &f.name,
-            version: &f.version,
-            config: &cfg,
-            allow: &AllowCmd::parse(Some(allow)),
-            with_wrapper: false,
-            root: &sb.dir("root"),
-            tool_dirs: &Default::default(),
-            toolconfig: None,
-            selected: None,
-        },
-    )
-    .unwrap();
-    g.bins.keys().cloned().collect()
-}
-
-#[test]
-fn only_install_narrows_to_tool_bin_not_to_leaves() {
-    // 葉で絞っても bin は tool の単位（tool 全体が入る）。知らない名前だけなら入らない
-    assert_eq!(bins("nested-bins-leaf", "github release list"), ["gh-cli"]);
-    assert_eq!(bins("nested-bins-group", "plain"), ["gh-cli"]);
-    assert!(bins("nested-bins-none", "nope").is_empty());
 }

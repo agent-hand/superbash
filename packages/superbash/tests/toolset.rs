@@ -23,7 +23,7 @@ fn fetch_from_dir_path_and_git_bare_repo() {
     }
 }
 
-fn gen_bins(name: &str, allow: AllowCmd, with_wrapper: bool) -> Vec<String> {
+fn gen_bins(name: &str, allow: AllowCmd) -> Vec<String> {
     let sb = Sandbox::new(name);
     let npm = sb.npm();
     let f = fetch_toolset(&npm, fixture().to_str().unwrap(), &sb.dir("w")).unwrap();
@@ -36,7 +36,6 @@ fn gen_bins(name: &str, allow: AllowCmd, with_wrapper: bool) -> Vec<String> {
             version: &f.version,
             config: &cfg,
             allow: &allow,
-            with_wrapper,
             root: &sb.dir("root"),
             tool_dirs: &Default::default(),
             toolconfig: None,
@@ -60,7 +59,7 @@ fn gen_bins(name: &str, allow: AllowCmd, with_wrapper: bool) -> Vec<String> {
 #[test]
 fn allow_cmd_all_lists_every_tool_bin_and_wrapper() {
     assert_eq!(
-        gen_bins("allow-all", AllowCmd::All, true),
+        gen_bins("allow-all", AllowCmd::All),
         ["count-cli", "lint-cli", WRAPPER_BIN]
     );
 }
@@ -69,11 +68,11 @@ fn allow_cmd_all_lists_every_tool_bin_and_wrapper() {
 fn allow_cmd_list_limits_bins() {
     // lint と lint-list は同じ tool なので bin は 1 つ
     assert_eq!(
-        gen_bins("allow-some", AllowCmd::parse(Some("lint,lint-list")), true),
+        gen_bins("allow-some", AllowCmd::parse(Some("lint,lint-list"))),
         ["lint-cli", WRAPPER_BIN]
     );
     assert_eq!(
-        gen_bins("allow-count", AllowCmd::parse(Some("count")), true),
+        gen_bins("allow-count", AllowCmd::parse(Some("count"))),
         ["count-cli", WRAPPER_BIN]
     );
 }
@@ -81,18 +80,9 @@ fn allow_cmd_list_limits_bins() {
 #[test]
 fn allow_cmd_empty_has_no_command_bins() {
     assert_eq!(
-        gen_bins("allow-none", AllowCmd::parse(Some("")), true),
+        gen_bins("allow-none", AllowCmd::parse(Some(""))),
         [WRAPPER_BIN]
     );
-}
-
-#[test]
-fn install_package_has_no_wrapper() {
-    assert_eq!(
-        gen_bins("install", AllowCmd::All, false),
-        ["count-cli", "lint-cli"]
-    );
-    assert!(gen_bins("install-none", AllowCmd::parse(Some("")), false).is_empty());
 }
 
 #[test]
@@ -115,7 +105,6 @@ fn dependencies_are_copied_from_toolset_package_json() {
             version: "1.2.0",
             config: &cfg,
             allow: &AllowCmd::All,
-            with_wrapper: true,
             root: &sb.dir("root"),
             tool_dirs: &Default::default(),
             toolconfig: None,

@@ -146,7 +146,6 @@ fn tarball(sb: &Sandbox) -> PathBuf {
             version: &f.version,
             config: &cfg,
             allow: &AllowCmd::All,
-            with_wrapper: true,
             root: &sb.dir("root"),
             tool_dirs: &Default::default(),
             toolconfig: None,

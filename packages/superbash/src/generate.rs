@@ -34,8 +34,6 @@ pub struct GenerateInput<'a> {
     pub version: &'a str,
     pub config: &'a ToolConfig,
     pub allow: &'a AllowCmd,
-    /// MCP の mode は true、only-install は false
-    pub with_wrapper: bool,
     /// `<npm cache>/_superbash`
     pub root: &'a Path,
     /// tool の名前 → 写す元の dir（SHA で固定した tool）。無い tool は `toolset_dir/tools/<name>`
@@ -57,7 +55,7 @@ pub struct SelectedInfo {
 
 #[derive(Debug, Clone)]
 pub struct Generated {
-    /// 生成した package の dir（only-install はここで npm link する）
+    /// 生成した package の dir
     pub package_dir: PathBuf,
     /// npm pack で作った tarball（npx に渡す）
     pub tarball: PathBuf,
@@ -81,12 +79,10 @@ pub fn generate(npm: &Npm, input: &GenerateInput) -> Result<Generated> {
         };
         bins.insert(tool.to_string(), target);
     }
-    if input.with_wrapper {
-        if bins.contains_key(WRAPPER_BIN) {
-            bail!("tool の名前が wrapper の bin と衝突: {WRAPPER_BIN}");
-        }
-        bins.insert(WRAPPER_BIN.into(), WRAPPER_PATH.into());
+    if bins.contains_key(WRAPPER_BIN) {
+        bail!("tool の名前が wrapper の bin と衝突: {WRAPPER_BIN}");
     }
+    bins.insert(WRAPPER_BIN.into(), WRAPPER_PATH.into());
 
     // 組み立てと npm pack は、他と衝突しない名前の作業 dir（root 直下の .stage-*）の中で終わらせる。
     // key の dir には、tarball まで出来上がった物だけを rename（不可分）で置く。
@@ -160,9 +156,6 @@ pub struct ExecDir {
 /// rename で key の dir に置く。key の dir が既にあれば、完成している時だけ使い、欠けていれば除いて作り直す。
 /// 同じ key は process の中で同時に 1 つだけ作る。失敗した時は一時の dir を残さない。
 pub fn generate_exec_dir(npm: &Npm, input: &GenerateInput) -> Result<ExecDir> {
-    if !input.with_wrapper {
-        bail!("実行 dir は wrapper 有りでだけ作る");
-    }
     let selected = input.allow.select(&input.config.commands);
     let bins = exec_bins(input, &selected)?;
     let stage = unique_stage_dir(input.root);
@@ -363,12 +356,10 @@ fn build_package(
     }
 
     // wrapper
-    if input.with_wrapper {
-        let w = pkg.join(WRAPPER_PATH);
-        fs::create_dir_all(w.parent().unwrap())?;
-        fs::write(&w, WRAPPER_SRC)?;
-        fs::set_permissions(&w, fs::Permissions::from_mode(0o755))?;
-    }
+    let w = pkg.join(WRAPPER_PATH);
+    fs::create_dir_all(w.parent().unwrap())?;
+    fs::write(&w, WRAPPER_SRC)?;
+    fs::set_permissions(&w, fs::Permissions::from_mode(0o755))?;
 
     // package.json（dependencies は toolset の package.json から写す）
     let mut pkg_json = json!({
@@ -480,8 +471,7 @@ fn toolset_dependencies(toolset_dir: &Path) -> Result<Option<Value>> {
 /// 置き場の下の dir 名: `<name>-<version>-<mode>-<中身の hash の先頭 16 桁>`。
 /// 中身が変われば dir 名（= tarball の path）が変わり、npx の cache の古い写しを使わない。
 fn key_dir_name(input: &GenerateInput, hash: &str) -> String {
-    let mode = if input.with_wrapper { "mcp" } else { "install" };
-    key_name(input, mode, hash)
+    key_name(input, "mcp", hash)
 }
 
 /// `<name>-<version>-<mode>-<中身の hash の先頭 16 桁>`（mode は置き場の種別）。

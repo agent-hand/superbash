@@ -298,7 +298,6 @@ pub fn prepare_sources(
                 version: &pkg_version,
                 config: &config,
                 allow: &allow,
-                with_wrapper: true,
                 root: &root,
                 tool_dirs: &tool_dirs,
                 toolconfig: Some(&toolconfig),

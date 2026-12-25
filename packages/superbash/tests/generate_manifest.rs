@@ -49,7 +49,6 @@ fn run_gen(
             version: "1.0.0",
             config: &cfg,
             allow: &AllowCmd::All,
-            with_wrapper: true,
             root: &sb.dir("root"),
             tool_dirs: dirs,
             toolconfig: Some(tc),

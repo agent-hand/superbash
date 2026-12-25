@@ -16,7 +16,7 @@ fn box_fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/box-tools")
 }
 
-fn generated(sb: &Sandbox, with_wrapper: bool) -> superbash::generate::Generated {
+fn generated(sb: &Sandbox) -> superbash::generate::Generated {
     let npm = sb.npm();
     let f = fetch_toolset(&npm, box_fixture().to_str().unwrap(), &sb.dir("w")).unwrap();
     let cfg = ToolConfig::load(&f.dir).unwrap();
@@ -28,7 +28,6 @@ fn generated(sb: &Sandbox, with_wrapper: bool) -> superbash::generate::Generated
             version: &f.version,
             config: &cfg,
             allow: &AllowCmd::All,
-            with_wrapper,
             root: &sb.dir("root"),
             tool_dirs: &Default::default(),
             toolconfig: None,
@@ -50,7 +49,7 @@ fn stdout_json(o: &Output) -> serde_json::Value {
 #[test]
 fn bin_of_a_module_tool_points_to_the_dispatcher() {
     let sb = Sandbox::new("box-bins");
-    let g = generated(&sb, true);
+    let g = generated(&sb);
     assert_eq!(g.bins["box-cli"], DISPATCH_PATH);
     assert_eq!(g.bins["plain-cli"], "tools/plain-cli/main.js");
     assert_eq!(g.bins[WRAPPER_BIN], "wrapper/run.js");
@@ -76,7 +75,6 @@ fn package_without_module_has_no_dispatcher() {
             version: &f.version,
             config: &cfg,
             allow: &AllowCmd::All,
-            with_wrapper: true,
             root: &sb.dir("root"),
             tool_dirs: &Default::default(),
             toolconfig: None,
@@ -90,7 +88,7 @@ fn package_without_module_has_no_dispatcher() {
 #[test]
 fn mcp_mode_wrapper_runs_module_tool_through_dispatcher() {
     let sb = Sandbox::new("box-mcp");
-    let tgz = generated(&sb, true).tarball;
+    let tgz = generated(&sb).tarball;
 
     let out = sb.npx(&tgz, WRAPPER_BIN, &["echo", r#"{"tag":"t","word":"--w"}"#]);
     let v = stdout_json(&out);
@@ -115,7 +113,7 @@ fn mcp_mode_wrapper_runs_module_tool_through_dispatcher() {
 #[test]
 fn dispatcher_selects_tool_by_first_argument_and_rejects_unknown() {
     let sb = Sandbox::new("box-first-arg");
-    let g = generated(&sb, true);
+    let g = generated(&sb);
     let d = g.package_dir.join(DISPATCH_PATH);
     let run = |args: &[&str]| Command::new(&d).args(args).output().unwrap();
 

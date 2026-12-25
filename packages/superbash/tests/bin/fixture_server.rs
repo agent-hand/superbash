@@ -131,7 +131,6 @@ fn build(npm: &Npm, toolset: &str, allow: &AllowCmd, root: &Path) -> Result<Gene
                 version: &fetched.version,
                 config: &config,
                 allow,
-                with_wrapper: true,
                 root,
                 tool_dirs: &Default::default(),
                 toolconfig: None,

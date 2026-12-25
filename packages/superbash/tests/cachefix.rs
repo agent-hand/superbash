@@ -1,4 +1,4 @@
-//! 生成した package の tarball の path が、中身（toolset の code・--allow-cmd・mode）で決まる事。
+//! 生成した package の tarball の path が、中身（toolset の code・--allow-cmd）で決まる事。
 //! toolset の名前と版が同じでも中身が変われば path が変わり、npx の cache の古い写しを使わない。
 
 mod common;
@@ -18,7 +18,7 @@ fn demo() -> PathBuf {
 }
 
 /// toolset（dir）を取得して生成し、tarball の path を返す。root は sb の同じ置き場を使い回す。
-fn gen_tarball(sb: &Sandbox, toolset: &Path, allow: AllowCmd, with_wrapper: bool) -> PathBuf {
+fn gen_tarball(sb: &Sandbox, toolset: &Path, allow: AllowCmd) -> PathBuf {
     let npm = sb.npm();
     let work = sb.dir("fetch-work");
     let f = fetch_toolset(&npm, toolset.to_str().unwrap(), &work).unwrap();
@@ -31,7 +31,6 @@ fn gen_tarball(sb: &Sandbox, toolset: &Path, allow: AllowCmd, with_wrapper: bool
             version: &f.version,
             config: &cfg,
             allow: &allow,
-            with_wrapper,
             root: &sb.dir("root"),
             tool_dirs: &Default::default(),
             toolconfig: None,
@@ -47,16 +46,16 @@ fn gen_tarball(sb: &Sandbox, toolset: &Path, allow: AllowCmd, with_wrapper: bool
 #[test]
 fn same_content_same_path() {
     let sb = Sandbox::new("cf-same");
-    let a = gen_tarball(&sb, &demo(), AllowCmd::All, true);
-    let b = gen_tarball(&sb, &demo(), AllowCmd::All, true);
+    let a = gen_tarball(&sb, &demo(), AllowCmd::All);
+    let b = gen_tarball(&sb, &demo(), AllowCmd::All);
     assert_eq!(a, b);
     // 順序の違うだけの指定でも、実行できる範囲が同じなら中身も path も同じ
-    let c = gen_tarball(&sb, &demo(), AllowCmd::parse(Some("hello,fail,nap")), true);
-    let d = gen_tarball(&sb, &demo(), AllowCmd::parse(Some("nap, hello,fail")), true);
+    let c = gen_tarball(&sb, &demo(), AllowCmd::parse(Some("hello,fail,nap")));
+    let d = gen_tarball(&sb, &demo(), AllowCmd::parse(Some("nap, hello,fail")));
     assert_eq!(c, d);
     assert_eq!(a, c);
     // 範囲は変わっても使う tool が同じなら package の中身は同じ（demo は tool が 1 つ）
-    let e = gen_tarball(&sb, &demo(), AllowCmd::parse(Some("hello")), true);
+    let e = gen_tarball(&sb, &demo(), AllowCmd::parse(Some("hello")));
     assert_eq!(a, e);
 }
 
@@ -65,9 +64,9 @@ fn allow_cmd_changes_content_and_path() {
     // example-tools は command ごとに別の tool を使う（範囲が変わると bin と tools/ の中身が変わる）
     let sb = Sandbox::new("cf-allow");
     let ex = fixture();
-    let all = gen_tarball(&sb, &ex, AllowCmd::All, true);
-    let some = gen_tarball(&sb, &ex, AllowCmd::parse(Some("count")), true);
-    let none = gen_tarball(&sb, &ex, AllowCmd::parse(Some("")), true);
+    let all = gen_tarball(&sb, &ex, AllowCmd::All);
+    let some = gen_tarball(&sb, &ex, AllowCmd::parse(Some("count")));
+    let none = gen_tarball(&sb, &ex, AllowCmd::parse(Some("")));
     assert_ne!(all, some);
     assert_ne!(all, none);
     assert_ne!(some, none);
@@ -81,20 +80,12 @@ fn allow_cmd_changes_content_and_path() {
 }
 
 #[test]
-fn mode_changes_path() {
-    let sb = Sandbox::new("cf-mode");
-    let mcp = gen_tarball(&sb, &demo(), AllowCmd::All, true);
-    let install = gen_tarball(&sb, &demo(), AllowCmd::All, false);
-    assert_ne!(mcp, install);
-}
-
-#[test]
 fn tool_code_change_with_same_name_and_version_changes_path() {
     let sb = Sandbox::new("cf-code");
     let ts = sb.root.join("ts");
     copy_dir(&demo(), &ts);
-    let before = gen_tarball(&sb, &ts, AllowCmd::All, true);
-    let again = gen_tarball(&sb, &ts, AllowCmd::All, true);
+    let before = gen_tarball(&sb, &ts, AllowCmd::All);
+    let again = gen_tarball(&sb, &ts, AllowCmd::All);
     assert_eq!(before, again);
 
     let main = ts.join("tools/demo-cli/main.js");
@@ -104,7 +95,7 @@ fn tool_code_change_with_same_name_and_version_changes_path() {
         code.replace("hello ${rest[0]}", "hello v2 ${rest[0]}"),
     )
     .unwrap();
-    let after = gen_tarball(&sb, &ts, AllowCmd::All, true);
+    let after = gen_tarball(&sb, &ts, AllowCmd::All);
     assert_ne!(before, after);
     // 名前と版は同じ（package.json は同じ）
     let name = |t: &Path| t.file_name().unwrap().to_owned();
@@ -172,7 +163,6 @@ fn concurrent_generation_shares_one_complete_tarball() {
                             version: &f.version,
                             config: &cfg,
                             allow: &AllowCmd::All,
-                            with_wrapper: true,
                             root,
                             tool_dirs: &Default::default(),
                             toolconfig: None,
