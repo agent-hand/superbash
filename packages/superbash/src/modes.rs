@@ -268,7 +268,7 @@ pub fn mcp(
     let config = ToolConfig::load(&generated.package_dir)?;
     let commands = allow.select(&config.commands);
     let runs_dir = npm.cache_dir()?.join("_superbash").join("runs");
-    let mut runner = Runner::new(npm.clone(), generated.tarball, runs_dir.clone());
+    let mut sandbox_policy = None;
     if let (Some(mech), Some(path_env)) = (mech, path_env) {
         let sb = Sandbox::new(
             mech,
@@ -283,12 +283,42 @@ pub fn mcp(
                 p.display()
             );
         }
-        runner = runner.with_sandbox(sb, config.commands.clone());
+        sandbox_policy = Some(sb);
     }
+    let prepared = std::sync::Arc::new(prepared_from_generated(&generated.package_dir, config)?);
+    let runner = Runner::new(prepared, runs_dir);
+    let runner = match sandbox_policy {
+        Some(sb) => runner.with_sandbox(sb),
+        None => runner,
+    };
     let server = SuperbashServer::new(commands, runner);
 
     let rt = tokio::runtime::Runtime::new().context("tokio を起動できない")?;
     rt.block_on(http::serve(server, host, port))
+}
+
+/// 生成した package の dir から `PreparedToolset` を組む（準備 #36 が入るまでの接合）。
+/// 依存の導入はしない（#36 の範囲）。node が PATH に無い時は誤りで返し、npx・npm へは落とさない。
+fn prepared_from_generated(
+    package_dir: &Path,
+    config: ToolConfig,
+) -> Result<crate::prepared::PreparedToolset> {
+    let package_root = std::path::absolute(package_dir)
+        .with_context(|| format!("{} を絶対 path にできない", package_dir.display()))?;
+    let path = std::env::var_os("PATH").context("PATH が無い（node を探せない）")?;
+    let node = std::env::split_paths(&path)
+        .filter(|d| d.is_absolute())
+        .map(|d| d.join("node"))
+        .find(|p| p.is_file())
+        .context("node が PATH に無い")?;
+    Ok(crate::prepared::PreparedToolset {
+        key: package_root.to_string_lossy().into_owned(),
+        // generate.rs が wrapper を置く相対 path（generate.rs は #35 の範囲外なので定数を公開しない）
+        wrapper: package_root.join("wrapper/run.js"),
+        package_root,
+        node,
+        config,
+    })
 }
 
 /// `--only-install`（wrapper 無しで生成し、置き場の dir で npm link する）。

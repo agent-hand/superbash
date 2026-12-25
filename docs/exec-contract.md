@@ -27,10 +27,20 @@ http://<host>:<port>/mcp?repo=<利用側 repo>
 
 ## 3. 定義から本体を解く
 
-- 定義の schema は現行の `superbash.schema.json` のまま（項目を足さない）。
-- 現行 schema で解ける本体は 2 つだけ: 利用側 repo の snapshot の `tools/<name>/`、または tool の `sha` が指す **同じ repo** の commit の `tools/<name>/`（`docs/toolset-manifest.md` 4 章のまま。失敗はどれも fallback しない）。
-- **未決（Sam の判断待ち。U1）**: 別 repo・repo の中の subdir（`packages/commands`）にある本体を指す項目は現行 schema に無い（tool の要素は `name,entry,module,sandbox,sha,commands` で `additionalProperties: false`）。`docs/monorepo-plan.md` 9 章 1 の未決のまま。決まるまで #36 は上の 2 つだけを実装し、別 repo・subdir の独自の書き方を作らない。
-- 利用側 repo に `.superbash.json` が無い時は誤り（`docs/toolset-manifest.md` 5 章の新記法の規則のまま）。旧の `.manifest/toolconfig.json` だけの repo は接続 URL からは選べない。
+- 利用側 repo の root の `.superbash.json` は **参照の一覧だけ**を持つ（Sam 2026-12-26 決定。旧 U1 はこれで決着）。最上位は version の配列のままで、`toolset[]` の要素は `name`・`source`・`path` の 3 つ。
+
+```json
+[{"version":"1.0.0","toolset":[{"name":"macbuild","source":"agent-hand@superbash","path":"packages/commands"}]}]
+```
+
+- `source`: 供給側の repo。`owner@repo` だけ（version・ref を足さない）。
+- `path`: 供給側の repo の root からの相対 path。
+- `name`: 供給側の定義から選ぶ tool の名前。
+- 参照側に `entry`・`commands`・`sha` は書かない。供給側の既存の定義 `<path>/.manifest/toolconfig.json` から読む（`tools` のうち key が `name` の物と、`commands[]` のうち `tool` が `name` の物）。本体は供給側の既存の dist の実体を取る。
+- version の選択には `packages/superbash/src/manifest.rs` の既存の SemVer の規則を共用してよい。
+- 失敗はどれも fallback しない。ここに無い書き方（別の項目・query）を各実装で足さない。
+- `superbash.schema.json` と `docs/toolset-manifest.md` はまだこの形に直していない（現行 schema の tool の要素は `name,entry,module,sandbox,sha,commands`）。#36 の実 schema に合わせて親が直す。
+- 利用側 repo に `.superbash.json` が無い時は誤り（`docs/toolset-manifest.md` 5 章の新記法の規則のまま）。旧の `.manifest/toolconfig.json` だけの repo は接続 URL からは選べない（`.manifest/toolconfig.json` を読むのは、参照が指す供給側だけ）。
 
 ### 3.1 snapshot の時点
 
