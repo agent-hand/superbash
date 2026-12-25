@@ -4,7 +4,7 @@ use common::*;
 use superbash::cli::AllowCmd;
 use superbash::config::ToolConfig;
 use superbash::fetch::fetch_toolset;
-use superbash::generate::{GenerateInput, WRAPPER_BIN, generate};
+use superbash::generate::{GenerateInput, WRAPPER_BIN, generate, generate_exec_dir};
 
 #[test]
 fn fetch_from_dir_path_and_git_bare_repo() {
@@ -25,15 +25,14 @@ fn fetch_from_dir_path_and_git_bare_repo() {
 
 fn gen_bins(name: &str, allow: AllowCmd) -> Vec<String> {
     let sb = Sandbox::new(name);
-    let npm = sb.npm();
-    let f = fetch_toolset(&npm, fixture().to_str().unwrap(), &sb.dir("w")).unwrap();
-    let cfg = ToolConfig::load(&f.dir).unwrap();
-    let g = generate(
-        &npm,
+    let dir = fixture();
+    let cfg = ToolConfig::load(&dir).unwrap();
+    let g = generate_exec_dir(
+        &sb.npm(),
         &GenerateInput {
-            toolset_dir: &f.dir,
-            name: &f.name,
-            version: &f.version,
+            toolset_dir: &dir,
+            name: "example-tools",
+            version: "1.2.0",
             config: &cfg,
             allow: &allow,
             root: &sb.dir("root"),
@@ -43,16 +42,17 @@ fn gen_bins(name: &str, allow: AllowCmd) -> Vec<String> {
         },
     )
     .unwrap();
-    assert!(g.tarball.is_file());
-    let pj: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(g.package_dir.join("package.json")).unwrap())
-            .unwrap();
+    assert!(g.wrapper.is_file());
+    let pj: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(g.package_root.join("package.json")).unwrap(),
+    )
+    .unwrap();
     let bin = pj["bin"].as_object().unwrap();
     // bin の指す file は実在し、tools は bin に出た物だけ写る
     for p in bin.values() {
-        assert!(g.package_dir.join(p.as_str().unwrap()).is_file(), "{p}");
+        assert!(g.package_root.join(p.as_str().unwrap()).is_file(), "{p}");
     }
-    assert!(g.package_dir.join(".manifest/toolconfig.json").is_file());
+    assert!(g.package_root.join(".manifest/toolconfig.json").is_file());
     bin.keys().cloned().collect()
 }
 
