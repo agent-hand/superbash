@@ -95,3 +95,57 @@
 3. #36 の PR が来たら、親・#36・PR #60 を使い捨ての worktree で試し merge し、`main::serve` を `ConnectionServer` + `RunnerFactory`（`Runner::new(p.clone(), runs_dir)`）+ 実物の `Prepare` で配線する。fmt・clippy（`--all-targets`）・全試験を通してから親へ入れる。
 4. #36 の実 schema に合わせて `superbash.schema.json`・`docs/toolset-manifest.md`・契約 3.1〜3.3 を直す。
 5. 親 branch の CI（080b526 以降）の結果と、PR #59・#61 の macos 系の結果を読む。
+
+## 3. 状態（2026-12-26 08:10 JST 頃。#36・#53 を親へ合流した時点。1・2 章は古い状態）
+
+- 対象: Issue #34（親）。branch `feature/sb-exec-direct`、worktree `.scratch/sb34/wt`。
+- 親の先頭は bf58426（PR #60 の merge commit）。OPEN は #34 だけ。
+
+### 実施内容
+
+- PR #62（#36、`feature/sb-exec-prepare`、head 3288438）を親へ merge した（merge commit c4b51cf、2026-12-25T22:54:54Z）。#36 は base が既定の branch でないため自動では閉じず、comment を付けて手で Close した。
+- `feature/sb-exec-cli`（#53）へ親を取り込み、競合を解消して `main::serve` を `ConnectionServer`・`NpmPrepare`・sandbox へ配線した（1872f7c・588367a・62e6b3b）。62e6b3b を push した。
+- PR #60（head 62e6b3b）は 2026-12-25T23:02:40Z に親へ merge 済み（bf58426、mergedBy は tamamushi）。#53 は CLOSED（閉じた経路は確かめていない）。
+- registry-e2e・npx-smoke の手元での実走と、cold/warm の計測（git の取得と実行 dir の再利用を分けた版 `.scratch/sb53/bench/coldwarm2.mjs`）を行った。
+
+### 確認できた事実
+
+- bf58426 と、検証した 62e6b3b の tree は 同一（`git diff --quiet 62e6b3b bf58426`）。
+- 62e6b3b の `main.rs` は `modes` を呼ばない。ただし `modes.rs`・`manifest.rs` は lib に残り、`tests/bin/fixture_server.rs`（`modes::mcp`）・`tests/install.rs`・`tests/box.rs`（`modes::install`）・`tests/wire.rs`（`modes::prepare`）が使っている。`superbash.schema.json` を参照の形で置き換えると、この旧経路の試験と食い違う。
+- 計測（macOS、62e6b3b の release binary、取得元は `insteadOf` で local の dir に向けた fixture。実 network は通らない。fixture の tool は依存を持たないので `node_modules` の再利用は測っていない）:
+  - cold（process の初回）: 起動 160ms、`initialize` 20ms、`tools/list` 696ms。この間の子 process は git 10 回 497ms（2 repo それぞれ `init`・`fetch --depth=1`・`rev-parse`・`cat-file`・`archive`）と `npm config get` 1 回 97ms。`tools/call` 5 回は 53〜55ms。
+  - 同じ process の warm: `initialize` 1ms、`tools/list` 1ms、子 process 0。`tools/call` は 51〜53ms。
+  - 同じ process で取得元の dir を退避した後: `tools/list` 0ms、`tools/call` 52〜58ms、git・npm・npx の起動 0。準備済みの呼び出しは取得元に依らない（tool 自身の network 利用は別）。
+  - 新しい process の warm: 起動 119ms、`tools/list` 737ms。git 10 回 538ms と `npm config get` 1 回 94ms が再び走る。`tools/call` は 57〜91ms。
+  - どの区間も npx の起動は 0、`tools/call` の間の git・npm の起動も 0。
+  - 原因: 新しい process の warm が cold とほぼ同じなのは、契約 3.1（process がその指定を初めて解いた時に snapshot を取る。再起動後は新しい snapshot）のとおり git の取得をやり直すため。`tools/list` の 7 割強が git の子 process の時間。Sam の 2026-12-25T22:53Z の判断で、process をまたぐ取得の省略はしない。
+  - 実行 dir は 2 つの process の後も `npm-cache/_superbash/consumer-1.0.0-exec-ed5a5451b75b5283` の 1 つだけ（key が同じなら同じ dir）。新しい process がこの dir の生成を省いた時間は、単独では測っていない。
+
+### 変更ファイル
+
+- 親へ入った物: PR #62・PR #60 の変更（`src/main.rs` の配線、`tests/sandbox_repo.rs`、`scripts/npx-smoke.mjs`・`scripts/registry-e2e.mjs` ほか）。
+- この commit: `docs/handoff-exec.md`（この章）だけ。
+- repo の外・追跡外: `.scratch/sb53/bench/coldwarm2.mjs`、`/tmp/sb-c-bench2`・`/tmp/sb-c-e2e`・`/tmp/sb-60-smoke`・`/tmp/sb-verdaccio-tool`。
+
+### 検証
+
+- 実施（macOS、62e6b3b、`packages/superbash`）: `cargo fmt --check` 終了 0、`cargo clippy --all-targets --locked -- -D warnings` 終了 0、`cargo test --locked` 通過 196・失敗 0・ignored 2。
+- 実施（62e6b3b の release binary）: `scripts/registry-e2e.mjs`（verdaccio 6.11.3、127.0.0.1:4873）は log の末尾が `OK: registry-e2e`、`scripts/npx-smoke.mjs` は `OK: npx-smoke`。どちらも `?repo=acme%40consumer` で initialize・tools/list・tools/call を通した。
+- CI（bf58426、この章を書いた時点）: cargo・linux・linux-arm64・linux-x64・sandbox-linux-x64 は success。macos・darwin-arm64・darwin-x64・sandbox-darwin-arm64 は queued で結果は未確認。push の workflow（dist・commands）も 080b526 以降すべて queued で結果は未確認。
+- 未実施: bf58426 そのものでの手元の試験のやり直し、手元での Linux の試験、protocol 版ごとの実測、依存を持つ tool での `node_modules` の再利用の計測、実 network 越しの取得時間の計測、この doc の commit に対する試験（doc だけ）。
+
+### 残作業・阻害要因
+
+- macOS 系 4 件の CI と push の workflow の結果待ち。#34 の受入はその後。
+- `superbash.schema.json`・`docs/toolset-manifest.md` は参照の形（`name`・`source`・`path`）にまだ直していない。旧経路（`modes`・`manifest`）と試験を残すか消すかを先に決める必要がある（Sam に確認する）。
+- `docs/exec-contract.md` 3.1〜3.3 と `docs/monorepo-plan.md` 9 章 1 の見直しは未着手。
+- 親の PR（→ `develop`）と正式の配布は行わない（Sam の 2026-12-25T22:53Z の指示）。#34 は OPEN のまま。
+- バックグラウンドの `gh pr checks 60 --watch`（実行 ID 1798235836194-28960-183、process group 24290）が残っている。別の実行主体のジョブとして終了を断られたので触っていない。
+- 使い捨ての worktree が残っている: `.scratch/sb53/mergecheck`・`mergecheck-b`・`mergecheck-c`・`old-v050`・`pr59`・`pr61`（どれも detached）と `.scratch/sb53/wt`（`feature/sb-exec-cli`、62e6b3b、merge 済み）。
+
+### 再開の手順
+
+1. `mcp__agent-messenger__check_messages` で Sam の指示を読む。
+2. `gh run list --branch feature/sb-exec-direct --limit 8` と、親の先頭の commit の run の job で macOS 系の結果を読む。fail があれば log を読んで直す。
+3. 旧経路（`modes`・`manifest`）の扱いについて Sam の判断を受けてから、schema・`docs/toolset-manifest.md`・契約 3.1〜3.3 を直す。
+4. #34 の Close と親の PR は Sam の指示を待つ。
