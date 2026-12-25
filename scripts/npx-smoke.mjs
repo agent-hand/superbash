@@ -76,7 +76,7 @@ const mainTgz = pack(mainDir);
 console.log(`packed: ${mainTgz}\npacked: ${platTgz}`);
 
 // 4. npx で起動して MCP（Streamable HTTP）を通す
-const toolset = join(root, "tests/fixtures/demo-tools");
+const toolset = join(root, "packages/superbash/tests/fixtures/demo-tools");
 try {
   await mcpHttpSmoke({
     cmd: "npx",
