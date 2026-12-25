@@ -188,7 +188,7 @@ fn schema_accepts_valid_and_rejects_structural_invalid() {
     files.extend(c.invalid.iter().map(|i| i.file.as_str()));
     let out = std::process::Command::new("node")
         .arg(root().join("tests/support/schema-check.mjs"))
-        .arg(root().join("superbash.schema.json"))
+        .arg(root().join("../../superbash.schema.json"))
         .args(files.iter().map(|f| dir().join(f)))
         .output()
         .expect("node を起動できない");
@@ -226,7 +226,7 @@ fn schema_accepts_valid_and_rejects_structural_invalid() {
 #[test]
 fn schema_reuses_toolconfig_definitions_and_has_no_named_toolset() {
     let load = |name: &str| -> Value {
-        serde_json::from_str(&fs::read_to_string(root().join(name)).unwrap()).unwrap()
+        serde_json::from_str(&fs::read_to_string(root().join("../..").join(name)).unwrap()).unwrap()
     };
     let new = load("superbash.schema.json");
     let old = load("toolconfig.schema.json");

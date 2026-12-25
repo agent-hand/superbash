@@ -59,9 +59,10 @@ fn no_shell_invocation_in_source() {
 #[test]
 fn schema_is_valid_json_and_fixture_keys_are_declared() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let schema: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(root.join("toolconfig.schema.json")).unwrap())
-            .unwrap();
+    let schema: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(root.join("../../toolconfig.schema.json")).unwrap(),
+    )
+    .unwrap();
     let top = schema["properties"].as_object().unwrap();
     let fixture: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(root.join("tests/fixtures/example-tools/.manifest/toolconfig.json"))
