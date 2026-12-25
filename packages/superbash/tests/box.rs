@@ -11,7 +11,6 @@ use superbash::cli::AllowCmd;
 use superbash::config::ToolConfig;
 use superbash::fetch::fetch_toolset;
 use superbash::generate::{DISPATCH_PATH, GenerateInput, WRAPPER_BIN, generate};
-use superbash::modes;
 
 fn box_fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/box-tools")
@@ -128,55 +127,4 @@ fn dispatcher_selects_tool_by_first_argument_and_rejects_unknown() {
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(out.stdout.is_empty());
     }
-}
-
-#[test]
-fn only_install_link_names_select_the_tool() {
-    let sb = Sandbox::new("box-install");
-    modes::install(
-        &sb.npm(),
-        &superbash::cli::ToolsetInput::Spec(box_fixture().to_str().unwrap().to_string()),
-        &AllowCmd::All,
-    )
-    .unwrap();
-    let bin = sb.root.join("prefix/bin");
-    let mut names: Vec<String> = std::fs::read_dir(&bin)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .collect();
-    names.sort();
-    assert_eq!(names, ["box-cli", "plain-cli"]);
-
-    let mut path = std::ffi::OsString::from(&bin);
-    path.push(":");
-    path.push(std::env::var_os("PATH").unwrap());
-    let run = |program: &str, args: &[&str]| {
-        let mut c = Command::new(program);
-        c.env_clear().env("PATH", &path);
-        for (k, v) in sb.env() {
-            c.env(k, v);
-        }
-        c.current_dir(&sb.root).args(args).output().unwrap()
-    };
-
-    // link の名前（box-cli）で module の tool が動く。第 1 引数は tool の名前ではなく argv
-    let v = stdout_json(&run("box-cli", &["echo", "x y"]));
-    assert_eq!(v["via"], "module");
-    assert_eq!(v["argv"], serde_json::json!(["echo", "x y"]));
-    assert_eq!(run("box-cli", &["bad"]).status.code(), Some(2));
-    assert_eq!(run("box-cli", &["fail"]).status.code(), Some(1));
-
-    // npx 経由（registry に行かない）でも link の名前で選ばれる
-    let v = stdout_json(&run("npx", &["--offline", "box-cli", "echo", "z"]));
-    assert_eq!(v["via"], "module");
-
-    // module の無い tool は今のまま
-    let v = stdout_json(&run("plain-cli", &["p"]));
-    assert_eq!(v["via"], "entry");
-    assert_eq!(v["argv"], serde_json::json!(["p"]));
-
-    // only-install の package に wrapper は無く、振り分けの file はある
-    let pkg = sb.root.join("prefix/lib/node_modules/box-tools");
-    assert!(!pkg.join("wrapper").exists());
-    assert!(pkg.join(DISPATCH_PATH).is_file());
 }

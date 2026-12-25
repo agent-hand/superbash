@@ -1,11 +1,9 @@
 //! CLI: `superbash [--host <HOST>] [--port <PORT>] [--sandbox]`（docs/exec-contract.md 7 章）。
 //! 起動の引数は server の運用の設定だけ。toolset は起動の引数で指定せず、接続の URL で選ぶ。
 //!
-//! `AllowCmd` と `ToolsetInput` は起動の引数ではない。toolset の取得・生成（`modes::prepare`・
-//! `generate`）が使う共有の型として残す。
+//! `AllowCmd` は起動の引数ではない。package の生成（`generate`）が使う共有の型として残す。
 
 use std::ffi::OsStr;
-use std::path::PathBuf;
 
 use clap::Parser;
 
@@ -74,18 +72,6 @@ where
         }
     }
     None
-}
-
-/// toolset の指定（取得・生成の入力。起動の引数ではない）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ToolsetInput {
-    /// 文字列の指定（新旧の記法の見分けは fetch 側の resolver が行う。文字列をそのまま持つ）
-    Spec(String),
-    /// local の定義 file と、その中から選ぶ version（無ければ None）
-    File {
-        path: PathBuf,
-        version: Option<String>,
-    },
 }
 
 /// 実行できる command の範囲（生成の入力。起動の引数ではない）。
