@@ -434,3 +434,120 @@ fn reprepares_when_node_modules_vanish_in_the_same_process() {
     assert!(nm.join("localdep").join("package.json").is_file());
     assert!(work_leftovers(&sb).is_empty(), "{:?}", work_leftovers(&sb));
 }
+
+// ---- 追加受入（#34）: 別 process での再利用と、依存の消失からの再準備 ----
+
+const CHILD_ROOT: &str = "SUPERBASH_ACCEPT_CHILD_ROOT";
+const CHILD_TEST: &str = "accept_child_prepares_in_a_new_process";
+const CHILD_OUT: &str = "accept-child.out";
+
+/// 親の試験が別 process として起動する側。環境変数が無い通常の実行では何もしない。
+/// 親が作った sandbox（消さない）で準備し、key と実行 dir を file に書く。
+#[test]
+fn accept_child_prepares_in_a_new_process() {
+    let Some(root) = std::env::var_os(CHILD_ROOT) else {
+        return;
+    };
+    let sb = Sandbox {
+        root: PathBuf::from(root),
+    };
+    let p = NpmPrepare::new(github_npm(&sb));
+    let a = p
+        .prepare(&ToolsetRef::parse("acme@consumer").unwrap())
+        .unwrap();
+    fs::write(
+        sb.root.join(CHILD_OUT),
+        format!("{}\t{}", a.key, a.package_root.display()),
+    )
+    .unwrap();
+}
+
+/// この試験 binary を別 process として起動し、同じ sandbox で準備させる。key と実行 dir を返す。
+fn prepare_in_new_process(sb: &Sandbox) -> (String, PathBuf) {
+    let out_file = sb.root.join(CHILD_OUT);
+    let _ = fs::remove_file(&out_file);
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", CHILD_TEST, "--test-threads=1"])
+        .env(CHILD_ROOT, &sb.root)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "別 process の準備が失敗: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = fs::read_to_string(&out_file).expect("別 process が準備を走らせていない");
+    let (key, root) = text.split_once('\t').unwrap();
+    (key.to_string(), PathBuf::from(root))
+}
+
+/// 依存がある toolset を準備した後、別 process の準備は同じ key・同じ実行 dir を使い、
+/// `node_modules` を入れ直さない。依存が消えていたら、別 process でも作り直す（契約 4.2）。
+#[test]
+fn new_process_reuses_installed_dependencies_and_reprepares_when_they_vanish() {
+    use std::os::unix::fs::MetadataExt;
+
+    let sb = Sandbox::new("prepare-accept-process");
+    let dep = sb.dir("localdep");
+    fs::write(
+        dep.join("package.json"),
+        r#"{"name":"localdep","version":"1.0.0","main":"index.js"}"#,
+    )
+    .unwrap();
+    fs::write(dep.join("index.js"), "module.exports = 1;\n").unwrap();
+    bare(&sb, "acme", "tools", |w| {
+        copy_dir(&fixture(), &w.join("pkg"));
+        let pj = w.join("pkg").join("package.json");
+        let mut v: Value = serde_json::from_str(&fs::read_to_string(&pj).unwrap()).unwrap();
+        v["dependencies"] = json!({ "localdep": format!("file:{}", dep.display()) });
+        fs::write(&pj, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    });
+    consumer(
+        &sb,
+        "consumer",
+        json!([
+            { "version": "1.0.0", "toolset": [
+                { "name": "lint-cli", "source": "acme@tools", "path": "pkg" }
+            ]}
+        ]),
+    );
+    let placed = |sb: &Sandbox| {
+        names_in(&sb.cache().join("_superbash"))
+            .into_iter()
+            .filter(|n| !n.starts_with('.'))
+            .count()
+    };
+    let ino = |p: &Path| fs::metadata(p).unwrap().ino();
+
+    let a = NpmPrepare::new(github_npm(&sb))
+        .prepare(&ToolsetRef::parse("acme@consumer").unwrap())
+        .unwrap();
+    let nm = a.package_root.join("node_modules");
+    assert!(nm.join("localdep").join("package.json").is_file());
+    // 入れ直すと消える目印と、置き直すと変わる inode
+    let marker = nm.join(".accept-marker");
+    fs::write(&marker, "x").unwrap();
+    let (root_ino, nm_ino) = (ino(&a.package_root), ino(&nm));
+
+    // 別 process: 同じ key・同じ実行 dir。node_modules は入れ直さない
+    let (key, root) = prepare_in_new_process(&sb);
+    assert_eq!(key, a.key);
+    assert_eq!(root, a.package_root);
+    assert!(marker.is_file(), "node_modules を入れ直した");
+    assert_eq!(ino(&a.package_root), root_ino, "実行 dir を置き直した");
+    assert_eq!(ino(&nm), nm_ino, "node_modules を置き直した");
+    assert_eq!(placed(&sb), 1);
+
+    // 依存が消えた: 別 process でも同じ key・同じ実行 dir に作り直す
+    fs::remove_dir_all(&nm).unwrap();
+    assert!(a.wrapper.is_file());
+    let (key, root) = prepare_in_new_process(&sb);
+    assert_eq!(key, a.key);
+    assert_eq!(root, a.package_root);
+    assert!(nm.join("localdep").join("package.json").is_file());
+    assert!(!marker.exists(), "消えた node_modules を作り直していない");
+    assert!(a.wrapper.is_file());
+    assert_eq!(placed(&sb), 1);
+    assert!(work_leftovers(&sb).is_empty(), "{:?}", work_leftovers(&sb));
+}
