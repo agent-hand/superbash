@@ -15,7 +15,8 @@ Superbash は Claude Code や Codex 等の AI エージェントが作業する�
 - npx で起動するのは Superbash の HTTP MCP server 本体。サーバー起動時には toolset の指定を受け付けない。
 - toolset の指定は、Superbash を利用したいエージェントが HTTP で当該 MCP server に接続する際に行う。
 - エージェントごとの利用場面に合わせて使うコマンド群を選択・組み合わせる。サーバー起動と接続ごとの toolset 選択を別の責務とする。
-- toolset の指定を HTTP 接続のどのフィールドで表現するか、接続後の取得・管理・クレデンシャルの実装詳細は未確定であり、ここでは定めない。
+- toolset の指定は、接続 URL の query で利用側 repo を指す（`/mcp?repo=owner@repo[@version]`）。Superbash がその repo の root の `.superbash.json` を取り、toolset 本体はその定義から解く。正本は `docs/exec-contract.md`。
+- クレデンシャルの実装詳細は未確定であり、ここでは定めない。
 
 ### 責務と境界
 

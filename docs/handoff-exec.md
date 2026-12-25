@@ -143,3 +143,32 @@
 1. agent-messenger の `check_messages` で Sam の指示を読む。
 2. `gh pr checks 60` と `gh pr view 60 --comments` で CI と review を確かめ、指摘があれば `feature/sb-exec-cli` に追加 commit で直す。
 3. #36・#38 を担当する場合は、82d0642 の `docs/exec-contract.md` と `prepared.rs` を読み、契約・型を変えずに実装する。
+
+## 5. 状態（2026-12-26 07:15 頃。PR #60 の受入に向けた確認。上の 4 章より新しい）
+
+対象: branch `feature/sb-exec-cli`、worktree `.scratch/sb53/wt`、PR #60。
+
+### 実施内容
+
+- Sam（sam-http）の 06:55 の連絡を受けた確認（読み取りと、使い捨て worktree での試し merge。試し merge は commit・push せず片付けた）。
+- `README.md` の「目指す起動・接続モデル」の節: 「どのフィールドで表現するかは未確定」を、確定した方式（接続 URL の query `/mcp?repo=owner@repo[@version]`、Superbash が利用側 repo の root の `.superbash.json` を取る、正本は `docs/exec-contract.md`）に直した。クレデンシャルは未確定のまま。接続時の toolset 指定が未実装である旨は残した。
+
+### 確認できた事実
+
+- 試験専用の binary `superbash-fixture-server` は配布の pack に入らない: `dist.yml`・`publish.yml` が upload・stage するのは `target/release/superbash` だけ。`stage-npm.mjs` は渡された実行 file を `bin/superbash` へ写すだけ。手元の pack 2 本の中身は `bin/superbash.js`・`package.json` と `bin/superbash`・`package.json`・`README.md`。
+- PR59（`feature/sb-exec-runner`、a54649c）と PR #60 は同じ file を変えていない（textual な競合 0 件、`git merge` は自動で通る）。
+- ただし合流後は compile できない: `packages/superbash/src/main.rs:41` の `Runner::new(npm, PathBuf::new(), runs_dir)` が、PR59 の `Runner::new(prepared: Arc<PreparedToolset>, runs_dir: PathBuf)` と合わない（E0061）。合流後の試験は未実行（compile が通らないため）。
+- 親の合流で消す対象として残っているもの: `main::serve` の空の Runner（toolset 無しの待ち受け）、`modes::install`（`modes.rs:295`）、`cli.rs` の `AllowCmd`・`ToolsetInput`（起動の引数ではなく `modes` が使う共有型）、`README.md` の「busybox 化」の節の `--only-install` の記述。
+
+### 残作業・阻害要因
+
+- 親の合流の接合: `main::serve` の Runner の作り方。**仮実装しない**（Sam の指示: #36・#38 と合流する前に最終経路を仮実装しない）。#36・#38 の prepared 経路が入ってから、PR59 の暫定 `prepared_from_generated` と合わせて置き換える。
+- 上の「消す対象」の削除は親の合流で行う。PR #60 では触っていない。
+- `registry-e2e`・`npx-smoke` は、最終の統合で「HTTP の repo 選択 → 実 call」へ戻す（toolset の npm publish 前提には戻さない）。
+- PR #60 の CI の結果は `gh pr checks 60` で確かめる。
+
+### 再開の手順
+
+1. agent-messenger の `check_messages` で Sam の指示を読む。
+2. `gh pr checks 60` で CI を確かめる。
+3. 親の合流では PR59 → PR #60 の順に入れ、`main.rs:41` の compile の誤りを #36・#38 の prepared 経路で解く。
