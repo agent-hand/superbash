@@ -214,10 +214,29 @@ fn exec_dir(key: String, key_dir: &Path, reused: bool) -> ExecDir {
 
 /// 完了の判定（契約 4.2）: `package.json`・wrapper・（依存がある時）`node_modules`。
 fn exec_complete(key_dir: &Path, needs_deps: bool) -> bool {
-    let pkg = key_dir.join("package");
+    package_complete(&key_dir.join("package"), needs_deps)
+}
+
+fn package_complete(pkg: &Path, needs_deps: bool) -> bool {
     pkg.join("package.json").is_file()
         && pkg.join(WRAPPER_PATH).is_file()
         && (!needs_deps || pkg.join("node_modules").is_dir())
+}
+
+/// 置いた後の実行 dir の完了の判定（契約 4.2）。依存の有無は生成した `package.json` の
+/// `dependencies` から読む（[`generate_exec_dir`] と同じ判定）。読めない時は欠けとする。
+pub fn exec_package_complete(package_root: &Path) -> bool {
+    let Some(v) = fs::read_to_string(package_root.join("package.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return false;
+    };
+    let needs_deps = v
+        .get("dependencies")
+        .and_then(Value::as_object)
+        .is_some_and(|m| !m.is_empty());
+    package_complete(package_root, needs_deps)
 }
 
 /// 破損した key の dir を除く。先に rename で脇へ退けてから消す（消し掛けを key の dir に残さない）。

@@ -70,8 +70,9 @@ impl Prepare for NpmPrepare {
     }
 }
 
+/// 覚えている実行 dir がまだ完成しているか（契約 4.2）。依存がある時は `node_modules` も見る。
 fn still_complete(p: &PreparedToolset) -> bool {
-    p.package_root.join("package.json").is_file() && p.wrapper.is_file()
+    p.wrapper.is_file() && crate::generate::exec_package_complete(&p.package_root)
 }
 
 /// 指定の利用側 repo と、その参照の先を取り、実行 dir を作る。取得の作業 dir は終わったら消す。

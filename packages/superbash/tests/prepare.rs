@@ -385,3 +385,52 @@ fn rejects_bad_references_fetched_from_git() {
     let placed = names_in(&sb.cache().join("_superbash"));
     assert!(placed.is_empty(), "{placed:?}");
 }
+
+/// 同じ process の覚え（NpmPrepare）は、依存がある実行 dir の `node_modules` が消えたら
+/// 破損として捨て、作り直す（契約 4.2）。
+#[test]
+fn reprepares_when_node_modules_vanish_in_the_same_process() {
+    let sb = Sandbox::new("prepare-git-deps");
+    let dep = sb.dir("localdep");
+    fs::write(
+        dep.join("package.json"),
+        r#"{"name":"localdep","version":"1.0.0","main":"index.js"}"#,
+    )
+    .unwrap();
+    fs::write(dep.join("index.js"), "module.exports = 1;\n").unwrap();
+    bare(&sb, "acme", "tools", |w| {
+        copy_dir(&fixture(), &w.join("pkg"));
+        let pj = w.join("pkg").join("package.json");
+        let mut v: Value = serde_json::from_str(&fs::read_to_string(&pj).unwrap()).unwrap();
+        v["dependencies"] = json!({ "localdep": format!("file:{}", dep.display()) });
+        fs::write(&pj, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    });
+    consumer(
+        &sb,
+        "consumer",
+        json!([
+            { "version": "1.0.0", "toolset": [
+                { "name": "lint-cli", "source": "acme@tools", "path": "pkg" }
+            ]}
+        ]),
+    );
+    let p = NpmPrepare::new(github_npm(&sb));
+    let target = ToolsetRef::parse("acme@consumer").unwrap();
+
+    let a = p.prepare(&target).unwrap();
+    let nm = a.package_root.join("node_modules");
+    assert!(nm.join("localdep").join("package.json").is_file());
+    // 欠けていなければ覚えをそのまま使う
+    assert!(Arc::ptr_eq(&a, &p.prepare(&target).unwrap()));
+
+    // node_modules だけが消えた（package.json と wrapper は残る）
+    fs::remove_dir_all(&nm).unwrap();
+    assert!(a.wrapper.is_file());
+    let b = p.prepare(&target).unwrap();
+    assert!(!Arc::ptr_eq(&a, &b), "破損した覚えを返した");
+    assert_eq!(a.key, b.key);
+    assert_eq!(a.package_root, b.package_root);
+    assert!(b.wrapper.is_file());
+    assert!(nm.join("localdep").join("package.json").is_file());
+    assert!(work_leftovers(&sb).is_empty(), "{:?}", work_leftovers(&sb));
+}
