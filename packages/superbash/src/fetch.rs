@@ -455,6 +455,110 @@ fn local_commit(npm: &Npm, file: &Path, sha: &str, root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// GitHub の repo の既定の branch の snapshot（#36。利用側の `source` の取得）。
+/// 同じ repo は 1 回だけ取り、`path` ごとの取り出しは [`snapshot_subdir`] で行う。
+pub struct RepoSnapshot {
+    git_dir: PathBuf,
+    /// 実際に取った commit の SHA
+    pub sha: String,
+}
+
+/// `owner/repo` の既定の branch（remote の HEAD）を `dest/repo.git` に取る。
+/// repo の root の `package.json` には頼らない（npm pack を使わない）。失敗したら作った物を消す。
+/// URL に認証の情報が入り得るので、git の出力は誤りの文に入れない。
+pub fn fetch_repo_snapshot(
+    npm: &Npm,
+    owner: &str,
+    repo: &str,
+    dest: &Path,
+) -> Result<RepoSnapshot> {
+    let url = format!("https://github.com/{owner}/{repo}.git");
+    let git_dir = dest.join("repo.git");
+    let fetched = (|| -> Result<String> {
+        fs::create_dir_all(&git_dir)?;
+        if !run_git(npm, &git_dir, &["init", "-q", "--bare", "."])?
+            .status
+            .success()
+        {
+            bail!("git init が失敗");
+        }
+        let fetch = run_git(
+            npm,
+            &git_dir,
+            &["fetch", "-q", "--no-tags", "--depth=1", "--", &url, "HEAD"],
+        )?;
+        if !fetch.status.success() {
+            bail!(
+                "{owner}@{repo} の既定の branch を git fetch できない（{}）",
+                fetch.status
+            );
+        }
+        let head = run_git(
+            npm,
+            &git_dir,
+            &["rev-parse", "--verify", "FETCH_HEAD^{commit}"],
+        )?;
+        if !head.status.success() {
+            bail!("{owner}@{repo} の取った commit を読めない");
+        }
+        let sha = String::from_utf8_lossy(&head.stdout).trim().to_string();
+        check_sha(&sha)?;
+        Ok(sha)
+    })();
+    match fetched {
+        Ok(sha) => Ok(RepoSnapshot { git_dir, sha }),
+        Err(e) => {
+            let _ = fs::remove_dir_all(&git_dir);
+            Err(e)
+        }
+    }
+}
+
+/// snapshot の `path`（無ければ root）の下を `dest` に取り出す（取り直さない）。
+/// `path` は repo の中の dir だけ（絶対・`..`・symlink・file は誤り）。失敗したら `dest` を消す。
+pub fn snapshot_subdir(
+    npm: &Npm,
+    snap: &RepoSnapshot,
+    path: Option<&str>,
+    dest: &Path,
+) -> Result<PathBuf> {
+    let tree = match path {
+        Some(p) => {
+            let ok = !p.is_empty()
+                && !p.contains('\\')
+                && !p.chars().any(char::is_control)
+                && p.split('/').all(|c| !c.is_empty() && c != "." && c != "..");
+            if !ok {
+                bail!("path が repo の中の相対 path でない: {p:?}");
+            }
+            format!("{}:{p}", snap.sha)
+        }
+        None => format!("{}^{{tree}}", snap.sha),
+    };
+    let shown = path.unwrap_or(".");
+    // git は tree の path の途中の symlink を辿らない。symlink・file は tree でないので弾く。
+    let kind = run_git(npm, &snap.git_dir, &["cat-file", "-t", &tree])?;
+    if !kind.status.success() || String::from_utf8_lossy(&kind.stdout).trim() != "tree" {
+        bail!("commit {} に dir {shown:?} が無い", snap.sha);
+    }
+    let archive = run_git(npm, &snap.git_dir, &["archive", "--format=tar", &tree])?;
+    if !archive.status.success() {
+        bail!("commit {} の {shown:?} を取り出せない", snap.sha);
+    }
+    let unpacked = fs::create_dir_all(dest)
+        .map_err(anyhow::Error::from)
+        .and_then(|()| {
+            Archive::new(Cursor::new(archive.stdout))
+                .unpack(dest)
+                .context("git archive の出力を展開できない")
+        });
+    if let Err(e) = unpacked {
+        let _ = fs::remove_dir_all(dest);
+        return Err(e);
+    }
+    Ok(dest.to_path_buf())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

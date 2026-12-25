@@ -91,6 +91,31 @@ impl Npm {
         Ok(())
     }
 
+    /// `npm install`（cwd = package の dir）。package.json の dependencies を `node_modules` に入れる。
+    /// 開発用の依存は入れず、lock file は作らない（実行 dir の中身を準備ごとに変えない）。
+    pub fn install(&self, package_dir: &Path) -> Result<()> {
+        let out = self
+            .command()
+            .current_dir(package_dir)
+            .args([
+                "install",
+                "--omit=dev",
+                "--no-audit",
+                "--no-fund",
+                "--no-package-lock",
+            ])
+            .output()
+            .context("npm を起動できない")?;
+        if !out.status.success() {
+            bail!(
+                "npm install が失敗 ({}): {}",
+                out.status,
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        Ok(())
+    }
+
     /// `npm pack <spec> --json --pack-destination <dest>`（cwd = cwd）。
     pub fn pack(&self, spec: &OsStr, cwd: &Path, dest: &Path) -> Result<PackResult> {
         let out = self
