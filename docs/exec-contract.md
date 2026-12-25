@@ -39,7 +39,7 @@ http://<host>:<port>/mcp?repo=<利用側 repo>
 - 参照側に `entry`・`commands`・`sha` は書かない。供給側の既存の定義 `<path>/.manifest/toolconfig.json` から読む（`tools` のうち key が `name` の物と、`commands[]` のうち `tool` が `name` の物）。本体は供給側の既存の dist の実体を取る。
 - version の選択には `packages/superbash/src/manifest.rs` の既存の SemVer の規則を共用してよい。
 - 失敗はどれも fallback しない。ここに無い書き方（別の項目・query）を各実装で足さない。
-- `superbash.schema.json` と `docs/toolset-manifest.md` はまだこの形に直していない（現行 schema の tool の要素は `name,entry,module,sandbox,sha,commands`）。#36 の実 schema に合わせて親が直す。
+- `superbash.schema.json`・`docs/toolset-manifest.md`・README はまだこの形に直していない（現行 schema の tool の要素は `name,entry,module,sandbox,sha,commands`）。直すのは A の担当（Sam 2026-12-25T23:35Z の指示）。#34 の旧経路の削除では触っていない。
 - 利用側 repo に `.superbash.json` が無い時は誤り（`docs/toolset-manifest.md` 5 章の新記法の規則のまま）。旧の `.manifest/toolconfig.json` だけの repo は接続 URL からは選べない（`.manifest/toolconfig.json` を読むのは、参照が指す供給側だけ）。
 
 ### 3.1 snapshot の時点
@@ -48,11 +48,11 @@ http://<host>:<port>/mcp?repo=<利用側 repo>
 
 ### 3.2 取得と準備の分離
 
-#36 は「定義と本体を取る」と「取った物から実行 dir を作る」を別の関数にする（後者は取得済みの `FetchedToolset` を受ける）。将来 Bantou が保持する定義を渡す時の境界はここ。今回は組み込み Core 化をしない。
+#36 は「定義と本体を取る」と「取った物から実行 dir を作る」を別の関数にする。実装は `src/prepare.rs` で、取得は `NpmPrepare`（`fetch_and_prepare`）、実行 dir を作るのは `prepare_sources`（取得済みの `SourceDir` の列を受け、取得はしない）。将来 Bantou が保持する定義を渡す時の境界はここ。今回は組み込み Core 化をしない。
 
 ### 3.3 同一性（key）
 
-現行の `generate` の中身の hash（選んだ version・SHA を含む）を引き継ぐ。`--allow-cmd` は廃止なので、定義の全 command が対象。key が同じなら同じ実行 dir。
+`generate_exec_dir` が組んだ package の中身の hash（依存を入れる前。選んだ version と、source ごとに実際に取った commit の SHA を `package.json` の `superbash` の項に書くので hash に入る）。`--allow-cmd` は廃止なので、定義の全 command が対象。key が同じなら同じ実行 dir。
 
 ## 4. 準備（#36）
 
@@ -109,7 +109,7 @@ tarball は実行に使わない（`npm pack` で作る必要は無い）。
 | #38 | `src/mcp/http.rs`・`src/mcp/server.rs`、接続の専用 test |
 | #53 | `src/cli.rs`・`src/main.rs`、help・旧 CLI の test・docs・呼び出し例 |
 
-`src/modes.rs` は子が書かない（要る変更は PR の本文に書き、親が合流で入れる）。
+`src/modes.rs` は子が書かない（要る変更は PR の本文に書き、親が合流で入れる）。これは分担した時の規則。`src/modes.rs` と `src/install.rs` は #34 の旧経路の削除で無くなり、今の接合は `src/main.rs` の `serve`（`NpmPrepare` を `ConnectionServer` に渡す）。9 章の「親の合流（`modes.rs`）」も同じく当時の記述。
 
 ## 9. 順序
 

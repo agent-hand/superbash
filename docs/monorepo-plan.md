@@ -141,6 +141,6 @@ packages/
 ## 9. 未決・確認が要る事（親が Sam に出す）
 
 1. remote からの参照: 今の toolset の指定（`src/toolset_spec.rs`）に repo の中の subdir を指す記法は無い。`packages/commands` を remote から取る形（URL の指定・`.superbash.json` の置き場）は #34 と Bantou #186 の契約で決める。この正本では決めていない
-2. tool の key が `publish` → `github`・`gitea`・`npm` に分かれる。MCP の command 名は変わらないが、`--only-install` で入る bin の名前は tool の key なので `publish` が無くなり 3 つになる。これを互換の差として受け入れるか
+2. tool の key が `publish` → `github`・`gitea`・`npm` に分かれる。MCP の command 名は変わらないが、`--only-install` で入る bin の名前は tool の key なので `publish` が無くなり 3 つになる。これを互換の差として受け入れるか（2026-12-25 追記: `--only-install` は CLI から削除済みで、#34 の旧経路の削除で `src/install.rs` も無くなった。bin の名前の差を問う対象は無くなった）
 3. `service/keychain/`（署名専用 keychain の準備の 3 file）は `service/` の下なので持ち込まない側に入れた。旧 `tools/macbuild/src` に `service/` への参照は無い（grep で確認）が、署名の運用で別に要るかは未確認
 4. toolset の名前 `superbash-commands` と、写す版 0.9.0 の扱い

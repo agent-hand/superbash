@@ -149,3 +149,52 @@
 2. `gh run list --branch feature/sb-exec-direct --limit 8` と、親の先頭の commit の run の job で macOS 系の結果を読む。fail があれば log を読んで直す。
 3. 旧経路（`modes`・`manifest`）の扱いについて Sam の判断を受けてから、schema・`docs/toolset-manifest.md`・契約 3.1〜3.3 を直す。
 4. #34 の Close と親の PR は Sam の指示を待つ。
+
+## 旧経路の削除（#34 第 2 のまとまり）: 2026-12-25T23:42Z 時点
+
+この節が最新。上の「再開の手順」の 3 は、下の内容で置き換わる（旧経路は Sam の判断を受けて削った）。
+
+### 状態
+
+- 作業 branch `feature/sb-exec-legacy-removal`（worktree `.scratch/sb34/wt`）。基点は親 `feature/sb-exec-direct` の `ae41022`（PR #63 の merge commit）。
+- local commit だけで、**push していない**。PR も作っていない。
+  - `7cdbe84` 旧利用側の詳細 schema の型と専用の試験・fixture を削る
+  - `d2df171` 取得層から旧 CLI 入力専用の SHA 経路と local 定義 file の受付を削る
+  - `a520ae2` 廃止済みの only-install の分岐と専用の試験を削る
+  - この節と `docs/exec-contract.md`・`docs/monorepo-plan.md` の整合を入れた commit（この追記と同じ commit）
+- `ae41022` との差（文書の commit の前）: 130 file、+188 / -7571。削除 115、変更 15。
+
+### 削った物
+
+- `packages/superbash/src/modes.rs`・`src/install.rs`。
+- `tests/install.rs`・`tests/manifest_wrapper.rs`・`tests/superbash_json.rs`・`tests/wire.rs`・`tests/support/schema-check.mjs`、`tests/fixtures/superbash-json/` の下（valid・invalid・expected）。
+- `src/fetch.rs` の `fetch_local`・`fetch_tool_at`・`commit_root` と、その専用の補助、`FetchedToolset` の `source`・`manifest`。
+- `src/generate.rs` の only-install の分岐。
+
+### 残した物（旧専用ではない、または試験が使っている）
+
+- `fetch_repo_snapshot`・`snapshot_subdir`・`tool_dir`（`src/prepare.rs`・`src/generate.rs` が使う）。
+- `fetch_toolset`・`resolve_toolset`・`generate`・`AllowCmd`: 本体の接続の経路（`src/main.rs` の `serve` → `NpmPrepare`）は `fetch_toolset`・`generate` を呼ばない。使っているのは `tests/bin/fixture_server.rs` と回帰試験（`toolset`・`cachefix`・`box`・`wrapper`・`nested`・`sandbox`・`gitfix`・`fetch_sha`・`generate_manifest`）。`AllowCmd` は `prepare.rs` が `AllowCmd::All` で使う。
+- `tests/cli_args.rs`: 旧 option を拒む事の試験なので残す。
+
+### 検証（この worktree、`packages/superbash/` で実行）
+
+- `cargo fmt --check`: 通過。
+- `cargo clippy --all-targets --locked -- -D warnings`: 通過。
+- `cargo test --locked`: 23 target、165 件成功、失敗 0、ignored 1（`a520ae2` に `docs/exec-contract.md` の 1 行の変更だけを載せた状態で実行）。
+
+### 未実施・未確認
+
+- 親の CI（`commands`・`dist`）は `ae41022` で queued のままで、結果を読めていない。
+- 作業 branch の push・PR・CI。
+- 回帰 fixture（`fixture_server` と上の回帰試験）を接続 URL（`?repo=`）の経路へ移す事。移せば `fetch_toolset`・`generate`・`AllowCmd` の選択も削れる見込みだが、試していない。
+- `superbash.schema.json`・`docs/toolset-manifest.md`・README は A の担当（Sam 2026-12-25T23:35Z の指示）で、触っていない。`docs/superbash-design.md` の only-install の記述も直していない。
+- 実機での接続の実走は、この削除の後にはやり直していない。
+
+### 再開の手順
+
+1. `mcp__agent-messenger__check_messages` で Sam の指示を読む。
+2. `cd .scratch/sb34/wt && git log --oneline ae41022..HEAD && git status -s` で local commit と未 commit を確かめる。
+3. Sam の指示を受けて `git push -u origin feature/sb-exec-legacy-removal` し、親 `feature/sb-exec-direct` 向けの PR を作る。CI の結果を読む。
+4. `gh run list --branch feature/sb-exec-direct --limit 8` で親の `ae41022` の結果を読む。fail があれば log を読む。
+5. 回帰 fixture の移行をやるかは Sam に確かめる。
