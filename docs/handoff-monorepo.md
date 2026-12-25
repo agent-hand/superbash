@@ -49,7 +49,9 @@ Sam（agent-messenger の `sam-http`）からの担当の指定と未決への�
 
 - #41（PR #56）・#42（PR #57）は親 branch `feature/sb-monorepo` に merge 済みで、Issue はどちらも Close 済み。親 worktree `.scratch/sb39/wt` は e622835 から e609b9df41fd46ddb12b3c19f16c567175e7b867 へ fast-forward で同期した
 - 親は正本 6・7 章の受入（統合の確認と docs の旧 path の補正）だけを行った。code・workflow・`npm/`・schema・版は変えていない
-- 親 PR（`feature/sb-monorepo` → `develop`、Closes #39）は、この追記の commit を push した後に作る。番号と CI は `gh pr list --repo agent-hand/superbash --head feature/sb-monorepo --base develop` で確かめる。merge は Sam の指示を待つ
+- 親 PR は #58（https://github.com/agent-hand/superbash/pull/58 、`feature/sb-monorepo` → `develop`、本文の先頭に `Closes #39`）。docs の補正の commit は 7d863b3、その後にこの行を直した commit が 1 つ載る（`git log -2 --format=%h origin/feature/sb-monorepo`）
+- `Closes #39` は閉じる紐付けになっていない: PR #58 の `closingIssuesReferences` と Issue #39 の `closedByPullRequestsReferences` はどちらも空だった（2026-12-26 に GraphQL で確認）。repo の default branch は `main` で、PR の宛先は `develop`。Issue #39 の Development には branch `feature/sb-monorepo` が紐付いている。推測: この PR を merge しても #39 は自動では閉じない。閉じ方は Sam が決める
+- CI: 7d863b3 では push の `dist` が success、PR の check は取得した時点で失敗 0・macos と sandbox-darwin-arm64 が pending だった。この行を直した commit で走り直すので、最新は `gh pr checks 58 --repo agent-hand/superbash` で確かめる。merge は Sam の指示を待つ
 
 ### 実施した検証（e609b9d の上、mac arm64、node v24.16.0）
 
