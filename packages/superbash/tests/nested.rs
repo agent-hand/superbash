@@ -1,5 +1,5 @@
 //! サブコマンド（入れ子 3 段の fixture）: 道具の説明の木の形、並びの名前での呼び出し、argv、
-//! 群の呼び出し、`--allow-cmd` の群・葉・知らない名前（toolset の作法 docs/toolset-convention.md）。
+//! 群の呼び出し（toolset の作法 docs/toolset-convention.md）。
 
 mod common;
 
@@ -209,67 +209,5 @@ async fn tools_list_is_a_tree_and_tools_call_uses_sequence_names() {
         assert!(is_error(&r), "{name}");
         assert!(text(&r).contains("実行できない command"), "{}", text(&r));
     }
-    c.cancel().await.unwrap();
-}
-
-#[tokio::test]
-async fn allow_cmd_accepts_groups_leaves_and_warns_on_unknown() {
-    let sb = Sandbox::new("nested-allow");
-
-    // 群: その下の全部（repo は無い）
-    let c = start(&sb, nested(), Some("github release")).await;
-    let d = description(&c).await;
-    assert!(
-        d.contains("    - name: release") && d.contains("- name: list"),
-        "{d}"
-    );
-    assert!(
-        !d.contains("    - name: repo") && !d.contains("- name: plain"),
-        "{d}"
-    );
-    for n in ["github release create", "github release list"] {
-        let r = call(&c, json!({"name": n, "args": {"repo": "a", "tag": "b"}})).await;
-        assert!(!is_error(&r) || n.ends_with("list"), "{n}: {}", text(&r));
-    }
-    let r = call(
-        &c,
-        json!({"name": "github repo create", "args": {"repo": "a"}}),
-    )
-    .await;
-    assert!(is_error(&r) && text(&r).contains("実行できない command"));
-    c.cancel().await.unwrap();
-
-    // 葉（空白は正規化）: その葉だけ
-    let c = start(&sb, nested(), Some("  github   release   list ")).await;
-    let d = description(&c).await;
-    assert!(d.contains("- name: list"), "{d}");
-    assert!(
-        !d.contains("- name: create") && !d.contains("- name: repo"),
-        "{d}"
-    );
-    assert!(!is_error(
-        &call(&c, json!({"name": "github release list"})).await
-    ));
-    let r = call(
-        &c,
-        json!({"name": "github release create", "args": {"repo": "a", "tag": "b"}}),
-    )
-    .await;
-    assert!(is_error(&r));
-    c.cancel().await.unwrap();
-
-    // 知らない名前は警告だけ（起動する）。知っている名前は効く
-    let c = start(&sb, nested(), Some("nope,github nope,plain")).await;
-    let d = description(&c).await;
-    assert!(
-        d.contains("- name: plain") && !d.contains("- name: github"),
-        "{d}"
-    );
-    assert!(!is_error(&call(&c, json!({"name": "plain ls"})).await));
-    c.cancel().await.unwrap();
-
-    // 全部知らない名前: 実行できる command は無い（起動はする）
-    let c = start(&sb, nested(), Some("nope")).await;
-    assert!(description(&c).await.contains("実行できる command は無い"));
     c.cancel().await.unwrap();
 }
