@@ -141,7 +141,7 @@ command は `subcommands`（同じ形の要素の配列。入れ子は何段で�
 
 tool は、実行の入口（`entry`）に加えて、読み込んでも走らない module を出せる。供給側の `.manifest/toolconfig.json` の `tools.<名前>.module`（`tools/<名前>/` からの相対 path。例 `dist/main.mjs`）に書く。module は `main`（citty の command）と `run(rawArgs: string[]): Promise<number>`（使い方の誤りは 2、その他の誤りは 1 の終了 code）を export する。
 
-- superbash は生成した package に振り分けの file（`dispatch/run.mjs`）を置き、module のある tool の bin をそこへ向ける。link の名前か、第 1 引数（wrapper が tool の名前を最初に渡す）で tool を選び、`run` の返す数を終了 code にする。
+- superbash は生成した package に振り分けの file（`dispatch/run.mjs`）を置き、module のある tool の bin をそこへ向ける。wrapper が第 1 引数に渡す tool の名前で tool を選び、`run` の返す数を終了 code にする。
 - 実行は今のとおり子の process を起こす（時間切れ・出力の扱いは変わらない）。
 - `module` の無い tool は、今のまま入口を直に起動する（互換）。
 - 決めた方式は [docs/toolset-convention.md](docs/toolset-convention.md) の 5.4。

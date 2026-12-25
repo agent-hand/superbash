@@ -1,5 +1,4 @@
-//! 定義側の fixture（tests/fixtures/superbash-json）の型・version の選択・正規化と、
-//! 利用側の schema（superbash.schema.json）と `consumer` の parser の突合。
+//! `.superbash.json` の fixture（tests/fixtures/superbash-json）と、型・version の選択・正規化・schema の突合。
 //! 試験の一覧は tests/fixtures/superbash-json/README.md と cases.json。
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,7 +8,6 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::Value;
 use superbash::config::ToolConfig;
-use superbash::consumer::{ConsumerErrorCode, ConsumerManifest};
 use superbash::manifest::Manifest;
 
 fn root() -> PathBuf {
@@ -168,151 +166,30 @@ fn every_fixture_file_is_listed_in_cases() {
     report(bad);
 }
 
-/// 利用側の schema（`superbash.schema.json`）と `consumer` の parser を同じ入力で突き合わせる 1 件。
-/// `schema`: schema が通すか。`code`: parser の結果（None は通る）。
-struct SchemaCase {
-    text: String,
-    schema: bool,
-    code: Option<ConsumerErrorCode>,
-}
-
-fn one(tool: &str) -> String {
-    format!(r#"[{{"version":"1.0.0","toolset":[{tool}]}}]"#)
-}
-
-fn schema_cases() -> Vec<SchemaCase> {
-    use ConsumerErrorCode as C;
-    let mut v = Vec::new();
-    let mut add = |text: String, schema: bool, code: Option<C>| {
-        v.push(SchemaCase { text, schema, code });
-    };
-    let t = r#"{"name":"a","source":"o@r"}"#;
-
-    // 正例
-    add(one(t), true, None);
-    add(
-        r#"[
-          {"version":"1.0.0","toolset":[{"name":"macbuild","source":"agent-hand@superbash","path":"packages/commands"}]},
-          {"version":"v1.2.0","description":"d","owner":{"team":"x"},"toolset":[
-            {"name":"macbuild","source":"agent-hand@superbash","path":"packages/commands"},
-            {"name":"other","source":"someone@tools"}]},
-          {"version":"2.0.0-rc.1","toolset":[{"name":"next","source":"someone@next"}]},
-          {"version":"nightly","toolset":[{"name":"n","source":"someone@nightly"}]}
-        ]"#
-        .to_string(),
-        true,
-        None,
-    );
-
-    // 形の誤り（schema も parser も拒む）
-    add("{".into(), false, Some(C::Parse));
-    add("{}".into(), false, Some(C::Parse));
-    add("[]".into(), false, Some(C::EmptyManifest));
-    add(
-        r#"[{"version":"1.0.0","toolset":[]}]"#.into(),
-        false,
-        Some(C::EmptyToolset),
-    );
-    add(r#"[{"version":"1.0.0"}]"#.into(), false, Some(C::Parse));
-    add(
-        format!(r#"[{{"version":"","toolset":[{t}]}}]"#),
-        false,
-        Some(C::InvalidVersion),
-    );
-    add(
-        format!(r#"[{{"version":"1.0.0","x":1,"toolset":[{t}]}}]"#),
-        false,
-        Some(C::UnknownField),
-    );
-    for source in [
-        "",
-        "github:o/r",
-        "./local",
-        "o@r@1.0.0",
-        "https://github.com/o/r",
-    ] {
-        add(
-            one(&format!(r#"{{"name":"a","source":"{source}"}}"#)),
-            false,
-            Some(C::InvalidSource),
-        );
-    }
-    for path in ["", "/abs", "../x", "a/../b", "a//b", "a/", "./a", "a\\\\b"] {
-        add(
-            one(&format!(r#"{{"name":"a","source":"o@r","path":"{path}"}}"#)),
-            false,
-            Some(C::InvalidPath),
-        );
-    }
-    add(
-        one(r#"{"name":"a","source":"o@r","path":1}"#),
-        false,
-        Some(C::InvalidPath),
-    );
-    for name in ["", "../a", "a/b", ".a", "a b"] {
-        add(
-            one(&format!(r#"{{"name":"{name}","source":"o@r"}}"#)),
-            false,
-            Some(C::InvalidName),
-        );
-    }
-    add(one(r#"{"source":"o@r"}"#), false, Some(C::Parse));
-    add(one(r#"{"name":"a"}"#), false, Some(C::Parse));
-    add(
-        one(r#"{"name":"a","source":"o@r","ref":"main"}"#),
-        false,
-        Some(C::UnknownField),
-    );
-
-    // 旧の形（command の詳細）は schema も parser も拒む
-    for key in ["entry", "module", "sandbox", "sha", "commands"] {
-        add(
-            one(&format!(r#"{{"name":"a","source":"o@r","{key}":"x"}}"#)),
-            false,
-            Some(C::LegacySchema),
-        );
-    }
-    add(
-        one(r#"{"name":"a","entry":"run.js","commands":[]}"#),
-        false,
-        Some(C::LegacySchema),
-    );
-
-    // 意味の誤り（schema は通し、parser だけが拒む）
-    add(
-        one(r#"{"name":"a","source":"o@r"},{"name":"a","source":"o@s"}"#),
-        true,
-        Some(C::DuplicateName),
-    );
-    add(
-        format!(
-            r#"[{{"version":"1.0.0","toolset":[{t}]}},{{"version":"v1.0.0","toolset":[{t}]}}]"#
-        ),
-        true,
-        Some(C::DuplicateVersion),
-    );
-    v
-}
+/// schema だけで拒める種類（形）。それ以外（重複・参照・選択・予約語）は schema を通り、superbash が拒む。
+const STRUCTURAL: [&str; 11] = [
+    "parse",
+    "unknown-field",
+    "empty-manifest",
+    "empty-toolset",
+    "empty-commands",
+    "invalid-version",
+    "invalid-tool-name",
+    "invalid-path",
+    "invalid-sandbox",
+    "invalid-sha",
+    "invalid-command",
+];
 
 #[test]
-fn schema_and_consumer_parser_agree_on_the_reference_form() {
-    let cases = schema_cases();
-    let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join("superbash-json-schema");
-    let _ = fs::remove_dir_all(&tmp);
-    fs::create_dir_all(&tmp).unwrap();
-    let files: Vec<PathBuf> = cases
-        .iter()
-        .enumerate()
-        .map(|(i, c)| {
-            let p = tmp.join(format!("{i:03}.json"));
-            fs::write(&p, &c.text).unwrap();
-            p
-        })
-        .collect();
+fn schema_accepts_valid_and_rejects_structural_invalid() {
+    let c = cases();
+    let mut files: BTreeSet<&str> = c.valid.iter().map(|v| v.file.as_str()).collect();
+    files.extend(c.invalid.iter().map(|i| i.file.as_str()));
     let out = std::process::Command::new("node")
         .arg(root().join("tests/support/schema-check.mjs"))
         .arg(root().join("../../superbash.schema.json"))
-        .args(&files)
+        .args(files.iter().map(|f| dir().join(f)))
         .output()
         .expect("node を起動できない");
     assert!(
@@ -321,34 +198,49 @@ fn schema_and_consumer_parser_agree_on_the_reference_form() {
         String::from_utf8_lossy(&out.stderr)
     );
     let res: BTreeMap<String, bool> = serde_json::from_slice(&out.stdout).unwrap();
+    let ok = |f: &str| res[dir().join(f).to_str().unwrap()];
     let mut bad = Vec::new();
-    for (c, f) in cases.iter().zip(&files) {
-        let got = res[f.to_str().unwrap()];
-        if got != c.schema {
-            bad.push(format!("schema が {} / 期待 {}: {}", got, c.schema, c.text));
-        }
-        let parsed = ConsumerManifest::parse(&c.text).err().map(|e| e.code);
-        if parsed != c.code {
-            bad.push(format!(
-                "parser が {:?} / 期待 {:?}: {}",
-                parsed, c.code, c.text
-            ));
-        }
-        // schema が拒む物を parser が通す事は無い（逆は意味の誤りだけ）
-        if !got && parsed.is_none() {
-            bad.push(format!("schema が拒む物を parser が通す: {}", c.text));
+    for v in &c.valid {
+        if !ok(&v.file) {
+            bad.push(format!("{}: 正例が schema に通らない", v.file));
         }
     }
-    let _ = fs::remove_dir_all(&tmp);
+    for i in c.invalid.iter().filter(|i| i.file.starts_with("invalid/")) {
+        let structural = STRUCTURAL.contains(&i.code.as_str());
+        if structural && ok(&i.file) {
+            bad.push(format!(
+                "{}: 形の誤り（{}）が schema に通ってしまう",
+                i.file, i.code
+            ));
+        }
+        if !structural && !ok(&i.file) {
+            bad.push(format!(
+                "{}: 意味の誤り（{}）だけのはずが schema で落ちる",
+                i.file, i.code
+            ));
+        }
+    }
     report(bad);
 }
 
 #[test]
-fn schema_holds_only_references_and_no_command_details() {
-    let schema: Value = serde_json::from_str(
-        &fs::read_to_string(root().join("../../superbash.schema.json")).unwrap(),
-    )
-    .unwrap();
+fn schema_reuses_toolconfig_definitions_and_has_no_named_toolset() {
+    let load = |name: &str| -> Value {
+        serde_json::from_str(&fs::read_to_string(root().join("../..").join(name)).unwrap()).unwrap()
+    };
+    let new = load("superbash.schema.json");
+    let old = load("toolconfig.schema.json");
+    for k in ["sandbox", "subcommand", "subspec", "spec", "in", "out"] {
+        assert_eq!(new["definitions"][k], old["definitions"][k], "{k}");
+    }
+    // command は tool が省ける事だけが違う
+    let (nc, oc) = (
+        &new["definitions"]["command"],
+        &old["definitions"]["command"],
+    );
+    assert_eq!(nc["required"], serde_json::json!(["name"]));
+    assert_eq!(nc["anyOf"], oc["anyOf"]);
+    // key の順は見ない（serde_json は preserve_order で書いた順を保つ）
     let keys = |v: &Value| -> Vec<String> {
         let mut k: Vec<String> = v["properties"]
             .as_object()
@@ -359,26 +251,18 @@ fn schema_holds_only_references_and_no_command_details() {
         k.sort();
         k
     };
-    // 最上位は version の配列。command の詳細を置く definitions は無い
-    assert_eq!(schema["type"], "array");
-    assert_eq!(schema["minItems"], 1);
-    assert!(schema.get("definitions").is_none());
-    let version = &schema["items"];
+    assert_eq!(keys(nc), keys(oc));
+    // 最上位は配列。version 要素に name は無く、toolset は tool の配列
+    assert_eq!(new["type"], "array");
+    let version = &new["definitions"]["version"];
     assert_eq!(
         keys(version),
         ["description", "owner", "toolset", "version"]
     );
-    assert_eq!(
-        version["required"],
-        serde_json::json!(["version", "toolset"])
-    );
     assert_eq!(version["additionalProperties"], false);
-    // toolset の要素は参照（name・source・path）だけ
-    let toolset = &version["properties"]["toolset"];
-    assert_eq!(toolset["type"], "array");
-    assert_eq!(toolset["minItems"], 1);
-    let tool = &toolset["items"];
-    assert_eq!(keys(tool), ["name", "path", "source"]);
-    assert_eq!(tool["required"], serde_json::json!(["name", "source"]));
-    assert_eq!(tool["additionalProperties"], false);
+    assert_eq!(version["properties"]["toolset"]["type"], "array");
+    assert_eq!(
+        keys(&new["definitions"]["tool"]),
+        ["commands", "entry", "module", "name", "sandbox", "sha"]
+    );
 }
