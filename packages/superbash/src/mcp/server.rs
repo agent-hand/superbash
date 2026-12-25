@@ -468,3 +468,301 @@ impl ServerHandler for SuperbashServer {
         }
     }
 }
+
+// ---- 接続単位の toolset 選択（docs/exec-contract.md 6 章。#38） ----
+
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock, PoisonError};
+
+use axum::http::Uri;
+use axum::http::request::Parts;
+use rmcp::model::{InitializeRequestParams, InitializeResult};
+
+use crate::prepared::{Prepare, PreparedToolset, REPO_QUERY, ToolsetRef};
+
+/// 準備済みの toolset から `Runner` を作る関数（起動側が渡す。実行の中身は #35）。
+/// key ごとに 1 度だけ呼ぶ。
+pub type RunnerFactory = Arc<dyn Fn(&Arc<PreparedToolset>) -> anyhow::Result<Runner> + Send + Sync>;
+
+/// query の 1 片の percent-encoding を解く。`+` は文字のまま（空白にしない）。
+fn decode(s: &str) -> Result<String, String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = bytes
+                .get(i + 1..i + 3)
+                .and_then(|h| std::str::from_utf8(h).ok())
+                .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
+                .and_then(|h| u8::from_str_radix(h, 16).ok());
+            let Some(b) = hex else {
+                return Err("接続 URL の query の % の後が 16 進 2 桁で無い".to_string());
+            };
+            out.push(b);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| "接続 URL の query が UTF-8 で無い".to_string())
+}
+
+/// 接続 URL の検査（契約 1 章）。query は `repo` の 1 つだけで、値は新記法だけ。
+/// 誤りの文面に、`repo` 以外の query の名前・値は入れない（秘密が混ざっていても写さない）。
+pub fn repo_from_uri(uri: &Uri) -> Result<ToolsetRef, String> {
+    let mut pairs = uri
+        .query()
+        .unwrap_or("")
+        .split('&')
+        .filter(|p| !p.is_empty());
+    let Some(pair) = pairs.next() else {
+        return Err(format!(
+            "接続 URL に {REPO_QUERY} が無い（例: /mcp?{REPO_QUERY}=owner@repo）"
+        ));
+    };
+    if pairs.next().is_some() {
+        return Err(format!("接続 URL の query は {REPO_QUERY} の 1 つだけ"));
+    }
+    let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+    if decode(name)? != REPO_QUERY {
+        return Err(format!("接続 URL の query は {REPO_QUERY} だけを受ける"));
+    }
+    ToolsetRef::parse(&decode(value)?).map_err(|e| format!("{e:#}"))
+}
+
+fn shown(t: &ToolsetRef) -> String {
+    match &t.version {
+        Some(v) => format!("{}@{}@{v}", t.owner, t.repo),
+        None => format!("{}@{}", t.owner, t.repo),
+    }
+}
+
+#[derive(Default)]
+struct Servers {
+    /// 解いた指定（成功だけ。失敗は覚えない）
+    by_ref: HashMap<ToolsetRef, SuperbashServer>,
+    /// key ごとに 1 つ（同じ key は `Runner` と job の名前空間を共有する）
+    by_key: HashMap<String, SuperbashServer>,
+}
+
+struct Registry {
+    prepare: Arc<dyn Prepare>,
+    runner: RunnerFactory,
+    servers: Mutex<Servers>,
+}
+
+impl Registry {
+    async fn server_for(&self, target: ToolsetRef) -> Result<SuperbashServer, McpError> {
+        let hit = self
+            .servers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .by_ref
+            .get(&target)
+            .cloned();
+        if let Some(server) = hit {
+            return Ok(server);
+        }
+        let prepare = self.prepare.clone();
+        let t = target.clone();
+        // 準備は block する（取得・依存の導入）。同じ key の排他は Prepare の側（契約 4.3）
+        let prepared = tokio::task::spawn_blocking(move || prepare.prepare(&t))
+            .await
+            .map_err(|e| {
+                McpError::internal_error(
+                    format!("toolset の準備が中断した（{}）: {e}", shown(&target)),
+                    None,
+                )
+            })?
+            .map_err(|e| {
+                McpError::internal_error(
+                    format!("toolset を準備できない（{}）: {e:#}", shown(&target)),
+                    None,
+                )
+            })?;
+        let mut servers = self.servers.lock().unwrap_or_else(PoisonError::into_inner);
+        let server = match servers.by_key.get(&prepared.key) {
+            Some(server) => server.clone(),
+            None => {
+                let runner = (self.runner)(&prepared).map_err(|e| {
+                    McpError::internal_error(
+                        format!("toolset を実行に渡せない（{}）: {e:#}", shown(&target)),
+                        None,
+                    )
+                })?;
+                let server = SuperbashServer::new(prepared.commands().to_vec(), runner);
+                servers.by_key.insert(prepared.key.clone(), server.clone());
+                server
+            }
+        };
+        servers.by_ref.insert(target, server.clone());
+        Ok(server)
+    }
+}
+
+/// 接続 URL の `repo` で toolset を選ぶ server。
+///
+/// 指定は request ごとに URL から解く（session の有無に頼らない）。session がある時は、
+/// 最初に使った指定を覚え、別の指定の request を拒む（接続の間のすり替えをさせない）。
+#[derive(Clone)]
+pub struct ConnectionServer {
+    registry: Arc<Registry>,
+    /// この session の指定（`initialize` の URL。`initialize` の無い流れでは最初の request の URL）
+    pinned: Arc<OnceLock<ToolsetRef>>,
+}
+
+impl ConnectionServer {
+    pub fn new(prepare: Arc<dyn Prepare>, runner: RunnerFactory) -> Self {
+        ConnectionServer {
+            registry: Arc::new(Registry {
+                prepare,
+                runner,
+                servers: Mutex::new(Servers::default()),
+            }),
+            pinned: Arc::default(),
+        }
+    }
+
+    /// 新しい session 用（準備済みの物は共有し、覚えた指定は持ち越さない）。
+    pub fn for_session(&self) -> Self {
+        ConnectionServer {
+            registry: self.registry.clone(),
+            pinned: Arc::default(),
+        }
+    }
+
+    /// request の URL から指定を解き、この session の指定として覚える（準備はしない）。
+    /// 既に覚えた指定と違えば拒む。
+    fn pin(&self, context: &RequestContext<RoleServer>) -> Result<ToolsetRef, McpError> {
+        let Some(parts) = context.extensions.get::<Parts>() else {
+            return Err(McpError::invalid_request(
+                "接続 URL を読めない（HTTP の request で無い）",
+                None,
+            ));
+        };
+        let target = repo_from_uri(&parts.uri).map_err(|e| McpError::invalid_request(e, None))?;
+        let pinned = self.pinned.get_or_init(|| target.clone());
+        if *pinned != target {
+            return Err(McpError::invalid_request(
+                format!(
+                    "この session は {} で始まった。別の指定（{}）には使えない（繋ぎ直す）",
+                    shown(pinned),
+                    shown(&target)
+                ),
+                None,
+            ));
+        }
+        Ok(target)
+    }
+
+    async fn select(
+        &self,
+        context: &RequestContext<RoleServer>,
+    ) -> Result<SuperbashServer, McpError> {
+        let target = self.pin(context)?;
+        self.registry.server_for(target).await
+    }
+}
+
+impl ServerHandler for ConnectionServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .build(),
+        )
+        .with_server_info(Implementation::new("superbash", env!("CARGO_PKG_VERSION")))
+    }
+
+    /// session の指定を `initialize` の URL で決める（準備は最初の tools/list 等まで行わない）。
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, McpError> {
+        self.pin(&context)?;
+        context.peer.set_peer_info(request.clone());
+        self.negotiate_initialize(&request)
+    }
+
+    async fn list_resources(
+        &self,
+        request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, McpError> {
+        let server = self.select(&context).await?;
+        server.list_resources(request, context).await
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, McpError> {
+        let server = self.select(&context).await?;
+        server.read_resource(request, context).await
+    }
+
+    async fn list_tools(
+        &self,
+        request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        let server = self.select(&context).await?;
+        server.list_tools(request, context).await
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        let server = self.select(&context).await?;
+        server.call_tool(request, context).await
+    }
+}
+
+#[cfg(test)]
+mod connection_tests {
+    use super::*;
+
+    fn uri(s: &str) -> Uri {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn repo_query_is_read() {
+        let t = repo_from_uri(&uri("/mcp?repo=acme@tools")).unwrap();
+        assert_eq!(
+            (t.owner.as_str(), t.repo.as_str(), t.version),
+            ("acme", "tools", None)
+        );
+        let t = repo_from_uri(&uri("/mcp?repo=acme%40tools%400.1.1")).unwrap();
+        assert_eq!(t.version.as_deref(), Some("0.1.1"));
+    }
+
+    #[test]
+    fn bad_query_is_rejected_without_echoing_other_values() {
+        for s in [
+            "/mcp",
+            "/mcp?",
+            "/mcp?repo=",
+            "/mcp?repo",
+            "/mcp?repo=acme/tools",
+            "/mcp?repo=acme@tools&repo=acme@other",
+            "/mcp?repo=acme@tools&token=SECRETVALUE",
+            "/mcp?token=SECRETVALUE",
+            "/mcp?repo=acme%4",
+            "/mcp?repo=%ff",
+        ] {
+            let e = repo_from_uri(&uri(s)).unwrap_err();
+            assert!(
+                !e.contains("SECRETVALUE") && !e.contains("token"),
+                "{s}: {e}"
+            );
+        }
+    }
+}
