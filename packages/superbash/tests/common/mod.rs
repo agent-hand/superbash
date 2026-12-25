@@ -189,7 +189,8 @@ pub async fn start_server_with(
 ) -> Server {
     use tokio::io::{AsyncBufReadExt, BufReader};
 
-    let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_superbash"));
+    // 本体の binary は toolset を引数で受けない（契約 7 章）。local の fixture は試験専用の binary で起こす
+    let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_superbash-fixture-server"));
     cmd.env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap());
     for (k, v) in sb.env() {

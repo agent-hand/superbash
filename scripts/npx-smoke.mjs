@@ -1,4 +1,4 @@
-// npm pack した tarball から npx で superbash を起動し、MCP（Streamable HTTP）の initialize・tools/list・tools/call を通す。
+// npm pack した tarball から npx で superbash を起動し、MCP（Streamable HTTP）の initialize・tools/list・tools/call を通す（toolset は接続 URL の ?repo= で選ぶ）。
 // 使い方: node scripts/npx-smoke.mjs <build した superbash の path> <作業 dir（無ければ作る）>
 // npm の cache・prefix・userconfig は作業 dir の中。registry には繋がない（本体の optionalDependencies は
 // この platform の tarball の file: に書き換えた写しで確かめる）。
@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { mcpHttpSmoke } from "./mcp-http-client.mjs";
+import { mcpHttpSmoke, repoFixture } from "./mcp-http-client.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const [binArg, workArg] = process.argv.slice(2);
@@ -76,12 +76,15 @@ const mainTgz = pack(mainDir);
 console.log(`packed: ${mainTgz}\npacked: ${platTgz}`);
 
 // 4. npx で起動して MCP（Streamable HTTP）を通す
-const toolset = join(root, "packages/superbash/tests/fixtures/demo-tools");
+// 本体は toolset を起動の引数で受けない（docs/exec-contract.md 7 章）。toolset は接続 URL の ?repo= で選び、
+// 使い捨ての repo から実物の準備を通して tools/call までを確かめる。
 try {
+  const fx = repoFixture({ root, work });
   await mcpHttpSmoke({
     cmd: "npx",
-    args: ["--yes", `--package=${mainTgz}`, "--", "superbash", toolset],
-    env,
+    args: ["--yes", `--package=${mainTgz}`, "--", "superbash"],
+    repo: fx.repo,
+    env: { ...env, ...fx.env },
     cwd: work,
     label: "npx-smoke",
     clientName: "npx-smoke",

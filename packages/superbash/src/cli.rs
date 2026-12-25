@@ -1,6 +1,10 @@
-//! CLI: `superbash [option...] <toolset>` または `--toolset-file <path>`（設計 2 章「起動と mode」、
-//! `docs/toolset-manifest.md` 2 章）。
+//! CLI: `superbash [--host <HOST>] [--port <PORT>] [--sandbox]`（docs/exec-contract.md 7 章）。
+//! 起動の引数は server の運用の設定だけ。toolset は起動の引数で指定せず、接続の URL で選ぶ。
+//!
+//! `AllowCmd` と `ToolsetInput` は起動の引数ではない。toolset の取得・生成（`modes::prepare`・
+//! `generate`）が使う共有の型として残す。
 
+use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use clap::Parser;
@@ -10,85 +14,81 @@ use crate::config::{Command, all_sequences, split_seq};
 pub const DEFAULT_HOST: &str = "127.0.0.1";
 pub const DEFAULT_PORT: u16 = 7391;
 
+/// toolset の選び方の案内（help と、廃止した引数の誤りの文に使う）。
+pub const TOOLSET_HINT: &str = "toolset は起動の引数で指定しない。接続元が接続の設定で指定する";
+
 #[derive(Parser, Debug)]
-#[command(name = "superbash", version, about)]
-#[command(group(
-    clap::ArgGroup::new("source")
-        .required(true)
-        .multiple(false)
-        .args(["toolset", "toolset_file"])
-))]
+#[command(name = "superbash", version, about, after_help = TOOLSET_HINT)]
 pub struct Cli {
-    /// 生成した package を置き場に置き、npm link で入れる（MCP は起動しない）
-    #[arg(long)]
-    pub only_install: bool,
-
-    /// 実行できる command（指定無し=全部、'a,b'=その名前だけ、''=無し）。名前は並びの名前
-    /// （'a b c'）で、群の名前ならその下の全部
-    #[arg(long, value_name = "CMDS")]
-    pub allow_cmd: Option<String>,
-
-    /// tool の process を sandbox の中で起こす（書き込みとネットワークだけを絞る。MCP の mode だけ。
+    /// tool の process を sandbox の中で起こす（書き込みとネットワークだけを絞る。
     /// macOS は sandbox-exec、Linux は PATH の bwrap。仕組みが無ければ理由を出して終了する）
-    #[arg(long, conflicts_with = "only_install")]
+    #[arg(long)]
     pub sandbox: bool,
 
-    /// MCP の mode で待ち受ける host（既定 127.0.0.1）。CIDR（例 192.0.2.0/24）なら、その範囲の自 host の address で待ち受け、
+    /// 待ち受ける host（既定 127.0.0.1）。CIDR（例 192.0.2.0/24）なら、その範囲の自 host の address で待ち受け、
     /// 接続元がその範囲の要求だけを通す（prefix 0 は使えない）
     #[arg(long, default_value = DEFAULT_HOST)]
     pub host: String,
 
-    /// MCP の mode で待ち受ける port（既定 7391。0 なら空き port）
+    /// 待ち受ける port（既定 7391。0 なら空き port）
     #[arg(long, default_value_t = DEFAULT_PORT)]
     pub port: u16,
-
-    /// ローカルの toolset 定義 file（.superbash.json）。tool は定義 file の親 dir の tools/<name>/ から取る。
-    /// <TOOLSET> とは同時に使えない
-    #[arg(long, value_name = "PATH", conflicts_with = "toolset")]
-    pub toolset_file: Option<PathBuf>,
-
-    /// --toolset-file の定義から選ぶ version（省略時は SemVer の最大の安定版）。--toolset-file の時だけ使える
-    #[arg(
-        long,
-        value_name = "VERSION",
-        requires = "toolset_file",
-        conflicts_with = "toolset",
-        value_parser = non_empty
-    )]
-    pub toolset_version: Option<String>,
-
-    /// toolset。新記法は owner@repo[@version]（任意で github: を前置。version は定義の選択キーで
-    /// Git の ref ではない）。旧記法（npm の package、github:owner/repo、local の path、URL）もそのまま使える
-    #[arg(value_name = "TOOLSET")]
-    pub toolset: Option<String>,
 }
 
-fn non_empty(s: &str) -> Result<String, String> {
-    if s.is_empty() {
-        Err("空の version は指定できない".into())
-    } else {
-        Ok(s.to_string())
+/// 廃止した option（別名・互換の受付は無い）。
+pub const REMOVED_OPTIONS: [&str; 4] = [
+    "--toolset-file",
+    "--toolset-version",
+    "--allow-cmd",
+    "--only-install",
+];
+
+/// 廃止した引数（上の 4 つの option と、toolset の位置引数）が有れば、その誤りの文を返す。
+/// clap の解釈の前に呼ぶ（廃止した引数は、知らない引数の誤りではなく、名前を挙げて拒む）。
+/// `args` は program 名を除いた引数。
+pub fn removed_argument<I, S>(args: I) -> Option<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    fn positional(a: &str) -> String {
+        format!("toolset の位置引数（{a:?}）は廃止した。{TOOLSET_HINT}")
     }
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        let a = a.as_ref().to_string_lossy().into_owned();
+        if a == "--" {
+            return it.next().map(|p| positional(&p.as_ref().to_string_lossy()));
+        }
+        let name = a.split('=').next().unwrap_or(&a);
+        if REMOVED_OPTIONS.contains(&name) {
+            return Some(format!("{name} は廃止した。{TOOLSET_HINT}"));
+        }
+        if a == "--host" || a == "--port" {
+            // 値を 1 つ取る option。値は位置引数として数えない
+            it.next();
+            continue;
+        }
+        if !a.starts_with('-') || a == "-" {
+            return Some(positional(&a));
+        }
+    }
+    None
 }
 
-/// 起動の入力（位置引数か --toolset-file）。
+/// toolset の指定（取得・生成の入力。起動の引数ではない）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolsetInput {
-    /// 位置引数（新旧の記法の見分けは fetch 側の resolver が行う。cli は文字列をそのまま持つ）
+    /// 文字列の指定（新旧の記法の見分けは fetch 側の resolver が行う。文字列をそのまま持つ）
     Spec(String),
-    /// --toolset-file（version は --toolset-version。無ければ None）
+    /// local の定義 file と、その中から選ぶ version（無ければ None）
     File {
         path: PathBuf,
         version: Option<String>,
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
-    Mcp,
-    Install,
-}
-
+/// 実行できる command の範囲（生成の入力。起動の引数ではない）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AllowCmd {
     /// toolset の全 command
@@ -164,32 +164,6 @@ impl AllowCmd {
     }
 }
 
-impl Cli {
-    pub fn mode(&self) -> Mode {
-        if self.only_install {
-            Mode::Install
-        } else {
-            Mode::Mcp
-        }
-    }
-
-    pub fn allow(&self) -> AllowCmd {
-        AllowCmd::parse(self.allow_cmd.as_deref())
-    }
-
-    /// 位置引数か --toolset-file のどちらか（clap の ArgGroup で 1 つだけが保証される）。
-    pub fn input(&self) -> ToolsetInput {
-        match (&self.toolset, &self.toolset_file) {
-            (Some(s), None) => ToolsetInput::Spec(s.clone()),
-            (None, Some(p)) => ToolsetInput::File {
-                path: p.clone(),
-                version: self.toolset_version.clone(),
-            },
-            _ => unreachable!("clap の ArgGroup が 1 つだけを保証する"),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,38 +177,76 @@ mod tests {
     }
 
     #[test]
-    fn default_is_mcp_all() {
-        let c = parse(&["@example/tools@1.2.0"]);
-        assert_eq!(c.mode(), Mode::Mcp);
-        assert_eq!(c.allow(), AllowCmd::All);
-        assert_eq!(c.toolset.as_deref(), Some("@example/tools@1.2.0"));
+    fn no_arguments_is_the_default_server() {
+        let c = parse(&[]);
         assert_eq!((c.host.as_str(), c.port), ("127.0.0.1", 7391));
+        assert!(!c.sandbox);
+        assert_eq!(removed_argument::<[&str; 0], &str>([]), None);
     }
 
     #[test]
-    fn sandbox_is_off_by_default_and_not_for_only_install() {
-        assert!(!parse(&["t"]).sandbox);
-        assert!(parse(&["--sandbox", "t"]).sandbox);
-        assert!(Cli::try_parse_from(["superbash", "--sandbox", "--only-install", "t"]).is_err());
-    }
-
-    #[test]
-    fn host_and_port_options() {
-        let c = parse(&["--host", "::1", "--port", "0", "t"]);
+    fn host_port_and_sandbox_options() {
+        let c = parse(&["--host", "::1", "--port", "0", "--sandbox"]);
         assert_eq!((c.host.as_str(), c.port), ("::1", 0));
+        assert!(c.sandbox);
+        assert_eq!(
+            removed_argument(["--host", "::1", "--port", "0", "--sandbox"]),
+            None
+        );
+        assert_eq!(removed_argument(["--host=10.0.0.0/8", "--port=0"]), None);
+        assert_eq!(removed_argument(["--help"]), None);
+        assert_eq!(removed_argument(["--version"]), None);
     }
 
     #[test]
-    fn only_install_and_allow_list() {
-        let c = parse(&["--only-install", "t", "--allow-cmd", "a,b"]);
-        assert_eq!(c.mode(), Mode::Install);
-        assert_eq!(c.allow(), AllowCmd::Only(vec!["a".into(), "b".into()]));
+    fn removed_arguments_are_not_accepted_by_clap() {
+        assert!(fails(&["t"]));
+        assert!(fails(&["--only-install"]));
+        assert!(fails(&["--allow-cmd", "a"]));
+        assert!(fails(&["--toolset-file", "x.json"]));
+        assert!(fails(&["--toolset-version", "1.0.0"]));
     }
 
     #[test]
-    fn empty_allow_cmd_means_none() {
-        let c = parse(&["t", "--allow-cmd", ""]);
-        assert_eq!(c.allow(), AllowCmd::Only(vec![]));
+    fn removed_options_are_named_in_the_error() {
+        for (args, name) in [
+            (&["--only-install"][..], "--only-install"),
+            (&["--allow-cmd", "a,b"][..], "--allow-cmd"),
+            (&["--allow-cmd=a"][..], "--allow-cmd"),
+            (&["--toolset-file", "x.json"][..], "--toolset-file"),
+            (&["--toolset-file=x.json"][..], "--toolset-file"),
+            (&["--toolset-version", "1.0.0"][..], "--toolset-version"),
+            (
+                &["--port", "0", "--sandbox", "--only-install"][..],
+                "--only-install",
+            ),
+        ] {
+            let e = removed_argument(args.iter().copied()).unwrap_or_else(|| panic!("{args:?}"));
+            assert!(e.starts_with(name), "{args:?}: {e}");
+            assert!(
+                e.contains("廃止") && e.contains("接続の設定") && !e.contains("repo="),
+                "{e}"
+            );
+        }
+    }
+
+    #[test]
+    fn positional_toolset_is_named_in_the_error() {
+        for args in [
+            &["owner@repo"][..],
+            &["--port", "0", "./x"][..],
+            &["--sandbox", "github:owner/repo"][..],
+            &["--", "t"][..],
+            &["-"][..],
+        ] {
+            let e = removed_argument(args.iter().copied()).unwrap_or_else(|| panic!("{args:?}"));
+            assert!(
+                e.contains("位置引数") && e.contains("廃止"),
+                "{args:?}: {e}"
+            );
+        }
+        // option の値は位置引数として数えない
+        assert_eq!(removed_argument(["--host", "localhost"]), None);
     }
 
     const TREE: &str = r#"[
@@ -271,95 +283,5 @@ mod tests {
         // 全部・無し
         assert_eq!(all_sequences(&AllowCmd::All.select(&t)).len(), 7);
         assert!(AllowCmd::parse(Some("")).select(&t).is_empty());
-    }
-
-    #[test]
-    fn toolset_is_required_and_single() {
-        assert!(fails(&[]));
-        assert!(fails(&["a", "b"]));
-    }
-
-    #[test]
-    fn toolset_file_is_exclusive_with_positional() {
-        assert!(fails(&["--toolset-file", "x.json", "t"]));
-        assert!(fails(&["t", "--toolset-file", "x.json"]));
-    }
-
-    #[test]
-    fn toolset_version_needs_toolset_file_and_non_empty() {
-        assert!(fails(&["--toolset-version", "1.0.0"]));
-        assert!(fails(&["--toolset-version", "1.0.0", "t"]));
-        assert!(fails(&[
-            "--toolset-file",
-            "x.json",
-            "--toolset-version",
-            ""
-        ]));
-        assert!(fails(&[
-            "--toolset-version",
-            "",
-            "--toolset-file",
-            "x.json"
-        ]));
-    }
-
-    #[test]
-    fn input_for_file_and_version() {
-        let c = parse(&[
-            "--toolset-file",
-            "d/.superbash.json",
-            "--toolset-version",
-            "v0.1.1",
-        ]);
-        assert_eq!(
-            c.input(),
-            ToolsetInput::File {
-                path: PathBuf::from("d/.superbash.json"),
-                version: Some("v0.1.1".into())
-            }
-        );
-        let c = parse(&["--toolset-file", "x.json"]);
-        assert_eq!(
-            c.input(),
-            ToolsetInput::File {
-                path: PathBuf::from("x.json"),
-                version: None
-            }
-        );
-    }
-
-    #[test]
-    fn input_for_positional_keeps_string() {
-        for s in [
-            "agent-hand@superbash-bantou",
-            "agent-hand@superbash-bantou@0.1.1",
-            "github:agent-hand@superbash-bantou@v0.1.1",
-            "@example/tools@1.2.0",
-            "github:owner/repo",
-            "./x",
-            "file:x",
-        ] {
-            assert_eq!(parse(&[s]).input(), ToolsetInput::Spec(s.into()), "{s}");
-        }
-    }
-
-    #[test]
-    fn toolset_file_combines_with_other_options() {
-        let c = parse(&[
-            "--toolset-file",
-            "x.json",
-            "--only-install",
-            "--allow-cmd",
-            "a",
-        ]);
-        assert_eq!(c.mode(), Mode::Install);
-        assert_eq!(c.allow(), AllowCmd::Only(vec!["a".into()]));
-        assert!(parse(&["--sandbox", "--toolset-file", "x.json"]).sandbox);
-        assert!(fails(&[
-            "--toolset-file",
-            "x.json",
-            "--sandbox",
-            "--only-install"
-        ]));
     }
 }

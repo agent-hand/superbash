@@ -115,7 +115,6 @@ fn start_fails_with_a_reason_when_the_mechanism_is_missing() {
         .env("PATH", sb.root.join("empty-path"))
         .env("HOME", home(&sb))
         .args(["--sandbox", "--port", "0"])
-        .arg(fixture_dir())
         .output()
         .unwrap();
     assert!(!out.status.success());
@@ -125,13 +124,14 @@ fn start_fails_with_a_reason_when_the_mechanism_is_missing() {
 }
 
 #[test]
-fn only_install_with_sandbox_is_rejected() {
+fn removed_only_install_is_rejected_with_sandbox() {
     let out = Command::new(env!("CARGO_BIN_EXE_superbash"))
         .args(["--only-install", "--sandbox"])
-        .arg(fixture_dir())
         .output()
         .unwrap();
-    assert!(!out.status.success());
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty(), "待ち受けを始めている");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--only-install"));
 }
 
 fn tarball(sb: &Sandbox) -> PathBuf {

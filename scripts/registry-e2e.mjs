@@ -7,14 +7,14 @@
 // - 待ちは registry の起動確認の `npm ping`（npm の fetch-retries の上限つき・1 回の command。loop は書かない）だけ。
 //   終わりに verdaccio を止める。
 //
-// 試験 1: @scope 付きと無しの toolset を publish し、superbash に名前で渡して取得・list・call が通る。
-// 試験 2: 本体 package と、この OS・CPU の platform package を publish し、`npx -y superbash@<版> <toolset>` で
-//         MCP（Streamable HTTP）の server が起動し initialize・tools/list・tools/call が通る。
+// 試験 1: @scope 付きと無しの toolset を publish し、publish が通る（名前で渡す起動は廃止。接続から使う確かめは受け口が決まってから戻す）。
+// 試験 2: 本体 package と、この OS・CPU の platform package を publish し、`npx -y superbash@<版>` で
+//         MCP（Streamable HTTP）の server が起動し、接続 URL の ?repo= で選んだ toolset の initialize・tools/list・tools/call が通る。
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { mcpHttpSmoke } from "./mcp-http-client.mjs";
+import { mcpHttpSmoke, repoFixture } from "./mcp-http-client.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const [binArg, workArg, vdArg] = process.argv.slice(2);
@@ -95,8 +95,19 @@ const publish = (dir) => {
 };
 
 // MCP（Streamable HTTP）の client。superbash を空き port で起動し、address は起動の 1 行から読む
-const mcp = (cmd, args, label) =>
-  mcpHttpSmoke({ cmd, args, env, cwd: work, label, clientName: "registry-e2e" }).catch((e) => fail(String(e)));
+// toolset は接続 URL の ?repo= で選ぶ（使い捨ての repo。GitHub の URL は作業 dir の中へ向ける）
+const mcp = (cmd, args, label) => {
+  const fx = repoFixture({ root, work });
+  return mcpHttpSmoke({
+    cmd,
+    args,
+    env: { ...env, ...fx.env },
+    cwd: work,
+    label,
+    clientName: "registry-e2e",
+    repo: fx.repo,
+  }).catch((e) => fail(String(e)));
+};
 
 try {
   if (!["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64"].includes(key)) fail(`対象外: ${key}`);
@@ -111,7 +122,7 @@ try {
   ]);
   console.log("verdaccio: up");
 
-  // 試験 1: toolset（scope 無しと有り）を publish して、名前で渡す
+  // 試験 1: toolset（scope 無しと有り）を publish する
   const fixture = join(root, "packages/superbash/tests/fixtures/demo-tools");
   const plain = join(work, "pkgs/demo-tools");
   cpSync(fixture, plain, { recursive: true });
@@ -122,8 +133,8 @@ try {
   sp.name = SCOPE_NAME;
   writeFileSync(join(scoped, "package.json"), JSON.stringify(sp, null, 2));
   publish(scoped);
-  await mcp(binary, ["demo-tools"], "toolset-plain");
-  await mcp(binary, [`${SCOPE_NAME}@0.1.0`], "toolset-scoped");
+  // toolset を名前で渡す起動は廃止した（docs/exec-contract.md 7 章）。publish した toolset を接続から使う確かめは、
+  // toolset の受け口が決まってから戻す。ここでは publish が通る事だけを見る。
 
   // 試験 2: 本体 package と、この platform の package を publish して npx で起動する
   const main = readJson(join(root, "npm/superbash/package.json"));
@@ -136,7 +147,7 @@ try {
   const mainDir = join(work, "pkgs/main");
   cpSync(join(root, "npm/superbash"), mainDir, { recursive: true });
   publish(mainDir);
-  await mcp("npx", ["-y", `superbash@${main.version}`, "demo-tools"], "npx-superbash");
+  await mcp("npx", ["-y", `superbash@${main.version}`], "npx-superbash");
   console.log("OK: registry-e2e");
 } finally {
   vd.kill();
