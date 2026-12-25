@@ -587,7 +587,6 @@ async fn host_cidr_binds_in_range_and_rejects_bad_range() {
         let out = cmd
             .current_dir(&sb.root)
             .args(["--host", bad, "--port", "0"])
-            .arg(demo())
             .stdin(std::process::Stdio::null())
             .kill_on_drop(true)
             .output()

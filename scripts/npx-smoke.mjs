@@ -1,4 +1,4 @@
-// npm pack した tarball から npx で superbash を起動し、MCP（Streamable HTTP）の initialize・tools/list・tools/call を通す。
+// npm pack した tarball から npx で superbash を起動し、MCP（Streamable HTTP）の initialize・tools/list を通す（toolset 無しの起動）。
 // 使い方: node scripts/npx-smoke.mjs <build した superbash の path> <作業 dir（無ければ作る）>
 // npm の cache・prefix・userconfig は作業 dir の中。registry には繋がない（本体の optionalDependencies は
 // この platform の tarball の file: に書き換えた写しで確かめる）。
@@ -76,11 +76,12 @@ const mainTgz = pack(mainDir);
 console.log(`packed: ${mainTgz}\npacked: ${platTgz}`);
 
 // 4. npx で起動して MCP（Streamable HTTP）を通す
-const toolset = join(root, "packages/superbash/tests/fixtures/demo-tools");
+// 本体は toolset を起動の引数で受けない（docs/exec-contract.md 7 章）。toolset 無しで起こし、initialize・tools/list までを確かめる。
 try {
   await mcpHttpSmoke({
     cmd: "npx",
-    args: ["--yes", `--package=${mainTgz}`, "--", "superbash", toolset],
+    args: ["--yes", `--package=${mainTgz}`, "--", "superbash"],
+    commands: false,
     env,
     cwd: work,
     label: "npx-smoke",

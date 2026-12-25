@@ -10,7 +10,7 @@ Superbash は Claude Code や Codex 等の AI エージェントが作業する�
 
 任意の Bash コマンドを実行する手段を追加するのではなく、toolset に定義されたコマンドだけを単一の MCP tool `superbash-command` を通して呼び出す。エージェント側で必要な MCP tool の利用許可を設定でき、Superbash 側では定義済みコマンドと許可リストにより実行対象を限定できる。この分離により、利用者が許可した MCP コマンドを使う範囲で、エージェントが操作ごとに直接 Bash を呼ぶ必要がなくなり、エージェント側の Bash 実行制約・承認待ちによる作業停止に対処できている。主眼はエージェント側の制約であり、sudo や OS のファイル・プロセス権限の問題を解消することではない。OS の実行権限を無条件に拡張したり、クレデンシャルをエージェントへ渡したりすることはコンセプトではない。クレデンシャルの扱いの詳細は今後の設計で確定する（現行の暫定実装を最終仕様としない）。
 
-### 目指す起動・接続モデル（未実装）
+### 目指す起動・接続モデル（接続時の toolset 指定は未実装）
 
 - npx で起動するのは Superbash の HTTP MCP server 本体。サーバー起動時には toolset の指定を受け付けない。
 - toolset の指定は、Superbash を利用したいエージェントが HTTP で当該 MCP server に接続する際に行う。
@@ -52,24 +52,18 @@ Superbash は Claude Code や Codex 等の AI エージェントが作業する�
 
 この図は責務の論理境界であり、プロセス構成・MCP のフィールド・個々のアクセス制御の実装方式を確定するものではない。
 
-以下の使い方は現行 v0.5.0 の実装（サーバー起動時に toolset 指定）を説明するものであり、上記の目指す設計を実装済みとするものではない。
+サーバー起動時に toolset を受けない点は実装済み（起動の引数は `--host`・`--port`・`--sandbox` だけ。旧の位置引数 `<toolset>`・`--toolset-file`・`--toolset-version`・`--allow-cmd`・`--only-install` は終了 code 2 で拒む）。接続時の toolset 指定は未実装で、今の本体は toolset 無しで待ち受ける。
 
-## 使い方（現行 v0.5.0）
+## 使い方
 
 ```
-superbash [--host <host>] [--port <port>] [--allow-cmd <cmds>] <toolset>
-superbash --only-install [--allow-cmd <cmds>] <toolset>
-superbash [option...] --toolset-file <path> [--toolset-version <version>]
+superbash [--host <host>] [--port <port>] [--sandbox]
 ```
 
-MCP の mode（既定）は、Streamable HTTP の MCP server として待ち受ける（利用者の決定: stdio の口は持たない）。
+Streamable HTTP の MCP server として待ち受ける（利用者の決定: stdio の口は持たない）。
 
-- toolset は `owner@repo[@version]`（任意で `github:` を前置）でも渡せる。GitHub の repo の既定の branch にある定義 file `.superbash.json` から version を選ぶ（version は定義の選択キーで Git の ref ではない。省略時は SemVer の最大の安定版）。`--toolset-file <path>` はローカルの定義 file を使い、`--toolset-version` で version を選ぶ（`<toolset>` とは同時に使えない）。新記法で取った repo の直下に `.superbash.json` が無い時は、version を省いても誤りで止まる（旧の定義へは落とさない）。旧記法（npm の package、`github:owner/repo`、local の path、URL）はそのまま使え、`.superbash.json` の無い toolset は旧の定義 `.manifest/toolconfig.json` で動く。scope 無しの `name@latest` の形は新記法と読むので、dist-tag は `npm:name@latest` と書く。記法の見分けと定義 file の形は [docs/toolset-manifest.md](docs/toolset-manifest.md)。
-- toolset を作る側: `.superbash.json` は、toolset の `package.json` の `files` に足す。足さないと npm の tarball に入らず、旧記法（npm の package・local の path など）で渡した時に `.superbash.json` が無い物として扱われ、旧の定義 `.manifest/toolconfig.json` があればそれで動く（「.superbash.json を使う」の行は出ない）。
-- toolset には local の path も渡せる。相対の path は `./` か `../` か `file:` で始めて書き、起動した dir から解く。
 - 既定の待ち受けは `127.0.0.1:7391`、endpoint は `/mcp`。`--host`・`--port` で変える。`--port 0` は空き port。
 - 起動すると、待ち受けの address を 1 行（stdout）に出す: `superbash: listening on http://127.0.0.1:7391/mcp`
-- `--allow-cmd` と `--only-install`（設計 2 章）。`--allow-cmd` の名前は並びの名前（空白で区切る）で書ける: 群の名前（`'github release'`）ならその下の全部、葉の名前（`'github release create'`）ならその葉だけ。空白を含むので shell では quote する。知らない名前は警告だけ。`--only-install` で絞れるのは tool の bin の単位まで。
 
 client の設定（Claude Code の例）:
 
@@ -123,7 +117,7 @@ client の設定（Claude Code の例）:
 
 user agent として常駐させる雛形が [contrib/launchd/io.example.superbash.plist](contrib/launchd/io.example.superbash.plist)。root は使わない。
 
-1. 雛形を写し、placeholder を書き換える: `npx`・`node` の path、port、toolset、log の置き場（`/path/to/...`、`@scope/toolset@1.0.0`、`7391`）。Label も自分の物にしてよい。
+1. 雛形を写し、placeholder を書き換える: `npx`・`node` の path、port、log の置き場（`/path/to/...`、`7391`）。Label も自分の物にしてよい。
 2. `~/Library/LaunchAgents/<Label>.plist` に置く。
 3. 読み込む: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<Label>.plist`
 4. 外す: `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/<Label>.plist`
@@ -153,7 +147,7 @@ tool は、実行の入口（`entry`）に加えて、読み込んでも走ら�
 
 ## sandbox（0.4.0 から）
 
-`superbash --sandbox <toolset>`（MCP の mode だけ）で、tool の process を sandbox の中で起こす。絞るのは書き込みとネットワークだけで、読み取りは絞らない。既定は無し（今のとおり）。
+`superbash --sandbox` で、tool の process を sandbox の中で起こす。絞るのは書き込みとネットワークだけで、読み取りは絞らない。既定は無し（今のとおり）。
 
 - 仕組み: macOS は `/usr/bin/sandbox-exec`（superbash が profile を生成）、Linux は PATH の `bwrap`（bubblewrap。例 `apt install bubblewrap`）。仕組みが無い・使えない時は、起動の時に理由を出して終了する。
 - 方針は manifest の `tools.<名前>.sandbox`:
@@ -176,7 +170,6 @@ tool は、実行の入口（`entry`）に加えて、読み込んでも走ら�
   - unix socket（`docker.sock` など）は、`network: false` でも絞らない。絞るのは書き込みとネットワーク（通信）で、socket の file に繋ぐ事は止めない。
   - `write` に `~` を入れた tool は、home の外にしか書き込みの制限が効かない（home の下は全部書ける）。
   - project（作業 dir）が home の外にある時は、`write` にその path（例 `.`）を足す必要がある。
-- `--only-install` とは一緒に使えない。
 - 方式の詳細は [docs/superbash-design.md](docs/superbash-design.md) の 2 章。
 
 ## 登録画面（MCP Apps の基盤。Issue #54）

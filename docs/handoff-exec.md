@@ -46,3 +46,67 @@
 3. U1 が決まったら `docs/exec-contract.md` 3 章と、必要なら `superbash.schema.json`・`docs/toolset-manifest.md` を直す（schema を変えるのは親だけ）。
 4. 子の開始指示が出たら、統合 branch の SHA と契約を各子 Issue に渡す。子の PR 先は `feature/sb-exec-direct`。
 5. 子の PR が揃ったら合流（`modes.rs` の接合は親）→ 実接合・回帰・cold/warm の計測（#34 のタスク 3）。
+
+## 2. 状態（2026-12-26 06:50 頃。#53 旧 CLI 廃止の途中。上の 1 章より新しい）
+
+対象: branch `feature/sb-exec-cli`、worktree `.scratch/sb53/wt`。**未 commit・未 push・PR 無し**。
+
+### 実施内容
+
+- `packages/superbash/src/cli.rs`・`src/main.rs`: 起動の引数を `--host`・`--port`・`--sandbox` だけにした。toolset の位置引数・`--toolset-file`・`--toolset-version`・`--allow-cmd`・`--only-install` は名前を挙げて終了 code 2 で拒む。引数無しで待ち受ける（toolset 無し）。
+- 案内文は「toolset は起動の引数で指定しない。接続元が接続の設定で指定する」。`/mcp?repo=` の形式は書いていない（受け口が未確定のため）。
+- 試験: `tests/cli_args.rs` を書き直し。local の fixture を toolset 付きで起こす試験は、試験専用の binary `superbash-fixture-server`（`tests/bin/fixture_server.rs`、`Cargo.toml` に `[[bin]]`）で起こす（`tests/common/mod.rs`・`tests/mcp.rs`・`tests/sandbox.rs`）。
+- `scripts/mcp-http-client.mjs`（`commands: false` で initialize・tools/list まで）、`scripts/npx-smoke.mjs`・`scripts/registry-e2e.mjs`（toolset 無しの起動へ。toolset を名前で渡す確かめは外した）。
+
+### 確認できた事実
+
+- Sam（sam-http）の 06:45〜06:46 の連絡で、toolset の指定方式は再検討中。最新は「`.superbash.json` を読むのは Superbash の責務。読む場所（接続元の起動 CWD の実 file か、接続元 repo の GitHub 直下か）は本人へ確認中」。確定まで #36 の取得・#38 の HTTP 選択に独自方式を実装しない。#35・#53 は継続。
+- 統合 branch `feature/sb-exec-direct`（82d0642）の `docs/exec-contract.md` 1〜3 章と `src/prepared.rs`（`REPO_QUERY`・`ToolsetRef`）は旧 `/mcp?repo=owner@repo[@version]` 前提のまま。未修正。
+
+### 検証
+
+- 通過（今の tree）: `cargo test --locked --lib cli`（6 件）、`cargo test --locked --test cli_args`（7 件）、`cargo fmt --check`、script 3 本の `node --check`。
+- 通過したが古い tree での結果: cargo の全試験・clippy（案内文の修正と script の修正より前）。今の tree では**未実行**。
+- **未実行**: `scripts/npx-smoke.mjs`・`scripts/registry-e2e.mjs` の実走、CI（dist.yml）。
+
+### 残作業・阻害要因
+
+- #53: 全試験・clippy の再実行、npx smoke の実走、README（「使い方（現行 v0.5.0）」ほか）と launchd 雛形の呼び出し例の更新、commit・push・PR。
+- 親 #34: 契約 1〜3 章と `prepared.rs` の書き直し。**阻害**: 定義 file を読む場所の確定待ち（Sam 経由で本人へ確認中）。
+- #36・#38: 未着手。同じ確定待ち。
+- `registry-e2e` の「publish した toolset を接続から使う」確かめは外したまま。受け口が決まってから戻す。
+
+### 再開の手順
+
+1. agent-messenger の `check_messages` で Sam の確定を読む。
+2. `cd .scratch/sb53/wt/packages/superbash && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked`。
+3. `node scripts/npx-smoke.mjs <target>/debug/superbash <作業 dir>` を実走。
+4. README・launchd 雛形を直し、commit・push・PR（base は統合 branch `feature/sb-exec-direct`）。
+5. 確定した方式で契約と `prepared.rs` を追加 commit で直し、#36・#38 へ進む。
+
+## 3. 状態（2026-12-26 07:00 頃。#53 旧 CLI 廃止を commit・PR 提出。上の 2 章より新しい）
+
+対象: branch `feature/sb-exec-cli`、worktree `.scratch/sb53/wt`。PR の base は統合 branch `feature/sb-exec-direct`。PR の番号は `gh pr list --head feature/sb-exec-cli` で確かめる。
+
+### 2 章からの変更
+
+- Sam（sam-http）の 06:49 の連絡: #53 は toolset の形式に依存しない旧 CLI 廃止だけなので、返答待ちでも関連試験・commit・PR 提出まで進めてよい（新契約を仮定した doc は書かない）。#36・#38 は契約が未確定のため保全を続け、利用者の判断前に別方式を実装しない。#35（PR59）の `modes.rs` は暫定の compile 接合で、親 #34 への合流時に #36・#38 の prepared 経路で置き換える。
+- `README.md`: 「使い方」を今の起動（`--host`・`--port`・`--sandbox` だけ）に合わせ、旧の引数の説明を外した。接続時の toolset 指定は「未実装」と書き、形式は書いていない。
+- `contrib/launchd/io.example.superbash.plist`: 起動の引数から toolset を外した（`plutil -lint` OK）。
+
+### 検証（今の tree）
+
+- 通過: `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo test --locked`（165 件通過・2 件 ignored・失敗 0）、`node scripts/npx-smoke.mjs`（initialize・tools/list まで。toolset 無しの起動）。
+- **未実行**: `scripts/registry-e2e.mjs` の実走（`node --check` だけ）、CI（dist.yml）、Linux での試験。
+
+### 残作業・阻害要因
+
+- #53: PR の review と CI の結果の確認。`README.md` の「busybox 化」の節に `--only-install` の名前が 1 か所残る（link の名前で tool を選ぶ説明。この PR では触っていない。要否は未判断）。
+- `registry-e2e` の「publish した toolset を接続から使う」確かめは外したまま。受け口が決まってから戻す。
+- 親 #34 の契約 1〜3 章と `prepared.rs`、#36・#38: 未着手。**阻害**: 定義 file を読む場所の確定待ち（2 章のとおり）。
+
+### 再開の手順
+
+1. agent-messenger の `check_messages` で Sam の確定を読む。
+2. `gh pr list --head feature/sb-exec-cli` で #53 の PR と CI を確かめ、指摘があれば直す。
+3. 確定した方式で契約と `prepared.rs` を直し、#36・#38 へ進む。

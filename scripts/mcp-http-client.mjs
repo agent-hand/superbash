@@ -6,7 +6,8 @@ import { spawn } from "node:child_process";
 
 const LISTENING = /superbash: listening on (http:\/\/\S+\/mcp)/;
 
-export async function mcpHttpSmoke({ cmd, args, env, cwd, label, clientName, tool }) {
+// commands: false は、toolset 無しで起こした本体（command が無い）向け。initialize と tools/list までを確かめる。
+export async function mcpHttpSmoke({ cmd, args, env, cwd, label, clientName, tool, commands = true }) {
   const child = spawn(cmd, [...args, "--host", "127.0.0.1", "--port", "0"], {
     cwd,
     env,
@@ -81,6 +82,10 @@ export async function mcpHttpSmoke({ cmd, args, env, cwd, label, clientName, too
     const tools = list.result?.tools ?? [];
     const names = tools.map((t) => t.name).join(",");
     if (names !== "superbash-command,tools_list,register_tool") throw new Error(`${label}: tools/list: ${JSON.stringify(list)}`);
+    if (!commands) {
+      console.log(`OK: ${label}: initialize / tools/list (${url})`);
+      return;
+    }
     if (!String(tools[0].description).includes("name: hello")) throw new Error(`${label}: command hello が説明に無い`);
 
     const who = `world-${label.replace(/[^a-z0-9]/gi, "")}`;
