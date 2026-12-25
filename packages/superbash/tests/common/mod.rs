@@ -84,6 +84,78 @@ impl Sandbox {
             .output()
             .unwrap()
     }
+
+    /// 準備済みの実行 dir の wrapper を、本体と同じ形（`<node> <wrapper> <name> <args の JSON>`）で起動する。
+    /// npx・npm は経ない（契約 5 章）。`prefix` は sandbox の prefix（`SUPERBASH_SANDBOX`）。
+    pub fn wrapper(
+        &self,
+        p: &superbash::prepared::PreparedToolset,
+        prefix: Option<&str>,
+        args: &[&str],
+    ) -> std::process::Output {
+        let mut c = Command::new(&p.node);
+        c.env_clear().env("PATH", std::env::var_os("PATH").unwrap());
+        for (k, v) in self.env() {
+            c.env(k, v);
+        }
+        if let Some(x) = prefix {
+            c.env("SUPERBASH_SANDBOX", x);
+        }
+        c.current_dir(&self.root)
+            .arg(&p.wrapper)
+            .args(args)
+            .output()
+            .unwrap()
+    }
+}
+
+/// fixture の定義（`.manifest/toolconfig.json`）にある tool の名前。
+pub fn tool_names(dir: &Path) -> Vec<String> {
+    let path = dir.join(".manifest/toolconfig.json");
+    let text = fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("fixture の定義を読めない: {}: {e}", path.display()));
+    let def: Value = serde_json::from_str(&text).unwrap();
+    let names: Vec<String> = match &def["tools"] {
+        Value::Object(m) => m.keys().cloned().collect(),
+        Value::Array(a) => a
+            .iter()
+            .filter_map(|t| t["name"].as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    };
+    assert!(
+        !names.is_empty(),
+        "fixture に tool が無い: {}",
+        path.display()
+    );
+    names
+}
+
+/// fixture の dir から、本体と同じ準備（`prepare_sources`）で実行 dir を作る。
+/// fixture の全 tool を source に並べる（取得はしない。SHA は固定の値）。
+pub fn prepared_fixture(sb: &Sandbox, dir: &Path) -> superbash::prepared::PreparedToolset {
+    let sources: Vec<superbash::prepare::SourceDir> = tool_names(dir)
+        .into_iter()
+        .map(|name| superbash::prepare::SourceDir {
+            source: superbash::consumer::ToolsetSource {
+                name,
+                owner: "acme".into(),
+                repo: "tools".into(),
+                path: None,
+            },
+            sha: "a".repeat(40),
+            dir: dir.to_path_buf(),
+        })
+        .collect();
+    superbash::prepare::prepare_sources(
+        &sb.npm(),
+        "consumer",
+        "1.0.0",
+        &sources,
+        &sb.dir("root"),
+        &sb.dir("work"),
+    )
+    .unwrap()
 }
 
 pub fn copy_dir(src: &Path, dst: &Path) {
@@ -180,23 +252,7 @@ impl Server {
 /// commit の日時を固定するので、中身が同じなら SHA も同じ（同じ key）。
 fn publish_fixture(sb: &Sandbox, toolset: &OsStr) -> PathBuf {
     let src = sb.root.join(Path::new(toolset));
-    let path = src.join(".manifest/toolconfig.json");
-    let text = fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("fixture の定義を読めない: {}: {e}", path.display()));
-    let def: Value = serde_json::from_str(&text).unwrap();
-    let names: Vec<String> = match &def["tools"] {
-        Value::Object(m) => m.keys().cloned().collect(),
-        Value::Array(a) => a
-            .iter()
-            .filter_map(|t| t["name"].as_str().map(str::to_string))
-            .collect(),
-        _ => Vec::new(),
-    };
-    assert!(
-        !names.is_empty(),
-        "fixture に tool が無い: {}",
-        path.display()
-    );
+    let names = tool_names(&src);
     let gh = sb.root.join("gh");
     let publish = |repo: &str, fill: &dyn Fn(&Path)| {
         let work = sb.root.join(format!("gh-work-{repo}"));

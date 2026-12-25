@@ -7,34 +7,22 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use common::*;
-use superbash::cli::AllowCmd;
-use superbash::config::ToolConfig;
-use superbash::fetch::fetch_toolset;
-use superbash::generate::{DISPATCH_PATH, GenerateInput, WRAPPER_BIN, generate};
+use superbash::generate::{DISPATCH_PATH, WRAPPER_BIN};
+use superbash::prepared::PreparedToolset;
 
 fn box_fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/box-tools")
 }
 
-fn generated(sb: &Sandbox) -> superbash::generate::Generated {
-    let npm = sb.npm();
-    let f = fetch_toolset(&npm, box_fixture().to_str().unwrap(), &sb.dir("w")).unwrap();
-    let cfg = ToolConfig::load(&f.dir).unwrap();
-    generate(
-        &npm,
-        &GenerateInput {
-            toolset_dir: &f.dir,
-            name: &f.name,
-            version: &f.version,
-            config: &cfg,
-            allow: &AllowCmd::All,
-            root: &sb.dir("root"),
-            tool_dirs: &Default::default(),
-            toolconfig: None,
-            selected: None,
-        },
-    )
-    .unwrap()
+fn generated(sb: &Sandbox) -> PreparedToolset {
+    prepared_fixture(sb, &box_fixture())
+}
+
+/// 実行 dir の package.json の bin
+fn bins(p: &PreparedToolset) -> serde_json::Value {
+    let text = std::fs::read_to_string(p.package_root.join("package.json")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v["bin"].clone()
 }
 
 fn stdout_json(o: &Output) -> serde_json::Value {
@@ -50,10 +38,10 @@ fn stdout_json(o: &Output) -> serde_json::Value {
 fn bin_of_a_module_tool_points_to_the_dispatcher() {
     let sb = Sandbox::new("box-bins");
     let g = generated(&sb);
-    assert_eq!(g.bins["box-cli"], DISPATCH_PATH);
-    assert_eq!(g.bins["plain-cli"], "tools/plain-cli/main.js");
-    assert_eq!(g.bins[WRAPPER_BIN], "wrapper/run.js");
-    let d = g.package_dir.join(DISPATCH_PATH);
+    assert_eq!(bins(&g)["box-cli"], DISPATCH_PATH);
+    assert_eq!(bins(&g)["plain-cli"], "tools/plain-cli/main.js");
+    assert_eq!(bins(&g)[WRAPPER_BIN], "wrapper/run.js");
+    let d = g.package_root.join(DISPATCH_PATH);
     assert!(d.is_file());
     assert_ne!(d.metadata().unwrap().permissions().mode() & 0o111, 0);
     // 振り分けの file は citty を持たない
@@ -64,33 +52,16 @@ fn bin_of_a_module_tool_points_to_the_dispatcher() {
 #[test]
 fn package_without_module_has_no_dispatcher() {
     let sb = Sandbox::new("box-none");
-    let npm = sb.npm();
-    let f = fetch_toolset(&npm, fixture().to_str().unwrap(), &sb.dir("w")).unwrap();
-    let cfg = ToolConfig::load(&f.dir).unwrap();
-    let g = generate(
-        &npm,
-        &GenerateInput {
-            toolset_dir: &f.dir,
-            name: &f.name,
-            version: &f.version,
-            config: &cfg,
-            allow: &AllowCmd::All,
-            root: &sb.dir("root"),
-            tool_dirs: &Default::default(),
-            toolconfig: None,
-            selected: None,
-        },
-    )
-    .unwrap();
-    assert!(!g.package_dir.join("dispatch").exists());
+    let g = prepared_fixture(&sb, &fixture());
+    assert!(!g.package_root.join("dispatch").exists());
 }
 
 #[test]
 fn mcp_mode_wrapper_runs_module_tool_through_dispatcher() {
     let sb = Sandbox::new("box-mcp");
-    let tgz = generated(&sb).tarball;
+    let pt = generated(&sb);
 
-    let out = sb.npx(&tgz, WRAPPER_BIN, &["echo", r#"{"tag":"t","word":"--w"}"#]);
+    let out = sb.wrapper(&pt, None, &["echo", r#"{"tag":"t","word":"--w"}"#]);
     let v = stdout_json(&out);
     assert_eq!(v["via"], "module");
     assert_eq!(
@@ -99,13 +70,13 @@ fn mcp_mode_wrapper_runs_module_tool_through_dispatcher() {
     );
 
     // 終了 code: 使い方の誤りは 2、その他は 1（module の run の返す数）
-    let out = sb.npx(&tgz, WRAPPER_BIN, &["bad", "{}"]);
+    let out = sb.wrapper(&pt, None, &["bad", "{}"]);
     assert_eq!(out.status.code(), Some(2));
-    let out = sb.npx(&tgz, WRAPPER_BIN, &["fail", "{}"]);
+    let out = sb.wrapper(&pt, None, &["fail", "{}"]);
     assert_eq!(out.status.code(), Some(1));
 
     // module の無い tool は entry を直に起動する（今のまま）
-    let v = stdout_json(&sb.npx(&tgz, WRAPPER_BIN, &["plain", "{}"]));
+    let v = stdout_json(&sb.wrapper(&pt, None, &["plain", "{}"]));
     assert_eq!(v["via"], "entry");
     assert_eq!(v["argv"], serde_json::json!(["plain"]));
 }
@@ -114,7 +85,7 @@ fn mcp_mode_wrapper_runs_module_tool_through_dispatcher() {
 fn dispatcher_selects_tool_by_first_argument_and_rejects_unknown() {
     let sb = Sandbox::new("box-first-arg");
     let g = generated(&sb);
-    let d = g.package_dir.join(DISPATCH_PATH);
+    let d = g.package_root.join(DISPATCH_PATH);
     let run = |args: &[&str]| Command::new(&d).args(args).output().unwrap();
 
     let v = stdout_json(&run(&["box-cli", "echo", "a"]));

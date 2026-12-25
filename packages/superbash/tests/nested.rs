@@ -7,39 +7,23 @@ use std::path::{Path, PathBuf};
 
 use common::*;
 use serde_json::json;
-use superbash::cli::AllowCmd;
-use superbash::config::ToolConfig;
-use superbash::fetch::fetch_toolset;
-use superbash::generate::{GenerateInput, WRAPPER_BIN, generate};
+use superbash::prepared::PreparedToolset;
 
 fn nested() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/nested-tools")
 }
 
-fn tarball(sb: &Sandbox) -> PathBuf {
-    let npm = sb.npm();
-    let f = fetch_toolset(&npm, nested().to_str().unwrap(), &sb.dir("w")).unwrap();
-    let cfg = ToolConfig::load(&f.dir).unwrap();
-    generate(
-        &npm,
-        &GenerateInput {
-            toolset_dir: &f.dir,
-            name: &f.name,
-            version: &f.version,
-            config: &cfg,
-            allow: &AllowCmd::All,
-            root: &sb.dir("root"),
-            tool_dirs: &Default::default(),
-            toolconfig: None,
-            selected: None,
-        },
-    )
-    .unwrap()
-    .tarball
+fn prepared(sb: &Sandbox) -> PreparedToolset {
+    prepared_fixture(sb, &nested())
 }
 
-fn run(sb: &Sandbox, tgz: &Path, name: &str, args: &str) -> (Vec<String>, std::process::Output) {
-    let out = sb.npx(tgz, WRAPPER_BIN, &[name, args]);
+fn run(
+    sb: &Sandbox,
+    pt: &PreparedToolset,
+    name: &str,
+    args: &str,
+) -> (Vec<String>, std::process::Output) {
+    let out = sb.wrapper(pt, None, &[name, args]);
     let argv = std::str::from_utf8(&out.stdout)
         .ok()
         .and_then(|s| serde_json::from_str(s.trim()).ok())
@@ -50,7 +34,7 @@ fn run(sb: &Sandbox, tgz: &Path, name: &str, args: &str) -> (Vec<String>, std::p
 #[test]
 fn nested_names_decide_argv() {
     let sb = Sandbox::new("nested-wrapper");
-    let tgz = tarball(&sb);
+    let pt = prepared(&sb);
 
     // spec.subcommand、並びの名前（上の要素より下）、options、`--`、positionals の順
     let args = r#"{"title":"v1.0.0","draft":true,"repo":"example/app","tag":"v1.0.0"}"#;
@@ -65,39 +49,39 @@ fn nested_names_decide_argv() {
         "example/app",
         "v1.0.0",
     ];
-    let (argv, out) = run(&sb, &tgz, "github release create", args);
+    let (argv, out) = run(&sb, &pt, "github release create", args);
     assert_eq!(argv, want, "{}", String::from_utf8_lossy(&out.stderr));
     // 前後の空白は捨て、続いた空白は 1 つの区切り
-    let (argv, _) = run(&sb, &tgz, "  github   release \t create  ", args);
+    let (argv, _) = run(&sb, &pt, "  github   release \t create  ", args);
     assert_eq!(argv, want);
 
     // 別の枝（同じ名前 create でも args は呼ぶ葉の spec.in だけで読む）
-    let (argv, _) = run(&sb, &tgz, "github repo create", r#"{"repo":"x/y"}"#);
+    let (argv, _) = run(&sb, &pt, "github repo create", r#"{"repo":"x/y"}"#);
     assert_eq!(argv, ["github", "repo", "create", "--", "x/y"]);
     let (_, out) = run(
         &sb,
-        &tgz,
+        &pt,
         "github repo create",
         r#"{"title":"t","repo":"x/y"}"#,
     );
     assert_eq!(out.status.code(), Some(2), "他の葉の option は未定義");
 
     // positional を渡さない葉には `--` を入れない
-    let (argv, _) = run(&sb, &tgz, "github release list", "{}");
+    let (argv, _) = run(&sb, &pt, "github release list", "{}");
     assert_eq!(argv, ["github", "release", "list"]);
 
     // spec.subcommand の無い上の要素: 下の名前だけ
-    let (argv, _) = run(&sb, &tgz, "plain ls", "{}");
+    let (argv, _) = run(&sb, &pt, "plain ls", "{}");
     assert_eq!(argv, ["ls"]);
 }
 
 #[test]
 fn dash_leading_positionals_stay_one_arg_after_double_dash() {
     let sb = Sandbox::new("nested-dash");
-    let tgz = tarball(&sb);
+    let pt = prepared(&sb);
     for v in ["-x", "--help", "-h", "-", "--", "--title", "a b"] {
         let args = json!({ "repo": v, "tag": "-t", "title": "-T" }).to_string();
-        let (argv, out) = run(&sb, &tgz, "github release create", &args);
+        let (argv, out) = run(&sb, &pt, "github release create", &args);
         assert_eq!(
             argv,
             [
@@ -112,7 +96,7 @@ fn dash_leading_positionals_stay_one_arg_after_double_dash() {
 #[test]
 fn group_and_unknown_names_fail_with_usage_exit_code() {
     let sb = Sandbox::new("nested-bad");
-    let tgz = tarball(&sb);
+    let pt = prepared(&sb);
     for (name, args, hint) in [
         ("github", "{}", Some("repo, release")),
         ("github release", "{}", Some("create, list")),
@@ -122,7 +106,7 @@ fn group_and_unknown_names_fail_with_usage_exit_code() {
         ("release create", "{}", None),
         ("   ", "{}", None),
     ] {
-        let (_, out) = run(&sb, &tgz, name, args);
+        let (_, out) = run(&sb, &pt, name, args);
         let err = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(2), "{name:?}: {err}");
         assert!(out.stdout.is_empty());
