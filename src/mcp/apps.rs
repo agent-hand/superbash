@@ -1,0 +1,513 @@
+//! MCP Apps の画面の提供（Issue #54）。
+//!
+//! - 道具 `tools_list`: 登録画面を宣言した command の名前・概要・利用可否・不可理由（宣言値）を返す。
+//! - 道具 `register_tool`: command の名前を受け取り、画面を取る URI だけを返す。
+//! - resource `ui://superbash/register`: 共通 App（公式 App SDK と `mcp-app/register.js`）。
+//! - resource `ui://superbash/register?command=<名前>`: command の画面定義から superbash が作る HTML。
+//!
+//! 画面の HTML は URI の名前だけから作る（直前の tool call は見ない）。認証・保存・送信はしない。
+
+use std::fmt::Write as _;
+use std::sync::{Arc, OnceLock};
+
+use rmcp::model::{CallToolResult, ContentBlock, MetaObject, Tool};
+use serde_json::{Map, Value, json};
+
+use crate::config::{Command, FieldType, RegisterDef, Resolved, ScreenDef, resolve, split_seq};
+
+pub const TOOLS_LIST: &str = "tools_list";
+pub const REGISTER_TOOL: &str = "register_tool";
+/// 共通 App の固定 URI。
+pub const REGISTER_URI: &str = "ui://superbash/register";
+/// MCP Apps の HTML の MIME。
+pub const APP_MIME: &str = "text/html;profile=mcp-app";
+const COMMAND_QUERY: &str = "?command=";
+
+const APP_HTML: &str = include_str!("../../mcp-app/register.html");
+const APP_JS: &str = include_str!("../../mcp-app/register.js");
+/// 公式 App SDK（@modelcontextprotocol/ext-apps の dist/src/app-with-deps.js。版は mcp-app/vendor/README.md）
+const SDK_JS: &str = include_str!("../../mcp-app/vendor/ext-apps-app-with-deps.js");
+
+// ---- 道具の定義 ----
+
+fn object(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(map) => map,
+        _ => unreachable!("object だけを渡す"),
+    }
+}
+
+pub fn tools_list_tool() -> Tool {
+    Tool::new(
+        TOOLS_LIST,
+        "登録画面を持つ command の一覧を返す。各要素は name（command の名前）・description（概要）・available（利用できるか）・unavailable_reason（利用できない理由。利用できる時は null）。値は toolset の宣言どおりで、実行も認証の判定もしない。name を register_tool の command に渡す。",
+        Arc::new(object(json!({
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+        }))),
+    )
+}
+
+pub fn register_tool() -> Tool {
+    Tool::new(
+        REGISTER_TOOL,
+        "command の登録画面を取る URI を返す。command には tools_list の name を渡す。結果は structuredContent.uri（text にも同じ値）だけで、その URI を resources/read に渡すと画面の HTML が返る。登録・認証・保存はしない。",
+        Arc::new(object(json!({
+            "type": "object",
+            "properties": {
+                "command": {
+                    "type": "string",
+                    "description": "tools_list が返した command の名前"
+                }
+            },
+            "required": ["command"],
+            "additionalProperties": false
+        }))),
+    )
+    .with_meta(MetaObject(object(json!({
+        "ui": { "resourceUri": REGISTER_URI },
+        // 旧い形の key（公式 SDK の registerAppTool も両方を付ける）
+        "ui/resourceUri": REGISTER_URI
+    }))))
+}
+
+// ---- 宣言を引く ----
+
+fn collect<'a>(
+    command: &'a Command,
+    prefix: &str,
+    out: &mut Vec<(String, &'a Command, &'a RegisterDef)>,
+) {
+    let name = if prefix.is_empty() {
+        command.name.clone()
+    } else {
+        format!("{prefix} {}", command.name)
+    };
+    if let Some(register) = &command.register {
+        out.push((name.clone(), command, register));
+    }
+    for child in &command.subcommands {
+        collect(child, &name, out);
+    }
+}
+
+/// 登録画面を宣言した要素（並びの名前・要素・宣言）。定義の順。
+fn entries(commands: &[Command]) -> Vec<(String, &Command, &RegisterDef)> {
+    let mut out = Vec::new();
+    for command in commands {
+        collect(command, "", &mut out);
+    }
+    out
+}
+
+/// 名前（空白で区切った並び）から宣言を引く。返す名前は空白を 1 つに揃えた物。
+fn find<'a>(commands: &'a [Command], name: &str) -> Option<(String, &'a RegisterDef)> {
+    let words = split_seq(name);
+    let node = match resolve(commands, &words) {
+        Resolved::Leaf { node, .. } => node,
+        Resolved::Group(node) => node,
+        Resolved::NotFound => return None,
+    };
+    node.register
+        .as_ref()
+        .map(|register| (words.join(" "), register))
+}
+
+// ---- 道具の処理 ----
+
+fn error_result(msg: &str) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(msg)])
+}
+
+pub fn call_tools_list(commands: &[Command], args: &Map<String, Value>) -> CallToolResult {
+    if !args.is_empty() {
+        return error_result("tools_list は引数を受け取らない");
+    }
+    let tools: Vec<Value> = entries(commands)
+        .into_iter()
+        .map(|(name, command, register)| {
+            json!({
+                "name": name,
+                "description": command.description,
+                "available": register.available,
+                "unavailable_reason": register.unavailable_reason,
+            })
+        })
+        .collect();
+    let data = json!({ "tools": tools });
+    let mut result = CallToolResult::success(vec![ContentBlock::text(data.to_string())]);
+    result.structured_content = Some(data);
+    result
+}
+
+pub fn call_register_tool(commands: &[Command], args: &Map<String, Value>) -> CallToolResult {
+    if args.keys().any(|key| key != "command") {
+        return error_result("register_tool は command だけを受け取る");
+    }
+    let Some(name) = args
+        .get("command")
+        .and_then(Value::as_str)
+        .filter(|name| !name.trim().is_empty())
+    else {
+        return error_result("command（string）が必要");
+    };
+    let Some((name, _)) = find(commands, name) else {
+        let names: Vec<String> = entries(commands).into_iter().map(|e| e.0).collect();
+        return error_result(&format!(
+            "登録画面の無い command: {}。登録画面を持つ command: [{}]",
+            name.trim(),
+            names.join(", ")
+        ));
+    };
+    let uri = screen_uri(&name);
+    let mut result = CallToolResult::success(vec![ContentBlock::text(uri.clone())]);
+    result.structured_content = Some(json!({ "uri": uri }));
+    result
+}
+
+// ---- URI ----
+
+fn is_unreserved(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~')
+}
+
+fn encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if is_unreserved(byte) {
+            out.push(byte as char);
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+fn hex(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// `encode` が作る形だけを戻す（それ以外の形は None）。
+fn decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let high = hex(*bytes.get(i + 1)?)?;
+                let low = hex(*bytes.get(i + 2)?)?;
+                let byte = high * 16 + low;
+                if is_unreserved(byte) {
+                    return None;
+                }
+                out.push(byte);
+                i += 3;
+            }
+            byte if is_unreserved(byte) => {
+                out.push(byte);
+                i += 1;
+            }
+            _ => return None,
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// command の画面を取る URI。
+pub fn screen_uri(name: &str) -> String {
+    format!("{REGISTER_URI}{COMMAND_QUERY}{}", encode(name))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Target {
+    App,
+    Screen(String),
+}
+
+fn parse_uri(uri: &str) -> Option<Target> {
+    let rest = uri.strip_prefix(REGISTER_URI)?;
+    if rest.is_empty() {
+        return Some(Target::App);
+    }
+    let value = rest.strip_prefix(COMMAND_QUERY)?;
+    let name = decode(value)?;
+    (!name.is_empty()).then_some(Target::Screen(name))
+}
+
+/// `resources/read` の本体。URI が指す HTML を返す。知らない URI は None。
+pub fn read(commands: &[Command], uri: &str) -> Option<String> {
+    match parse_uri(uri)? {
+        Target::App => Some(app_html().to_string()),
+        Target::Screen(name) => {
+            let (canonical, register) = find(commands, &name)?;
+            // register_tool が返す形（空白を揃えた名前）だけを受ける
+            (canonical == name).then(|| screen_html(&register.screen))
+        }
+    }
+}
+
+// ---- 共通 App ----
+
+/// 公式 SDK の末尾の `export{...}` を外し、`App` class の（minify 後の）名前を返す。
+/// inline の module に置くので export は要らず、同じ module の中から名前で使う。
+fn split_sdk_export(sdk: &str) -> Option<(String, String)> {
+    let start = sdk.rfind("export{")?;
+    let end = start + sdk[start..].find('}')? + 1;
+    let list = &sdk[start + "export{".len()..end - 1];
+    let app = list.split(',').map(str::trim).find_map(|item| {
+        if item == "App" {
+            Some(item)
+        } else {
+            item.strip_suffix(" as App")
+        }
+    })?;
+    let app = app.trim();
+    let valid = !app.is_empty()
+        && app
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
+    valid.then(|| (format!("{}{}", &sdk[..start], &sdk[end..]), app.to_string()))
+}
+
+fn build_app_html() -> String {
+    let (sdk, app_class) =
+        split_sdk_export(SDK_JS).expect("同梱した App SDK に App の export が無い");
+    let js = APP_JS.replace("__SUPERBASH_VERSION__", env!("CARGO_PKG_VERSION"));
+    // 共通 App の処理は block に入れ、SDK の（minify 後の）名前とぶつからないようにする
+    let module = format!("{sdk}\n{{\nconst SuperbashSdkApp = {app_class};\n{js}}}\n");
+    APP_HTML.replace("__SUPERBASH_APP_MODULE__", &module)
+}
+
+/// 共通 App の HTML（公式 SDK と共通の処理を inline の module に入れた 1 枚）。
+pub fn app_html() -> &'static str {
+    static HTML: OnceLock<String> = OnceLock::new();
+    HTML.get_or_init(build_app_html)
+}
+
+// ---- 画面の HTML ----
+
+/// HTML の文字と属性値に入れる文字列を無害にする。
+fn esc(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn input_type(ty: FieldType) -> &'static str {
+    match ty {
+        FieldType::Text => "text",
+        FieldType::Password => "password",
+    }
+}
+
+/// 画面定義から HTML を作る（全 command で共通の処理。command ごとの分岐は無い）。
+/// 定義の文字列はすべて `esc` を通し、script は入れない。CSP でも script と送信を止める。
+pub fn screen_html(screen: &ScreenDef) -> String {
+    let mut h = String::new();
+    h.push_str("<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n");
+    h.push_str("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\">\n");
+    h.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    let _ = writeln!(h, "<title>{}</title>", esc(&screen.title));
+    h.push_str("<style>\nbody { margin: 12px; font-family: system-ui, sans-serif; font-size: 14px; }\nh1 { font-size: 18px; margin: 0 0 8px; }\n.field { margin: 12px 0; }\nlabel { display: block; font-weight: 600; margin-bottom: 4px; }\ninput { box-sizing: border-box; width: 100%; padding: 6px; }\n.hint { margin: 4px 0 0; color: #555; }\n</style>\n</head>\n<body>\n");
+    let _ = writeln!(h, "<h1 id=\"title\">{}</h1>", esc(&screen.title));
+    if let Some(description) = &screen.description {
+        let _ = writeln!(h, "<p id=\"description\">{}</p>", esc(description));
+    }
+    h.push_str("<form id=\"fields\" autocomplete=\"off\">\n");
+    for (i, field) in screen.fields.iter().enumerate() {
+        h.push_str("<div class=\"field\">\n");
+        let _ = writeln!(h, "<label for=\"field-{i}\">{}</label>", esc(&field.label));
+        let _ = writeln!(
+            h,
+            "<input id=\"field-{i}\" name=\"{}\" type=\"{}\"{}>",
+            esc(&field.name),
+            input_type(field.ty),
+            if field.required { " required" } else { "" }
+        );
+        if let Some(description) = &field.description {
+            let _ = writeln!(h, "<p class=\"hint\">{}</p>", esc(description));
+        }
+        h.push_str("</div>\n");
+    }
+    h.push_str("</form>\n</body>\n</html>\n");
+    h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn commands() -> Vec<Command> {
+        serde_json::from_value(json!([
+            {
+                "name": "alpha",
+                "description": "A",
+                "tool": "t",
+                "spec": { "usage": "t alpha" },
+                "register": {
+                    "available": false,
+                    "unavailable_reason": "未登録",
+                    "screen": {
+                        "title": "<script>alert(1)</script> & \"x\"",
+                        "description": "a < b",
+                        "fields": [
+                            { "name": "to\"ken", "label": "<b>Token</b>", "type": "password", "required": true, "description": "'q'" },
+                            { "name": "user", "label": "User" }
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "grp",
+                "tool": "t",
+                "subcommands": [
+                    {
+                        "name": "leaf",
+                        "spec": { "usage": "t grp leaf" },
+                        "register": { "available": true, "screen": { "title": "葉" } }
+                    }
+                ]
+            },
+            { "name": "plain", "tool": "t", "spec": { "usage": "t plain" } }
+        ]))
+        .unwrap()
+    }
+
+    #[test]
+    fn app_html_embeds_sdk_and_passes_uri_as_is() {
+        let html = app_html();
+        assert!(!html.contains("__SUPERBASH_"), "置き換え残り");
+        assert!(html.contains("const SuperbashSdkApp = "));
+        assert!(html.contains("app.readServerResource({ uri })"));
+        assert!(html.contains("addEventListener(\"toolresult\""));
+        assert!(html.contains("sandbox=\"\""));
+        // module は 1 つで、中に script の終わりは無い
+        assert_eq!(html.matches("</script").count(), 1);
+        assert_eq!(html.matches("<script").count(), 1);
+        let (sdk, app) = split_sdk_export(SDK_JS).unwrap();
+        assert!(!sdk.contains("export{"));
+        assert!(!app.is_empty());
+    }
+
+    #[test]
+    fn sdk_export_forms() {
+        assert_eq!(
+            split_sdk_export("var a=1;export{b as B,a as App};"),
+            Some(("var a=1;;".to_string(), "a".to_string()))
+        );
+        assert_eq!(
+            split_sdk_export("class App{}export{App}").map(|r| r.1),
+            Some("App".to_string())
+        );
+        assert_eq!(split_sdk_export("var a=1;export{a as B}"), None);
+        assert_eq!(split_sdk_export("var a=1;"), None);
+    }
+
+    #[test]
+    fn uri_round_trip_and_rejects() {
+        let uri = screen_uri("grp leaf");
+        assert_eq!(uri, "ui://superbash/register?command=grp%20leaf");
+        assert_eq!(parse_uri(&uri), Some(Target::Screen("grp leaf".into())));
+        assert_eq!(parse_uri(REGISTER_URI), Some(Target::App));
+        let name = "日本 a&b=c#d";
+        assert_eq!(
+            parse_uri(&screen_uri(name)),
+            Some(Target::Screen(name.into()))
+        );
+        for bad in [
+            "ui://superbash/other",
+            "ui://superbash/register/",
+            "ui://superbash/register?",
+            "ui://superbash/register?command=",
+            "ui://superbash/register?command=a&x=1",
+            "ui://superbash/register?command=a b",
+            "ui://superbash/register?command=%2",
+            "ui://superbash/register?command=%zz",
+            "ui://superbash/register?command=%2f",
+            "ui://superbash/register?command=%41",
+            "ui://superbash/register?command=%FF",
+            "ui://superbash/register?x=alpha",
+            "https://superbash/register",
+        ] {
+            assert_eq!(parse_uri(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn list_register_and_read() {
+        let cs = commands();
+        let list = call_tools_list(&cs, &Map::new());
+        assert_eq!(
+            list.structured_content.unwrap(),
+            json!({ "tools": [
+                { "name": "alpha", "description": "A", "available": false, "unavailable_reason": "未登録" },
+                { "name": "grp leaf", "description": null, "available": true, "unavailable_reason": null }
+            ]})
+        );
+
+        let args = |v: Value| object(v);
+        let ok = call_register_tool(&cs, &args(json!({ "command": " grp  leaf " })));
+        assert_eq!(
+            ok.structured_content.unwrap(),
+            json!({ "uri": "ui://superbash/register?command=grp%20leaf" })
+        );
+        for bad in [
+            json!({}),
+            json!({ "command": "" }),
+            json!({ "command": 1 }),
+            json!({ "command": "plain" }),
+            json!({ "command": "nope" }),
+            json!({ "command": "alpha", "extra": 1 }),
+        ] {
+            let r = call_register_tool(&cs, &args(bad.clone()));
+            assert_eq!(r.is_error, Some(true), "{bad}");
+            assert!(r.structured_content.is_none(), "{bad}");
+        }
+
+        assert_eq!(read(&cs, REGISTER_URI).as_deref(), Some(app_html()));
+        assert!(
+            read(&cs, &screen_uri("grp leaf"))
+                .unwrap()
+                .contains("<h1 id=\"title\">葉</h1>")
+        );
+        assert!(read(&cs, &screen_uri("plain")).is_none());
+        assert!(read(&cs, &screen_uri("nope")).is_none());
+        assert!(read(&cs, &screen_uri("grp  leaf")).is_none());
+    }
+
+    #[test]
+    fn screen_html_escapes_definition_strings() {
+        let cs = commands();
+        let html = read(&cs, &screen_uri("alpha")).unwrap();
+        assert!(!html.contains("<script"), "{html}");
+        assert!(!html.contains("<b>"), "{html}");
+        assert!(
+            html.contains(
+                "<title>&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;x&quot;</title>"
+            )
+        );
+        assert!(html.contains("<p id=\"description\">a &lt; b</p>"));
+        assert!(html.contains("<label for=\"field-0\">&lt;b&gt;Token&lt;/b&gt;</label>"));
+        assert!(
+            html.contains("<input id=\"field-0\" name=\"to&quot;ken\" type=\"password\" required>")
+        );
+        assert!(html.contains("<p class=\"hint\">&#39;q&#39;</p>"));
+        assert!(html.contains("<input id=\"field-1\" name=\"user\" type=\"text\">"));
+        assert!(html.contains("default-src 'none'"));
+    }
+}

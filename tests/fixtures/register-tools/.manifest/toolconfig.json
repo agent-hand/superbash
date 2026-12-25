@@ -1,0 +1,62 @@
+{
+  "name": "register-tools",
+  "description": "登録画面（MCP Apps）の test 用の toolset。command は何もしないダミー",
+  "owner": { "name": "example" },
+  "tools": {
+    "noop-cli": { "entry": "main.js" }
+  },
+  "commands": [
+    {
+      "name": "dummy-ready",
+      "description": "何もしないダミー（利用できる宣言）。",
+      "tool": "noop-cli",
+      "spec": { "subcommand": "ready", "usage": "noop-cli ready" },
+      "register": {
+        "available": true,
+        "screen": {
+          "title": "dummy-ready の登録",
+          "description": "ダミーの画面。入力しても何も起きない。",
+          "fields": [
+            { "name": "account", "label": "アカウント", "required": true },
+            { "name": "token", "label": "トークン", "type": "password", "description": "ダミーの値" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "dummy-blocked",
+      "description": "何もしないダミー（利用できない宣言）。",
+      "tool": "noop-cli",
+      "spec": { "subcommand": "blocked", "usage": "noop-cli blocked" },
+      "register": {
+        "available": false,
+        "unavailable_reason": "ダミーの宣言: 利用できない",
+        "screen": {
+          "title": "dummy-blocked <登録> & \"確認\"",
+          "fields": [
+            { "name": "note", "label": "<b>メモ</b>" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "dummy",
+      "description": "ダミーの群。",
+      "tool": "noop-cli",
+      "subcommands": [
+        {
+          "name": "nested",
+          "description": "何もしないダミー（入れ子）。",
+          "spec": { "usage": "noop-cli dummy nested" },
+          "register": { "available": true, "screen": { "title": "dummy nested の登録" } }
+        }
+      ]
+    },
+    {
+      "name": "plain",
+      "description": "登録画面を宣言しないダミー。",
+      "tool": "noop-cli",
+      "spec": { "subcommand": "plain", "usage": "noop-cli plain" }
+    }
+  ]
+}
