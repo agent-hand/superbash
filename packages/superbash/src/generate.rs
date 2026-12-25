@@ -3,11 +3,12 @@
 //! 置き場（npm の cache の下の `_superbash/`）に
 //! `package.json`・`tools/<name>/`・`.manifest/toolconfig.json`・wrapper を組み、npm pack で tarball にする。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
@@ -138,6 +139,150 @@ pub fn generate(npm: &Npm, input: &GenerateInput) -> Result<Generated> {
         tarball,
         bins,
     })
+}
+
+/// 準備済みの実行 dir（docs/exec-contract.md 4 章）。key の dir には完成した物だけがある。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExecDir {
+    /// 同一性の key（置き場の下の dir 名。中身の hash を含む）
+    pub key: String,
+    /// 生成した package と、導入済みの依存（`node_modules`）を持つ dir
+    pub package_root: PathBuf,
+    /// `package_root` の下の wrapper
+    pub wrapper: PathBuf,
+    /// 既に置かれていた完成品を使った時 true
+    pub reused: bool,
+}
+
+/// 実行 dir を作る（契約 4.2〜4.4）。npm pack はしない（tarball は実行に使わない）。
+///
+/// 一時の dir（root 直下の `.stage-*`）で package を組み、依存があれば `npm install` まで終えてから、
+/// rename で key の dir に置く。key の dir が既にあれば、完成している時だけ使い、欠けていれば除いて作り直す。
+/// 同じ key は process の中で同時に 1 つだけ作る。失敗した時は一時の dir を残さない。
+pub fn generate_exec_dir(npm: &Npm, input: &GenerateInput) -> Result<ExecDir> {
+    if !input.with_wrapper {
+        bail!("実行 dir は wrapper 有りでだけ作る");
+    }
+    let selected = input.allow.select(&input.config.commands);
+    let bins = exec_bins(input, &selected)?;
+    let stage = unique_stage_dir(input.root);
+    let pkg = stage.join("package");
+    let result = (|| -> Result<ExecDir> {
+        fs::create_dir_all(&pkg)?;
+        build_package(input, &selected, &bins, &pkg)?;
+        // hash は依存を入れる前の中身（node_modules は入れない）
+        let hash = hash_dir(&pkg)?;
+        let key = key_name(input, "exec", &hash);
+        let key_dir = input.root.join(&key);
+        let needs_deps = toolset_dependencies(input.toolset_dir)?.is_some();
+
+        let lock = key_lock(&key);
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if fs::symlink_metadata(&key_dir).is_ok() {
+            if exec_complete(&key_dir, needs_deps) {
+                return Ok(exec_dir(key, &key_dir, true));
+            }
+            remove_broken(input.root, &key_dir)?;
+        }
+        if needs_deps {
+            npm.install(&pkg)?;
+            if !pkg.join("node_modules").is_dir() {
+                bail!("npm install の後に node_modules が無い");
+            }
+        }
+        match fs::rename(&stage, &key_dir) {
+            Ok(()) => Ok(exec_dir(key, &key_dir, false)),
+            // 他の process が先に置いた。完成していればそれを使う。
+            Err(_) if exec_complete(&key_dir, needs_deps) => Ok(exec_dir(key, &key_dir, true)),
+            Err(e) => Err(e).with_context(|| format!("{} に置けない", key_dir.display())),
+        }
+    })();
+    // rename で置けた時は stage はもう無い。それ以外（再利用・失敗）は捨てる。
+    let _ = fs::remove_dir_all(&stage);
+    result
+}
+
+fn exec_dir(key: String, key_dir: &Path, reused: bool) -> ExecDir {
+    let package_root = key_dir.join("package");
+    ExecDir {
+        key,
+        wrapper: package_root.join(WRAPPER_PATH),
+        package_root,
+        reused,
+    }
+}
+
+/// 完了の判定（契約 4.2）: `package.json`・wrapper・（依存がある時）`node_modules`。
+fn exec_complete(key_dir: &Path, needs_deps: bool) -> bool {
+    package_complete(&key_dir.join("package"), needs_deps)
+}
+
+fn package_complete(pkg: &Path, needs_deps: bool) -> bool {
+    pkg.join("package.json").is_file()
+        && pkg.join(WRAPPER_PATH).is_file()
+        && (!needs_deps || pkg.join("node_modules").is_dir())
+}
+
+/// 置いた後の実行 dir の完了の判定（契約 4.2）。依存の有無は生成した `package.json` の
+/// `dependencies` から読む（[`generate_exec_dir`] と同じ判定）。読めない時は欠けとする。
+pub fn exec_package_complete(package_root: &Path) -> bool {
+    let Some(v) = fs::read_to_string(package_root.join("package.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return false;
+    };
+    let needs_deps = v
+        .get("dependencies")
+        .and_then(Value::as_object)
+        .is_some_and(|m| !m.is_empty());
+    package_complete(package_root, needs_deps)
+}
+
+/// 破損した key の dir を除く。先に rename で脇へ退けてから消す（消し掛けを key の dir に残さない）。
+fn remove_broken(root: &Path, key_dir: &Path) -> Result<()> {
+    let trash = unique_stage_dir(root);
+    match fs::rename(key_dir, &trash) {
+        Ok(()) => {
+            let _ = fs::remove_dir_all(&trash);
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e).with_context(|| format!("破損した {} を除けない", key_dir.display())),
+    }
+}
+
+/// key ごとの lock（process の中で同じ key の準備を同時に 1 つにする。契約 4.3）。
+fn key_lock(key: &str) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
+    let mut map = LOCKS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    map.entry(key.to_string()).or_default().clone()
+}
+
+/// 実行 dir の bin（tool ごとに 1 つと wrapper）。`generate` と同じ決め方。
+fn exec_bins(
+    input: &GenerateInput,
+    selected: &[crate::config::Command],
+) -> Result<BTreeMap<String, String>> {
+    let mut bins: BTreeMap<String, String> = BTreeMap::new();
+    for c in selected {
+        let tool = c.tool_name();
+        let def = &input.config.tools[tool];
+        let target = if def.module.is_some() {
+            DISPATCH_PATH.to_string()
+        } else {
+            format!("tools/{tool}/{}", def.entry)
+        };
+        bins.insert(tool.to_string(), target);
+    }
+    if bins.contains_key(WRAPPER_BIN) {
+        bail!("tool の名前が wrapper の bin と衝突: {WRAPPER_BIN}");
+    }
+    bins.insert(WRAPPER_BIN.into(), WRAPPER_PATH.into());
+    Ok(bins)
 }
 
 fn placed(key_dir: &Path, tarball_name: &Path, bins: BTreeMap<String, String>) -> Generated {
@@ -336,6 +481,11 @@ fn toolset_dependencies(toolset_dir: &Path) -> Result<Option<Value>> {
 /// 中身が変われば dir 名（= tarball の path）が変わり、npx の cache の古い写しを使わない。
 fn key_dir_name(input: &GenerateInput, hash: &str) -> String {
     let mode = if input.with_wrapper { "mcp" } else { "install" };
+    key_name(input, mode, hash)
+}
+
+/// `<name>-<version>-<mode>-<中身の hash の先頭 16 桁>`（mode は置き場の種別）。
+fn key_name(input: &GenerateInput, mode: &str, hash: &str) -> String {
     let sanitized: String = format!("{}-{}", input.name, input.version)
         .chars()
         .map(|c| {

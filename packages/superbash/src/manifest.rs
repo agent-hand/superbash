@@ -239,55 +239,7 @@ impl Manifest {
     /// 省略: SemVer の版の最新。安定版を優先し、安定版が無ければ最新の prerelease。
     /// SemVer でない版は明示でしか選べない。build metadata だけが違う版が候補にあれば重複で失敗にする。
     pub fn select(&self, want: Option<&str>) -> R<&VersionDef> {
-        if let Some(w) = want {
-            let key = version_key(w);
-            return match self
-                .versions
-                .iter()
-                .find(|d| version_key(&d.version) == key)
-            {
-                Some(d) => Ok(d),
-                None => fail(
-                    ErrorCode::VersionNotFound,
-                    format!(
-                        "version {w} が無い（ある版: {}）",
-                        self.versions().collect::<Vec<_>>().join(", ")
-                    ),
-                ),
-            };
-        }
-        let sem: Vec<(SemVer, &VersionDef)> = self
-            .versions
-            .iter()
-            .filter_map(|d| SemVer::parse(version_key(&d.version)).map(|s| (s, d)))
-            .collect();
-        // build metadata だけが違う版は順位が同じなので、重複として誤り（契約 3.1）。
-        for (i, (a, da)) in sem.iter().enumerate() {
-            if let Some((_, db)) = sem[i + 1..]
-                .iter()
-                .find(|(b, _)| a.precedence(b) == Ordering::Equal)
-            {
-                return fail(
-                    ErrorCode::DuplicateVersion,
-                    format!(
-                        "version が build metadata だけの違いで重複（省略では選べない。明示する）: {} と {}",
-                        da.version, db.version
-                    ),
-                );
-            }
-        }
-        let stable = sem.iter().any(|(s, _)| s.is_stable());
-        match sem
-            .iter()
-            .filter(|(s, _)| s.is_stable() == stable)
-            .max_by(|a, b| a.0.precedence(&b.0))
-        {
-            Some((_, d)) => Ok(d),
-            None => fail(
-                ErrorCode::NoDefaultVersion,
-                "SemVer の version が無いので、version の省略では選べない（明示する）",
-            ),
-        }
+        select_version(&self.versions, want)
     }
 
     /// version を選び、既存の `ToolConfig` へ正規化する。`name` は toolset の名前（生成する package の名前の元）。
@@ -333,6 +285,70 @@ impl Manifest {
             config,
             shas,
         })
+    }
+}
+
+/// version で選べる要素（定義の `.superbash.json` と、利用側の参照が同じ規則で選ぶ）。
+pub trait Versioned {
+    fn version(&self) -> &str;
+}
+
+impl Versioned for VersionDef {
+    fn version(&self) -> &str {
+        &self.version
+    }
+}
+
+/// version の選択の本体（規則は [`Manifest::select`] の説明のとおり）。
+pub fn select_version<'a, T: Versioned>(items: &'a [T], want: Option<&str>) -> R<&'a T> {
+    if let Some(w) = want {
+        let key = version_key(w);
+        return match items.iter().find(|d| version_key(d.version()) == key) {
+            Some(d) => Ok(d),
+            None => fail(
+                ErrorCode::VersionNotFound,
+                format!(
+                    "version {w} が無い（ある版: {}）",
+                    items
+                        .iter()
+                        .map(|d| d.version())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
+        };
+    }
+    let sem: Vec<(SemVer, &T)> = items
+        .iter()
+        .filter_map(|d| SemVer::parse(version_key(d.version())).map(|s| (s, d)))
+        .collect();
+    // build metadata だけが違う版は順位が同じなので、重複として誤り（契約 3.1）。
+    for (i, (a, da)) in sem.iter().enumerate() {
+        if let Some((_, db)) = sem[i + 1..]
+            .iter()
+            .find(|(b, _)| a.precedence(b) == Ordering::Equal)
+        {
+            return fail(
+                ErrorCode::DuplicateVersion,
+                format!(
+                    "version が build metadata だけの違いで重複（省略では選べない。明示する）: {} と {}",
+                    da.version(),
+                    db.version()
+                ),
+            );
+        }
+    }
+    let stable = sem.iter().any(|(s, _)| s.is_stable());
+    match sem
+        .iter()
+        .filter(|(s, _)| s.is_stable() == stable)
+        .max_by(|a, b| a.0.precedence(&b.0))
+    {
+        Some((_, d)) => Ok(d),
+        None => fail(
+            ErrorCode::NoDefaultVersion,
+            "SemVer の version が無いので、version の省略では選べない（明示する）",
+        ),
     }
 }
 
@@ -574,7 +590,7 @@ pub fn is_full_sha(s: &str) -> bool {
 
 /// 比較用の key。先頭の `v` を 1 つ外すのは、外した残りが SemVer 2.0.0 として読める時だけ
 /// （契約 3.1。`vnext` と `next` は別の物で、SemVer でない version は別の文字列に変えない）。
-fn version_key(v: &str) -> &str {
+pub(crate) fn version_key(v: &str) -> &str {
     match v.strip_prefix('v') {
         Some(rest) if SemVer::parse(rest).is_some() => rest,
         _ => v,
