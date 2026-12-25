@@ -59,3 +59,10 @@ node scripts/stage-npm.mjs /tmp/sb41-stage darwin-arm64=$B darwin-x64=$B linux-a
 統合・Issue の close・worktree の後片付けは親が行う。
 
 ## 7. PR・SHA・CI
+
+2026-12-26 追記（PR 作成の直後に読み取りで確かめた事実）:
+
+- PR: https://github.com/agent-hand/superbash/pull/56 （`feature/41-rust-package` → `feature/sb-monorepo`）。本文の先頭は `Closes #41`。base が既定 branch でないので、merge で #41 が自動で close されるかは確かめていない（close は親が行う）
+- 実装の commit: `4fd5756119b3bb48cd967f1ebe41e4b24b51ca4c`。この追記はその後の docs だけの commit（PR の head は `gh pr view 56 --json headRefOid` で確かめる）
+- 証跡のコメント: https://github.com/agent-hand/superbash/pull/56#issuecomment-8074892464
+- CI: この追記の時点では結果を確かめていない。`gh pr checks 56 --repo agent-hand/superbash` で見る
