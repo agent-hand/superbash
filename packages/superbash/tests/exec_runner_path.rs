@@ -86,7 +86,10 @@ async fn no_npx_or_npm_and_child_starts_with_node() {
         std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
     }
     // 印が実際に働くこと（PATH の先頭が stub であること）を先に確かめる
-    let st = std::process::Command::new("npx").arg("probe").status().unwrap();
+    let st = std::process::Command::new("npx")
+        .arg("probe")
+        .status()
+        .unwrap();
     assert_eq!(st.code(), Some(97));
     assert!(marker.exists());
     fs::remove_file(&marker).unwrap();
@@ -96,7 +99,10 @@ async fn no_npx_or_npm_and_child_starts_with_node() {
     // 引数は shell を通らない（空白・引用符・$ がそのまま届く）
     let who = "a b'\"$HOME;`id`";
     let args = serde_json::json!({ "who": who }).to_string();
-    let out = r.run("hello", &args, Duration::from_secs(60)).await.unwrap();
+    let out = r
+        .run("hello", &args, Duration::from_secs(60))
+        .await
+        .unwrap();
     assert_eq!(out.exit_code, Some(0), "{}", out.stderr);
     assert_eq!(out.stdout, format!("hello {who}\n"));
 

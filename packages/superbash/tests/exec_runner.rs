@@ -87,9 +87,11 @@ async fn foreground_timeout_still_stops_the_group() {
         .unwrap()
         .parse()
         .unwrap();
-    common::wait_until("tool の process が止まる", Duration::from_secs(10), || {
-        !common::process_alive(pid)
-    })
+    common::wait_until(
+        "tool の process が止まる",
+        Duration::from_secs(10),
+        || !common::process_alive(pid),
+    )
     .await;
 }
 
@@ -118,7 +120,10 @@ async fn missing_parts_are_explicit_errors_without_fallback() {
     let r = runner(&sb, p);
     let e = r.run("hello", r#"{"who":"x"}"#, LONG).await.unwrap_err();
     assert!(format!("{e:#}").contains("node が無い"), "{e:#}");
-    let e = r.start_background("hello", r#"{"who":"x"}"#).await.unwrap_err();
+    let e = r
+        .start_background("hello", r#"{"who":"x"}"#)
+        .await
+        .unwrap_err();
     assert!(format!("{e:#}").contains("node が無い"), "{e:#}");
     // 起動できない指定では job の dir も作らない
     assert!(!sb.root.join("runs").exists());
