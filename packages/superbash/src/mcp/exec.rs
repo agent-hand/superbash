@@ -1,6 +1,6 @@
 //! command の実行（設計 4 章）。
 //!
-//! `npx --yes --package=<tarball> -- <wrapper の bin> <name> <args の JSON>` を shell を通さず起動し、
+//! `<node> <wrapper> <name> <args の JSON>` を shell・npx・npm を経ずに起動し（`docs/exec-contract.md` 5 章）、
 //! foreground は時間の上限で止める。background は出力を file に書き、実行の id と path を返す（上限は掛けない）。
 
 use std::collections::HashMap;
@@ -18,9 +18,8 @@ use serde_json::json;
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
 
-use crate::config::{Command as ToolCommand, split_seq};
-use crate::generate::WRAPPER_BIN;
-use crate::npm::Npm;
+use crate::config::split_seq;
+use crate::prepared::PreparedToolset;
 use crate::sandbox::{SANDBOX_ENV, Sandbox};
 
 /// 時間の上限の既定（全 command 共通）。
@@ -70,12 +69,43 @@ pub struct BackgroundRead {
 
 pub struct Runner {
     jobs: Mutex<HashMap<String, JobRecord>>,
-    npm: Npm,
-    tarball: PathBuf,
+    /// 準備済みの toolset（node・wrapper・package_root と定義）。`Runner` は key ごとに 1 つ
+    prepared: Arc<PreparedToolset>,
     runs_dir: PathBuf,
     seq: AtomicU64,
-    /// `--sandbox` の時: 方針と、command の名前から tool を引く木（全 command）
-    sandbox: Option<(Sandbox, Vec<ToolCommand>)>,
+    /// `--sandbox` の時の方針（command の名前から tool を引く木は `prepared` の定義）
+    sandbox: Option<Sandbox>,
+}
+
+/// `node`・`wrapper`・`package_root` が無い時は明示の誤り（npx・npm でやり直さない）。
+fn check_prepared(p: &PreparedToolset) -> Result<()> {
+    for (what, path, is_dir) in [
+        ("package_root", &p.package_root, true),
+        ("node", &p.node, false),
+        ("wrapper", &p.wrapper, false),
+    ] {
+        if !path.is_absolute() {
+            bail!("{what} が絶対 path でない: {}", path.display());
+        }
+        let found = if is_dir {
+            path.is_dir()
+        } else {
+            path.is_file()
+        };
+        if !found {
+            bail!(
+                "{what} が無い: {}（npx・npm ではやり直さない）",
+                path.display()
+            );
+        }
+    }
+    if !p.wrapper.starts_with(&p.package_root) {
+        bail!(
+            "wrapper が package_root の下に無い: {}",
+            p.wrapper.display()
+        );
+    }
+    Ok(())
 }
 
 /// drop した時に、process group ごと止める（要求の取り消しでも残さない）。
@@ -111,11 +141,10 @@ fn exit_code(status: ExitStatus) -> Option<i32> {
 }
 
 impl Runner {
-    pub fn new(npm: Npm, tarball: PathBuf, runs_dir: PathBuf) -> Self {
+    pub fn new(prepared: Arc<PreparedToolset>, runs_dir: PathBuf) -> Self {
         Runner {
             jobs: Mutex::new(HashMap::new()),
-            npm,
-            tarball,
+            prepared,
             runs_dir,
             seq: AtomicU64::new(0),
             sandbox: None,
@@ -123,18 +152,25 @@ impl Runner {
     }
 
     /// tool の process を sandbox の中で起こす（wrapper に prefix を渡す）。
-    pub fn with_sandbox(mut self, sandbox: Sandbox, commands: Vec<ToolCommand>) -> Self {
-        self.sandbox = Some((sandbox, commands));
+    pub fn with_sandbox(mut self, sandbox: Sandbox) -> Self {
+        self.sandbox = Some(sandbox);
         self
     }
 
+    /// 同一性の key（契約 3.3）。
+    pub fn key(&self) -> &str {
+        &self.prepared.key
+    }
+
     fn command(&self, name: &str, args_json: &str) -> Result<Command> {
-        let mut c = self.npm.npx();
-        if let Some((sb, commands)) = &self.sandbox {
+        let p = &self.prepared;
+        check_prepared(p)?;
+        let mut c = Command::new(&p.node);
+        if let Some(sb) = &self.sandbox {
             // 名前が引けない時は wrapper も引けず、tool を起こさずに使い方の誤りで終わる。
             let top = split_seq(name)
                 .first()
-                .and_then(|w| commands.iter().find(|c| c.name == *w));
+                .and_then(|w| p.commands().iter().find(|c| c.name == *w));
             if let Some(top) = top {
                 let prefix: Vec<String> = sb
                     .prefix_for(top.tool_name())?
@@ -144,13 +180,7 @@ impl Runner {
                 c.env(SANDBOX_ENV, serde_json::to_string(&prefix)?);
             }
         }
-        c.arg("--yes")
-            .arg(format!("--package={}", self.tarball.display()))
-            .arg("--")
-            .arg(WRAPPER_BIN)
-            .arg(name)
-            .arg(args_json);
-        let mut c = Command::from(c);
+        c.arg(&p.wrapper).arg(name).arg(args_json);
         c.stdin(Stdio::null()).process_group(0);
         Ok(c)
     }
@@ -159,7 +189,7 @@ impl Runner {
     pub async fn run(&self, name: &str, args_json: &str, timeout: Duration) -> Result<Outcome> {
         let mut cmd = self.command(name, args_json)?;
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = cmd.spawn().context("npx を起動できない")?;
+        let mut child = cmd.spawn().context("node を起動できない")?;
         let guard = GroupKill::new(&child);
 
         let out = Arc::new(Mutex::new(Vec::new()));
@@ -195,6 +225,8 @@ impl Runner {
 
     /// background で起動する。出力は file に書く。
     pub async fn start_background(&self, name: &str, args_json: &str) -> Result<Background> {
+        // 起動できない指定では、job の dir を作る前に誤りで返す。
+        check_prepared(&self.prepared)?;
         let millis = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
@@ -226,7 +258,7 @@ impl Runner {
         let mut cmd = self.command(name, args_json)?;
         cmd.stdout(Stdio::from(file.try_clone()?))
             .stderr(Stdio::from(file));
-        let mut child = cmd.spawn().context("npx を起動できない")?;
+        let mut child = cmd.spawn().context("node を起動できない")?;
         let guard = GroupKill::new(&child);
         write_status(&bg.status, &id, "running", None)?;
 
