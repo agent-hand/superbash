@@ -9,5 +9,6 @@ pub mod manifest;
 pub mod mcp;
 pub mod modes;
 pub mod npm;
+pub mod prepared;
 pub mod sandbox;
 pub mod toolset_spec;
