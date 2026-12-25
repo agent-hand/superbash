@@ -10,7 +10,7 @@ Superbash は Claude Code や Codex 等の AI エージェントが作業する�
 
 任意の Bash コマンドを実行する手段を追加するのではなく、toolset に定義されたコマンドだけを単一の MCP tool `superbash-command` を通して呼び出す。エージェント側で必要な MCP tool の利用許可を設定でき、Superbash 側では定義済みコマンドと許可リストにより実行対象を限定できる。この分離により、利用者が許可した MCP コマンドを使う範囲で、エージェントが操作ごとに直接 Bash を呼ぶ必要がなくなり、エージェント側の Bash 実行制約・承認待ちによる作業停止に対処できている。主眼はエージェント側の制約であり、sudo や OS のファイル・プロセス権限の問題を解消することではない。OS の実行権限を無条件に拡張したり、クレデンシャルをエージェントへ渡したりすることはコンセプトではない。クレデンシャルの扱いの詳細は今後の設計で確定する（現行の暫定実装を最終仕様としない）。
 
-### 目指す起動・接続モデル（接続時の toolset 指定は未実装）
+### 起動・接続モデル
 
 - npx で起動するのは Superbash の HTTP MCP server 本体。サーバー起動時には toolset の指定を受け付けない。
 - toolset の指定は、Superbash を利用したいエージェントが HTTP で当該 MCP server に接続する際に行う。
@@ -53,7 +53,7 @@ Superbash は Claude Code や Codex 等の AI エージェントが作業する�
 
 この図は責務の論理境界であり、プロセス構成・MCP のフィールド・個々のアクセス制御の実装方式を確定するものではない。
 
-サーバー起動時に toolset を受けない点は実装済み（起動の引数は `--host`・`--port`・`--sandbox` だけ。旧の位置引数 `<toolset>`・`--toolset-file`・`--toolset-version`・`--allow-cmd`・`--only-install` は終了 code 2 で拒む）。接続時の toolset 指定は未実装で、今の本体は toolset 無しで待ち受ける。
+サーバー起動時に toolset を受けない点は実装済み（起動の引数は `--host`・`--port`・`--sandbox` だけ。旧の位置引数 `<toolset>`・`--toolset-file`・`--toolset-version`・`--allow-cmd`・`--only-install` は終了 code 2 で拒む）。接続時の toolset 指定（`/mcp?repo=owner@repo[@version]`）も実装済みで、`repo` の無い接続は拒む。`.superbash.json` の形は [docs/toolset-manifest.md](docs/toolset-manifest.md)。
 
 ## 使い方
 
@@ -66,10 +66,10 @@ Streamable HTTP の MCP server として待ち受ける（利用者の決定: st
 - 既定の待ち受けは `127.0.0.1:7391`、endpoint は `/mcp`。`--host`・`--port` で変える。`--port 0` は空き port。
 - 起動すると、待ち受けの address を 1 行（stdout）に出す: `superbash: listening on http://127.0.0.1:7391/mcp`
 
-client の設定（Claude Code の例）:
+client の設定（Claude Code の例。`repo` に利用側 repo を `owner@repo[@version]` で書く。`repo` の無い接続は拒む）:
 
 ```json
-{ "mcpServers": { "superbash": { "type": "http", "url": "http://127.0.0.1:7391/mcp", "timeout": 660000 } } }
+{ "mcpServers": { "superbash": { "type": "http", "url": "http://127.0.0.1:7391/mcp?repo=owner@repo", "timeout": 660000 } } }
 ```
 
 #### 長い command と呼び出しの上限
@@ -139,10 +139,10 @@ command は `subcommands`（同じ形の要素の配列。入れ子は何段で�
 
 ## busybox 化（0.3.0 から）
 
-tool は、実行の入口（`entry`）に加えて、読み込んでも走らない module を出せる。manifest の `tools.<名前>.module`（`tools/<名前>/` からの相対 path。例 `dist/main.mjs`）に書く。module は `main`（citty の command）と `run(rawArgs: string[]): Promise<number>`（使い方の誤りは 2、その他の誤りは 1 の終了 code）を export する。
+tool は、実行の入口（`entry`）に加えて、読み込んでも走らない module を出せる。供給側の `.manifest/toolconfig.json` の `tools.<名前>.module`（`tools/<名前>/` からの相対 path。例 `dist/main.mjs`）に書く。module は `main`（citty の command）と `run(rawArgs: string[]): Promise<number>`（使い方の誤りは 2、その他の誤りは 1 の終了 code）を export する。
 
-- superbash は生成した package に振り分けの file（`dispatch/run.mjs`）を置き、module のある tool の bin をそこへ向ける。link の名前（`--only-install`）か、第 1 引数（MCP の mode の wrapper が tool の名前を最初に渡す）で tool を選び、`run` の返す数を終了 code にする。
-- MCP の mode は今のとおり子の process を起こす（時間切れ・出力の扱いは変わらない）。
+- superbash は生成した package に振り分けの file（`dispatch/run.mjs`）を置き、module のある tool の bin をそこへ向ける。link の名前か、第 1 引数（wrapper が tool の名前を最初に渡す）で tool を選び、`run` の返す数を終了 code にする。
+- 実行は今のとおり子の process を起こす（時間切れ・出力の扱いは変わらない）。
 - `module` の無い tool は、今のまま入口を直に起動する（互換）。
 - 決めた方式は [docs/toolset-convention.md](docs/toolset-convention.md) の 5.4。
 
@@ -151,7 +151,7 @@ tool は、実行の入口（`entry`）に加えて、読み込んでも走ら�
 `superbash --sandbox` で、tool の process を sandbox の中で起こす。絞るのは書き込みとネットワークだけで、読み取りは絞らない。既定は無し（今のとおり）。
 
 - 仕組み: macOS は `/usr/bin/sandbox-exec`（superbash が profile を生成）、Linux は PATH の `bwrap`（bubblewrap。例 `apt install bubblewrap`）。仕組みが無い・使えない時は、起動の時に理由を出して終了する。
-- 方針は manifest の `tools.<名前>.sandbox`:
+- 方針は供給側の `.manifest/toolconfig.json` の `tools.<名前>.sandbox`:
 
 ```json
 "tools": {
