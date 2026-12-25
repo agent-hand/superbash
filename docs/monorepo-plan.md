@@ -2,7 +2,7 @@
 
 - 親 Issue: https://github.com/agent-hand/superbash/issues/39
 - 子: #41 SB-MONO-B（Rust 本体の package 化）、#42 SB-MONO-C（TS command の統合）
-- 状態（2026-12-26）: 構成・対応表・所有境界の固定だけ。実装・build・pack はまだ行っていない。この文書の構成は動かして確かめた物ではない（確かめるのは #41・#42 と親の統合）
+- 状態（2026-12-26 更新）: #41・#42 を親 branch `feature/sb-monorepo` に合流し（e609b9d）、親が 6 章の統合の確認（一体の build・pack、`packages/commands` を local の path で渡した隔離 MCP での 4 主体 10 葉の発見と無害な呼び出し）を行った。結果は `docs/handoff-monorepo.md` の 7 章。版上げ・公開・配布・切替、#34 の接合、9 章の未決は行っていない。この文書の 2〜5 章の `src/` などの表記は、対応表の移行元と、`packages/commands` の中の相対 path
 - この文書が、子が従う共通の契約。子は独自に構成・設定値の形を足さない。変える必要が出たら親（Sam 経由）に出す
 
 ## 1. 固定した基点

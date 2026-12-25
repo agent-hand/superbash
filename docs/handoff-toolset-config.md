@@ -1,5 +1,7 @@
 # 引継ぎ: `.superbash.json` の型・schema・version 選択・正規化（#26 TS-C）
 
+> 注（2026-12-26、#39 の monorepo 化）: この文書は移行前の記録。文中の `src/`・`tests/`・`wrapper/`・`mcp-app/` は、今は `packages/superbash/` の下にある（対応は `docs/monorepo-plan.md` の 3 章）。本文の path は当時のまま残す。
+
 - 担当: TS-C。Issue: agent-hand/superbash #26。契約: `docs/toolset-manifest.md`（#25）の 3 章・3.1・6 章。
 - branch: `feat/toolset-config-next`（worktree `.scratch/ts-c/wt`）。PR 先: `feat/toolset-manifest-next`。マージは TS-A。
 - この文書の時点: 2026-12-23。base は `54921ce`。実装の最後の commit は `ca99a74`（これより後は docs だけ）。merge 後の最新の状態は 9 章（1〜8 章は merge 前の時点の記録）。

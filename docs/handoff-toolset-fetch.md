@@ -1,5 +1,7 @@
 # 引継ぎ: toolset の取得層（#27 TS-B）
 
+> 注（2026-12-26、#39 の monorepo 化）: この文書は移行前の記録。文中の `src/`・`tests/`・`wrapper/`・`mcp-app/` は、今は `packages/superbash/` の下にある（対応は `docs/monorepo-plan.md` の 3 章）。本文の path は当時のまま残す。
+
 担当 TS-B。issue agent-hand/superbash #27。branch `feat/toolset-fetch-next`（worktree `ts-b-fetch/`）、PR 先 `feat/toolset-manifest-next`（TS-A、#25）。
 正本の契約は TS-A の `docs/toolset-manifest.md`（統合 branch 側にある。この branch には無い）。マージは TS-A が行う。
 

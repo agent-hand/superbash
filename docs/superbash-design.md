@@ -432,8 +432,8 @@ command を実行する道具は 1 つ: `superbash-command`（登録画面の道
 - 道具の meta: `register_tool` だけが共通 App の固定 URI `ui://superbash/register` を指す。
 - `resources/list`: 共通 App（固定 URI）だけを並べる。
 - `resources/read`（MIME はどちらも `text/html;profile=mcp-app`）:
-  - 固定 URI → 共通 App の HTML 1 枚。公式 App SDK（`mcp-app/vendor/`。npm `@modelcontextprotocol/ext-apps` の `app-with-deps.js` を編集せず同梱）と `mcp-app/register.js` を inline の module に入れた物。
-  - `ui://superbash/register?command=...` → URI だけから command を解き、その要素の `register.screen` から superbash が HTML を作る（`src/mcp/apps.rs` の `screen_html`。全 command で共通の処理で、command ごとの HTML・分岐は無い）。直前の tool call は見ない。
+  - 固定 URI → 共通 App の HTML 1 枚。公式 App SDK（`packages/superbash/mcp-app/vendor/`。npm `@modelcontextprotocol/ext-apps` の `app-with-deps.js` を編集せず同梱）と `packages/superbash/mcp-app/register.js` を inline の module に入れた物。
+  - `ui://superbash/register?command=...` → URI だけから command を解き、その要素の `register.screen` から superbash が HTML を作る（`packages/superbash/src/mcp/apps.rs` の `screen_html`。全 command で共通の処理で、command ごとの HTML・分岐は無い）。直前の tool call は見ない。
   - それ以外の URI・解けない command は error。
 - 画面の HTML: 定義の文字列はすべて escape し、script を入れない。CSP（`default-src 'none'`・`form-action 'none'`）も付ける。
 - 共通 App の JS: 公式 SDK で tool result を受け、結果の URI をそのまま `readServerResource` に渡し、得た HTML を `sandbox=""` の iframe（`srcdoc`）に入れる。form の組み立て・送信・認証は JS に書かない。
