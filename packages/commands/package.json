@@ -1,0 +1,27 @@
+{
+  "name": "superbash-commands",
+  "version": "0.9.0",
+  "private": true,
+  "description": "superbash の toolset: mac でしか出来ない build（Tauri）と codesign の署名（macbuild）、GitHub・Gitea の repo・release の作成（github・gitea）、npm の package の公開（npm）の窓口",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agent-hand/superbash.git",
+    "directory": "packages/commands"
+  },
+  "files": [
+    ".manifest/",
+    "tools/"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "citty": "0.2.2",
+    "esbuild": "0.28.2"
+  }
+}

@@ -1,5 +1,7 @@
 # 引継ぎ: `.superbash.json` の CLI・mode・生成の接合と統合（#25 TS-A）
 
+> 注（2026-12-26、#39 の monorepo 化）: この文書は移行前の記録。文中の `src/`・`tests/`・`wrapper/`・`mcp-app/` は、今は `packages/superbash/` の下にある（対応は `docs/monorepo-plan.md` の 3 章）。本文の path は当時のまま残す。
+
 - 担当: TS-A。Issue: agent-hand/superbash #25。契約: `docs/toolset-manifest.md`。
 - 統合 branch: `feat/toolset-manifest-next`（worktree `.scratch/ts-a/wt`。操作は TS-A だけ）。基点 main `3a6c58d`。
 - 子の引継ぎ: `docs/handoff-toolset-fetch.md`（TS-B #27）、`docs/handoff-toolset-config.md`（TS-C #26）。

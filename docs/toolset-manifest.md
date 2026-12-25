@@ -112,12 +112,12 @@ superbash [option...] --toolset-file <path> [--toolset-version <version>]
 
 ## 6. 実装の境界（Rust の I/F）
 
-書き込みの範囲: A = `src/cli.rs`・`main.rs`・`modes.rs`・`generate.rs`・docs・統合 fixture。B = `src/fetch.rs`・`npm.rs`・取得の補助 module・取得専用 fixture。C = `src/config.rs`・`src/manifest.rs`（新規）・schema・その fixture。`src/lib.rs` の `pub mod` の追加は各自 1 行（衝突は A が合流で解く）。
+書き込みの範囲: A = `packages/superbash/src/cli.rs`・`main.rs`・`modes.rs`・`generate.rs`・docs・統合 fixture。B = `packages/superbash/src/fetch.rs`・`npm.rs`・取得の補助 module・取得専用 fixture。C = `packages/superbash/src/config.rs`・`packages/superbash/src/manifest.rs`（新規）・schema・その fixture。`packages/superbash/src/lib.rs` の `pub mod` の追加は各自 1 行（衝突は A が合流で解く）。
 
 名前は下のとおりに合わせる（中の作りは各担当）。
 
 ```rust
-// --- TS-B: src/fetch.rs ---
+// --- TS-B: packages/superbash/src/fetch.rs ---
 pub enum ToolsetSpec {
     /// 旧。npm にそのまま渡す文字列（相対 path は今の resolve_toolset で解く）
     Legacy(String),
@@ -136,7 +136,7 @@ pub fn fetch_local(file: &Path) -> Result<FetchedToolset>;             // dir = 
 /// `tools/<name>/` の dir を返す。sha ごとに workdir の下へ 1 回だけ取る
 pub fn fetch_tool_at(npm: &Npm, source: &Source, sha: &str, tool: &str, workdir: &Path) -> Result<PathBuf>;
 
-// --- TS-C: src/manifest.rs ---
+// --- TS-C: packages/superbash/src/manifest.rs ---
 pub const MANIFEST_PATH: &str = ".superbash.json";
 pub struct Selected {
     /// 選んだ要素の version（記載のまま）
@@ -151,7 +151,7 @@ pub struct Selected {
 /// text = .superbash.json の文面、name = 内部 toolconfig の name（package の名前）、version = 明示の選択キー
 pub fn select(text: &str, name: &str, version: Option<&str>) -> anyhow::Result<Selected>;
 
-// --- TS-A: src/generate.rs（GenerateInput に足す）---
+// --- TS-A: packages/superbash/src/generate.rs（GenerateInput に足す）---
 /// tool の名前 → 写す元の dir。無い tool は toolset_dir/tools/<name>
 pub tool_dirs: &'a BTreeMap<String, PathBuf>,
 /// Some なら .manifest/toolconfig.json をこの内容で書く（None は toolset_dir から写す = 旧）
@@ -167,14 +167,14 @@ pub selected: Option<&'a SelectedInfo>,
 
 ## 7. fixture（統合。A が持つ）
 
-- `tests/fixtures/manifest-tools/`: `.superbash.json`（`0.1.0`・`0.1.1`・`0.2.0-rc.1`・`nightly`）、`package.json`、`tools/alpha/`・`tools/beta/`。旧 `.manifest/toolconfig.json` は置かない。
-- `tests/fixtures/example-tools/` などの旧 fixture は変えない（旧の回帰）。
+- `packages/superbash/tests/fixtures/manifest-tools/`: `.superbash.json`（`0.1.0`・`0.1.1`・`0.2.0-rc.1`・`nightly`）、`package.json`、`tools/alpha/`・`tools/beta/`。旧 `.manifest/toolconfig.json` は置かない。
+- `packages/superbash/tests/fixtures/example-tools/` などの旧 fixture は変えない（旧の回帰）。
 - 取得専用（2 つの commit を持つ repo など）は B、変換の正例・不正例は C の持ち物。
 
 ## 8. 未決・未検証
 
-- 2.1 の互換の差（`name@<dist-tag>`）は Sam の 2026-12-23 の回答で決定（新記法に読む。dist-tag は `npm:name@<tag>` の明示）。`npm:name@<tag>` を旧の `name@<tag>` に直して npm に渡す所は `src/toolset_spec.rs` に実装した（`npm:` の後が registry の名前でない形は誤り）。
-- 3.1 の `v` の扱い、4 章の `dependencies` の照合、6 章の生成 package の `version` は、上の各節のとおり決定済みで実装済み（`v` は ca99a74、他は 31042d1。試験は `tests/superbash_json.rs`・`tests/wire.rs`）。
-- GitHub からの実取得（`github:owner/repo` を npm に渡す形）は、この契約の時点では未実測だった。2026-12-23 に実測した（`tests/fetch_sha.rs` の `github_real_snapshot_and_sha` と fresh npx。結果は `docs/handoff-toolset-manifest.md`）。
+- 2.1 の互換の差（`name@<dist-tag>`）は Sam の 2026-12-23 の回答で決定（新記法に読む。dist-tag は `npm:name@<tag>` の明示）。`npm:name@<tag>` を旧の `name@<tag>` に直して npm に渡す所は `packages/superbash/src/toolset_spec.rs` に実装した（`npm:` の後が registry の名前でない形は誤り）。
+- 3.1 の `v` の扱い、4 章の `dependencies` の照合、6 章の生成 package の `version` は、上の各節のとおり決定済みで実装済み（`v` は ca99a74、他は 31042d1。試験は `packages/superbash/tests/superbash_json.rs`・`packages/superbash/tests/wire.rs`）。
+- GitHub からの実取得（`github:owner/repo` を npm に渡す形）は、この契約の時点では未実測だった。2026-12-23 に実測した（`packages/superbash/tests/fetch_sha.rs` の `github_real_snapshot_and_sha` と fresh npx。結果は `docs/handoff-toolset-manifest.md`）。
 - 新記法で取った repo に `.superbash.json` が無く version の明示も無い時の扱いは、2026-12-23 に #25 で Sam が決定した（誤りで止める。5 章）。未決ではない。
 - superbash-bantou の新定義への変換の例は、署名側 #21 の候補が決まってから別 branch で用意する。

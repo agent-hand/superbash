@@ -590,15 +590,15 @@ busybox 化の土台:
 | 物 | 変わる事 | 関係 |
 |---|---|---|
 | `toolconfig.schema.json` | `command` に `subcommands` を足す。サブコマンドの要素の定義（再帰）を足す。群では `spec` を省ける。`spec.subcommand` は上の要素だけ。`name` に空白を含めない | 3.2・6.7 |
-| `src/config.rs` | 再帰の読み込み。兄弟の名前の重複・`help` の予約の検査。葉の一覧（並びの名前・tool・argv の頭）を作る | 3.2・6.9 |
-| `wrapper/run.js`（argv の組み方） | 並びの名前で葉を探す（群なら子の一覧を誤りで返す）。argv に `spec.subcommand` と並びの名前を足す。positionals の前の `--` | 3.3・6.8・6.10 |
-| `src/mcp/server.rs`（道具の説明・照合） | 説明を木の形で作る（量の扱い）。`name` を並びの名前で照合する。input schema の `name` の説明（「サブコマンドは空白で区切った並び」） | 6.1・6.3 |
-| `src/cli.rs`（`--allow-cmd`） | 並びの名前・群の名前を受ける。知らない名前の警告を並びの名前で | 6.6 |
-| `src/generate.rs` | 0.3.0 で、module のある tool の bin を振り分けの file に向け、振り分けの file を置く | 5.4 |
+| `packages/superbash/src/config.rs` | 再帰の読み込み。兄弟の名前の重複・`help` の予約の検査。葉の一覧（並びの名前・tool・argv の頭）を作る | 3.2・6.9 |
+| `packages/superbash/wrapper/run.js`（argv の組み方） | 並びの名前で葉を探す（群なら子の一覧を誤りで返す）。argv に `spec.subcommand` と並びの名前を足す。positionals の前の `--` | 3.3・6.8・6.10 |
+| `packages/superbash/src/mcp/server.rs`（道具の説明・照合） | 説明を木の形で作る（量の扱い）。`name` を並びの名前で照合する。input schema の `name` の説明（「サブコマンドは空白で区切った並び」） | 6.1・6.3 |
+| `packages/superbash/src/cli.rs`（`--allow-cmd`） | 並びの名前・群の名前を受ける。知らない名前の警告を並びの名前で | 6.6 |
+| `packages/superbash/src/generate.rs` | 0.3.0 で、module のある tool の bin を振り分けの file に向け、振り分けの file を置く | 5.4 |
 | `docs/superbash-design.md` | 3 章（要素の形・argv・宛先の作法・道具ごとの dir の推奨構成。この文書を参照）、4 章（`--`）、6 章（説明・`name`） | 全体 |
 | `README.md`・test | 入れ子の fixture（3 段）。`--allow-cmd` の群・葉。古い形の fixture がそのまま通る事 | 3.7 |
 
 - 決定 5 について superbash 自身が変える物は無い（superbash は今も宛先を持たない）。作法として設計 3 章に書く（3.6）。
-- busybox 化（版 0.3.0。5.4）で足した物: `tools.<名前>.module`（`config.rs`・schema）、振り分けの file の雛形（`wrapper/dispatch.mjs`）と生成（`generate.rs`）、wrapper の起動の向け先。同じ process での実行は採らなかった。
+- busybox 化（版 0.3.0。5.4）で足した物: `tools.<名前>.module`（`config.rs`・schema）、振り分けの file の雛形（`packages/superbash/wrapper/dispatch.mjs`）と生成（`generate.rs`）、wrapper の起動の向け先。同じ process での実行は採らなかった。
 
 ---

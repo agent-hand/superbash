@@ -112,7 +112,7 @@ try {
   console.log("verdaccio: up");
 
   // 試験 1: toolset（scope 無しと有り）を publish して、名前で渡す
-  const fixture = join(root, "tests/fixtures/demo-tools");
+  const fixture = join(root, "packages/superbash/tests/fixtures/demo-tools");
   const plain = join(work, "pkgs/demo-tools");
   cpSync(fixture, plain, { recursive: true });
   publish(plain);
