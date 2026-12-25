@@ -53,6 +53,13 @@
 - #54 の範囲の実装の残りは無い。統合・Issue の close・後片付けは親が行う
 - 認証・入力の送信/保存・OAuth・正式配布は対象外（#47/#48 側）
 
+### 2026-12-26 追記（終了時点。上の 5 章の CI の記述より新しい）
+
+- 未達・後続仕様: `tools_list` が返すのは `register`（画面）を宣言した command だけ。これは今回のダミーでの検証範囲に限った実装で、将来の「全 command の利用可否の一覧」の完成ではない。全 command を対象にする一覧の仕様と実装は後続（未着手）
+- CI: 結果は未確認のまま、親（Sam）の指示で polling を止めて終了した。確認は親が行う。この追記の commit を push したので、CI は新しい head に対して走り直す。head と run は `gh pr view 55 --repo agent-hand/superbash --json headRefOid` と `gh run list --repo agent-hand/superbash --branch feature/54-mcp-apps-base` で見る
+- CI が失敗していた場合の修正は未着手（失敗の有無も未確認）
+- 認証や追加の実装は不要との指示を受けた。PR 本文の `Closes #54` と、Issue #54 の Development の branch の紐付けは変えていない
+
 ## 7. 再開の手順
 
 ```sh
