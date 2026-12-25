@@ -351,3 +351,44 @@ async fn session_cannot_switch_selection() {
     let r = post(f.addr, "/mcp?repo=acme@one", &extra, tools).await;
     assert!(r.body.contains("name: hello"), "{}\n{}", r.head, r.body);
 }
+
+/// session の指定は `initialize` の URL で決まる（最初の tools/list を別の指定で送っても替わらない）。
+#[tokio::test]
+async fn session_is_pinned_at_initialize() {
+    let f = start("conn-pin-init", 0).await;
+    let r = post(f.addr, "/mcp?repo=acme@one", &[], initialize()).await;
+    assert_eq!(r.status, 200, "{}\n{}", r.head, r.body);
+    let sid = r.header("mcp-session-id").expect("session の id が無い");
+    let version = r
+        .body
+        .split_once("\"protocolVersion\":\"")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .map(|(v, _)| v.to_string())
+        .expect("protocolVersion が無い");
+    let extra = vec![
+        ("Mcp-Session-Id".to_string(), sid),
+        ("MCP-Protocol-Version".to_string(), version),
+    ];
+    let r = post(
+        f.addr,
+        "/mcp?repo=acme@one",
+        &extra,
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+    )
+    .await;
+    assert!(r.status == 202 || r.status == 200, "{}\n{}", r.head, r.body);
+    // initialize では準備しない
+    assert!(f.prepare.calls().is_empty(), "{:?}", f.prepare.calls());
+
+    // 最初の tools/list を別の指定の URL で送る
+    let tools = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" });
+    let r = post(f.addr, "/mcp?repo=acme@two", &extra, tools.clone()).await;
+    assert!(r.body.contains("別の指定"), "{}\n{}", r.head, r.body);
+    assert!(!r.body.contains("name: nap"), "{}", r.body);
+    assert!(f.prepare.calls().is_empty(), "{:?}", f.prepare.calls());
+
+    // initialize の指定では正常に使える
+    let r = post(f.addr, "/mcp?repo=acme@one", &extra, tools).await;
+    assert!(r.body.contains("name: hello"), "{}\n{}", r.head, r.body);
+    assert_eq!(f.prepare.calls(), ["acme@one"]);
+}

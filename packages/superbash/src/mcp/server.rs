@@ -476,6 +476,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use axum::http::Uri;
 use axum::http::request::Parts;
+use rmcp::model::{InitializeRequestParams, InitializeResult};
 
 use crate::prepared::{Prepare, PreparedToolset, REPO_QUERY, ToolsetRef};
 
@@ -605,7 +606,7 @@ impl Registry {
 #[derive(Clone)]
 pub struct ConnectionServer {
     registry: Arc<Registry>,
-    /// この session が最初に使った指定
+    /// この session の指定（`initialize` の URL。`initialize` の無い流れでは最初の request の URL）
     pinned: Arc<OnceLock<ToolsetRef>>,
 }
 
@@ -629,10 +630,9 @@ impl ConnectionServer {
         }
     }
 
-    async fn select(
-        &self,
-        context: &RequestContext<RoleServer>,
-    ) -> Result<SuperbashServer, McpError> {
+    /// request の URL から指定を解き、この session の指定として覚える（準備はしない）。
+    /// 既に覚えた指定と違えば拒む。
+    fn pin(&self, context: &RequestContext<RoleServer>) -> Result<ToolsetRef, McpError> {
         let Some(parts) = context.extensions.get::<Parts>() else {
             return Err(McpError::invalid_request(
                 "接続 URL を読めない（HTTP の request で無い）",
@@ -651,6 +651,14 @@ impl ConnectionServer {
                 None,
             ));
         }
+        Ok(target)
+    }
+
+    async fn select(
+        &self,
+        context: &RequestContext<RoleServer>,
+    ) -> Result<SuperbashServer, McpError> {
+        let target = self.pin(context)?;
         self.registry.server_for(target).await
     }
 }
@@ -664,6 +672,17 @@ impl ServerHandler for ConnectionServer {
                 .build(),
         )
         .with_server_info(Implementation::new("superbash", env!("CARGO_PKG_VERSION")))
+    }
+
+    /// session の指定を `initialize` の URL で決める（準備は最初の tools/list 等まで行わない）。
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, McpError> {
+        self.pin(&context)?;
+        context.peer.set_peer_info(request.clone());
+        self.negotiate_initialize(&request)
     }
 
     async fn list_resources(
