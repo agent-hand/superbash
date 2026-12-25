@@ -1,13 +1,62 @@
 // superbash（Streamable HTTP の MCP server）を起動し、MCP の initialize・tools/list・tools/call を通す共通の部品。
 // - 空き port（--port 0）で起動し、起動の 1 行（stdout）から address を読む。既定 port には頼らない。
+// - toolset は接続 URL の `?repo=<owner>@<repo>` で選ぶ（docs/exec-contract.md 1・7 章。repo の無い接続は HTTP 400）。
 // - 待ちは、起動の 1 行を読む event と、HTTP の応答だけ。loop は書かない。
 // - 終わりに、起動した process の group を止める（npx 経由でも残さない）。
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const LISTENING = /superbash: listening on (http:\/\/\S+\/mcp)/;
 
-// commands: false は、toolset 無しで起こした本体（command が無い）向け。initialize と tools/list までを確かめる。
-export async function mcpHttpSmoke({ cmd, args, env, cwd, label, clientName, tool, commands = true }) {
+// 使い捨ての repo を作業 dir の中に作る。供給側（fixture の demo-tools を pkg/ に置く）と、それを参照する利用側。
+// GitHub の URL は git の設定（環境変数）で作業 dir の中の bare repo に向ける。外へは繋がない。
+// 戻り値: 接続 URL に付ける repo と、superbash の起動に足す環境変数。
+export function repoFixture({ root, work }) {
+  const gh = join(work, "gh");
+  const src = join(work, "git-src");
+  rmSync(gh, { recursive: true, force: true });
+  rmSync(src, { recursive: true, force: true });
+  const git = (cwd, args) => {
+    const r = spawnSync(
+      "git",
+      ["-c", "user.name=smoke", "-c", "user.email=smoke@example.invalid", "-c", "init.defaultBranch=main", ...args],
+      { cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } },
+    );
+    if (r.status !== 0) throw new Error(`git ${args.join(" ")}\n${r.stdout}\n${r.stderr}`);
+  };
+  const bare = (name, fill) => {
+    const w = join(src, name);
+    mkdirSync(w, { recursive: true });
+    fill(w);
+    git(w, ["init", "-q"]);
+    git(w, ["add", "-A"]);
+    git(w, ["commit", "-q", "-m", "fixture"]);
+    mkdirSync(join(gh, "acme"), { recursive: true });
+    git(work, ["clone", "-q", "--bare", w, join(gh, "acme", `${name}.git`)]);
+  };
+  bare("tools", (w) =>
+    cpSync(join(root, "packages/superbash/tests/fixtures/demo-tools"), join(w, "pkg"), { recursive: true }),
+  );
+  bare("consumer", (w) =>
+    writeFileSync(
+      join(w, ".superbash.json"),
+      JSON.stringify([{ version: "1.0.0", toolset: [{ name: "demo-cli", source: "acme@tools", path: "pkg" }] }], null, 2),
+    ),
+  );
+  return {
+    repo: "acme@consumer",
+    env: {
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: `url.file://${gh}/.insteadOf`,
+      GIT_CONFIG_VALUE_0: "https://github.com/",
+    },
+  };
+}
+
+// repo: 接続 URL に付ける利用側 repo（必須）。その repo の toolset の command hello を呼ぶ所まで確かめる。
+export async function mcpHttpSmoke({ cmd, args, env, cwd, label, clientName, repo }) {
+  if (!repo) throw new Error(`${label}: repo が無い`);
   const child = spawn(cmd, [...args, "--host", "127.0.0.1", "--port", "0"], {
     cwd,
     env,
@@ -20,7 +69,7 @@ export async function mcpHttpSmoke({ cmd, args, env, cwd, label, clientName, too
     } catch {}
   };
   try {
-    const url = await new Promise((res, rej) => {
+    const base = await new Promise((res, rej) => {
       const t = setTimeout(() => rej(new Error(`${label}: 起動の 1 行が出ない`)), 240_000);
       let buf = "";
       child.stdout.on("data", (d) => {
@@ -36,7 +85,8 @@ export async function mcpHttpSmoke({ cmd, args, env, cwd, label, clientName, too
         rej(new Error(`${label}: 起動の 1 行が出ずに終了（code ${code}）`));
       });
     });
-    if (!url.startsWith("http://127.0.0.1:")) throw new Error(`${label}: 127.0.0.1 以外: ${url}`);
+    if (!base.startsWith("http://127.0.0.1:")) throw new Error(`${label}: 127.0.0.1 以外: ${base}`);
+    const url = `${base}?repo=${encodeURIComponent(repo)}`;
 
     let session;
     let nextId = 1;
@@ -80,13 +130,12 @@ export async function mcpHttpSmoke({ cmd, args, env, cwd, label, clientName, too
 
     const list = await request("tools/list", {});
     const tools = list.result?.tools ?? [];
-    const names = tools.map((t) => t.name).join(",");
-    if (names !== "superbash-command,tools_list,register_tool") throw new Error(`${label}: tools/list: ${JSON.stringify(list)}`);
-    if (!commands) {
-      console.log(`OK: ${label}: initialize / tools/list (${url})`);
-      return;
+    const names = tools.map((t) => t.name);
+    const cmdTool = tools.find((t) => t.name === "superbash-command");
+    if (!cmdTool) throw new Error(`${label}: tools/list に superbash-command が無い: ${names.join(",")}`);
+    if (!String(cmdTool.description).includes("name: hello")) {
+      throw new Error(`${label}: command hello が説明に無い: ${String(cmdTool.description).slice(-400)}`);
     }
-    if (!String(tools[0].description).includes("name: hello")) throw new Error(`${label}: command hello が説明に無い`);
 
     const who = `world-${label.replace(/[^a-z0-9]/gi, "")}`;
     const call = await request("tools/call", {
@@ -95,7 +144,7 @@ export async function mcpHttpSmoke({ cmd, args, env, cwd, label, clientName, too
     });
     const text = (call.result?.content ?? []).map((c) => c.text ?? "").join("\n");
     if (call.result?.isError || !text.includes(`hello ${who}`)) throw new Error(`${label}: tools/call: ${JSON.stringify(call)}`);
-    console.log(`OK: ${label}: initialize / tools/list / tools/call (${url})`);
+    console.log(`OK: ${label}: initialize / tools/list (${names.join(",")}) / tools/call (${url})`);
   } finally {
     stop();
   }
