@@ -294,6 +294,7 @@ publish github release create --title v1.0.0 --draft -- example/app v1.0.0
 | `in` | 入力の定義。wrapper はこの規則で args（JSON）を command の普通の引数に組み立てる（形は 3.3 の提案）。args は呼ぶ葉の `in` だけで読む（群の `in` は子を呼ぶ時には使わない） |
 | `out` | 出力の定義（stdout の形式と説明・stderr の説明・終了 code の意味） |
 
+- `register`（省ける。Issue #54）: 登録画面の宣言。`available`（必須。利用できるかの宣言値）・`unavailable_reason`（省ける。宣言値）・`screen`（必須。`title` が必須、`description`、`fields[]` = `name`・`label` が必須、`type` は `text`（既定）か `password`、`required`、`description`）。知らない key は誤り。使い方は 6 章の「登録画面」。schema は `toolconfig.schema.json` と `superbash.schema.json`。
 - **並びの名前**: 上の要素から、その要素までの `name` を上から順に空白で区切って並べた物（例 `github release create`）。道具の `name`・`--allow-cmd` の名前に使う。前後の空白は捨て、続いた空白は 1 つの区切りとして読む。上の要素だけなら今の名前と同じ（`subcommands` の無い今の形の toolset は、そのまま動く）。
 - **検査**: 兄弟の `name` は重ならない。`name` に空白を含めない。`spec.subcommand` は上の要素だけ。葉は `spec` が必須。呼べるのは葉だけ（群を呼ぶと、子の名前の一覧を誤りで返す）。
 - **help**: bin の直後の語 `help` は予約（`<bin> help [<並びの名前>]` が spec の内容を出す。上の要素の `spec.subcommand` と、`spec.subcommand` の無い上の要素の 1 段目の子の名前には使えない）。すべての bin はこの `help` を持つ。superbash は起動の時に `help` を実行して定義と照合しない（定義を正とする）。
@@ -389,7 +390,7 @@ argv = [上の要素の spec.subcommand（あれば）]
 
 ### 道具
 
-道具は 1 つ: `superbash-command`。
+command を実行する道具は 1 つ: `superbash-command`（登録画面の道具 `tools_list`・`register_tool` は下の「登録画面」）。
 
 | 引数 | 意味 |
 |---|---|
@@ -418,6 +419,25 @@ argv = [上の要素の spec.subcommand（あれば）]
 - 実行できない `name`（toolset に無い・`--allow-cmd` に無い・`--allow-cmd ''` で起動した時）は、error として返す。
 - 群の `name` は、子の名前の一覧を添えた error として返す（呼べるのは葉だけ）。
 - 時間の上限を超えた時は、止めて、その時までの出力と「時間切れ」を返す。
+
+### 登録画面（MCP Apps。Issue #54）
+
+`superbash-command` はそのままで、道具を 2 つ足す。画面は superbash の側で作る。認証・入力の送信・保存はしない（#54 の対象外）。
+
+| 道具 | 引数 | 結果 |
+|---|---|---|
+| `tools_list` | 無し（あれば error） | `{"tools":[{name, description, available, unavailable_reason}]}`。`register` を宣言した要素だけ。`available`・`unavailable_reason` は宣言値で、superbash は判定も実行もしない。URI は含めない |
+| `register_tool` | `command`（並びの名前。必須。他の引数は error） | `{"uri":"ui://superbash/register?command=<percent-encode した並びの名前>"}` だけ（text も同じ URI）。未指定・`register` の無い名前・無い名前は error |
+
+- 道具の meta: `register_tool` だけが共通 App の固定 URI `ui://superbash/register` を指す。
+- `resources/list`: 共通 App（固定 URI）だけを並べる。
+- `resources/read`（MIME はどちらも `text/html;profile=mcp-app`）:
+  - 固定 URI → 共通 App の HTML 1 枚。公式 App SDK（`mcp-app/vendor/`。npm `@modelcontextprotocol/ext-apps` の `app-with-deps.js` を編集せず同梱）と `mcp-app/register.js` を inline の module に入れた物。
+  - `ui://superbash/register?command=...` → URI だけから command を解き、その要素の `register.screen` から superbash が HTML を作る（`src/mcp/apps.rs` の `screen_html`。全 command で共通の処理で、command ごとの HTML・分岐は無い）。直前の tool call は見ない。
+  - それ以外の URI・解けない command は error。
+- 画面の HTML: 定義の文字列はすべて escape し、script を入れない。CSP（`default-src 'none'`・`form-action 'none'`）も付ける。
+- 共通 App の JS: 公式 SDK で tool result を受け、結果の URI をそのまま `readServerResource` に渡し、得た HTML を `sandbox=""` の iframe（`srcdoc`）に入れる。form の組み立て・送信・認証は JS に書かない。
+- 未確認: Host（client）での resource read の中継と実際の表示（#54 の対象外。別の統合受入で確かめる）。
 
 ---
 

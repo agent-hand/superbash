@@ -51,7 +51,8 @@
         "tool": { "description": "tools の key", "type": "string" },
         "version": { "type": "string" },
         "spec": { "$ref": "#/definitions/spec" },
-        "subcommands": { "type": "array", "items": { "$ref": "#/definitions/subcommand" } }
+        "subcommands": { "type": "array", "items": { "$ref": "#/definitions/subcommand" } },
+        "register": { "$ref": "#/definitions/register" }
       },
       "anyOf": [
         { "required": ["spec"] },
@@ -66,7 +67,8 @@
         "name": { "description": "空白を含めない。argv の語にもなる", "type": "string", "minLength": 1, "pattern": "^\\S+$" },
         "description": { "type": "string" },
         "spec": { "$ref": "#/definitions/subspec" },
-        "subcommands": { "type": "array", "items": { "$ref": "#/definitions/subcommand" } }
+        "subcommands": { "type": "array", "items": { "$ref": "#/definitions/subcommand" } },
+        "register": { "$ref": "#/definitions/register" }
       },
       "anyOf": [
         { "required": ["spec"] },
@@ -118,6 +120,40 @@
               "type": { "enum": ["string", "number"] },
               "description": { "type": "string" },
               "optional": { "type": "boolean", "default": false }
+            }
+          }
+        }
+      }
+    },
+    "register": {
+      "description": "登録画面の宣言。ある要素だけが MCP の道具 tools_list に出て、register_tool で画面の URI を取れる。available・unavailable_reason は宣言値で、superbash は判定しない。画面の HTML は superbash が screen から作る",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["available", "screen"],
+      "properties": {
+        "available": { "description": "利用できるか（宣言値）", "type": "boolean" },
+        "unavailable_reason": { "description": "利用できない理由（宣言値）", "type": "string" },
+        "screen": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["title"],
+          "properties": {
+            "title": { "type": "string" },
+            "description": { "type": "string" },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "label"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1 },
+                  "label": { "type": "string" },
+                  "type": { "enum": ["text", "password"], "default": "text" },
+                  "required": { "type": "boolean", "default": false },
+                  "description": { "type": "string" }
+                }
+              }
             }
           }
         }

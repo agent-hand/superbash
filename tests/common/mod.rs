@@ -296,8 +296,8 @@ pub async fn call(c: &Client, args: Value) -> CallToolResult {
 
 pub async fn description(c: &Client) -> String {
     let tools = c.list_tools(None).await.expect("tools/list").tools;
-    assert_eq!(tools.len(), 1);
-    assert_eq!(tools[0].name, "superbash-command");
+    let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
+    assert_eq!(names, ["superbash-command", "tools_list", "register_tool"]);
     tools[0].description.clone().unwrap().to_string()
 }
 

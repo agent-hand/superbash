@@ -1,0 +1,246 @@
+//! MCP Apps の登録画面（Issue #54）を、実際の superbash（HTTP）と MCP client で確かめる。
+//! command は何もしないダミーで、宣言値だけを見る。認証・保存・送信は無い。
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use common::*;
+use rmcp::model::{CallToolRequestParams, CallToolResult, ReadResourceRequestParams};
+use serde_json::{Value, json};
+
+const REGISTER_URI: &str = "ui://superbash/register";
+const APP_MIME: &str = "text/html;profile=mcp-app";
+
+fn toolset() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/register-tools")
+}
+
+async fn call_named(c: &Client, name: &'static str, args: Value) -> CallToolResult {
+    let Value::Object(m) = args else { panic!() };
+    c.call_tool(CallToolRequestParams::new(name).with_arguments(m))
+        .await
+        .expect("tools/call")
+}
+
+/// `resources/read` の結果（JSON の形）。error は文字列で返す。
+async fn read(c: &Client, uri: &str) -> Result<Value, String> {
+    c.read_resource(ReadResourceRequestParams::new(uri))
+        .await
+        .map(|r| serde_json::to_value(&r).unwrap())
+        .map_err(|e| e.to_string())
+}
+
+async fn read_html(c: &Client, uri: &str) -> String {
+    let r = read(c, uri).await.unwrap_or_else(|e| panic!("{uri}: {e}"));
+    let contents = r["contents"].as_array().unwrap();
+    assert_eq!(contents.len(), 1, "{uri}");
+    assert_eq!(contents[0]["uri"], uri);
+    assert_eq!(contents[0]["mimeType"], APP_MIME, "{uri}");
+    contents[0]["text"].as_str().unwrap().to_string()
+}
+
+/// register_tool の結果から URI を取り出す（結果は URI だけ）。
+async fn register_uri(c: &Client, command: &str) -> String {
+    let r = call_named(c, "register_tool", json!({ "command": command })).await;
+    assert!(!is_error(&r), "{command}: {}", text(&r));
+    let sc = r.structured_content.clone().unwrap();
+    let uri = sc["uri"].as_str().unwrap().to_string();
+    // URI だけ（command の名前を別の項目で返さない）。text も同じ値
+    assert_eq!(sc, json!({ "uri": uri }), "{command}");
+    assert_eq!(text(&r), uri, "{command}");
+    uri
+}
+
+#[tokio::test]
+async fn register_screens_over_http() {
+    let sb = Sandbox::new("apps-register");
+    let c = start(&sb, toolset(), None).await;
+
+    // 01: 道具は 3 つ。register_tool だけが共通 App の固定 URI を meta に持つ
+    let tools = c.list_tools(None).await.expect("tools/list").tools;
+    let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
+    assert_eq!(names, ["superbash-command", "tools_list", "register_tool"]);
+    let as_json: Vec<Value> = tools
+        .iter()
+        .map(|t| serde_json::to_value(t).unwrap())
+        .collect();
+    assert!(as_json[0].get("_meta").is_none(), "{}", as_json[0]);
+    assert!(as_json[1].get("_meta").is_none(), "{}", as_json[1]);
+    assert_eq!(as_json[2]["_meta"]["ui"]["resourceUri"], REGISTER_URI);
+    assert_eq!(as_json[2]["inputSchema"]["required"], json!(["command"]));
+    // 既存の道具の説明に command が並ぶ（既存の道具は変えない）
+    let d = tools[0].description.clone().unwrap().to_string();
+    assert!(d.contains("name: dummy-ready"), "{d}");
+    assert!(d.contains("name: plain"), "{d}");
+
+    // resources/list は固定 URI だけ
+    let resources = serde_json::to_value(c.list_all_resources().await.unwrap()).unwrap();
+    let resources = resources.as_array().unwrap();
+    assert_eq!(resources.len(), 1, "{resources:?}");
+    assert_eq!(resources[0]["uri"], REGISTER_URI);
+    assert_eq!(resources[0]["mimeType"], APP_MIME);
+
+    // 02: tools_list は宣言値どおり。URI は含めない。画面を宣言しない command は出ない
+    let r = call_named(&c, "tools_list", json!({})).await;
+    assert!(!is_error(&r), "{}", text(&r));
+    let listed = r.structured_content.clone().unwrap();
+    assert_eq!(
+        listed,
+        json!({ "tools": [
+            { "name": "dummy-ready", "description": "何もしないダミー（利用できる宣言）。",
+              "available": true, "unavailable_reason": null },
+            { "name": "dummy-blocked", "description": "何もしないダミー（利用できない宣言）。",
+              "available": false, "unavailable_reason": "ダミーの宣言: 利用できない" },
+            { "name": "dummy nested", "description": "何もしないダミー（入れ子）。",
+              "available": true, "unavailable_reason": null }
+        ]})
+    );
+    assert!(!text(&r).contains("ui://"), "{}", text(&r));
+    assert_eq!(serde_json::from_str::<Value>(&text(&r)).unwrap(), listed);
+    let r = call_named(&c, "tools_list", json!({ "x": 1 })).await;
+    assert!(is_error(&r));
+
+    // 03: 02 で得た名前を渡すと URI だけが返る。command ごとに URI が変わる
+    let listed_names: Vec<String> = listed["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    let mut uris = Vec::new();
+    for name in &listed_names {
+        uris.push(register_uri(&c, name).await);
+    }
+    assert_eq!(
+        uris,
+        [
+            "ui://superbash/register?command=dummy-ready",
+            "ui://superbash/register?command=dummy-blocked",
+            "ui://superbash/register?command=dummy%20nested",
+        ]
+    );
+    // 未指定・不正な名前・画面を宣言しない command・群は error
+    for bad in [
+        json!({}),
+        json!({ "command": "" }),
+        json!({ "command": 1 }),
+        json!({ "command": "nope" }),
+        json!({ "command": "plain" }),
+        json!({ "command": "dummy" }),
+        json!({ "command": "dummy-ready", "extra": 1 }),
+    ] {
+        let r = call_named(&c, "register_tool", bad.clone()).await;
+        assert!(is_error(&r), "{bad}");
+        assert!(r.structured_content.is_none(), "{bad}");
+    }
+
+    // 04: 固定 URI は共通 App。03 の URI をそのまま渡すと、command の画面定義から作った HTML
+    let app = read_html(&c, REGISTER_URI).await;
+    assert!(app.contains("readServerResource"), "共通 App に処理が無い");
+    assert!(app.contains("<iframe id=\"screen\" title=\"register\" sandbox=\"\" hidden>"));
+    assert!(!app.contains("__SUPERBASH_"), "置き換えの印が残っている");
+
+    let ready = read_html(&c, &uris[0]).await;
+    for want in [
+        "<h1 id=\"title\">dummy-ready の登録</h1>",
+        "<p id=\"description\">ダミーの画面。入力しても何も起きない。</p>",
+        "<label for=\"field-0\">アカウント</label>",
+        "<input id=\"field-0\" name=\"account\" type=\"text\" required>",
+        "<label for=\"field-1\">トークン</label>",
+        "<input id=\"field-1\" name=\"token\" type=\"password\">",
+        "<p class=\"hint\">ダミーの値</p>",
+    ] {
+        assert!(ready.contains(want), "{want} が無い:\n{ready}");
+    }
+    assert!(!ready.contains("field-2"), "{ready}");
+
+    let blocked = read_html(&c, &uris[1]).await;
+    for want in [
+        "<h1 id=\"title\">dummy-blocked &lt;登録&gt; &amp; &quot;確認&quot;</h1>",
+        "<label for=\"field-0\">&lt;b&gt;メモ&lt;/b&gt;</label>",
+        "<input id=\"field-0\" name=\"note\" type=\"text\">",
+    ] {
+        assert!(blocked.contains(want), "{want} が無い:\n{blocked}");
+    }
+    assert!(!blocked.contains("field-1"), "{blocked}");
+    assert!(!blocked.contains("<b>"), "{blocked}");
+
+    let nested = read_html(&c, &uris[2]).await;
+    assert!(nested.contains("<h1 id=\"title\">dummy nested の登録</h1>"));
+    assert!(!nested.contains("field-0"), "{nested}");
+
+    // 作った画面に script は無い
+    for html in [&ready, &blocked, &nested] {
+        assert!(!html.contains("<script"), "{html}");
+    }
+    // 読む順に依らない（直前の tool call を見ない）: 逆の順でも同じ
+    assert_eq!(read_html(&c, &uris[1]).await, blocked);
+    assert_eq!(read_html(&c, &uris[0]).await, ready);
+
+    // 知らない URI は error
+    for bad in [
+        "ui://superbash/other",
+        "ui://superbash/register?command=nope",
+        "ui://superbash/register?command=plain",
+        "ui://superbash/register?command=dummy",
+        "ui://superbash/register?command=dummy%20%20nested",
+        "ui://superbash/register?command=",
+        "ui://superbash/register?x=1",
+        "file:///etc/passwd",
+    ] {
+        assert!(read(&c, bad).await.is_err(), "{bad}");
+    }
+
+    // 既存の道具は今までどおり動く（ダミーは何も出さず、終了 code 0）
+    let r = call(&c, json!({ "name": "plain" })).await;
+    assert!(!is_error(&r), "{}", text(&r));
+}
+
+/// 05: 共通 App の JS は、道具の結果の URI をそのまま公式の readServerResource に渡し、
+/// 得た HTML を sandbox の iframe に入れるだけ。form の組み立て・送信・保存は書かない。
+#[test]
+fn app_js_passes_uri_through_and_shows_in_sandbox() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("mcp-app");
+    let js = fs::read_to_string(root.join("register.js")).unwrap();
+    let html = fs::read_to_string(root.join("register.html")).unwrap();
+
+    for want in [
+        "new SuperbashSdkApp(",
+        "app.addEventListener(\"toolresult\"",
+        "app.connect()",
+        "if (structured && typeof structured.uri === \"string\") return structured.uri;",
+        "const uri = screenUriOf(result);",
+        "await app.readServerResource({ uri })",
+        "screenEl.setAttribute(\"sandbox\", \"\");",
+        "screenEl.srcdoc = html.text;",
+    ] {
+        assert!(js.contains(want), "register.js に {want} が無い");
+    }
+    // 画面を JS で組み立てない・外へ送らない・保存しない
+    for banned in [
+        "createElement",
+        "innerHTML",
+        "insertAdjacentHTML",
+        "document.write",
+        "fetch(",
+        "XMLHttpRequest",
+        "localStorage",
+        "sessionStorage",
+        "callServerTool",
+        "sendMessage",
+        "allow-scripts",
+        "allow-forms",
+        "allow-same-origin",
+        "eval(",
+    ] {
+        assert!(!js.contains(banned), "register.js に {banned} がある");
+        assert!(!html.contains(banned), "register.html に {banned} がある");
+    }
+    assert!(
+        html.contains("<iframe id=\"screen\" title=\"register\" sandbox=\"\" hidden></iframe>")
+    );
+    assert!(!html.contains("<form"), "register.html に form がある");
+    assert!(!html.contains("<input"), "register.html に input がある");
+}

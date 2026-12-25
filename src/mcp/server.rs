@@ -8,11 +8,14 @@ use rmcp::RoleServer;
 use rmcp::ServerHandler;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
+    ReadResourceResponse, ReadResourceResult, Resource, ResourceContents, ServerCapabilities,
+    ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use serde_json::{Map, Value, json};
 
+use super::apps;
 use super::exec::{MAX_BACKGROUND_BYTES, Outcome, Runner, resolve_timeout};
 use crate::config::{Command, PositionalDef, Resolved, resolve, split_seq};
 
@@ -395,8 +398,44 @@ fn desc_suffix(d: Option<&str>) -> String {
 
 impl ServerHandler for SuperbashServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("superbash", env!("CARGO_PKG_VERSION")))
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .build(),
+        )
+        .with_server_info(Implementation::new("superbash", env!("CARGO_PKG_VERSION")))
+    }
+
+    /// 共通 App（固定 URI）だけを並べる。command ごとの画面は register_tool が返す URI で読む。
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, McpError> {
+        Ok(ListResourcesResult::with_all_items(vec![
+            Resource::new(apps::REGISTER_URI, "superbash-register")
+                .with_description("登録画面を表示する共通 App（MCP Apps）")
+                .with_mime_type(apps::APP_MIME),
+        ]))
+    }
+
+    /// URI だけから HTML を決める（直前の tool call は見ない）。
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, McpError> {
+        match apps::read(&self.inner.commands, &request.uri) {
+            Some(html) => Ok(ReadResourceResult::new(vec![
+                ResourceContents::text(html, request.uri).with_mime_type(apps::APP_MIME),
+            ])
+            .into()),
+            None => Err(McpError::resource_not_found(
+                format!("resource が無い: {}", request.uri),
+                None,
+            )),
+        }
     }
 
     async fn list_tools(
@@ -404,7 +443,11 @@ impl ServerHandler for SuperbashServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        Ok(ListToolsResult::with_all_items(vec![self.tool()]))
+        Ok(ListToolsResult::with_all_items(vec![
+            self.tool(),
+            apps::tools_list_tool(),
+            apps::register_tool(),
+        ]))
     }
 
     async fn call_tool(
@@ -412,15 +455,16 @@ impl ServerHandler for SuperbashServer {
         request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        if request.name != TOOL_NAME {
-            return Err(McpError::invalid_params(
+        let args = request.arguments.unwrap_or_default();
+        let name: &str = &request.name;
+        match name {
+            TOOL_NAME => Ok(self.call(args).await.into()),
+            apps::TOOLS_LIST => Ok(apps::call_tools_list(&self.inner.commands, &args).into()),
+            apps::REGISTER_TOOL => Ok(apps::call_register_tool(&self.inner.commands, &args).into()),
+            _ => Err(McpError::invalid_params(
                 format!("道具が無い: {}", request.name),
                 None,
-            ));
+            )),
         }
-        Ok(self
-            .call(request.arguments.unwrap_or_default())
-            .await
-            .into())
     }
 }

@@ -1,0 +1,5 @@
+{
+  "name": "register-tools",
+  "version": "0.1.0",
+  "files": [".manifest/", "tools/"]
+}

@@ -79,7 +79,8 @@ export async function mcpHttpSmoke({ cmd, args, env, cwd, label, clientName, too
 
     const list = await request("tools/list", {});
     const tools = list.result?.tools ?? [];
-    if (tools.length !== 1 || tools[0].name !== "superbash-command") throw new Error(`${label}: tools/list: ${JSON.stringify(list)}`);
+    const names = tools.map((t) => t.name).join(",");
+    if (names !== "superbash-command,tools_list,register_tool") throw new Error(`${label}: tools/list: ${JSON.stringify(list)}`);
     if (!String(tools[0].description).includes("name: hello")) throw new Error(`${label}: command hello が説明に無い`);
 
     const who = `world-${label.replace(/[^a-z0-9]/gi, "")}`;

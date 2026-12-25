@@ -65,6 +65,54 @@ pub struct Command {
     pub spec: Option<Spec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subcommands: Vec<Command>,
+    /// 登録画面の宣言（Issue #54）。ある要素だけが `tools_list` に出て、`register_tool` で画面を取れる
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub register: Option<RegisterDef>,
+}
+
+/// 登録画面の宣言。利用可否と理由は宣言値で、superbash は判定しない。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterDef {
+    /// 利用できるか（宣言値）
+    pub available: bool,
+    /// 利用できない理由（宣言値）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<String>,
+    pub screen: ScreenDef,
+}
+
+/// 画面定義。superbash がここから HTML を作る。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenDef {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<FieldDef>,
+}
+
+/// 画面の入力欄。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FieldDef {
+    pub name: String,
+    pub label: String,
+    #[serde(rename = "type", default)]
+    pub ty: FieldType,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldType {
+    #[default]
+    Text,
+    Password,
 }
 
 impl Command {

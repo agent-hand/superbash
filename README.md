@@ -179,6 +179,10 @@ tool は、実行の入口（`entry`）に加えて、読み込んでも走ら�
 - `--only-install` とは一緒に使えない。
 - 方式の詳細は [docs/superbash-design.md](docs/superbash-design.md) の 2 章。
 
+## 登録画面（MCP Apps の基盤。Issue #54）
+
+`superbash-command` に加えて、道具 `tools_list`（`register` を宣言した command の名前・概要・利用可否・不可理由。宣言値のまま）と `register_tool`（command 名を渡すと画面の URI `ui://superbash/register?command=...` だけを返す）を出す。`resources/read` は、固定 URI `ui://superbash/register` に共通 App を、`register_tool` が返した URI にその command の画面定義から作った HTML を返す。認証・入力の送信・保存はしない。Host での表示は未確認。詳細は [docs/superbash-design.md](docs/superbash-design.md) の 6 章。
+
 ## test
 
 ```
