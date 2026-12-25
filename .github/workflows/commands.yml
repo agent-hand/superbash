@@ -1,0 +1,42 @@
+name: commands
+
+# packages/commands（superbash の toolset。TypeScript）の build と test。
+# Rust の側（dist.yml）とは別に回す。
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: packages/commands
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      # tools/<名前>/dist/ は source から作った物と同じでなければならない（repo に commit してある物）
+      - run: git diff --exit-code -- .
+      - run: npm test
+
+  macos:
+    # macbuild の darwin 専用の test（codesign・lock・build）はここで走る
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: git diff --exit-code -- .
+      - run: npm test
