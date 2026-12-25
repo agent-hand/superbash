@@ -110,3 +110,36 @@
 1. agent-messenger の `check_messages` で Sam の確定を読む。
 2. `gh pr list --head feature/sb-exec-cli` で #53 の PR と CI を確かめ、指摘があれば直す。
 3. 確定した方式で契約と `prepared.rs` を直し、#36・#38 へ進む。
+
+## 4. 状態（2026-12-26 07:05 頃。#53 は PR #60 を提出済み。toolset の指定方式が確定。上の 3 章より新しい）
+
+対象: branch `feature/sb-exec-cli`、worktree `.scratch/sb53/wt`。PR #60（https://github.com/agent-hand/superbash/pull/60 、base は統合 branch `feature/sb-exec-direct`、OPEN）。最初の commit は e481e96。
+
+### 2 章・3 章から変わった点（2 章・3 章の「確定待ち」「阻害」は古い）
+
+- Sam（sam-http）の 06:52 の連絡で方式が確定した（本人 06:51「ここは repo」）。親 82d0642 の契約に戻す: HTTP の接続設定で利用 repo を `/mcp?repo=owner@repo[@version]` で指定し、Superbash 自身が指定 repo のルートの `.superbash.json` を取得する。version は一致、省略は最新。version 別の toolset は name/source/path の参照形式。取得先のコマンド定義を使う。npx の起動に toolset は渡さない。
+- 採用しない: クライアント補助 module、追加の web サーバー、物理 CWD からの遠隔読み。
+- したがって統合 branch の `docs/exec-contract.md` と `src/prepared.rs`（`REPO_QUERY`・`ToolsetRef`）は 82d0642 のままでよい。書き直しは不要になった。親の契約・型は不用意に変えない。
+- Sam の連絡では、#38 は再開指示を出す、#36 は #35 完了の後に並行着手させる、PR59 の暫定 `modes.rs` は最終的に置き換える、とのこと。この session では #35・#36・#38 を扱っていない。
+
+### 確認できた事実
+
+- e481e96 を `origin/feature/sb-exec-cli` へ push 済み（local と remote の HEAD が一致）。PR #60 は `gh pr list` で OPEN を確認。
+- #53 の案内文（`cli.rs`）と `README.md` は「接続元が接続の設定で指定する」「接続時の toolset 指定は未実装」としていて、`/mcp?repo=` の形式は書いていない。確定した形式を #53 に書き足すかは Sam の指示待ち。
+
+### 検証
+
+- 通過（e481e96 の tree。3 章と同じ）: `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo test --locked`（165 件通過・2 件 ignored・失敗 0）、`node scripts/npx-smoke.mjs`。
+- **未実行**: `scripts/registry-e2e.mjs` の実走、Linux での試験。PR #60 の CI の結果は `gh pr checks 60` で確かめる。
+
+### 残作業
+
+- #53: PR #60 の review・CI の確認と指摘への対応。`README.md` の「busybox 化」の節に残る `--only-install` の扱い（未判断）。
+- `registry-e2e` の「publish した toolset を接続から使う」確かめは外したまま。#36・#38 で接続時の受け口が入ってから戻す。
+- #36・#38: この session では未着手。
+
+### 再開の手順
+
+1. agent-messenger の `check_messages` で Sam の指示を読む。
+2. `gh pr checks 60` と `gh pr view 60 --comments` で CI と review を確かめ、指摘があれば `feature/sb-exec-cli` に追加 commit で直す。
+3. #36・#38 を担当する場合は、82d0642 の `docs/exec-contract.md` と `prepared.rs` を読み、契約・型を変えずに実装する。
