@@ -39,7 +39,14 @@
 
 ## 5. PR・SHA・CI
 
-（PR 作成後に追記）
+2026-12-26 追記（PR 作成の直後に読み取りで確かめた事実）:
+
+- PR: https://github.com/agent-hand/superbash/pull/55 （`feature/54-mcp-apps-base` → `develop`。OPEN、mergeable は MERGEABLE）
+- 実装の commit: `d50b50b9c91b602d7fbab80199de8308bc9337ab`。この追記は、その後に載せた docs だけの commit（PR の head はこの追記の commit になる。`gh pr view 55 --json headRefOid` で確かめる）
+- 実 HTTP の request/response の記録: https://github.com/agent-hand/superbash/pull/55#issuecomment-8074037177 （`d50b50b` で取得）
+- Issue #54 との紐付け: Development の linked branch に `feature/54-mcp-apps-base` がある。PR 本文の先頭は `Closes #54`。Issue #54 の timeline に PR #55 の cross-reference がある
+- 注意: PR #55 の `closingIssuesReferences` は空だった。PR の base が `develop` で、repo の既定 branch は `main`。この PR の merge で #54 が自動で close されるかは確かめていない（close は親が行う）
+- CI: `d50b50b` に対する 2 run・計 14 job（`cargo`・`darwin-arm64`・`darwin-x64`・`linux-arm64`・`linux-x64`・`sandbox-darwin-arm64`・`sandbox-linux-x64` が各 2 件）は、確かめた時点で全て pending。結果は未確認。その後の結果は PR #55 のコメントと `gh pr checks 55 --repo agent-hand/superbash` で見る
 
 ## 6. 残作業・阻害要因
 
