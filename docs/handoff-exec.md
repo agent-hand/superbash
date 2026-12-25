@@ -198,3 +198,7 @@
 3. Sam の指示を受けて `git push -u origin feature/sb-exec-legacy-removal` し、親 `feature/sb-exec-direct` 向けの PR を作る。CI の結果を読む。
 4. `gh run list --branch feature/sb-exec-direct --limit 8` で親の `ae41022` の結果を読む。fail があれば log を読む。
 5. 回帰 fixture の移行をやるかは Sam に確かめる。
+
+### 追記: 2026-12-25T23:42Z
+
+- 上の内容を `sam-http` に agent-messenger で報告済み。push・PR の可否と、回帰 fixture の `?repo=` 経路への移行を #34 でやるかを質問して、返信待ち。返信を読むまで push しない。
