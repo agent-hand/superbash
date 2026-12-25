@@ -482,8 +482,7 @@ use crate::prepared::{Prepare, PreparedToolset, REPO_QUERY, ToolsetRef};
 
 /// 準備済みの toolset から `Runner` を作る関数（起動側が渡す。実行の中身は #35）。
 /// key ごとに 1 度だけ呼ぶ。
-pub type RunnerFactory =
-    Arc<dyn Fn(&Arc<PreparedToolset>) -> anyhow::Result<Runner> + Send + Sync>;
+pub type RunnerFactory = Arc<dyn Fn(&Arc<PreparedToolset>) -> anyhow::Result<Runner> + Send + Sync>;
 
 /// query の 1 片の percent-encoding を解く。`+` は文字のまま（空白にしない）。
 fn decode(s: &str) -> Result<String, String> {
@@ -513,7 +512,11 @@ fn decode(s: &str) -> Result<String, String> {
 /// 接続 URL の検査（契約 1 章）。query は `repo` の 1 つだけで、値は新記法だけ。
 /// 誤りの文面に、`repo` 以外の query の名前・値は入れない（秘密が混ざっていても写さない）。
 pub fn repo_from_uri(uri: &Uri) -> Result<ToolsetRef, String> {
-    let mut pairs = uri.query().unwrap_or("").split('&').filter(|p| !p.is_empty());
+    let mut pairs = uri
+        .query()
+        .unwrap_or("")
+        .split('&')
+        .filter(|p| !p.is_empty());
     let Some(pair) = pairs.next() else {
         return Err(format!(
             "接続 URL に {REPO_QUERY} が無い（例: /mcp?{REPO_QUERY}=owner@repo）"
@@ -733,7 +736,10 @@ mod connection_tests {
     #[test]
     fn repo_query_is_read() {
         let t = repo_from_uri(&uri("/mcp?repo=acme@tools")).unwrap();
-        assert_eq!((t.owner.as_str(), t.repo.as_str(), t.version), ("acme", "tools", None));
+        assert_eq!(
+            (t.owner.as_str(), t.repo.as_str(), t.version),
+            ("acme", "tools", None)
+        );
         let t = repo_from_uri(&uri("/mcp?repo=acme%40tools%400.1.1")).unwrap();
         assert_eq!(t.version.as_deref(), Some("0.1.1"));
     }
@@ -753,7 +759,10 @@ mod connection_tests {
             "/mcp?repo=%ff",
         ] {
             let e = repo_from_uri(&uri(s)).unwrap_err();
-            assert!(!e.contains("SECRETVALUE") && !e.contains("token"), "{s}: {e}");
+            assert!(
+                !e.contains("SECRETVALUE") && !e.contains("token"),
+                "{s}: {e}"
+            );
         }
     }
 }

@@ -105,14 +105,10 @@ async fn start(name: &str, broken: usize) -> Fixture {
         broken_left: AtomicUsize::new(broken),
     });
     let runners = Arc::new(AtomicUsize::new(0));
-    let (npm, runs, count) = (sb.npm(), sb.dir("runs"), runners.clone());
+    let (runs, count) = (sb.dir("runs"), runners.clone());
     let factory: RunnerFactory = Arc::new(move |p: &Arc<PreparedToolset>| {
         count.fetch_add(1, Ordering::SeqCst);
-        Ok(Runner::new(
-            npm.clone(),
-            p.package_root.join("package.tgz"),
-            runs.clone(),
-        ))
+        Ok(Runner::new(p.clone(), runs.clone()))
     });
     let server = ConnectionServer::new(prepare.clone(), factory);
     let bound = bind("127.0.0.1", 0).await.unwrap();
@@ -166,13 +162,20 @@ impl Reply {
     fn header(&self, name: &str) -> Option<String> {
         self.head.lines().find_map(|l| {
             let (k, v) = l.split_once(':')?;
-            k.trim().eq_ignore_ascii_case(name).then(|| v.trim().to_string())
+            k.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| v.trim().to_string())
         })
     }
 }
 
 /// MCP client を通さない生の POST（URL・session を自由に組む）。
-fn post_blocking(addr: SocketAddr, target: &str, extra: &[(String, String)], body: &Value) -> Reply {
+fn post_blocking(
+    addr: SocketAddr,
+    target: &str,
+    extra: &[(String, String)],
+    body: &Value,
+) -> Reply {
     let body = body.to_string();
     let mut req = format!(
         "POST {target} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
@@ -237,8 +240,14 @@ async fn two_connections_select_their_own_toolset() {
 
     let l1 = list(&one).await.unwrap();
     let l2 = list(&two).await.unwrap();
-    assert!(l1.contains("name: hello") && !l1.contains("name: nap"), "{l1}");
-    assert!(l2.contains("name: hello") && l2.contains("name: nap"), "{l2}");
+    assert!(
+        l1.contains("name: hello") && !l1.contains("name: nap"),
+        "{l1}"
+    );
+    assert!(
+        l2.contains("name: hello") && l2.contains("name: nap"),
+        "{l2}"
+    );
 
     // 選んだ toolset に無い command は、他の接続の toolset にあっても実行できない
     let (rejected, msg) = execute(&one, "nap").await;
@@ -249,7 +258,10 @@ async fn two_connections_select_their_own_toolset() {
     // 別の指定でも同じ key に解ければ、実行の器（Runner）は 1 つ
     let pinned = connect(f.addr, "acme@one@1.0.0").await;
     let l3 = list(&pinned).await.unwrap();
-    assert!(l3.contains("name: hello") && !l3.contains("name: nap"), "{l3}");
+    assert!(
+        l3.contains("name: hello") && !l3.contains("name: nap"),
+        "{l3}"
+    );
     assert_eq!(
         f.prepare.calls(),
         ["acme@one", "acme@two", "acme@one@1.0.0"]
@@ -275,7 +287,10 @@ async fn prepare_failure_is_reported_and_not_remembered() {
     let f = start("conn-broken", 1).await;
     let broken = connect(f.addr, "acme@broken").await;
     let e = list(&broken).await.unwrap_err();
-    assert!(e.contains("試験用の失敗") && e.contains("acme@broken"), "{e}");
+    assert!(
+        e.contains("試験用の失敗") && e.contains("acme@broken"),
+        "{e}"
+    );
 
     // 待ち受けは続き、他の指定に波及しない
     let one = connect(f.addr, "acme@one").await;

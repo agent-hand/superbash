@@ -251,11 +251,9 @@ impl Bound {
                     if !peer_allowed(allow, peer.ip()) {
                         return StatusCode::FORBIDDEN.into_response();
                     }
-                    if by_repo {
-                        if let Err(e) = repo_from_uri(req.uri()) {
-                            return (StatusCode::BAD_REQUEST, e).into_response();
-                        }
-                    }
+                    if by_repo && let Err(e) = repo_from_uri(req.uri()) {
+ return (StatusCode::BAD_REQUEST, e).into_response();
+ }
                     next.run(req).await
                 },
             ),
