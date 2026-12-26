@@ -1,4 +1,4 @@
-//! 生成した実行 dir の key（置き場の下の dir）が、中身（toolset の code・実行できる範囲）で決まる事。
+//! 生成した実行 dir の key（置き場の下の dir）が、中身（toolset の code）で決まる事。
 //! toolset の名前と版が同じでも中身が変われば key が変わり、古い実行 dir を使わない。
 
 mod common;
@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 
 use common::*;
 use serde_json::json;
-use superbash::cli::AllowCmd;
 use superbash::config::ToolConfig;
 use superbash::generate::{ExecDir, GenerateInput, generate_exec_dir};
 
@@ -22,7 +21,7 @@ fn pkg_json(dir: &Path) -> serde_json::Value {
 }
 
 /// toolset（dir）から実行 dir を作る。root は呼ぶ側の置き場を使い回す。
-fn gen_exec(sb: &Sandbox, toolset: &Path, allow: &AllowCmd, root: &Path) -> ExecDir {
+fn gen_exec(sb: &Sandbox, toolset: &Path, root: &Path) -> ExecDir {
     let pj = pkg_json(toolset);
     let cfg = ToolConfig::load(toolset).unwrap();
     generate_exec_dir(
@@ -32,7 +31,6 @@ fn gen_exec(sb: &Sandbox, toolset: &Path, allow: &AllowCmd, root: &Path) -> Exec
             name: pj["name"].as_str().unwrap(),
             version: pj["version"].as_str().unwrap(),
             config: &cfg,
-            allow,
             root,
             tool_dirs: &Default::default(),
             toolconfig: None,
@@ -43,8 +41,8 @@ fn gen_exec(sb: &Sandbox, toolset: &Path, allow: &AllowCmd, root: &Path) -> Exec
 }
 
 /// 実行 dir を作り、key の dir（`<root>/<key>`）を返す。root は sb の同じ置き場を使い回す。
-fn gen_key_dir(sb: &Sandbox, toolset: &Path, allow: AllowCmd) -> PathBuf {
-    let g = gen_exec(sb, toolset, &allow, &sb.dir("root"));
+fn gen_key_dir(sb: &Sandbox, toolset: &Path) -> PathBuf {
+    let g = gen_exec(sb, toolset, &sb.dir("root"));
     assert!(g.wrapper.is_file());
     g.package_root.parent().unwrap().to_path_buf()
 }
@@ -52,36 +50,9 @@ fn gen_key_dir(sb: &Sandbox, toolset: &Path, allow: AllowCmd) -> PathBuf {
 #[test]
 fn same_content_same_path() {
     let sb = Sandbox::new("cf-same");
-    let a = gen_key_dir(&sb, &demo(), AllowCmd::All);
-    let b = gen_key_dir(&sb, &demo(), AllowCmd::All);
+    let a = gen_key_dir(&sb, &demo());
+    let b = gen_key_dir(&sb, &demo());
     assert_eq!(a, b);
-    // 順序の違うだけの指定でも、実行できる範囲が同じなら中身も path も同じ
-    let c = gen_key_dir(&sb, &demo(), AllowCmd::parse(Some("hello,fail,nap")));
-    let d = gen_key_dir(&sb, &demo(), AllowCmd::parse(Some("nap, hello,fail")));
-    assert_eq!(c, d);
-    assert_eq!(a, c);
-    // 範囲は変わっても使う tool が同じなら package の中身は同じ（demo は tool が 1 つ）
-    let e = gen_key_dir(&sb, &demo(), AllowCmd::parse(Some("hello")));
-    assert_eq!(a, e);
-}
-
-#[test]
-fn allow_cmd_changes_content_and_path() {
-    // example-tools は command ごとに別の tool を使う（範囲が変わると bin と tools/ の中身が変わる）
-    let sb = Sandbox::new("cf-allow");
-    let ex = fixture();
-    let all = gen_key_dir(&sb, &ex, AllowCmd::All);
-    let some = gen_key_dir(&sb, &ex, AllowCmd::parse(Some("count")));
-    let none = gen_key_dir(&sb, &ex, AllowCmd::parse(Some("")));
-    assert_ne!(all, some);
-    assert_ne!(all, none);
-    assert_ne!(some, none);
-    // 生成した中身（package.json の bin の範囲）も違う
-    let pj = |t: &Path| fs::read_to_string(t.join("package/package.json")).unwrap();
-    assert_ne!(pj(&all), pj(&some));
-    assert_ne!(pj(&some), pj(&none));
-    // 古い物は残り、消さない
-    assert!(all.is_dir() && some.is_dir() && none.is_dir());
 }
 
 #[test]
@@ -89,8 +60,8 @@ fn tool_code_change_with_same_name_and_version_changes_path() {
     let sb = Sandbox::new("cf-code");
     let ts = sb.root.join("ts");
     copy_dir(&demo(), &ts);
-    let before = gen_key_dir(&sb, &ts, AllowCmd::All);
-    let again = gen_key_dir(&sb, &ts, AllowCmd::All);
+    let before = gen_key_dir(&sb, &ts);
+    let again = gen_key_dir(&sb, &ts);
     assert_eq!(before, again);
 
     let main = ts.join("tools/demo-cli/main.js");
@@ -100,7 +71,7 @@ fn tool_code_change_with_same_name_and_version_changes_path() {
         code.replace("hello ${rest[0]}", "hello v2 ${rest[0]}"),
     )
     .unwrap();
-    let after = gen_key_dir(&sb, &ts, AllowCmd::All);
+    let after = gen_key_dir(&sb, &ts);
     assert_ne!(before, after);
     // 名前と版は同じ（生成した package.json の name・version）
     let nv = |t: &Path| {
@@ -159,7 +130,7 @@ fn concurrent_generation_shares_one_complete_exec_dir() {
                 let (sb, root, barrier) = (&sb, &root, &barrier);
                 s.spawn(move || {
                     barrier.wait();
-                    let g = gen_exec(sb, &demo(), &AllowCmd::All, root);
+                    let g = gen_exec(sb, &demo(), root);
                     // 生成した直後に、その実行 dir が完成している（途中の物でない）
                     assert!(g.wrapper.is_file());
                     assert!(g.package_root.join("package.json").is_file());

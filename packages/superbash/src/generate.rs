@@ -15,7 +15,6 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::cli::AllowCmd;
 use crate::config::{TOOLCONFIG_PATH, ToolConfig};
 use crate::npm::Npm;
 
@@ -33,7 +32,6 @@ pub struct GenerateInput<'a> {
     pub name: &'a str,
     pub version: &'a str,
     pub config: &'a ToolConfig,
-    pub allow: &'a AllowCmd,
     /// `<npm cache>/_superbash`
     pub root: &'a Path,
     /// tool の名前 → 写す元の dir（SHA で固定した tool）。無い tool は `toolset_dir/tools/<name>`
@@ -72,13 +70,13 @@ pub struct ExecDir {
 /// rename で key の dir に置く。key の dir が既にあれば、完成している時だけ使い、欠けていれば除いて作り直す。
 /// 同じ key は process の中で同時に 1 つだけ作る。失敗した時は一時の dir を残さない。
 pub fn generate_exec_dir(npm: &Npm, input: &GenerateInput) -> Result<ExecDir> {
-    let selected = input.allow.select(&input.config.commands);
-    let bins = exec_bins(input, &selected)?;
+    let selected = input.config.commands.as_slice();
+    let bins = exec_bins(input, selected)?;
     let stage = unique_stage_dir(input.root);
     let pkg = stage.join("package");
     let result = (|| -> Result<ExecDir> {
         fs::create_dir_all(&pkg)?;
-        build_package(input, &selected, &bins, &pkg)?;
+        build_package(input, selected, &bins, &pkg)?;
         // hash は依存を入れる前の中身（node_modules は入れない）
         let hash = hash_dir(&pkg)?;
         let key = key_name(input, "exec", &hash);
@@ -284,7 +282,7 @@ fn build_package(
 /// package の dir の中身の hash（sha256 の hex）。
 /// 入れる物: 各 entry の相対 path（名前順）・種別・実行の権限・file の中身・symlink の向き先、
 /// と superbash 自身の版。package.json（名前・版・bin・dependencies）・tools の code・
-/// toolconfig・振り分けの file（module のある tool がある時だけ）・wrapper（MCP の mode だけ）は dir の中身なので、--allow-cmd と mode の違いも中身に出る。
+/// toolconfig・振り分けの file（module のある tool がある時だけ）・wrapper は dir の中身なので、どれが変わっても hash が変わる。
 fn hash_dir(root: &Path) -> Result<String> {
     let mut h = Sha256::new();
     h.update(b"superbash\0");

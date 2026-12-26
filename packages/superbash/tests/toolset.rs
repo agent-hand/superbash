@@ -1,11 +1,10 @@
 mod common;
 
 use common::*;
-use superbash::cli::AllowCmd;
 use superbash::config::ToolConfig;
 use superbash::generate::{GenerateInput, WRAPPER_BIN, generate_exec_dir};
 
-fn gen_bins(name: &str, allow: AllowCmd) -> Vec<String> {
+fn gen_bins(name: &str) -> Vec<String> {
     let sb = Sandbox::new(name);
     let dir = fixture();
     let cfg = ToolConfig::load(&dir).unwrap();
@@ -16,7 +15,6 @@ fn gen_bins(name: &str, allow: AllowCmd) -> Vec<String> {
             name: "example-tools",
             version: "1.2.0",
             config: &cfg,
-            allow: &allow,
             root: &sb.dir("root"),
             tool_dirs: &Default::default(),
             toolconfig: None,
@@ -39,32 +37,8 @@ fn gen_bins(name: &str, allow: AllowCmd) -> Vec<String> {
 }
 
 #[test]
-fn allow_cmd_all_lists_every_tool_bin_and_wrapper() {
-    assert_eq!(
-        gen_bins("allow-all", AllowCmd::All),
-        ["count-cli", "lint-cli", WRAPPER_BIN]
-    );
-}
-
-#[test]
-fn allow_cmd_list_limits_bins() {
-    // lint と lint-list は同じ tool なので bin は 1 つ
-    assert_eq!(
-        gen_bins("allow-some", AllowCmd::parse(Some("lint,lint-list"))),
-        ["lint-cli", WRAPPER_BIN]
-    );
-    assert_eq!(
-        gen_bins("allow-count", AllowCmd::parse(Some("count"))),
-        ["count-cli", WRAPPER_BIN]
-    );
-}
-
-#[test]
-fn allow_cmd_empty_has_no_command_bins() {
-    assert_eq!(
-        gen_bins("allow-none", AllowCmd::parse(Some(""))),
-        [WRAPPER_BIN]
-    );
+fn lists_every_tool_bin_and_wrapper() {
+    assert_eq!(gen_bins("all-bins"), ["count-cli", "lint-cli", WRAPPER_BIN]);
 }
 
 #[test]
@@ -86,7 +60,6 @@ fn dependencies_are_copied_from_toolset_package_json() {
             name: "example-tools",
             version: "1.2.0",
             config: &cfg,
-            allow: &AllowCmd::All,
             root: &sb.dir("root"),
             tool_dirs: &Default::default(),
             toolconfig: None,

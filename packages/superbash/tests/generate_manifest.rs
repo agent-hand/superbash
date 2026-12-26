@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 
 use common::*;
 use serde_json::{Value, json};
-use superbash::cli::AllowCmd;
 use superbash::config::ToolConfig;
 use superbash::generate::{ExecDir, GenerateInput, SelectedInfo, generate_exec_dir};
 
@@ -48,7 +47,6 @@ fn run_gen(
             name: "manifest-tools",
             version: "1.0.0",
             config: &cfg,
-            allow: &AllowCmd::All,
             root: &sb.dir("root"),
             tool_dirs: dirs,
             toolconfig: Some(tc),

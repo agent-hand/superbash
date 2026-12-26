@@ -19,7 +19,6 @@ use std::sync::{Arc, Mutex};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use crate::cli::AllowCmd;
 use crate::config::{TOOLCONFIG_PATH, ToolConfig};
 use crate::consumer::{self, ToolsetSource};
 use crate::fetch::{self, RepoSnapshot};
@@ -276,7 +275,6 @@ pub fn prepare_sources(
     let node = find_node(npm)?;
     let root = std::path::absolute(root)
         .with_context(|| format!("{} を絶対 path にできない", root.display()))?;
-    let allow = AllowCmd::All;
     // 生成の入力の root（依存の一覧だけを持つ）。利用側 repo の package.json は使わない。
     let merged = unique_work_dir(work);
     let result = (|| -> Result<ExecDir> {
@@ -297,7 +295,6 @@ pub fn prepare_sources(
                 name,
                 version: &pkg_version,
                 config: &config,
-                allow: &allow,
                 root: &root,
                 tool_dirs: &tool_dirs,
                 toolconfig: Some(&toolconfig),
