@@ -49,7 +49,7 @@
 
 - manifest が正本。superbash は起動の時に command の `help` を実行して定義と照合しない（設計 3.4）。
 - wrapper が `spec.in` の規則で args（JSON）から argv の配列を組み、command の bin を shell を通さずに起動する（設計 2・4 章）。
-- `--allow-cmd` の規則（指定無し = 全部、一覧 = その物だけ、`''` = 無し）。
+- （決定の時の記録）`--allow-cmd` の規則（指定無し = 全部、一覧 = その物だけ、`''` = 無し）。`--allow-cmd` は #34 で廃止し、今は定義の全部が実行できる。
 
 ---
 
@@ -361,16 +361,16 @@ runCommand(main, { rawArgs: process.argv.slice(2) }).catch((e: unknown) => {
 | 物 | 中身 |
 |---|---|
 | `package.json` の `bin` | 実行できる command が使う tool ごとに `"<tool>": "tools/<tool>/<entry>"`、MCP の mode では `"superbash-run": "wrapper/run.js"` |
-| MCP の mode の 1 回の呼び出し | npx → wrapper（node）→ tool の entry（node）。wrapper は entry の path を直に起動する（bin の名前を通らない） |
+| MCP の mode の 1 回の呼び出し | wrapper（node）→ tool の entry（node）（決定の時は先頭に npx が有った。今は superbash が Node.js で wrapper を直に起動する）。wrapper は entry の path を直に起動する（bin の名前を通らない） |
 
 busybox 化の土台:
 
 - 各 tool は、`dist/` に 2 つの物を出す: 実行の入口（今の entry）と、読み込んでも走らない `main` の module（例 `dist/main.mjs`）。manifest に module の path を足す（例 `tools.<名前>.module`）。
 - superbash は、生成の時に小さな振り分けの file を置く（wrapper と同じく superbash に埋め込んだ雛形。まとめる道具は要らない）。中身は `subCommands: { <tool>: () => import("../tools/<tool>/<module>").then((m) => m.main) }` の普通の object（5.2 の 3）。
-- 振り分けの file は 2 つの選び方を持つ: link の名前（only-install。npm の `bin` は複数の名前を同じ file に向けられる）と第 1 引数（MCP の wrapper。今の wrapper は bin の名前を通らないため）。
+- （決定の時の案。今は第 1 引数だけで選ぶ。5.4）振り分けの file は 2 つの選び方を持つ: link の名前（only-install。npm の `bin` は複数の名前を同じ file に向けられる）と第 1 引数（MCP の wrapper。今の wrapper は bin の名前を通らないため）。
 - MCP の mode では、wrapper が子の process を起こさず、同じ process で module を読み込んで走らせる形もできる（node の起動が 1 回減る）。代わりに、終了 code・stdout・時間切れの扱いを wrapper が持つ事になる。
 - citty を tool ごとに `dist/` に入れると、同じ process に tool の数だけ citty が入る（動きは困らない）。1 つにするなら、振り分けの file の側で citty を持ち、tool の module は citty を外に出す build にする。
-- 1 つの実行 file（single executable application）にする形は、OS・CPU ごとの build が要り、「手元で生成して npx で動かす」今の形から離れる。将来の狙い（設計 2 章）の範囲で、今回は決めない。
+- 1 つの実行 file（single executable application）にする形は、OS・CPU ごとの build が要り、「手元で生成して動かす」今の形（決定の時は npx で動かした）から離れる。将来の狙い（設計 2 章）の範囲で、今回は決めない。
 - sandbox は範囲外。
 
 ### 5.4 決定した方式（版 0.3.0）
@@ -464,7 +464,8 @@ busybox 化の土台:
 | `gitea-release-create` | `gitea release create` | publish | `gitea release create …` |
 
 - macbuild は上の要素 `macbuild`（`spec.subcommand` 無し）の下に `info`・`tauri`・`sign`。argv は今と同じなので、変わるのは manifest（と `help` の出力）だけ。
-- 公開の操作は、1 つの tool（`publish`）の下に上の要素 `npm`・`github`・`gitea` を並べ、各々の `spec.subcommand` に同じ語を書く（6.7 の (i)）。tool の dir を `npm` などにしないのは、only-install で npm の global の bin に `npm` という名前の link を作る事になり、host の `npm` とぶつかるため。
+- **（旧決定の記録。今は違う）** 今の monorepo（`packages/commands`）では、公開の操作は 1 つの tool `publish` ではなく、tool を `npm`・`github`・`gitea` に分けて置く（`tools/npm/`・`tools/github/`・`tools/gitea/`。`.manifest/toolconfig.json` の `tools` は `macbuild`・`github`・`gitea`・`npm`）。この節の表の tool の列の `publish` と、3・4 章の例の `tools/publish/` は決定の時の配置。下は決定の時の文:
+- 公開の操作は、1 つの tool（`publish`）の下に上の要素 `npm`・`github`・`gitea` を並べ、各々の `spec.subcommand` に同じ語を書く（6.7 の (i)）。tool の dir を `npm` などにしないのは、only-install で npm の global の bin に `npm` という名前の link を作る事になり、host の `npm` とぶつかるため（決定の時の理由。only-install は #34 で廃止した）。
 
 決定 5 に照らした今の code の事実（移す時に外す物）:
 
@@ -483,15 +484,15 @@ busybox 化の土台:
 
 移す時の注意:
 
-- 起動の `--allow-cmd` に古い名前が残ると、superbash は警告を出すだけで止めず（`cli.rs`）、その command 無しで起動する。bantou を移す時に、MCP の設定・launchd の plist の `--allow-cmd` も同時に直す。
-- bantou の `package.json` の `version` を上げる（npx が前の写しを使い続けるため。bantou の README の既知の事）。
+- （決定の時の記録。今は `--allow-cmd` 自体を起動の時に名前を挙げて拒むので、設定から除く。#34）起動の `--allow-cmd` に古い名前が残ると、superbash は警告を出すだけで止めず（`cli.rs`）、その command 無しで起動する。bantou を移す時に、MCP の設定・launchd の plist の `--allow-cmd` も同時に直す。
+- bantou の `package.json` の `version` を上げる（npx が前の写しを使い続けるため。bantou の README の既知の事）。（決定の時の記録。今は npx を経ず、実行 dir の key は取った commit の SHA と選んだ version に従う。#34）
 
 ### 6.5 TS の command をどう動かすか
 
 事実（この Mac で確かめた）:
 
 - node 26.8.2 は、`node_modules` の外の `.ts` を型を除いてそのまま動かした。`node_modules` の下の `.ts` は `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING` で止まった。
-- MCP の mode の生成した package は、npm の cache の `_npx/<hash>/node_modules/<package>/` の下で動く（この Mac の npm の cache で確かめた）。→ entry が `.ts` だと MCP の mode で動かない。
+- MCP の mode の生成した package は、npm の cache の `_npx/<hash>/node_modules/<package>/` の下で動く（この Mac の npm の cache で確かめた）。→ entry が `.ts` だと MCP の mode で動かない。（決定の時の記録。今は `<npm の cache>/_superbash/` の下の key ごとの実行 dir の `package/` で動き、`_npx` の下ではない。この場所で `.ts` の entry が動くかは未確認。）
 - node 18 は型を除けない（bantou の `engines` は node 18 以上）。
 - citty 0.2.2 は ESM だけ。
 
@@ -502,7 +503,7 @@ busybox 化の土台:
 | (c) 配る前に JS の 1 file にまとめる（citty も中に入れる） | node 18 でも動く形にできる。依存が無い。`tools/<名前>/` の外の共通 code も取り込める | build の段が要る。git の repo で指す時は `dist/` の置き方を決める |
 | (d) 1 つの実行 file（single executable application） | node が要らない形にできる | OS・CPU ごとの build。build に新しい node が要る。大きい |
 
-**決定: (c)。** 理由: superbash の今の流れ（取得 → 写す → npx）を変えずに動き、npx の時に registry に行かない。
+**決定: (c)。** 理由: superbash の今の流れ（取得 → 写す → npx）を変えずに動き、npx の時に registry に行かない。（決定の時の流れ。今は 取得（git）→ 写す → 依存の導入（`npm install`）→ Node.js で wrapper を直に起動。#34）
 
 `dist/` の置き方（(c) の中の小さな決定）:
 
@@ -595,10 +596,10 @@ busybox 化の土台:
 | `packages/superbash/src/config.rs` | 再帰の読み込み。兄弟の名前の重複・`help` の予約の検査。葉の一覧（並びの名前・tool・argv の頭）を作る | 3.2・6.9 |
 | `packages/superbash/wrapper/run.js`（argv の組み方） | 並びの名前で葉を探す（群なら子の一覧を誤りで返す）。argv に `spec.subcommand` と並びの名前を足す。positionals の前の `--` | 3.3・6.8・6.10 |
 | `packages/superbash/src/mcp/server.rs`（道具の説明・照合） | 説明を木の形で作る（量の扱い）。`name` を並びの名前で照合する。input schema の `name` の説明（「サブコマンドは空白で区切った並び」） | 6.1・6.3 |
-| `packages/superbash/src/cli.rs`（`--allow-cmd`） | 並びの名前・群の名前を受ける。知らない名前の警告を並びの名前で | 6.6 |
+| `packages/superbash/src/cli.rs`（`--allow-cmd`） | 並びの名前・群の名前を受ける。知らない名前の警告を並びの名前で（決定の時の記録。`--allow-cmd` は #34 で廃止し、今の `cli.rs` は `--host`・`--port`・`--sandbox` だけを受ける） | 6.6 |
 | `packages/superbash/src/generate.rs` | 0.3.0 で、module のある tool の bin を振り分けの file に向け、振り分けの file を置く | 5.4 |
 | `docs/superbash-design.md` | 3 章（要素の形・argv・宛先の作法・道具ごとの dir の推奨構成。この文書を参照）、4 章（`--`）、6 章（説明・`name`） | 全体 |
-| `README.md`・test | 入れ子の fixture（3 段）。`--allow-cmd` の群・葉。古い形の fixture がそのまま通る事 | 3.7 |
+| `README.md`・test | 入れ子の fixture（3 段）。`--allow-cmd` の群・葉（#34 で廃止）。古い形の fixture がそのまま通る事 | 3.7 |
 
 - 決定 5 について superbash 自身が変える物は無い（superbash は今も宛先を持たない）。作法として設計 3 章に書く（3.6）。
 - busybox 化（版 0.3.0。5.4）で足した物: `tools.<名前>.module`（`config.rs`・schema）、振り分けの file の雛形（`packages/superbash/wrapper/dispatch.mjs`）と生成（`generate.rs`）、wrapper の起動の向け先。同じ process での実行は採らなかった。
