@@ -19,10 +19,3 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "process"
 
 [dev-dependencies]
 rmcp = { version = "3.11.0", features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }
-
-# 試験専用（配布しない）。local の fixture で MCP server を起こす。tests/common/mod.rs が使う
-[[bin]]
-name = "superbash-fixture-server"
-path = "tests/bin/fixture_server.rs"
-test = false
-doc = false
