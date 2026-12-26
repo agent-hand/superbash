@@ -4,7 +4,7 @@ use common::*;
 use superbash::cli::AllowCmd;
 use superbash::config::ToolConfig;
 use superbash::fetch::fetch_toolset;
-use superbash::generate::{GenerateInput, WRAPPER_BIN, generate, generate_exec_dir};
+use superbash::generate::{GenerateInput, WRAPPER_BIN, generate_exec_dir};
 
 #[test]
 fn fetch_from_dir_path_and_git_bare_repo() {
@@ -97,7 +97,7 @@ fn dependencies_are_copied_from_toolset_package_json() {
     )
     .unwrap();
     let cfg = ToolConfig::load(&ts).unwrap();
-    let g = generate(
+    let g = generate_exec_dir(
         &npm,
         &GenerateInput {
             toolset_dir: &ts,
@@ -112,9 +112,10 @@ fn dependencies_are_copied_from_toolset_package_json() {
         },
     )
     .unwrap();
-    let pj: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(g.package_dir.join("package.json")).unwrap())
-            .unwrap();
+    let pj: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(g.package_root.join("package.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(pj["dependencies"]["left-pad"], "1.3.0");
     assert!(pj.get("devDependencies").is_none());
 }
