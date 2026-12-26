@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // superbash の振り分けの file（busybox 化。docs/toolset-convention.md 5.4）。
-// module のある tool（toolconfig の tools.<名前>.module）を、次のどちらかで選んで走らせる。
-//   1. 呼ばれた link の名前（only-install。module のある全 tool の bin がこの file を向く）
-//   2. 第 1 引数（MCP の mode の wrapper が tool の名前を最初に渡す）
+// module のある tool（toolconfig の tools.<名前>.module）を、第 1 引数の名前で選んで走らせる
+// （wrapper が tool の名前を最初に渡す）。
 // module の `run(rawArgs)` が返す数を終了 code にする。citty は持たない（module 側が持つ）。
 
 import fs from 'node:fs';
@@ -23,19 +22,10 @@ function fail(msg, code) {
   process.exit(code);
 }
 
-// argv[1] は link の path のまま（実体に解決されない）。
-const linkName = path.basename(process.argv[1] || '');
-let tool;
-let args;
-if (table.has(linkName)) {
-  tool = linkName;
-  args = process.argv.slice(2);
-} else {
-  tool = process.argv[2];
-  args = process.argv.slice(3);
-  if (!tool || !table.has(tool)) {
-    fail(`tool を選べない: ${tool ?? '(無し)'}。選べる物: [${[...table.keys()].join(', ')}]`, 2);
-  }
+const tool = process.argv[2];
+const args = process.argv.slice(3);
+if (!tool || !table.has(tool)) {
+  fail(`tool を選べない: ${tool ?? '(無し)'}。選べる物: [${[...table.keys()].join(', ')}]`, 2);
 }
 
 let code;

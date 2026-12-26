@@ -11,9 +11,8 @@ use std::path::{Path, PathBuf};
 
 use common::*;
 use serde_json::{Value, json};
-use superbash::cli::AllowCmd;
 use superbash::config::ToolConfig;
-use superbash::generate::{GenerateInput, Generated, SelectedInfo, generate};
+use superbash::generate::{ExecDir, GenerateInput, SelectedInfo, generate_exec_dir};
 
 fn manifest_tools() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manifest-tools")
@@ -39,17 +38,15 @@ fn run_gen(
     tc: &Value,
     dirs: &BTreeMap<String, PathBuf>,
     sel: Option<&SelectedInfo>,
-) -> anyhow::Result<Generated> {
+) -> anyhow::Result<ExecDir> {
     let cfg: ToolConfig = serde_json::from_value(tc.clone())?;
-    generate(
+    generate_exec_dir(
         &sb.npm(),
         &GenerateInput {
             toolset_dir: &manifest_tools(),
             name: "manifest-tools",
             version: "1.0.0",
             config: &cfg,
-            allow: &AllowCmd::All,
-            with_wrapper: true,
             root: &sb.dir("root"),
             tool_dirs: dirs,
             toolconfig: Some(tc),
@@ -85,14 +82,14 @@ fn writes_given_toolconfig_pinned_tool_and_selection() {
     let tc = toolconfig("main.js");
 
     let g = run_gen(&sb, &tc, &dirs, Some(&sel("0.1.1", &[("beta", &sha)]))).unwrap();
-    assert!(g.tarball.is_file());
+    assert!(g.wrapper.is_file());
     assert_eq!(
-        read_json(&g.package_dir.join(".manifest/toolconfig.json")),
+        read_json(&g.package_root.join(".manifest/toolconfig.json")),
         tc
     );
-    ToolConfig::load(&g.package_dir).unwrap();
+    ToolConfig::load(&g.package_root).unwrap();
 
-    let pj = read_json(&g.package_dir.join("package.json"));
+    let pj = read_json(&g.package_root.join("package.json"));
     assert_eq!(pj["name"], "manifest-tools");
     assert_eq!(pj["version"], "1.0.0");
     assert_eq!(pj["superbash"]["manifestVersion"], "0.1.1");
@@ -100,7 +97,7 @@ fn writes_given_toolconfig_pinned_tool_and_selection() {
 
     // beta は固定した置き場、alpha は toolset_dir の物（他の tool へ波及しない）
     let read =
-        |t: &str| fs::read_to_string(g.package_dir.join("tools").join(t).join("main.js")).unwrap();
+        |t: &str| fs::read_to_string(g.package_root.join("tools").join(t).join("main.js")).unwrap();
     assert!(read("beta").contains("pinned"));
     assert_eq!(
         read("alpha"),
@@ -125,10 +122,10 @@ fn selection_is_part_of_the_key_dir() {
         Some(&sel("0.1.1", &[("beta", &"b".repeat(40))])),
     )
     .unwrap();
-    assert_eq!(a.package_dir, a2.package_dir);
-    assert_ne!(a.package_dir, b.package_dir);
-    assert_ne!(a.package_dir, c.package_dir);
-    assert!(a.tarball.is_file() && b.tarball.is_file() && c.tarball.is_file());
+    assert_eq!(a.package_root, a2.package_root);
+    assert_ne!(a.package_root, b.package_root);
+    assert_ne!(a.package_root, c.package_root);
+    assert!(a.wrapper.is_file() && b.wrapper.is_file() && c.wrapper.is_file());
 }
 
 #[test]

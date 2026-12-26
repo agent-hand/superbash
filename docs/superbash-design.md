@@ -2,6 +2,14 @@
 
 2026-11-21。設計の素案のみ（code・repo はまだ無い）。推測で書いた所は「推測」と書く。利用者が決めていない事を書く時は「提案（利用者未承認）」と明記する。決まっていない事は 11 章の未決に論点だけ書く（今は無い）。
 
+> **現行との差（2026-12-26。#34）**: この文書は最初の素案の記録で、次の記述は現行の実装と違う。現行の正本は `docs/exec-contract.md`。
+> - 廃止した物: `<toolset>` の位置引数、`--allow-cmd`、`--only-install`（install の mode と `npm link`）、`--toolset-file`、`--toolset-version`。指定すると起動の時に誤りで終わる（契約 7 章）。
+> - toolset の指定: 起動の引数ではなく、接続 URL の `/mcp?repo=owner@repo[@version]` で request ごとに選ぶ（契約 1・2 章）。利用側 repo の `.superbash.json` の参照から、供給側の `.manifest/toolconfig.json` と本体を解く（契約 3 章）。
+> - 取得と生成: `npm pack <toolset>` での取得と、生成した package を tarball にする工程は無い。key の実行 dir を置く（契約 4 章）。実行できる command は定義の全部。
+> - 実行: npx を経ず、`<node> <wrapper> <name> <args の JSON>` を直に起動する（契約 5 章）。
+> - 振り分けの file は第 1 引数の tool の名前だけで選ぶ（link の名前では選ばない）。
+> - 3 章（定義の形式）・4 章（実行の規則）・6 章（道具の見せ方）・sandbox の節は、上と関わらない所は今も有効。3.5 の実測は当時の記録。
+
 参考にした物:
 - 考え方「任意のシェル文字列を受けず、許した操作だけを道具にする」
 - Claude Code の plugin の `marketplace.json`（公開の docs は今回の環境から取れなかった。手元にある公式の marketplace の repo の実物で形を確かめた）
@@ -37,6 +45,8 @@
 
 ### 起動と mode
 
+> 現行との差（#34）: 位置引数 `<toolset>`・`--allow-cmd`・install の mode は廃止した。今は `superbash [--sandbox] [--host <host>] [--port <port>]` だけで、toolset は接続 URL で選ぶ（契約 1・7 章）。下は素案の記録。待ち受け（`--host`・`--port`・Host と Origin の検査）の記述は今も有効。
+
 ```
 superbash [option...] <toolset>
 ```
@@ -64,6 +74,8 @@ superbash [option...] <toolset>
 
 ### 流れ（MCP の mode）
 
+> 現行との差（#34）: 1〜3 と 5 は置き換えた（接続 URL の `repo` から解く・tarball を作らない・npx を経ない。契約 1〜5 章）。下は素案の記録。
+
 ```
 MCP client（Claude Code の session）
    │ Streamable HTTP（JSON-RPC、POST /mcp）
@@ -78,12 +90,16 @@ superbash <toolset> [--allow-cmd …]
 
 ### toolset の取得
 
+> 現行との差（#34）: `npm pack <toolset>` での取得は廃止した。現行は契約 3 章。下は素案の記録。
+
 - superbash は host の `npm` を shell を通さずに起動し、`npm pack <toolset> --json` で toolset の tarball を取る。repo か registry の package かの見分けは npm に任せる（superbash は見分けの規則を持たない）。
 - 取った物は npm の cache に入る。superbash は自前の toolset の cache を持たない。
 - 版: registry の package は、位置引数の `<name>@<版>` で書き手が指定できる（MCP の設定の json に書く）。repo は既定の branch を使う。
 - 返り値の JSON に、解決した `name`・`version`・`filename` が入る（この Mac の npm 11.19.1 で `--json` の項目を確かめた。3.5）。
 
 ### package の生成
+
+> 現行との差（#34）: `npm pack` で tarball にする工程と only-install は廃止した。組む中身（`package.json`・`tools/<name>/`・`.manifest/toolconfig.json`・wrapper・振り分けの file）は今も同じで、key の実行 dir に置く（契約 4 章）。
 
 - superbash の置き場（生成した package を置く dir）に、次を組み立てる:
   - `package.json`: `name`・`version`・`bin`（実行できる command が使う `tools/<name>` ごとに `"<name>": "tools/<name>/<入口>"`、と MCP の mode 用の wrapper の bin）・`dependencies`（toolset の `package.json` から写す）。
@@ -96,11 +112,15 @@ superbash <toolset> [--allow-cmd …]
 
 ### 実行
 
+> 現行との差（#34）: npx は経ない。`<node> <wrapper> <name> <args の JSON>` を直に起動する（契約 5 章）。wrapper の中の動きは今も同じ。
+
 - 呼ばれた道具の `name` と `args` を wrapper に渡す: `npx --yes --package=<生成した tarball の path> -- <wrapper の bin> <name> <args の JSON>`。superbash はこれを shell を通さずに起動する。
 - wrapper は並びの名前で葉を引き、`spec.in` の規則で argv の配列を組み（4 章）、command の bin を shell を通さずに起動する。module のある tool は、振り分けの file を `<tool の名前> <argv>` で起動する（子の process を起こす点は同じ。同じ process では実行しない）。
 - 上限・background の扱いは 4 章。
 
 ### only-install の mode
+
+> 現行との差（#34）: **廃止した（#34。契約 7 章）。** 下は素案の記録。
 
 - 生成した package（wrapper は入れない。利用者の決定: wrapper は MCP の mode だけ）を superbash の置き場に置き、その dir で `npm link` する。npm の global の prefix の `bin/` に command の名前の link ができ、`lib/node_modules/` に生成した dir への link ができる（3.5 の実測）。
 - 打ち方は 2 つ（利用者の決定）:
@@ -448,7 +468,7 @@ command を実行する道具は 1 つ: `superbash-command`（登録画面の道
 - Rust の 1 本の実行 file。MCP は Rust の MCP SDK（`rmcp` を想定。推測）。
 - npm に OS・CPU ごとの build を載せる（esbuild・biome と同じ形）: 本体の package は小さい JS の起動 script と `optionalDependencies`、OS・CPU ごとの package は `os`・`cpu` を書いた `package.json` と実行 file。
 - 対象: `darwin-arm64`・`darwin-x64`・`linux-x64`（glibc）・`linux-arm64`（glibc）。
-- 起動の例: `npx -y superbash@<版> @example/tools@1.2.0`
+- 起動の例: `npx -y superbash@<版>`（引数無し。toolset は接続 URL で選ぶ。`docs/exec-contract.md` 1 章）
 - 動かす host には node と npm（npx）が要る。
 
 ### toolset
@@ -475,7 +495,7 @@ bantou では、普通の MCP の設定として書く。center の上の sessio
 }
 ```
 
-server は `superbash @example/tools@1.2.0 --allow-cmd lint,test` を常駐させて起動する（mac は launchd の user agent。雛形は `contrib/launchd/`）。
+server は `superbash`（引数無し）を常駐させて起動し、client は url に `?repo=owner@repo[@version]` を付けて toolset を選ぶ（`docs/exec-contract.md` 1 章。上の例の url は素案の時の形）（mac は launchd の user agent。雛形は `contrib/launchd/`）。
 
 mac の署名ビルドは、後の段で、toolset の command の 1 つとして載せる（ビルド窓口の CLI を `tools/<name>/` に置く）。
 

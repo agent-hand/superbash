@@ -1,7 +1,7 @@
 //! package の生成（設計 2 章「package の生成」）。
 //!
 //! 置き場（npm の cache の下の `_superbash/`）に
-//! `package.json`・`tools/<name>/`・`.manifest/toolconfig.json`・wrapper を組み、npm pack で tarball にする。
+//! `package.json`・`tools/<name>/`・`.manifest/toolconfig.json`・wrapper を組んだ実行 dir を置く（tarball は作らない）。
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -15,7 +15,6 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::cli::AllowCmd;
 use crate::config::{TOOLCONFIG_PATH, ToolConfig};
 use crate::npm::Npm;
 
@@ -33,9 +32,6 @@ pub struct GenerateInput<'a> {
     pub name: &'a str,
     pub version: &'a str,
     pub config: &'a ToolConfig,
-    pub allow: &'a AllowCmd,
-    /// MCP の mode は true、only-install は false
-    pub with_wrapper: bool,
     /// `<npm cache>/_superbash`
     pub root: &'a Path,
     /// tool の名前 → 写す元の dir（SHA で固定した tool）。無い tool は `toolset_dir/tools/<name>`
@@ -53,92 +49,6 @@ pub struct SelectedInfo {
     pub manifest_version: String,
     /// tool の名前 → 小文字 40 桁の SHA（sha のある tool だけ）
     pub shas: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct Generated {
-    /// 生成した package の dir（only-install はここで npm link する）
-    pub package_dir: PathBuf,
-    /// npm pack で作った tarball（npx に渡す）
-    pub tarball: PathBuf,
-    /// package.json の bin
-    pub bins: BTreeMap<String, String>,
-}
-
-pub fn generate(npm: &Npm, input: &GenerateInput) -> Result<Generated> {
-    let selected = input.allow.select(&input.config.commands);
-
-    // bin は、実行できる command が使う tool ごとに 1 つ。
-    let mut bins: BTreeMap<String, String> = BTreeMap::new();
-    for c in &selected {
-        let tool = c.tool_name();
-        let def = &input.config.tools[tool];
-        // module のある tool の bin は振り分けの file。無ければ entry を直に向ける（互換）。
-        let target = if def.module.is_some() {
-            DISPATCH_PATH.to_string()
-        } else {
-            format!("tools/{tool}/{}", def.entry)
-        };
-        bins.insert(tool.to_string(), target);
-    }
-    if input.with_wrapper {
-        if bins.contains_key(WRAPPER_BIN) {
-            bail!("tool の名前が wrapper の bin と衝突: {WRAPPER_BIN}");
-        }
-        bins.insert(WRAPPER_BIN.into(), WRAPPER_PATH.into());
-    }
-
-    // 組み立てと npm pack は、他と衝突しない名前の作業 dir（root 直下の .stage-*）の中で終わらせる。
-    // key の dir には、tarball まで出来上がった物だけを rename（不可分）で置く。
-    let stage = unique_stage_dir(input.root);
-    let pkg = stage.join("package");
-    let made = (|| -> Result<(String, Option<PathBuf>)> {
-        fs::create_dir_all(&pkg)?;
-        build_package(input, &selected, &bins, &pkg)?;
-        let hash = hash_dir(&pkg)?;
-        let key_dir = input.root.join(key_dir_name(input, &hash));
-        if key_dir.is_dir() {
-            // 他の process（または前回）が先に置いた物がある。pack せずそれを使う。
-            return Ok((hash, None));
-        }
-        let packed = npm.pack(".".as_ref(), &pkg, &stage)?;
-        let tarball = stage.join(&packed.filename);
-        if !tarball.is_file() {
-            bail!("npm pack の tarball が無い: {}", tarball.display());
-        }
-        Ok((hash, Some(PathBuf::from(packed.filename))))
-    })();
-    let (hash, packed_name) = match made {
-        Ok(v) => v,
-        Err(e) => {
-            let _ = fs::remove_dir_all(&stage);
-            return Err(e);
-        }
-    };
-
-    let key_dir = input.root.join(key_dir_name(input, &hash));
-    if let Some(name) = packed_name {
-        // 置き先が既にある空でない dir なら rename は失敗する。その時は先に置いた物を使う。
-        match fs::rename(&stage, &key_dir) {
-            Ok(()) => return Ok(placed(&key_dir, &name, bins)),
-            Err(e) => {
-                let _ = fs::remove_dir_all(&stage);
-                if !key_dir.is_dir() {
-                    return Err(e).with_context(|| format!("{} に置けない", key_dir.display()));
-                }
-            }
-        }
-    } else {
-        let _ = fs::remove_dir_all(&stage);
-    }
-    // 先に置かれていた key の dir を使う（中身は消さない・作り直さない）。
-    let tarball = find_tarball(&key_dir)
-        .with_context(|| format!("{} に tarball が無い", key_dir.display()))?;
-    Ok(Generated {
-        package_dir: key_dir.join("package"),
-        tarball,
-        bins,
-    })
 }
 
 /// 準備済みの実行 dir（docs/exec-contract.md 4 章）。key の dir には完成した物だけがある。
@@ -160,16 +70,13 @@ pub struct ExecDir {
 /// rename で key の dir に置く。key の dir が既にあれば、完成している時だけ使い、欠けていれば除いて作り直す。
 /// 同じ key は process の中で同時に 1 つだけ作る。失敗した時は一時の dir を残さない。
 pub fn generate_exec_dir(npm: &Npm, input: &GenerateInput) -> Result<ExecDir> {
-    if !input.with_wrapper {
-        bail!("実行 dir は wrapper 有りでだけ作る");
-    }
-    let selected = input.allow.select(&input.config.commands);
-    let bins = exec_bins(input, &selected)?;
+    let selected = input.config.commands.as_slice();
+    let bins = exec_bins(input, selected)?;
     let stage = unique_stage_dir(input.root);
     let pkg = stage.join("package");
     let result = (|| -> Result<ExecDir> {
         fs::create_dir_all(&pkg)?;
-        build_package(input, &selected, &bins, &pkg)?;
+        build_package(input, selected, &bins, &pkg)?;
         // hash は依存を入れる前の中身（node_modules は入れない）
         let hash = hash_dir(&pkg)?;
         let key = key_name(input, "exec", &hash);
@@ -285,14 +192,6 @@ fn exec_bins(
     Ok(bins)
 }
 
-fn placed(key_dir: &Path, tarball_name: &Path, bins: BTreeMap<String, String>) -> Generated {
-    Generated {
-        package_dir: key_dir.join("package"),
-        tarball: key_dir.join(tarball_name),
-        bins,
-    }
-}
-
 /// 衝突しない作業 dir の名前（pid・時刻・process 内の連番）。dir 自体はまだ作らない。
 fn unique_stage_dir(root: &Path) -> PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -304,17 +203,6 @@ fn unique_stage_dir(root: &Path) -> PathBuf {
         std::process::id(),
         SEQ.fetch_add(1, Ordering::Relaxed)
     ))
-}
-
-/// key_dir にある tarball（npm pack の結果）。key の dir は完成した物しか置かれないので、あれば完全。
-fn find_tarball(key_dir: &Path) -> Option<PathBuf> {
-    let rd = fs::read_dir(key_dir).ok()?;
-    let mut found: Vec<PathBuf> = rd
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "tgz"))
-        .collect();
-    found.sort();
-    found.into_iter().next()
 }
 
 /// 生成する package の中身を pkg に組む。
@@ -363,12 +251,10 @@ fn build_package(
     }
 
     // wrapper
-    if input.with_wrapper {
-        let w = pkg.join(WRAPPER_PATH);
-        fs::create_dir_all(w.parent().unwrap())?;
-        fs::write(&w, WRAPPER_SRC)?;
-        fs::set_permissions(&w, fs::Permissions::from_mode(0o755))?;
-    }
+    let w = pkg.join(WRAPPER_PATH);
+    fs::create_dir_all(w.parent().unwrap())?;
+    fs::write(&w, WRAPPER_SRC)?;
+    fs::set_permissions(&w, fs::Permissions::from_mode(0o755))?;
 
     // package.json（dependencies は toolset の package.json から写す）
     let mut pkg_json = json!({
@@ -396,7 +282,7 @@ fn build_package(
 /// package の dir の中身の hash（sha256 の hex）。
 /// 入れる物: 各 entry の相対 path（名前順）・種別・実行の権限・file の中身・symlink の向き先、
 /// と superbash 自身の版。package.json（名前・版・bin・dependencies）・tools の code・
-/// toolconfig・振り分けの file（module のある tool がある時だけ）・wrapper（MCP の mode だけ）は dir の中身なので、--allow-cmd と mode の違いも中身に出る。
+/// toolconfig・振り分けの file（module のある tool がある時だけ）・wrapper は dir の中身なので、どれが変わっても hash が変わる。
 fn hash_dir(root: &Path) -> Result<String> {
     let mut h = Sha256::new();
     h.update(b"superbash\0");
@@ -475,13 +361,6 @@ fn toolset_dependencies(toolset_dir: &Path) -> Result<Option<Value>> {
     Ok(v.get("dependencies")
         .cloned()
         .filter(|d| d.as_object().is_some_and(|o| !o.is_empty())))
-}
-
-/// 置き場の下の dir 名: `<name>-<version>-<mode>-<中身の hash の先頭 16 桁>`。
-/// 中身が変われば dir 名（= tarball の path）が変わり、npx の cache の古い写しを使わない。
-fn key_dir_name(input: &GenerateInput, hash: &str) -> String {
-    let mode = if input.with_wrapper { "mcp" } else { "install" };
-    key_name(input, mode, hash)
 }
 
 /// `<name>-<version>-<mode>-<中身の hash の先頭 16 桁>`（mode は置き場の種別）。
