@@ -344,3 +344,42 @@
 2. `gh run list --branch feature/sb-exec-direct --limit 6` で親 `2f53279` の CI の結果を読む。fail があれば `gh api repos/agent-hand/superbash/actions/jobs/<job>/logs` で log を読んで直す（`gh run view --log-failed` は 1 行しか返さない事があった）。
 3. `gh pr list --state open --base feature/sb-exec-direct` でこの追記の PR の状態を読む。
 4. develop への merge と #34 の close は Sam の指示を待つ。
+
+## develop 宛 PR #67、文書 PR #68・#69 の親 merge と親の CI（#34）: 2026-12-26T00:47Z 時点
+
+この節が最新。前の節（2026-12-26T00:34Z 時点）の「この節が最新」と「未実施・未確認」は古い状態を表す。
+
+### 状態
+
+- 親 `feature/sb-exec-direct` から develop 宛の PR #67（draft、OPEN）がある。本文の先頭は `Closes #34`。
+- issue #34 と PR #67 を GraphQL の `addCloseIssueReferences` で連携した。issue 側（`closedByPullRequestsReferences`、`userLinkedOnly:true`）に `#67 OPEN develop`、PR 側（`closingIssuesReferences`）に `#34 OPEN` を読み戻しで確認した。
+- 別担当（jai-203-sam）の文書 PR #68（`feature/sb-exec-design-docs`、head `97cbb7a`）を親へ merge した。merge commit は `ba71edc`（2026-12-26T00:45:17Z）。
+- `docs/exec-contract.md` 20 行目（非公開 repo の取得）を、`npm pack github:owner/repo` から現行の host の git での取得へ直した（PR #69、branch `docs/sb34-exec-contract-fetch`、head `15335ca`）。親への merge commit は `70aa0a9`（2026-12-26T00:46:17Z）。
+- この追記は branch `docs/sb34-handoff-ready`（worktree `.scratch/sb34/wt`、親 `70aa0a9` から作成）にある。親へは PR で入れる。入れると親の先頭と PR #67 の head はさらに進む（文書だけ）。
+- develop と main には触っていない。issue #34 は OPEN のまま。
+
+### 確認できた事実
+
+- `7ee15c5` から `70aa0a9` までの差分は `docs/exec-contract.md`（+1/-1）・`docs/superbash-design.md`・`docs/toolset-convention.md` の 3 file だけ。`docs/` の外の差分は 0（`git diff --name-only 7ee15c51 origin/feature/sb-exec-direct`）。
+- PR #68 の変更は文書 2 file だけで、`git diff --check` は出力なし。
+- `70aa0a9` の `docs/exec-contract.md` に `npm pack github` は残っていない（grep で 0 件）。
+
+### 検証（CI、親 `7ee15c5` の時点。job の log を API で取得して読んだ）
+
+- `sandbox-linux-x64`: push（job 160370419553）と pull_request（job 160370450541）の 2 job とも success。ubuntu-24.04、bubblewrap 0.9.0。`tests/sandbox.rs` は 6 件成功・失敗 0・ignored 0、log に `superbash: sandbox: bwrap` の出力がある。`--lib sandbox` は 12 件成功。step「sandbox の test」も success。
+- `cargo`（Linux、job 160370450958・160370419721）: 24 target、154 件成功、失敗 0。
+- `linux`・`linux-x64`・`linux-arm64`: pass。
+
+### 未実施・未確認
+
+- `7ee15c5` の `macos`・`darwin-arm64`・`darwin-x64`・`sandbox-darwin-arm64` は、最後に読んだ時点で pending。結果は未確認。
+- `ba71edc`・`70aa0a9` の CI（`commands`・`dist`）は、追記の時点で全 check が queued。結果は未確認。この追記を入れた後の先頭の CI も未確認。
+- PR #68・#69 は文書だけなので、試験は走らせていない。merge の時点で PR #68 の CI は `linux` 以外 pending だった。
+- PR #67 の draft の解除、develop への merge、issue #34 の close、配布。
+
+### 再開の手順
+
+1. `mcp__agent-messenger__check_messages` で Sam の指示を読む。
+2. `gh pr view 67 --json headRefOid,isDraft,mergeable` と `gh pr checks 67` で、PR #67 の head と CI を読む。macOS 系を含む全 check の結果を PR #67 の本文と Sam へ伝える。
+3. fail があれば `gh api repos/agent-hand/superbash/actions/jobs/<job>/logs` で log を読む。`docs/` の外の差分が 0 のままかを `git diff --name-only 7ee15c51 origin/feature/sb-exec-direct` で確かめる。
+4. PR #67 の draft の解除、develop への merge、#34 の close、配布は Sam の指示を待つ。
