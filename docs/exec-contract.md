@@ -17,7 +17,7 @@ http://<host>:<port>/mcp?repo=<利用側 repo>
 - 旧記法（npm の package・URL・local の path・`github:owner/repo`）は受けない。旧へ落とさない。
 - query はこの 1 つ。ref・SHA・subdir・秘密を URL に置く項目は無い。
 - 誤り（rmcp の service に渡す前に HTTP 400。本文に理由を 1 行）: `repo` が無い、2 つ以上ある、空、新記法として読めない、旧記法、知らない query がある。
-- 非公開 repo: 新しい認可は足さない。取得は今の `npm pack github:owner/repo` のままで、server を動かす利用者の Git の資格で届く物だけが取れる。届かなければ準備の失敗（4.4）。
+- 非公開 repo: 新しい認可は足さない。取得は host の git（`git fetch --depth=1` と `git archive`。3 章）で、server を動かす利用者の Git の既存の資格で届く物だけが取れる。届かなければ準備の失敗（4.4）。
 
 ## 2. 解決の単位と protocol 版
 
