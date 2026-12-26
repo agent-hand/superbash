@@ -96,4 +96,10 @@ fn dispatcher_selects_tool_by_first_argument_and_rejects_unknown() {
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(out.stdout.is_empty());
     }
+    // 呼ばれた link の名前では選ばない（第 1 引数だけ）
+    let link = sb.root.join("box-cli");
+    std::os::unix::fs::symlink(&d, &link).unwrap();
+    let out = Command::new(&link).args(["echo", "a"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
 }
