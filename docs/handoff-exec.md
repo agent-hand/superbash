@@ -205,7 +205,7 @@
 
 ## 回帰試験の移行と残りの旧 API の削除（#34 第 2 のまとまりの続き）: 2026-12-26T00:12Z 時点
 
-この節が最新。上の「旧経路の削除」の節の「残した物」「未実施・未確認」「再開の手順」は、下の内容で置き換わる（古い状態）。
+下の「文書の注記と npm_spec の削除」の節が最新（この節の「未実施・未確認」「再開の手順」は古い状態）。上の「旧経路の削除」の節の「残した物」「未実施・未確認」「再開の手順」は、下の内容で置き換わる（古い状態）。
 
 ### 状態
 
@@ -256,3 +256,50 @@
 2. `cd .scratch/sb34/wt && git status -s && git rev-list --left-right --count origin/feature/sb-exec-legacy-removal...HEAD` で未 commit と未 push を確かめる。
 3. `gh pr checks 64` で CI の結果を読む。fail があれば log を読んで直す。
 4. PR #64 の merge と、上の文書の修正をどこでやるかは Sam の指示を待つ。
+
+## 文書の注記と npm_spec の削除（#34 第 2 のまとまりの続き）: 2026-12-26T00:18Z 時点
+
+この節が最新。
+
+### 状態
+
+- 作業 branch `feature/sb-exec-legacy-removal`（worktree `.scratch/sb34/wt`）。PR #64（→ `feature/sb-exec-direct`）は OPEN。
+- `5861f0d` の後に積んだ commit（この追記の commit の前の先頭は `9493d5f`）:
+- `2e0ad0a` docs: 引継ぎに回帰試験の移行と残りの旧 API の削除を追記 (#34)
+  - `a22d8c4` docs: 引継ぎの commit 一覧に抜けていた hash を入れる (#34)
+  - `cad4d77` superbash: 呼び手の無い ToolsetSpec::npm_spec を削る (#34)
+  - `9493d5f` docs: 設計書と作法に、#34 で廃止・置換した記述の注記を入れる (#34)
+- `ae41022` との差（この追記の commit の前）: 145 files changed, 561 insertions(+), 8736 deletions(-)。
+
+### 実施内容
+
+- 呼び手の無い `ToolsetSpec::npm_spec` と、その assert を削った。`ToolsetSpec::Legacy` は `consumer.rs`・`prepared.rs` が旧指定を拒む判定に使うので残した。
+- `docs/superbash-design.md`: 冒頭と 2 章の該当節（起動と mode・流れ・toolset の取得・package の生成・実行・only-install の mode）に「現行との差（#34）」の注記を入れ、起動の例 2 か所（7 章・8 章）を引数無しの形に直した。全文の書き直しはしていない（素案の記録として残した）。
+- `docs/toolset-convention.md`: 冒頭と 6.6 に同じ注記を入れた。
+
+### 確認できた事実
+
+- PR #65（`feature/sb-exec-spec-docs`、head `fb1612d`）が変える file は `README.md`・`docs/toolset-manifest.md`・`superbash.schema.json`・`packages/superbash/tests/consumer-schema/check.mjs`・`packages/superbash/tests/consumer_schema.rs`。`9493d5f` との 3 方向の `git merge-tree`（基点 `ae41022`）で衝突の印は 0 件。
+- PR #65 の本文によると、PR #65 だけを先に入れると `superbash_json` の schema 試験 2 件が親 branch で失敗する。PR #64 の後か同時に入れる。
+
+### 検証（`packages/superbash/` で実行、`9493d5f` の状態）
+
+- `cargo fmt --check`: 通過。
+- `cargo clippy --all-targets --locked -- -D warnings`: 通過。
+- `cargo test --locked --no-fail-fast`: 23 target、151 件成功、失敗 0、ignored 0。
+
+### 未実施・未確認
+
+- この追記の commit の後の CI の結果。
+- PR #64 と PR #65 を合わせた状態での試験（衝突が無い事だけ確かめた）。
+- 削除後の実 HTTP・sandbox・registry での実走。
+- `docs/superbash-design.md` の 3.5・5 章・9〜11 章、`docs/toolset-convention.md` の 5.3・6.4・6.5・7 章の個々の行は直していない（冒頭の注記で「記録」と示しただけ）。
+- `superbash.schema.json`・`docs/toolset-manifest.md`・README は PR #65 の担当で、触っていない。
+- PR #64 の merge、develop への merge、配布。#34 は OPEN のまま。
+
+### 再開の手順
+
+1. `mcp__agent-messenger__check_messages` で Sam の指示を読む。
+2. `cd .scratch/sb34/wt && git status -s && git ls-remote origin refs/heads/feature/sb-exec-legacy-removal && git rev-parse HEAD` で未 commit と未 push を確かめる（この worktree には remote 追跡 ref `origin/feature/sb-exec-legacy-removal` が無いので `ls-remote` で比べる）。
+3. `gh pr checks 64` で CI の結果を読む。fail があれば log を読んで直す。
+4. PR #64・PR #65 の merge の順と実走は Sam の指示を待つ。
