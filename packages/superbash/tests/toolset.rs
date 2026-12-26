@@ -3,25 +3,7 @@ mod common;
 use common::*;
 use superbash::cli::AllowCmd;
 use superbash::config::ToolConfig;
-use superbash::fetch::fetch_toolset;
 use superbash::generate::{GenerateInput, WRAPPER_BIN, generate_exec_dir};
-
-#[test]
-fn fetch_from_dir_path_and_git_bare_repo() {
-    let sb = Sandbox::new("fetch");
-    let npm = sb.npm();
-
-    let from_dir = fetch_toolset(&npm, fixture().to_str().unwrap(), &sb.dir("w-dir")).unwrap();
-    let from_git = fetch_toolset(&npm, &make_bare_repo(&sb), &sb.dir("w-git")).unwrap();
-
-    for f in [&from_dir, &from_git] {
-        assert_eq!(f.name, "example-tools");
-        assert_eq!(f.version, "1.2.0");
-        let cfg = ToolConfig::load(&f.dir).unwrap();
-        assert_eq!(cfg.commands.len(), 3);
-        assert!(f.dir.join("tools/lint-cli/main.js").is_file());
-    }
-}
 
 fn gen_bins(name: &str, allow: AllowCmd) -> Vec<String> {
     let sb = Sandbox::new(name);

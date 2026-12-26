@@ -42,7 +42,7 @@ pub enum ToolsetSpec {
 
 impl ToolsetSpec {
     /// npm に渡す指定。新記法は既定の branch の `github:owner/repo`（version は付けない）。
-    /// 旧記法は書いたまま（相対 path を解くのは `fetch::resolve_toolset`）。
+    /// 旧記法は書いたまま。
     pub fn npm_spec(&self) -> String {
         match self {
             ToolsetSpec::Legacy(s) => s.clone(),

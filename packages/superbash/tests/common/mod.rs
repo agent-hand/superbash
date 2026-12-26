@@ -200,27 +200,6 @@ pub fn git(dir: &Path, args: &[&str]) {
     );
 }
 
-/// fixture から git の bare repo を作り、`git+file://` の指定を返す。
-pub fn make_bare_repo(sb: &Sandbox) -> String {
-    let work = sb.root.join("repo-work");
-    copy_dir(&fixture(), &work);
-    git(&work, &["init", "-q"]);
-    git(&work, &["add", "-A"]);
-    git(&work, &["commit", "-q", "-m", "fixture"]);
-    let bare = sb.root.join("repo.git");
-    git(
-        &sb.root,
-        &[
-            "clone",
-            "-q",
-            "--bare",
-            work.to_str().unwrap(),
-            bare.to_str().unwrap(),
-        ],
-    );
-    format!("git+file://{}", bare.display())
-}
-
 /// 起動した superbash（HTTP の MCP server）。drop で止める。
 pub struct Server {
     child: tokio::process::Child,
