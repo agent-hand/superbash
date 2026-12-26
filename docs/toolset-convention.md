@@ -390,10 +390,8 @@ busybox 化の土台:
 **superbash の側**
 
 - 生成の時に、振り分けの file を生成した package の `dispatch/run.mjs` に置く（superbash に埋め込んだ雛形。citty を持たない。選ばれた command の中で `import()` する物だけが citty を持つ）。module のある tool が 1 つも無ければ置かない。
-- `package.json` の `bin`: module のある tool の bin は `dispatch/run.mjs` を向ける（only-install でも MCP の mode でも）。module の無い tool は今のまま `tools/<名前>/<entry>` を直に向ける（互換）。
-- 振り分けの file は tool を 2 つの方法で選ぶ:
-  1. 呼ばれた link の名前（`process.argv[1]` の basename）が module のある tool の名前なら、その tool。残りの引数をそのまま `run` に渡す（only-install）。
-  2. 違えば、第 1 引数を tool の名前とする（MCP の mode の wrapper が、tool の名前を最初に渡す）。module のある tool でなければ、使い方の誤り（終了 code 2）。
+- `package.json` の `bin`: module のある tool の bin は `dispatch/run.mjs` を向ける。module の無い tool は今のまま `tools/<名前>/<entry>` を直に向ける（互換）。
+- 振り分けの file は、第 1 引数を tool の名前として選ぶ（wrapper が tool の名前を最初に渡す）。module のある tool でなければ、使い方の誤り（終了 code 2）。呼ばれた link の名前では選ばない（only-install の廃止で削った。#34）。
 - 選んだ tool の module を `import()` し、`run` の返す数を終了 code にする。読み込み・実行で例外が出たら stderr に出して終了 code 1。
 - wrapper（MCP の mode）: module のある tool は、今のとおり子の process を起こす。起動するのは `dispatch/run.mjs` で、引数は `<tool の名前> <組んだ argv>`。時間切れ・出力の扱いは変えない。同じ process での実行はしない。module の無い tool は entry を直に起動する。
 - 生成した中身の hash に、振り分けの file も入る（中身の dir を全部見る hash のため）。
