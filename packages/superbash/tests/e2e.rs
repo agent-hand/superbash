@@ -16,35 +16,6 @@ fn demo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/demo-tools")
 }
 
-/// 手元の bare repo を repo の名前（git+file://）として渡し、MCP の mode で command を呼べる。
-#[tokio::test]
-async fn bare_repo_name_works_through_the_binary() {
-    let sb = Sandbox::new("e2e-bare");
-    let repo = make_bare_repo(&sb);
-    let c = start(&sb, &repo, None).await;
-    let d = description(&c).await;
-    for n in ["lint", "lint-list", "count"] {
-        assert!(d.contains(&format!("name: {n}")), "{d}");
-    }
-    let r = call(
-        &c,
-        json!({"name": "lint", "args": {"fix": true, "target": "src"}}),
-    )
-    .await;
-    assert!(!is_error(&r), "{}", text(&r));
-    assert!(text(&r).contains(r#""--fix","--","src""#), "{}", text(&r));
-    c.cancel().await.unwrap();
-
-    // --allow-cmd も repo の名前で効く
-    let c = start(&sb, &repo, Some("count")).await;
-    let d = description(&c).await;
-    assert!(
-        d.contains("name: count") && !d.contains("name: lint"),
-        "{d}"
-    );
-    c.cancel().await.unwrap();
-}
-
 /// `claude` の場所。環境変数 SUPERBASH_E2E_CLAUDE か PATH から探す。
 fn find_claude() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("SUPERBASH_E2E_CLAUDE") {

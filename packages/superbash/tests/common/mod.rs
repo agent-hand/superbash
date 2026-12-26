@@ -84,6 +84,78 @@ impl Sandbox {
             .output()
             .unwrap()
     }
+
+    /// 準備済みの実行 dir の wrapper を、本体と同じ形（`<node> <wrapper> <name> <args の JSON>`）で起動する。
+    /// npx・npm は経ない（契約 5 章）。`prefix` は sandbox の prefix（`SUPERBASH_SANDBOX`）。
+    pub fn wrapper(
+        &self,
+        p: &superbash::prepared::PreparedToolset,
+        prefix: Option<&str>,
+        args: &[&str],
+    ) -> std::process::Output {
+        let mut c = Command::new(&p.node);
+        c.env_clear().env("PATH", std::env::var_os("PATH").unwrap());
+        for (k, v) in self.env() {
+            c.env(k, v);
+        }
+        if let Some(x) = prefix {
+            c.env("SUPERBASH_SANDBOX", x);
+        }
+        c.current_dir(&self.root)
+            .arg(&p.wrapper)
+            .args(args)
+            .output()
+            .unwrap()
+    }
+}
+
+/// fixture の定義（`.manifest/toolconfig.json`）にある tool の名前。
+pub fn tool_names(dir: &Path) -> Vec<String> {
+    let path = dir.join(".manifest/toolconfig.json");
+    let text = fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("fixture の定義を読めない: {}: {e}", path.display()));
+    let def: Value = serde_json::from_str(&text).unwrap();
+    let names: Vec<String> = match &def["tools"] {
+        Value::Object(m) => m.keys().cloned().collect(),
+        Value::Array(a) => a
+            .iter()
+            .filter_map(|t| t["name"].as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    };
+    assert!(
+        !names.is_empty(),
+        "fixture に tool が無い: {}",
+        path.display()
+    );
+    names
+}
+
+/// fixture の dir から、本体と同じ準備（`prepare_sources`）で実行 dir を作る。
+/// fixture の全 tool を source に並べる（取得はしない。SHA は固定の値）。
+pub fn prepared_fixture(sb: &Sandbox, dir: &Path) -> superbash::prepared::PreparedToolset {
+    let sources: Vec<superbash::prepare::SourceDir> = tool_names(dir)
+        .into_iter()
+        .map(|name| superbash::prepare::SourceDir {
+            source: superbash::consumer::ToolsetSource {
+                name,
+                owner: "acme".into(),
+                repo: "tools".into(),
+                path: None,
+            },
+            sha: "a".repeat(40),
+            dir: dir.to_path_buf(),
+        })
+        .collect();
+    superbash::prepare::prepare_sources(
+        &sb.npm(),
+        "consumer",
+        "1.0.0",
+        &sources,
+        &sb.dir("root"),
+        &sb.dir("work"),
+    )
+    .unwrap()
 }
 
 pub fn copy_dir(src: &Path, dst: &Path) {
@@ -128,27 +200,6 @@ pub fn git(dir: &Path, args: &[&str]) {
     );
 }
 
-/// fixture から git の bare repo を作り、`git+file://` の指定を返す。
-pub fn make_bare_repo(sb: &Sandbox) -> String {
-    let work = sb.root.join("repo-work");
-    copy_dir(&fixture(), &work);
-    git(&work, &["init", "-q"]);
-    git(&work, &["add", "-A"]);
-    git(&work, &["commit", "-q", "-m", "fixture"]);
-    let bare = sb.root.join("repo.git");
-    git(
-        &sb.root,
-        &[
-            "clone",
-            "-q",
-            "--bare",
-            work.to_str().unwrap(),
-            bare.to_str().unwrap(),
-        ],
-    );
-    format!("git+file://{}", bare.display())
-}
-
 /// 起動した superbash（HTTP の MCP server）。drop で止める。
 pub struct Server {
     child: tokio::process::Child,
@@ -159,7 +210,7 @@ pub struct Server {
 
 impl Server {
     pub fn url(&self) -> String {
-        format!("http://{}/mcp", self.addr)
+        format!("http://{}/mcp?repo=acme@consumer", self.addr)
     }
 
     /// SIGTERM で止め、終わるのを待つ（test の中で止める）。
@@ -173,6 +224,77 @@ impl Server {
             .expect("superbash が SIGTERM で 30 秒以内に終わらない")
             .expect("superbash の終了を待てない");
     }
+}
+
+/// fixture の dir を、本体の binary が接続 URL で取れる形に置く（`gh/acme/tools.git` と、
+/// その全 tool を参照する `gh/acme/consumer.git`）。`https://github.com/` の向け先にする dir を返す。
+/// commit の日時を固定するので、中身が同じなら SHA も同じ（同じ key）。
+fn publish_fixture(sb: &Sandbox, toolset: &OsStr) -> PathBuf {
+    let src = sb.root.join(Path::new(toolset));
+    let names = tool_names(&src);
+    let gh = sb.root.join("gh");
+    let publish = |repo: &str, fill: &dyn Fn(&Path)| {
+        let work = sb.root.join(format!("gh-work-{repo}"));
+        let dest = gh.join("acme").join(format!("{repo}.git"));
+        for d in [&work, &dest] {
+            if d.exists() {
+                fs::remove_dir_all(d).unwrap();
+            }
+        }
+        fs::create_dir_all(&work).unwrap();
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fill(&work);
+        let dest_s = dest.to_str().unwrap().to_string();
+        for args in [
+            &["init", "-q"][..],
+            &["add", "-A"][..],
+            &["commit", "-q", "-m", "fixture"][..],
+            &["clone", "-q", "--bare", ".", dest_s.as_str()][..],
+        ] {
+            let out = Command::new("git")
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap())
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_AUTHOR_DATE", "2000-01-01T00:00:00Z")
+                .env("GIT_COMMITTER_DATE", "2000-01-01T00:00:00Z")
+                .args([
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                ])
+                .args([
+                    "-c",
+                    "init.defaultBranch=main",
+                    "-c",
+                    "protocol.file.allow=always",
+                ])
+                .args(args)
+                .current_dir(&work)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    };
+    publish("tools", &|w| copy_dir(&src, w));
+    let toolset: Vec<Value> = names
+        .iter()
+        .map(|n| serde_json::json!({ "name": n, "source": "acme@tools" }))
+        .collect();
+    let manifest = serde_json::json!([{ "version": "1.0.0", "toolset": toolset }]);
+    publish("consumer", &|w| {
+        fs::write(
+            w.join(".superbash.json"),
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+    });
+    gh
 }
 
 /// superbash を MCP の mode（空き port）で起動し、起動の 1 行から address を知る。
@@ -189,6 +311,13 @@ pub async fn start_server_with(
 ) -> Server {
     use tokio::io::{AsyncBufReadExt, BufReader};
 
+    // 本体の binary は toolset を引数で受けない（契約 7 章）。fixture を使い捨ての bare repo に置き、
+    // 接続 URL（`?repo=acme@consumer`）で選ぶ。取得・生成・実行は本体の経路（NpmPrepare → Runner）
+    assert!(
+        allow.is_none(),
+        "--allow-cmd は廃止（契約 7 章）。本体の経路に command を絞る指定は無い"
+    );
+    let gh = publish_fixture(sb, toolset.as_ref());
     let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_superbash"));
     cmd.env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap());
@@ -201,11 +330,13 @@ pub async fn start_server_with(
         cmd.args(["--host", "127.0.0.1"]);
     }
     cmd.args(extra);
-    if let Some(a) = allow {
-        cmd.arg("--allow-cmd").arg(a);
-    }
-    cmd.arg(toolset)
-        .stdin(Stdio::null())
+    cmd.env("GIT_CONFIG_COUNT", "1")
+        .env(
+            "GIT_CONFIG_KEY_0",
+            format!("url.file://{}/.insteadOf", gh.display()),
+        )
+        .env("GIT_CONFIG_VALUE_0", "https://github.com/");
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .kill_on_drop(true);
     let mut child = cmd.spawn().expect("superbash を起動できない");

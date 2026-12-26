@@ -174,7 +174,7 @@ pub fn resolve<'a>(commands: &'a [Command], words: &[&str]) -> Resolved<'a> {
     }
 }
 
-/// 群と葉の全部の並びの名前（`--allow-cmd` の名前の照合用）。
+/// 群と葉の全部の並びの名前。
 pub fn all_sequences(commands: &[Command]) -> Vec<String> {
     fn walk(c: &Command, prefix: &str, out: &mut Vec<String>) {
         let name = if prefix.is_empty() {

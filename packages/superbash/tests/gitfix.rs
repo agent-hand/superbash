@@ -180,19 +180,3 @@ fn invalid_shas_never_match_full_sha() {
     }
     assert!(is_sha(&unreachable_sha()));
 }
-
-/// 旧経路（npm pack）で git+file:// の repo が取れ、既定 snapshot に root manifest が入る。
-#[test]
-fn legacy_fetch_includes_root_manifest() {
-    let sb = Sandbox::new("gitfix-fetch");
-    let m = default_manifest(None);
-    let r = make_two_commit_repo(&sb, "r", &m, &m);
-    let f = superbash::fetch::fetch_toolset(&sb.npm(), &r.spec(), &sb.dir("w"))
-        .expect("fetch_toolset (npm pack)");
-    assert_eq!(f.name, "twocommit-tools");
-    let main = std::fs::read_to_string(f.dir.join("tools/alpha/main.js")).unwrap();
-    assert!(main.contains("alpha v2"), "{main}");
-    let got = std::fs::read_to_string(f.dir.join(".superbash.json")).unwrap();
-    assert_eq!(got, m);
-    assert!(f.dir.join("tools/gamma/main.js").is_file());
-}

@@ -8,7 +8,6 @@ edition = "2024"
 sha2 = "0.10"
 anyhow = "1.0.104"
 clap = { version = "4.6.9", features = ["derive"] }
-flate2 = "1.1.11"
 libc = "0.2"
 rmcp = { version = "3.11.0", features = ["server", "transport-streamable-http-server"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

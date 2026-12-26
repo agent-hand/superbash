@@ -73,7 +73,7 @@ async fn initialize_list_and_call() {
 }
 
 #[tokio::test]
-async fn allow_cmd_changes_runnable_commands() {
+async fn all_commands_run_and_unknown_name_is_error() {
     let sb = Sandbox::new("mcp-allow");
 
     // 指定無し: 全部
@@ -91,28 +91,6 @@ async fn allow_cmd_changes_runnable_commands() {
         "{}",
         text(&r)
     );
-    c.cancel().await.unwrap();
-
-    // 一覧: その command だけ
-    let c = start(&sb, demo(), Some("hello,fail")).await;
-    let d = description(&c).await;
-    assert!(d.contains("name: hello") && d.contains("name: fail"));
-    assert!(!d.contains("name: nap"), "{d}");
-    assert!(!is_error(
-        &call(&c, json!({"name": "hello", "args": {"who": "x"}})).await
-    ));
-    let r = call(&c, json!({"name": "nap", "args": {"ms": 1}})).await;
-    assert!(is_error(&r) && text(&r).contains("実行できない command: nap"));
-    c.cancel().await.unwrap();
-
-    // '': 無し。起動はでき、全部 error
-    let c = start(&sb, demo(), Some("")).await;
-    let d = description(&c).await;
-    assert!(d.contains("実行できる command は無い"), "{d}");
-    for n in ["hello", "nap", "nope"] {
-        let r = call(&c, json!({"name": n, "args": {}})).await;
-        assert!(is_error(&r), "{n}: {}", text(&r));
-    }
     c.cancel().await.unwrap();
 }
 
@@ -501,56 +479,40 @@ async fn http_endpoint_origin_and_host_checks() {
     assert!(addr.ip().is_loopback());
 
     // Origin 無し（非 browser の client）と、loopback の Origin は通る
-    assert_eq!(post_status(addr, "/mcp", &[]).await, 200);
+    assert_eq!(post_status(addr, "/mcp?repo=acme@consumer", &[]).await, 200);
     let local = format!("http://localhost:{}", addr.port());
-    assert_eq!(post_status(addr, "/mcp", &[("Origin", &local)]).await, 200);
+    assert_eq!(
+        post_status(addr, "/mcp?repo=acme@consumer", &[("Origin", &local)]).await,
+        200
+    );
     let ip = format!("http://127.0.0.1:{}", addr.port());
-    assert_eq!(post_status(addr, "/mcp", &[("Origin", &ip)]).await, 200);
+    assert_eq!(
+        post_status(addr, "/mcp?repo=acme@consumer", &[("Origin", &ip)]).await,
+        200
+    );
 
     // 別の Origin・壊れた Origin は 403（DNS rebinding・cross-origin の対策）
     for origin in ["http://evil.example", "https://localhost:1", "null", "x"] {
         assert_eq!(
-            post_status(addr, "/mcp", &[("Origin", origin)]).await,
+            post_status(addr, "/mcp?repo=acme@consumer", &[("Origin", origin)]).await,
             403,
             "Origin: {origin}"
         );
     }
     // loopback 以外の Host は 403
     assert_eq!(
-        post_status(addr, "/mcp", &[("Host", "evil.example")]).await,
+        post_status(addr, "/mcp?repo=acme@consumer", &[("Host", "evil.example")]).await,
         403
     );
-    // endpoint は /mcp だけ
-    assert_eq!(post_status(addr, "/other", &[]).await, 404);
+    // endpoint は /mcp だけ（URL の検査は path より先に走るので、repo を付けて path だけを確かめる）
+    assert_eq!(
+        post_status(addr, "/other?repo=acme@consumer", &[]).await,
+        404
+    );
+    // repo の無い URL は、path を問わず 400（契約 1 章）
+    assert_eq!(post_status(addr, "/other", &[]).await, 400);
+    assert_eq!(post_status(addr, "/mcp", &[]).await, 400);
     server.stop().await;
-}
-
-/// 相対 path の toolset は、npm pack の作業 dir ではなく起動した dir（= sb.root）から解く。
-#[tokio::test]
-async fn relative_path_toolset_resolves_from_launch_dir() {
-    for (name, spec) in [
-        ("mcp-relpath-dot", "./probe-tools"),
-        ("mcp-relpath-dotdot", "../mcp-relpath-dotdot/probe-tools"),
-        ("mcp-relpath-file", "file:./probe-tools"),
-        ("mcp-relpath-file-bare", "file:probe-tools"),
-        (
-            "mcp-relpath-file-slash",
-            "file:/../mcp-relpath-file-slash/probe-tools",
-        ),
-    ] {
-        let sb = Sandbox::new(name);
-        copy_dir(&demo(), &sb.root.join("probe-tools"));
-        let c = start(&sb, spec, None).await;
-        let d = description(&c).await;
-        assert!(
-            d.contains("name: hello"),
-            "{spec}: 説明に hello が無い:\n{d}"
-        );
-        let r = call(&c, json!({"name": "hello", "args": {"who": "rel"}})).await;
-        assert!(!is_error(&r), "{spec}: {}", text(&r));
-        assert!(text(&r).contains("hello rel"), "{spec}: {}", text(&r));
-        c.cancel().await.unwrap();
-    }
 }
 
 /// `--host` の CIDR: 範囲に入る自 host の address で待ち受け、範囲の中の peer は通る。
@@ -561,10 +523,10 @@ async fn host_cidr_binds_in_range_and_rejects_bad_range() {
     let server = common::start_server_with(&sb, demo(), None, &["--host", "127.0.0.1/32"]).await;
     let addr = server.addr;
     assert_eq!(addr.ip().to_string(), "127.0.0.1");
-    assert_eq!(post_status(addr, "/mcp", &[]).await, 200);
+    assert_eq!(post_status(addr, "/mcp?repo=acme@consumer", &[]).await, 200);
     // Host の確かめは CIDR の時も効く
     assert_eq!(
-        post_status(addr, "/mcp", &[("Host", "evil.example")]).await,
+        post_status(addr, "/mcp?repo=acme@consumer", &[("Host", "evil.example")]).await,
         403
     );
     server.stop().await;
@@ -587,7 +549,6 @@ async fn host_cidr_binds_in_range_and_rejects_bad_range() {
         let out = cmd
             .current_dir(&sb.root)
             .args(["--host", bad, "--port", "0"])
-            .arg(demo())
             .stdin(std::process::Stdio::null())
             .kill_on_drop(true)
             .output()
@@ -629,7 +590,7 @@ async fn status_from(
         String::new()
     };
     let req = format!(
-        "{method} /mcp HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
+        "{method} /mcp?repo=acme@consumer HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
          Accept: application/json, text/event-stream\r\nContent-Length: {}\r\n\
          Connection: close\r\n\r\n{body}",
         body.len()

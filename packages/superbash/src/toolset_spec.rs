@@ -29,7 +29,7 @@ use std::fmt;
 /// 判別した結果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolsetSpec {
-    /// 旧記法。文字列を変えずに今までの取得（npm pack）へ渡す。
+    /// 旧記法（npm の package・URL・local の path など）。本体は受けない。呼び手が誤りにするための判別だけを残す。
     Legacy(String),
     /// 新記法。GitHub の `owner/repo` の root の `.superbash.json` を使う。
     /// `version` は manifest の選択キー（Git の tag・ref ではない。書いたまま持つ）。
@@ -38,17 +38,6 @@ pub enum ToolsetSpec {
         repo: String,
         version: Option<String>,
     },
-}
-
-impl ToolsetSpec {
-    /// npm に渡す指定。新記法は既定の branch の `github:owner/repo`（version は付けない）。
-    /// 旧記法は書いたまま（相対 path を解くのは `fetch::resolve_toolset`）。
-    pub fn npm_spec(&self) -> String {
-        match self {
-            ToolsetSpec::Legacy(s) => s.clone(),
-            ToolsetSpec::GitHub { owner, repo, .. } => format!("github:{owner}/{repo}"),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -292,8 +281,6 @@ mod tests {
         // version は書いたまま持つ（v を取らない・ref にしない）
         let v = p("github:agent-hand@superbash-bantou@v0.1.1");
         assert_eq!(v, gh("agent-hand", "superbash-bantou", Some("v0.1.1")));
-        // npm に渡す指定に version は入らない（既定の branch の snapshot）
-        assert_eq!(v.npm_spec(), "github:agent-hand/superbash-bantou");
         // 契約 2.1 の互換の差: name@latest は新記法
         assert_eq!(p("tools@latest"), gh("tools", "latest", None));
     }
@@ -316,7 +303,6 @@ mod tests {
         ] {
             let p = parse_toolset_spec(s).unwrap();
             assert_eq!(p, ToolsetSpec::Legacy(s.into()), "{s}");
-            assert_eq!(p.npm_spec(), s);
         }
     }
 
@@ -331,7 +317,6 @@ mod tests {
         ] {
             let p = parse_toolset_spec(input).unwrap();
             assert_eq!(p, ToolsetSpec::Legacy(want.into()), "{input}");
-            assert_eq!(p.npm_spec(), want);
         }
         for bad in [
             "npm:",

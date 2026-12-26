@@ -10,10 +10,7 @@ use std::process::Command;
 
 use common::*;
 use serde_json::json;
-use superbash::cli::AllowCmd;
-use superbash::config::ToolConfig;
-use superbash::fetch::fetch_toolset;
-use superbash::generate::{GenerateInput, WRAPPER_BIN, generate};
+use superbash::prepared::PreparedToolset;
 use superbash::sandbox::Mechanism;
 
 fn fixture_dir() -> PathBuf {
@@ -115,7 +112,6 @@ fn start_fails_with_a_reason_when_the_mechanism_is_missing() {
         .env("PATH", sb.root.join("empty-path"))
         .env("HOME", home(&sb))
         .args(["--sandbox", "--port", "0"])
-        .arg(fixture_dir())
         .output()
         .unwrap();
     assert!(!out.status.success());
@@ -125,67 +121,39 @@ fn start_fails_with_a_reason_when_the_mechanism_is_missing() {
 }
 
 #[test]
-fn only_install_with_sandbox_is_rejected() {
+fn removed_only_install_is_rejected_with_sandbox() {
     let out = Command::new(env!("CARGO_BIN_EXE_superbash"))
         .args(["--only-install", "--sandbox"])
-        .arg(fixture_dir())
         .output()
         .unwrap();
-    assert!(!out.status.success());
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty(), "待ち受けを始めている");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--only-install"));
 }
 
-fn tarball(sb: &Sandbox) -> PathBuf {
-    let npm = sb.npm();
-    let f = fetch_toolset(&npm, fixture_dir().to_str().unwrap(), &sb.dir("w")).unwrap();
-    let cfg = ToolConfig::load(&f.dir).unwrap();
-    generate(
-        &npm,
-        &GenerateInput {
-            toolset_dir: &f.dir,
-            name: &f.name,
-            version: &f.version,
-            config: &cfg,
-            allow: &AllowCmd::All,
-            with_wrapper: true,
-            root: &sb.dir("root"),
-            tool_dirs: &Default::default(),
-            toolconfig: None,
-            selected: None,
-        },
-    )
-    .unwrap()
-    .tarball
+fn prepared(sb: &Sandbox) -> PreparedToolset {
+    prepared_fixture(sb, &fixture_dir())
 }
 
-fn npx_env(sb: &Sandbox, tgz: &Path, prefix: Option<&str>, args: &[&str]) -> std::process::Output {
-    let mut c = Command::new("npx");
-    c.env_clear().env("PATH", std::env::var_os("PATH").unwrap());
-    for (k, v) in sb.env() {
-        c.env(k, v);
-    }
-    if let Some(p) = prefix {
-        c.env("SUPERBASH_SANDBOX", p);
-    }
-    c.current_dir(&sb.root)
-        .arg("--yes")
-        .arg(format!("--package={}", tgz.display()))
-        .arg("--")
-        .arg(WRAPPER_BIN)
-        .args(args)
-        .output()
-        .unwrap()
+fn npx_env(
+    sb: &Sandbox,
+    pt: &PreparedToolset,
+    prefix: Option<&str>,
+    args: &[&str],
+) -> std::process::Output {
+    sb.wrapper(pt, prefix, args)
 }
 
 #[test]
 fn wrapper_puts_the_prefix_before_the_tool_and_fails_closed() {
     let sb = Sandbox::new("sbx-wrapper");
-    let tgz = tarball(&sb);
+    let pt = prepared(&sb);
     let a = ["default-env", r#"{"name":"SBX_MARK"}"#];
     // prefix 無し: 今のまま
-    let o = npx_env(&sb, &tgz, None, &a);
+    let o = npx_env(&sb, &pt, None, &a);
     assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "env:(unset)");
     // prefix あり: tool が prefix の中（env が SBX_MARK を足す）で起きる
-    let o = npx_env(&sb, &tgz, Some(r#"["/usr/bin/env","SBX_MARK=1"]"#), &a);
+    let o = npx_env(&sb, &pt, Some(r#"["/usr/bin/env","SBX_MARK=1"]"#), &a);
     assert_eq!(
         String::from_utf8_lossy(&o.stdout).trim(),
         "env:1",
@@ -195,14 +163,14 @@ fn wrapper_puts_the_prefix_before_the_tool_and_fails_closed() {
     // prefix は tool に渡らない
     let o = npx_env(
         &sb,
-        &tgz,
+        &pt,
         Some(r#"["/usr/bin/env","SBX_MARK=1"]"#),
         &["default-env", r#"{"name":"SUPERBASH_SANDBOX"}"#],
     );
     assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "env:(unset)");
     // 読めない prefix は、sandbox 無しで起こさず止まる
     for bad in ["not json", "[]", "[1]", r#"{"a":1}"#] {
-        let o = npx_env(&sb, &tgz, Some(bad), &a);
+        let o = npx_env(&sb, &pt, Some(bad), &a);
         assert!(!o.status.success(), "{bad}");
         assert!(o.stdout.is_empty(), "{bad}: tool が起きた");
     }
@@ -212,7 +180,7 @@ fn wrapper_puts_the_prefix_before_the_tool_and_fails_closed() {
 fn wrapper_runs_the_real_prefix_when_available() {
     let Some(m) = mechanism() else { return };
     let sb = Sandbox::new("sbx-wrapper-real");
-    let tgz = tarball(&sb);
+    let pt = prepared(&sb);
     let allowed = sb.dir("ok");
     let denied = sb.dir("no");
     let policy = superbash::sandbox::Policy {
@@ -228,7 +196,7 @@ fn wrapper_runs_the_real_prefix_when_available() {
     for (dir, want) in [(&allowed, true), (&denied, false)] {
         let f = dir.join("f");
         let args = json!({"path": f.to_str().unwrap()}).to_string();
-        let o = npx_env(&sb, &tgz, Some(&p), &["default-write", &args]);
+        let o = npx_env(&sb, &pt, Some(&p), &["default-write", &args]);
         assert_eq!(f.exists(), want, "{}", String::from_utf8_lossy(&o.stderr));
         assert_eq!(o.status.success(), want);
     }

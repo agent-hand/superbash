@@ -19,7 +19,7 @@ use rmcp::transport::streamable_http_server::session::local::LocalSessionManager
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use tokio::net::TcpListener;
 
-use super::server::SuperbashServer;
+use super::server::{ConnectionServer, SuperbashServer, repo_from_uri};
 
 pub const ENDPOINT: &str = "/mcp";
 
@@ -193,42 +193,101 @@ fn config(host: &str) -> StreamableHttpServerConfig {
         .with_allowed_origins(origins)
 }
 
-/// 待ち受けを始め、address を 1 行（stdout）出し、SIGINT / SIGTERM まで動く。
-pub async fn serve(server: SuperbashServer, host: &str, port: u16) -> Result<()> {
+/// 待ち受けた socket（address を知ってから動かす。試験は空き port で使う）。
+pub struct Bound {
+    listener: TcpListener,
+    /// 解いた待ち受けの host（Host と Origin の確かめに使う）
+    bind: String,
+    allow: Option<Cidr>,
+    pub addr: SocketAddr,
+}
+
+/// `--host`・`--port` で待ち受ける（要求を受けるのは `run_*` から）。
+pub async fn bind(host: &str, port: u16) -> Result<Bound> {
     let (bind, allow) = resolve(host)?;
     let listener = TcpListener::bind((bind.as_str(), port))
         .await
         .with_context(|| format!("{host}:{port} で待ち受けられない"))?;
     let addr: SocketAddr = listener.local_addr()?;
+    Ok(Bound {
+        listener,
+        bind,
+        allow,
+        addr,
+    })
+}
 
-    let service = StreamableHttpService::new(
-        move || Ok(server.clone()),
-        Arc::new(LocalSessionManager::default()),
-        // Host と Origin の確かめは、解いた待ち受けの address に対して行う
-        config(&bind),
-    );
-    // 接続元の範囲は TCP の peer の address だけで決める（header は見ない）。範囲の外は 403。
-    let app = axum::Router::new().route_service(ENDPOINT, service).layer(
-        axum::middleware::from_fn(
-            move |ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request, next: Next| async move {
-                if peer_allowed(allow, peer.ip()) {
+impl Bound {
+    /// 接続 URL の `repo` で toolset を選ぶ（契約 6 章）。toolset の指定無しで動き、接続 0 でも待ち受ける。
+    pub async fn run_connections(self, server: ConnectionServer) -> Result<()> {
+        self.run(move || server.for_session(), true).await
+    }
+
+    /// 起動の時に決めた toolset 1 つで動かす（今の起動経路。親の合流で `run_connections` に替わる）。
+    async fn run_fixed(self, server: SuperbashServer) -> Result<()> {
+        self.run(move || server.clone(), false).await
+    }
+
+    async fn run<S>(
+        self,
+        factory: impl Fn() -> S + Send + Sync + 'static,
+        by_repo: bool,
+    ) -> Result<()>
+    where
+        S: rmcp::ServerHandler + Send + 'static,
+    {
+        let allow = self.allow;
+        let service = StreamableHttpService::new(
+            move || Ok(factory()),
+            Arc::new(LocalSessionManager::default()),
+            // Host と Origin の確かめは、解いた待ち受けの address に対して行う
+            config(&self.bind),
+        );
+        // 接続元の範囲は TCP の peer の address だけで決める（header は見ない）。範囲の外は 403。
+        // 接続単位の時は、どの method でも先に URL を検査する（契約 1 章）。誤りは 400 と理由。
+        let app = axum::Router::new().route_service(ENDPOINT, service).layer(
+            axum::middleware::from_fn(
+                move |ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request, next: Next| async move {
+                    if !peer_allowed(allow, peer.ip()) {
+                        return StatusCode::FORBIDDEN.into_response();
+                    }
+                    if by_repo && let Err(e) = repo_from_uri(req.uri()) {
+ return (StatusCode::BAD_REQUEST, e).into_response();
+ }
                     next.run(req).await
-                } else {
-                    StatusCode::FORBIDDEN.into_response()
-                }
-            },
-        ),
-    );
+                },
+            ),
+        );
+        axum::serve(
+            self.listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .context("MCP server が異常終了")
+    }
+}
 
-    println!("superbash: listening on http://{addr}{ENDPOINT}");
-    // 信号が来たら、開いたままの接続（SSE など）を待たずに抜ける。抜けると server が落ち、
-    // background で走っている command も止まる（exec.rs の GroupKill）。
+/// 信号が来たら、開いたままの接続（SSE など）を待たずに抜ける。抜けると server が落ち、
+/// background で走っている command も止まる（exec.rs の GroupKill）。
+async fn until_signal(run: impl Future<Output = Result<()>>) -> Result<()> {
     tokio::select! {
-        r = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()) => {
-            r.context("MCP server が異常終了")
-        }
+        r = run => r,
         () = shutdown_signal() => Ok(()),
     }
+}
+
+/// 待ち受けを始め、address を 1 行（stdout）出し、SIGINT / SIGTERM まで動く。
+pub async fn serve(server: SuperbashServer, host: &str, port: u16) -> Result<()> {
+    let bound = bind(host, port).await?;
+    println!("superbash: listening on http://{}{ENDPOINT}", bound.addr);
+    until_signal(bound.run_fixed(server)).await
+}
+
+/// `serve` の接続単位の版（toolset は接続 URL の `repo` で選ぶ）。
+pub async fn serve_connections(server: ConnectionServer, host: &str, port: u16) -> Result<()> {
+    let bound = bind(host, port).await?;
+    println!("superbash: listening on http://{}{ENDPOINT}", bound.addr);
+    until_signal(bound.run_connections(server)).await
 }
 
 async fn shutdown_signal() {

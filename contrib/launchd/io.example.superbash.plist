@@ -14,7 +14,6 @@
     <string>/path/to/node/bin/npx</string>
     <string>-y</string>
     <string>superbash@0.1.2</string>
-    <string>@scope/toolset@1.0.0</string>
     <string>--host</string>
     <string>127.0.0.1</string>
     <string>--port</string>

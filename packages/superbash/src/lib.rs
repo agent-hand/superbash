@@ -2,12 +2,13 @@
 
 pub mod cli;
 pub mod config;
+pub mod consumer;
 pub mod fetch;
 pub mod generate;
-pub mod install;
 pub mod manifest;
 pub mod mcp;
-pub mod modes;
 pub mod npm;
+pub mod prepare;
+pub mod prepared;
 pub mod sandbox;
 pub mod toolset_spec;
