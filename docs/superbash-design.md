@@ -30,7 +30,7 @@
 - Claude Code の組み込みの Bash を塞ぐかどうか（範囲外。触れない）。
 - 任意の command 文字列・shell の構文を受ける事。
 - toolset の command として host の command（`git` など）を直接実行する事。実行するのは、準備済みの実行 dir の wrapper（Node.js で直に起動する）だけ（素案では「実行は npx だけ」）。superbash 自身は、取得に host の git、依存の導入に host の npm を使う。
-- 鍵の受け渡し。非公開の registry と repo には対応しない。
+- 鍵の受け渡しと、新しい認可の追加。非公開の repo は、server を動かす利用者の Git の既存の資格で届く物だけを取る（届かなければ準備の失敗。契約 1 章）。registry からは取らない（素案では「非公開の registry と repo には対応しない」）。
 - Windows と、Linux の musl。対象は mac と Linux（glibc）。
 
 ---
@@ -47,7 +47,17 @@
 
 ### 起動と mode
 
+**現行（#34）**:
+
+```
+superbash [--sandbox] [--host <host>] [--port <port>]
+```
+
+- mode は MCP server の 1 つだけ。toolset は起動の時に渡さず、接続 URL の `/mcp?repo=owner@repo[@version]` で request ごとに選ぶ（`repo` の無い接続は拒む）。
+
 > 現行との差（#34）: 位置引数 `<toolset>`・`--allow-cmd`・install の mode は廃止した。今は `superbash [--sandbox] [--host <host>] [--port <port>]` だけで、toolset は接続 URL で選ぶ（契約 1・7 章）。下は素案の記録。待ち受け（`--host`・`--port`・Host と Origin の検査）の記述は今も有効。
+
+#### 素案の記録（旧の起動と mode。現行ではない）
 
 ```
 superbash [option...] <toolset>
@@ -76,7 +86,23 @@ superbash [option...] <toolset>
 
 ### 流れ（MCP の mode）
 
+**現行（#34）の経路は 1 本**:
+
+```
+MCP client
+   │ Streamable HTTP（JSON-RPC、POST /mcp?repo=owner@repo[@version]）
+   ▼
+superbash [--sandbox] [--host <host>] [--port <port>]
+   1. 利用側 repo の取得: repo の既定の branch を host の git で取り、root の .superbash.json を読んで version を選ぶ
+   2. 参照の解決: 選んだ version の toolset の参照（name・source・path）から供給側の repo を git で取り、.manifest/toolconfig.json を読む
+   3. 実行 dir の準備: key の実行 dir に package を組み、依存を npm で入れる（tarball は作らない）
+   4. 道具の公開: 道具 superbash-command(name, args) を出す
+   5. 実行: <node> <wrapper> <name> <args の JSON> を直に起動（npx を経ない）→ wrapper が args を spec.in の規則で引数に組み立てて起動 → 結果を返す
+```
+
 > 現行との差（#34）: 1〜3 と 5 は置き換えた（接続 URL の `repo` から解く・tarball を作らない・npx を経ない。契約 1〜5 章）。下は素案の記録。
+
+#### 素案の記録（旧の流れ。現行ではない）
 
 ```
 MCP client（Claude Code の session）
@@ -316,7 +342,7 @@ publish github release create --title v1.0.0 --draft -- example/app v1.0.0
 | `in` | 入力の定義。wrapper はこの規則で args（JSON）を command の普通の引数に組み立てる（形は 3.3 の提案）。args は呼ぶ葉の `in` だけで読む（群の `in` は子を呼ぶ時には使わない） |
 | `out` | 出力の定義（stdout の形式と説明・stderr の説明・終了 code の意味） |
 
-- `register`（省ける。Issue #54）: 登録画面の宣言。`available`（必須。利用できるかの宣言値）・`unavailable_reason`（省ける。宣言値）・`screen`（必須。`title` が必須、`description`、`fields[]` = `name`・`label` が必須、`type` は `text`（既定）か `password`、`required`、`description`）。知らない key は誤り。使い方は 6 章の「登録画面」。schema は `toolconfig.schema.json` と `superbash.schema.json`。
+- `register`（省ける。Issue #54）: 登録画面の宣言。`available`（必須。利用できるかの宣言値）・`unavailable_reason`（省ける。宣言値）・`screen`（必須。`title` が必須、`description`、`fields[]` = `name`・`label` が必須、`type` は `text`（既定）か `password`、`required`、`description`）。知らない key は誤り。使い方は 6 章の「登録画面」。schema は供給側の `toolconfig.schema.json`（`superbash.schema.json` は利用側 repo の `.superbash.json` の参照専用で、`register` は持たない。#34）。
 - **並びの名前**: 上の要素から、その要素までの `name` を上から順に空白で区切って並べた物（例 `github release create`）。道具の `name` に使う（素案では `--allow-cmd` の名前にも使った。#34 で廃止）。前後の空白は捨て、続いた空白は 1 つの区切りとして読む。上の要素だけなら今の名前と同じ（`subcommands` の無い今の形の toolset は、そのまま動く）。
 - **検査**: 兄弟の `name` は重ならない。`name` に空白を含めない。`spec.subcommand` は上の要素だけ。葉は `spec` が必須。呼べるのは葉だけ（群を呼ぶと、子の名前の一覧を誤りで返す）。
 - **help**: bin の直後の語 `help` は予約（`<bin> help [<並びの名前>]` が spec の内容を出す。上の要素の `spec.subcommand` と、`spec.subcommand` の無い上の要素の 1 段目の子の名前には使えない）。すべての bin はこの `help` を持つ。superbash は起動の時に `help` を実行して定義と照合しない（定義を正とする）。

@@ -464,6 +464,7 @@ busybox 化の土台:
 | `gitea-release-create` | `gitea release create` | publish | `gitea release create …` |
 
 - macbuild は上の要素 `macbuild`（`spec.subcommand` 無し）の下に `info`・`tauri`・`sign`。argv は今と同じなので、変わるのは manifest（と `help` の出力）だけ。
+- **（旧決定の記録。今は違う）** 今の monorepo（`packages/commands`）では、公開の操作は 1 つの tool `publish` ではなく、tool を `npm`・`github`・`gitea` に分けて置く（`tools/npm/`・`tools/github/`・`tools/gitea/`。`.manifest/toolconfig.json` の `tools` は `macbuild`・`github`・`gitea`・`npm`）。この節の表の tool の列の `publish` と、3・4 章の例の `tools/publish/` は決定の時の配置。下は決定の時の文:
 - 公開の操作は、1 つの tool（`publish`）の下に上の要素 `npm`・`github`・`gitea` を並べ、各々の `spec.subcommand` に同じ語を書く（6.7 の (i)）。tool の dir を `npm` などにしないのは、only-install で npm の global の bin に `npm` という名前の link を作る事になり、host の `npm` とぶつかるため（決定の時の理由。only-install は #34 で廃止した）。
 
 決定 5 に照らした今の code の事実（移す時に外す物）:
