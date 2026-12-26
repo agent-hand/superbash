@@ -211,16 +211,16 @@
 
 - 作業 branch `feature/sb-exec-legacy-removal`（worktree `.scratch/sb34/wt`）。PR #64（→ `feature/sb-exec-direct`）は OPEN。
 - PR #64 の head `18e49f3` の後に積んだ commit（この追記の commit の前の先頭は `5861f0d`）:
--  superbash: 試験の harness を本体 binary と ?repo= の経路に替える (#34)
-  -  test(superbash): wrapper・nested・sandbox・box の試験を prepare_sources の実行 dir と node 直起動へ移す (#34)
-  -  test(superbash): toolset・generate_manifest の生成 helper を generate_exec_dir へ移す (#34)
-  -  test(superbash): cachefix の生成 helper と同時生成の試験を generate_exec_dir へ移す (#34)
-  -  test(superbash): toolset の依存の試験を generate_exec_dir へ移す (#34)
-  -  test(superbash): 使われていない試験用 fixture-server を削る (#34)
-  -  superbash: 旧取得 fetch_toolset と旧生成 generate、専用の試験と flate2 を削る (#34)
-  -  superbash: 振り分けの link 名の分岐と、使われていない Npm::pack を削る (#34)
-  -  docs: 振り分けの file の選び方を第 1 引数だけに合わせる (#34)
-  -  superbash: 本体が使わない AllowCmd と、範囲を絞る専用の試験を削る (#34)
+  - `77a671f` superbash: 試験の harness を本体 binary と ?repo= の経路に替える (#34)
+  - `80b1488` test(superbash): wrapper・nested・sandbox・box の試験を prepare_sources の実行 dir と node 直起動へ移す (#34)
+  - `240cb49` test(superbash): toolset・generate_manifest の生成 helper を generate_exec_dir へ移す (#34)
+  - `201d6f9` test(superbash): cachefix の生成 helper と同時生成の試験を generate_exec_dir へ移す (#34)
+  - `bcb4aff` test(superbash): toolset の依存の試験を generate_exec_dir へ移す (#34)
+  - `e46fc72` test(superbash): 使われていない試験用 fixture-server を削る (#34)
+  - `c11daa8` superbash: 旧取得 fetch_toolset と旧生成 generate、専用の試験と flate2 を削る (#34)
+  - `2acc460` superbash: 振り分けの link 名の分岐と、使われていない Npm::pack を削る (#34)
+  - `7af8cdc` docs: 振り分けの file の選び方を第 1 引数だけに合わせる (#34)
+  - `5861f0d` superbash: 本体が使わない AllowCmd と、範囲を絞る専用の試験を削る (#34)
 - `ae41022` との差（この追記の commit の前）: 144 files changed, 481 insertions(+), 8719 deletions(-)。
 
 ### 実施内容
