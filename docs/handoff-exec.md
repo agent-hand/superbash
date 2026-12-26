@@ -202,3 +202,57 @@
 ### 追記: 2026-12-25T23:42Z
 
 - 上の内容を `sam-http` に agent-messenger で報告済み。push・PR の可否と、回帰 fixture の `?repo=` 経路への移行を #34 でやるかを質問して、返信待ち。返信を読むまで push しない。
+
+## 回帰試験の移行と残りの旧 API の削除（#34 第 2 のまとまりの続き）: 2026-12-26T00:12Z 時点
+
+この節が最新。上の「旧経路の削除」の節の「残した物」「未実施・未確認」「再開の手順」は、下の内容で置き換わる（古い状態）。
+
+### 状態
+
+- 作業 branch `feature/sb-exec-legacy-removal`（worktree `.scratch/sb34/wt`）。PR #64（→ `feature/sb-exec-direct`）は OPEN。
+- PR #64 の head `18e49f3` の後に積んだ commit（この追記の commit の前の先頭は `5861f0d`）:
+-  superbash: 試験の harness を本体 binary と ?repo= の経路に替える (#34)
+  -  test(superbash): wrapper・nested・sandbox・box の試験を prepare_sources の実行 dir と node 直起動へ移す (#34)
+  -  test(superbash): toolset・generate_manifest の生成 helper を generate_exec_dir へ移す (#34)
+  -  test(superbash): cachefix の生成 helper と同時生成の試験を generate_exec_dir へ移す (#34)
+  -  test(superbash): toolset の依存の試験を generate_exec_dir へ移す (#34)
+  -  test(superbash): 使われていない試験用 fixture-server を削る (#34)
+  -  superbash: 旧取得 fetch_toolset と旧生成 generate、専用の試験と flate2 を削る (#34)
+  -  superbash: 振り分けの link 名の分岐と、使われていない Npm::pack を削る (#34)
+  -  docs: 振り分けの file の選び方を第 1 引数だけに合わせる (#34)
+  -  superbash: 本体が使わない AllowCmd と、範囲を絞る専用の試験を削る (#34)
+- `ae41022` との差（この追記の commit の前）: 144 files changed, 481 insertions(+), 8719 deletions(-)。
+
+### 実施内容
+
+- 回帰試験を旧生成 `generate`・旧取得 `fetch_toolset` から、本体の経路（本体 binary と `?repo=`、`prepare_sources` の実行 dir と node 直起動、`generate_exec_dir`）へ移した。
+- 試験用の `fixture-server`、`fetch_toolset`・`resolve_toolset`・`generate`・`FetchedToolset`、専用の試験（`fetch_sha`・`gitfix` の該当分）と依存 `flate2` を削った。
+- 振り分けの file（`wrapper/dispatch.mjs`）の link 名の分岐を削り、link 名では選ばない事を `tests/box.rs` に足した。`docs/toolset-convention.md` 5.4 を合わせた。
+- 呼び手の無い `Npm::pack`（`PackResult`・`parse_pack_json` と unit test）を削った。
+- `AllowCmd`（`cli.rs` の型、`GenerateInput.allow`、範囲を絞る専用の試験）を削った。本体は `All` 固定で渡すだけだった。`generate_exec_dir` は定義の全 command を使う。
+
+### 確認できた事実
+
+- `src`・`tests` に `AllowCmd`・`fetch_toolset`・`resolve_toolset`・`FetchedToolset`・`PackResult` の参照は残っていない（grep）。
+- `--allow-cmd` などの旧 option を拒む試験（`tests/cli_args.rs`、`cli.rs` の unit test）は残している。
+
+### 検証（`packages/superbash/` で実行、`5861f0d` の状態）
+
+- `cargo fmt --check`: 通過。
+- `cargo clippy --all-targets --locked -- -D warnings`: 通過。
+- `cargo test --locked --no-fail-fast`: 23 target、151 件成功、失敗 0、ignored 0。
+
+### 未実施・未確認
+
+- この追記の commit の後の CI の結果。
+- 削除後の実 HTTP・sandbox・registry での実走。
+- `docs/superbash-design.md` の `--only-install`・`--allow-cmd` の記述の修正、`docs/toolset-convention.md` 50 行目付近の `--allow-cmd` の規則の記述の見直し。
+- `superbash.schema.json`・`docs/toolset-manifest.md`・README は A の担当（Sam 2026-12-25T23:35Z の指示）で、触っていない。
+- PR #64 の merge。#34 は OPEN のまま。
+
+### 再開の手順
+
+1. `mcp__agent-messenger__check_messages` で Sam の指示を読む。
+2. `cd .scratch/sb34/wt && git status -s && git rev-list --left-right --count origin/feature/sb-exec-legacy-removal...HEAD` で未 commit と未 push を確かめる。
+3. `gh pr checks 64` で CI の結果を読む。fail があれば log を読んで直す。
+4. PR #64 の merge と、上の文書の修正をどこでやるかは Sam の指示を待つ。
