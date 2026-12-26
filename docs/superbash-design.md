@@ -22,14 +22,14 @@
 
 - shell の操作を、任意の文字列ではなく、toolset に定義した command だけの MCP の道具として出す。どの host でも使える汎用の物にする。
 - Rust のネイティブの実装。npx で起動する（npm に OS・CPU ごとの build を載せる）。
-- 実行できる command は、toolset の定義の file（`.manifest/toolconfig.json`。marketplace.json に似た位置づけ）で決める。起動の時に `--allow-cmd` で実行できる command を絞れる。
-- 同じ toolset の command を、MCP の道具としてだけでなく、名前で打てる普通の command としても入れられる（`--only-install`）。
+- 実行できる command は、toolset の定義の file（`.manifest/toolconfig.json`。marketplace.json に似た位置づけ）で決める。定義の全 command が対象（素案の `--allow-cmd` での絞りは #34 で廃止した）。
+- （素案の記録。#34 で廃止）同じ toolset の command を、名前で打てる普通の command としても入れる（`--only-install`）。今は MCP の道具としてだけ出す。
 
 ### やらない事
 
 - Claude Code の組み込みの Bash を塞ぐかどうか（範囲外。触れない）。
 - 任意の command 文字列・shell の構文を受ける事。
-- host の command（`git` など）を直接実行する事。実行は npx だけ。
+- toolset の command として host の command（`git` など）を直接実行する事。実行するのは、準備済みの実行 dir の wrapper（Node.js で直に起動する）だけ（素案では「実行は npx だけ」）。superbash 自身は、取得に host の git、依存の導入に host の npm を使う。
 - 鍵の受け渡し。非公開の registry と repo には対応しない。
 - Windows と、Linux の musl。対象は mac と Linux（glibc）。
 
@@ -38,6 +38,8 @@
 ## 2. 全体の形
 
 ### 前提
+
+> 現行との差（#34）: toolset は起動の時に渡さない。接続 URL の `repo` が利用側 repo を指し、その `.superbash.json` の参照（`name`・`source`・`path`）から供給側の repo を git で取る。registry の package・URL・local の path は指定できない。実行は npx を経ず、手元で生成した実行 dir の wrapper を Node.js で直に起動する（契約 1・3・5 章）。下の 1・2 項目は素案の記録。3 項目は今も有効。
 
 - superbash に toolset（git の repo か registry の package）を渡すのは、**取って解決するためだけ**。
 - npx での実行は常に、**手元で生成した package** に対して行う。registry の toolset を npx で直接呼ばない。
@@ -90,7 +92,7 @@ superbash <toolset> [--allow-cmd …]
 
 ### toolset の取得
 
-> 現行との差（#34）: `npm pack <toolset>` での取得は廃止した。現行は契約 3 章。下は素案の記録。
+> 現行との差（#34）: `npm pack <toolset>` での取得は廃止した。現行は host の git で、利用側 repo と `source` の repo の既定の branch を取り（`git fetch --depth=1` と `git archive`。`packages/superbash/src/fetch.rs`）、実際に取った commit の SHA を生成した package に記録する（契約 3 章・3.3）。版の指定（`owner@repo@version`）は `.superbash.json` の version の選択キーで、Git の ref ではない。下は素案の記録。
 
 - superbash は host の `npm` を shell を通さずに起動し、`npm pack <toolset> --json` で toolset の tarball を取る。repo か registry の package かの見分けは npm に任せる（superbash は見分けの規則を持たない）。
 - 取った物は npm の cache に入る。superbash は自前の toolset の cache を持たない。
@@ -101,20 +103,20 @@ superbash <toolset> [--allow-cmd …]
 
 > 現行との差（#34）: `npm pack` で tarball にする工程と only-install は廃止した。組む中身（`package.json`・`tools/<name>/`・`.manifest/toolconfig.json`・wrapper・振り分けの file）は今も同じで、key の実行 dir に置く（契約 4 章）。
 
-- superbash の置き場（生成した package を置く dir）に、次を組み立てる:
+- superbash の置き場（生成した package を置く dir。今は `<npm の cache>/_superbash/` の下の、key ごとの実行 dir）に、次を組み立てる:
   - `package.json`: `name`・`version`・`bin`（実行できる command が使う `tools/<name>` ごとに `"<name>": "tools/<name>/<入口>"`、と MCP の mode 用の wrapper の bin）・`dependencies`（toolset の `package.json` から写す）。
   - `tools/<name>/`: 取った toolset から写す。
   - `.manifest/toolconfig.json`: 写す（wrapper が spec を読むため）。
   - wrapper: MCP の mode 用。command 名と args（JSON）を受け、`toolconfig.json` の `spec.in` の規則で command の普通の引数に組み立て、command を起動する。
-  - 振り分けの file（`dispatch/run.mjs`。版 0.3.0 の busybox 化）: `tools.<name>.module` のある tool が 1 つでもある時だけ置く。そのような tool の `bin` はこの file を向く。呼ばれた link の名前（only-install）か第 1 引数（MCP の mode の wrapper が tool の名前を最初に渡す）で tool を選び、module の `run(rawArgs)` が返す数を終了 code にする。module の無い tool は今のとおり入口を直に起動する。決めた方式は docs/toolset-convention.md の 5.4。
-- `npm pack` で tarball にし、npx にはこの tarball の path を渡す（tarball を渡すと npm は `_npx` の下に展開した写しを作る。名前@版の指定では、registry に無い package は引けない。3.5）。
+  - 振り分けの file（`dispatch/run.mjs`。版 0.3.0 の busybox 化）: `tools.<name>.module` のある tool が 1 つでもある時だけ置く。そのような tool の `bin` はこの file を向く。第 1 引数（wrapper が tool の名前を最初に渡す）で tool を選び（素案の「呼ばれた link の名前で選ぶ」は only-install と共に廃止した）、module の `run(rawArgs)` が返す数を終了 code にする。module の無い tool は今のとおり入口を直に起動する。決めた方式は docs/toolset-convention.md の 5.4。
+- （素案の記録。今はしない）`npm pack` で tarball にし、npx にはこの tarball の path を渡す（tarball を渡すと npm は `_npx` の下に展開した写しを作る。名前@版の指定では、registry に無い package は引けない。3.5）。
 - command は普通の CLI のまま。MCP のための作法（JSON の引数）は wrapper だけが持つ。
 
 ### 実行
 
 > 現行との差（#34）: npx は経ない。`<node> <wrapper> <name> <args の JSON>` を直に起動する（契約 5 章）。wrapper の中の動きは今も同じ。
 
-- 呼ばれた道具の `name` と `args` を wrapper に渡す: `npx --yes --package=<生成した tarball の path> -- <wrapper の bin> <name> <args の JSON>`。superbash はこれを shell を通さずに起動する。
+- 呼ばれた道具の `name` と `args` を wrapper に渡す: `<node> <wrapper（run.js）の path> <name> <args の JSON>`。superbash はこれを shell・npx・npm を通さずに起動する（素案では `npx --yes --package=<生成した tarball の path> -- <wrapper の bin> <name> <args の JSON>`）。
 - wrapper は並びの名前で葉を引き、`spec.in` の規則で argv の配列を組み（4 章）、command の bin を shell を通さずに起動する。module のある tool は、振り分けの file を `<tool の名前> <argv>` で起動する（子の process を起こす点は同じ。同じ process では実行しない）。
 - 上限・background の扱いは 4 章。
 
@@ -141,7 +143,7 @@ superbash <toolset> [--allow-cmd …]
 
 ### sandbox の中での実行（0.4.0。利用者の決定）
 
-- **S1 起動の option**: `--sandbox`（MCP の mode だけ）。既定は無しで、今の振る舞いは変わらない。`--only-install` は対象外で、一緒に指定すると起動の時に誤りで終わる。
+- **S1 起動の option**: `--sandbox`。既定は無しで、今の振る舞いは変わらない。（決定の時は「MCP の mode だけ。`--only-install` は対象外」としていた。`--only-install` は #34 で廃止し、指定すると名前を挙げて拒む。）
 - **S2 仕組み**: macOS は `/usr/bin/sandbox-exec` に、生成した profile（SBPL）を `-p` で渡す。Linux は PATH の `bwrap`（bubblewrap）に引数を渡す。どちらも引数の配列で組み、shell を通さない。`--sandbox` を指定して仕組みが無い時、または仕組みがあっても使えない時（user namespace が許されない等）は、起動の時に（待ち受ける前に）理由を出して終了する。
 - **S3 絞る範囲**: 書き込みとネットワークだけ。読み取りは絞らない。
   - Linux: `--ro-bind / /`、`--dev /dev`、`--proc /proc`、write の path を `--bind`（在る path だけ）、network false なら `--unshare-net`、`--die-with-parent`。
@@ -153,7 +155,7 @@ superbash <toolset> [--allow-cmd …]
   - 項が無い tool の既定は network false、write は superbash の置き場（生成した package の dir・background の出力の dir）と一時の dir（`$TMPDIR`・`/tmp`・`/var/tmp`）だけ。
   - 項がある tool の write は、書いた物だけ（置き場と一時の dir は自動では足さない）。network の既定は false。
   - 方針は tool の単位。command の名前から tool を引いて、その tool の方針を使う。
-- **S5 実行**: 組んだ「前に置く引数の列」（prefix）を、環境変数 `SUPERBASH_SANDBOX`（JSON の文字列の配列）で wrapper に渡す。wrapper は、tool の process（entry、または振り分けの file）を `prefix + program + argv` で起こす。npx と wrapper 自体は sandbox の外（npm の cache への書き込みを妨げない）。時間切れ・出力・background の扱いは変えない。prefix が読めない時は、sandbox 無しで起こさず止まる。`SUPERBASH_SANDBOX` は tool には渡さない。
+- **S5 実行**: 組んだ「前に置く引数の列」（prefix）を、環境変数 `SUPERBASH_SANDBOX`（JSON の文字列の配列）で wrapper に渡す。wrapper は、tool の process（entry、または振り分けの file）を `prefix + program + argv` で起こす。wrapper 自体は sandbox の外（決定の時は npx も外に置いた。今は npx を経ない）。時間切れ・出力・background の扱いは変えない。prefix が読めない時は、sandbox 無しで起こさず止まる。`SUPERBASH_SANDBOX` は tool には渡さない。
 
 ---
 
@@ -196,7 +198,7 @@ toolset の作法（サブコマンド・道具ごとの dir・citty・busybox �
 | `plugins/<name>/` | `tools/<name>/` |
 | `$schema` / `name` / `description` / `owner` | 同じ |
 | `plugins[]` | `commands[]` |
-| `plugins[].name` | `commands[].name`（上の要素の名前。並びの名前の先頭。`--allow-cmd` と道具の `name` に使う） |
+| `plugins[].name` | `commands[].name`（上の要素の名前。並びの名前の先頭。道具の `name` に使う。素案では `--allow-cmd` にも使った） |
 | `plugins[].description` / `category` | 同じ |
 | `plugins[].source` | `commands[].tool`（`tools/<name>` の `<name>`）と `tools.<name>.entry`（入口） |
 | （無し） | `commands[].version`・`commands[].spec`（`subcommand`・`usage`・`in`・`out`）・`commands[].subcommands`（サブコマンド。下の要素の配列） |
@@ -315,13 +317,15 @@ publish github release create --title v1.0.0 --draft -- example/app v1.0.0
 | `out` | 出力の定義（stdout の形式と説明・stderr の説明・終了 code の意味） |
 
 - `register`（省ける。Issue #54）: 登録画面の宣言。`available`（必須。利用できるかの宣言値）・`unavailable_reason`（省ける。宣言値）・`screen`（必須。`title` が必須、`description`、`fields[]` = `name`・`label` が必須、`type` は `text`（既定）か `password`、`required`、`description`）。知らない key は誤り。使い方は 6 章の「登録画面」。schema は `toolconfig.schema.json` と `superbash.schema.json`。
-- **並びの名前**: 上の要素から、その要素までの `name` を上から順に空白で区切って並べた物（例 `github release create`）。道具の `name`・`--allow-cmd` の名前に使う。前後の空白は捨て、続いた空白は 1 つの区切りとして読む。上の要素だけなら今の名前と同じ（`subcommands` の無い今の形の toolset は、そのまま動く）。
+- **並びの名前**: 上の要素から、その要素までの `name` を上から順に空白で区切って並べた物（例 `github release create`）。道具の `name` に使う（素案では `--allow-cmd` の名前にも使った。#34 で廃止）。前後の空白は捨て、続いた空白は 1 つの区切りとして読む。上の要素だけなら今の名前と同じ（`subcommands` の無い今の形の toolset は、そのまま動く）。
 - **検査**: 兄弟の `name` は重ならない。`name` に空白を含めない。`spec.subcommand` は上の要素だけ。葉は `spec` が必須。呼べるのは葉だけ（群を呼ぶと、子の名前の一覧を誤りで返す）。
 - **help**: bin の直後の語 `help` は予約（`<bin> help [<並びの名前>]` が spec の内容を出す。上の要素の `spec.subcommand` と、`spec.subcommand` の無い上の要素の 1 段目の子の名前には使えない）。すべての bin はこの `help` を持つ。superbash は起動の時に `help` を実行して定義と照合しない（定義を正とする）。
 - **宛先**: manifest（`description`・`usage` の例を含む）・`tools/<名前>/` の code・toolset の host の設定に、ネットワークの宛先・アドレスを書かない（作法。superbash は見分けて検査しない）。
 - **道具ごとの dir**: `tools/<名前>/` の推奨構成（`src/main.ts`・`src/cli.ts`・`src/command/`・build の結果 `dist/cli.mjs` を entry が指す）と、TS で書く時の citty の書き方は docs/toolset-convention.md の 4 章。superbash は `tools/<名前>/` の中だけを生成した package に写す。
 
 ### 3.5 npm・npx の実測（この Mac。node 26.8.2・npm 11.19.1。使い捨ての dir・prefix・cache で確かめた）
+
+> 現行との差（#34）: この節は素案の時の実測の記録で、現行の実装はどれにも依らない。取得は `npm pack` ではなく git、実行は npx ではなく Node.js の直接の起動、`npm link`（only-install）は廃止した。現行で superbash が npm を使うのは、cache の場所の解決（`npm config get cache`）と、実行 dir への依存の導入（`npm install`）。
 
 registry（verdaccio など）はこの Mac に無く、registry から取る形は確かめていない（**未確認**）。GitHub もこの環境から名前解決できなかった。registry に行くかは、registry を届かない `http://127.0.0.1:9/` に向けて確かめた。
 
@@ -379,7 +383,7 @@ registry（verdaccio など）はこの Mac に無く、registry から取る形
 
 ## 4. 実行の規則
 
-1. **shell を通さない。** superbash は npx を、wrapper は command の bin を、引数の配列で直接起動する（npx の中で shell を 1 段通る事は 3.5 の (5)）。
+1. **shell を通さない。** superbash は Node.js で wrapper を、wrapper は command の入口を、引数の配列で直接起動する（素案では superbash が npx を起動し、npx の中で shell を 1 段通った。3.5 の (5)。今は npx を経ない）。
 2. **引数。** wrapper が並びの名前で葉を引き（群・知らない名前・葉の下の名前は使い方の誤り。終了 code 2）、args（JSON）から argv の配列を組む。args は呼ぶ葉の `spec.in` だけで読む。
 
 ```
@@ -399,9 +403,9 @@ argv = [上の要素の spec.subcommand（あれば）]
 
 ## 5. toolset の置き場と信頼
 
-- toolset は npm に渡して取らせる。取った物は npm の cache に入る。
+- toolset は host の git で取る（`docs/exec-contract.md` 3 章。素案では npm に渡して取らせ、取った物は npm の cache に入った）。
 - superbash が持つのは、生成した package の置き場だけ。
-- only-install で入れた command は、置き場の生成した dir への link なので、置き場の dir を消すと使えなくなる（3.5 の (3)）。
+- （素案の記録。only-install は #34 で廃止）only-install で入れた command は、置き場の生成した dir への link なので、置き場の dir を消すと使えなくなる（3.5 の (3)）。
 - 置き場の場所は npm の cache の場所の下（例 `~/.npm/_superbash/`。利用者の決定）。
 
 ---
@@ -436,7 +440,7 @@ command を実行する道具は 1 つ: `superbash-command`（登録画面の道
 
 ### 失敗の形
 
-- 実行できない `name`（toolset に無い・`--allow-cmd` に無い・`--allow-cmd ''` で起動した時）は、error として返す。
+- 実行できない `name`（toolset に無い）は、error として返す（素案では `--allow-cmd` に無い時・`--allow-cmd ''` で起動した時も同じだった。`--allow-cmd` は #34 で廃止）。
 - 群の `name` は、子の名前の一覧を添えた error として返す（呼べるのは葉だけ）。
 - 時間の上限を超えた時は、止めて、その時までの出力と「時間切れ」を返す。
 
@@ -469,11 +473,11 @@ command を実行する道具は 1 つ: `superbash-command`（登録画面の道
 - npm に OS・CPU ごとの build を載せる（esbuild・biome と同じ形）: 本体の package は小さい JS の起動 script と `optionalDependencies`、OS・CPU ごとの package は `os`・`cpu` を書いた `package.json` と実行 file。
 - 対象: `darwin-arm64`・`darwin-x64`・`linux-x64`（glibc）・`linux-arm64`（glibc）。
 - 起動の例: `npx -y superbash@<版>`（引数無し。toolset は接続 URL で選ぶ。`docs/exec-contract.md` 1 章）
-- 動かす host には node と npm（npx）が要る。
+- 動かす host には node・npm・git が要る（node は command の実行、npm は cache の場所の解決と依存の導入、git は取得。npx を使うのは本体の起動だけで、command の実行には使わない）。
 
 ### toolset
 
-- `.manifest/toolconfig.json`・`tools/`・`package.json` を持つ package として publish して運用する（npm の運用の話）。
+- 供給側は `.manifest/toolconfig.json`・`tools/`・`package.json` を GitHub の repo に置く。利用側 repo の root の `.superbash.json` が `source`（`owner@repo`）と `path` でそこを指す（`docs/toolset-manifest.md`）。素案の「package として publish して運用する」は、registry からの取得と共に無くなった。
 - 各 command は普通の CLI で、必須の `help` を持つ。
 
 ---
@@ -489,13 +493,13 @@ bantou では、普通の MCP の設定として書く。center の上の sessio
   "mcpServers": {
     "superbash": {
       "type": "http",
-      "url": "http://127.0.0.1:7391/mcp"
+      "url": "http://127.0.0.1:7391/mcp?repo=owner@repo"
     }
   }
 }
 ```
 
-server は `superbash`（引数無し）を常駐させて起動し、client は url に `?repo=owner@repo[@version]` を付けて toolset を選ぶ（`docs/exec-contract.md` 1 章。上の例の url は素案の時の形）（mac は launchd の user agent。雛形は `contrib/launchd/`）。
+server は `superbash`（引数無し）を常駐させて起動し、client は url に `?repo=owner@repo[@version]` を付けて toolset を選ぶ（`docs/exec-contract.md` 1 章。`repo` の無い接続は HTTP 400 で拒む）（mac は launchd の user agent。雛形は `contrib/launchd/`）。
 
 mac の署名ビルドは、後の段で、toolset の command の 1 つとして載せる（ビルド窓口の CLI を `tools/<name>/` に置く）。
 
@@ -503,12 +507,15 @@ mac の署名ビルドは、後の段で、toolset の command の 1 つとし�
 
 ## 9. test と検証
 
-- toolset の取得: registry の package（`@scope` 付きを含む）と repo の名前の両方を npm に渡して取れる事（私的な registry を test の中で立てる。verdaccio など。推測。git は手元の bare repo）。
-- package の生成: 実行できる command の分だけ bin が並ぶ事、wrapper が入る事、tarball を npx に渡して動く事。
-- `--allow-cmd`: 指定無しで全 command、`'cmdA,cmdB'` でその 2 つだけ、`''` で無し、になる事（MCP の mode では実行できる command、install の mode では入れる command）。
-- wrapper: `spec.in` の規則どおりに argv が組まれる事。shell の特殊文字を含む値が 1 引数のまま届く事（npx の中の shell を含めて）。
+> 現行との差（#34）: 下の一覧は現行の試験に合わせて直した。素案に有った registry からの取得、tarball を npx に渡す実行、`--allow-cmd` の絞り、only-install の試験は無い。
+
+- toolset の取得と準備: 利用側 repo の `.superbash.json` の参照から、名前の一致する tool だけを準備する事、複数の参照をまとめる事、key が commit の SHA と選んだ version に従う事、壊れた実行 dir を作り直す事、同時の準備が 1 つの結果を共有する事、失敗の後にやり直せる事（`tests/prepare.rs`）。
+- 接続: 2 つの接続が各々の toolset を選ぶ事、再接続で準備済みを使い回す事、`repo` の無い・不正な指定を拒む事、session が指定を切り替えられない事（`tests/connection.rs`）。
+- package の生成: tool ごとの bin と wrapper が入る事、依存を toolset の `package.json` から写す事（`tests/toolset.rs`・`tests/generate_manifest.rs`）。
+- 廃止した引数: `--allow-cmd`・`--only-install`・`--toolset-file`・`--toolset-version`・toolset の位置引数を、終了 code 2 で名前を挙げて拒む事（`tests/cli_args.rs`）。
+- wrapper: `spec.in` の規則どおりに argv が組まれる事。shell の特殊文字を含む値が 1 引数のまま届く事。
 - 時間の上限: 既定 10 分と、呼ぶ時の指定が効く事。background の実行と、後から出力を読める事。
-- only-install: `npm link` で入り、`cmdA` と `npx cmdA` が動く事。
+- 実行の経路: npx・npm を経ず、子の process が node で始まる事（`tests/exec_runner.rs`・`tests/exec_runner_path.rs`）。
 - MCP: MCP の client で `initialize`・`tools/list`・`tools/call` を通す事。Claude Code から `superbash-command` を呼べる事。
 - 配布: 各 OS・CPU（mac・Linux glibc）で npx から起動できる事。
 - sandbox: 引数・profile の組み立て（OS に依らない unit test）。bwrap がある Linux では、write の外への書き込みと、network false の時の外（127.0.0.1 の test の server）への接続が止まる事。macOS では sandbox-exec で同じ事。仕組みが無い host では skip。`--sandbox` 無しで今の test がそのまま通る事。
@@ -524,12 +531,13 @@ mac の署名ビルドは、後の段で、toolset の command の 1 つとし�
 | 後の段 | mac の署名ビルドを toolset の command の 1 つとして載せる |
 | 0.3.0 | busybox 化（2 章） |
 | 0.4.0 | sandbox の中での実行（2 章） |
+| #34 | 接続 URL での toolset の指定、git での取得、key ごとの実行 dir、Node.js での直接の実行。第 1 段の `--only-install`・`--allow-cmd`・toolset の位置引数は廃止（`docs/exec-contract.md`） |
 
 ---
 
 ## 11. 未決
 
-今は無い。前の未決 2 件は利用者の決定で確定した:
+今は無い。前の未決 2 件は利用者の決定で確定したが、どちらも only-install に関する物で、only-install と `--allow-cmd` は #34 で廃止した。下は当時の記録:
 
 - only-install の後の打ち方は `cmdA` と `npx cmdA` の 2 つ。`npx <名前> cmdA` は持たない（振り分け役の bin も作らない）。
 - only-install で入れる command の範囲は `--allow-cmd` の規則をそのまま使う。
