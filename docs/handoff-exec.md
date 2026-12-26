@@ -303,3 +303,44 @@
 2. `cd .scratch/sb34/wt && git status -s && git ls-remote origin refs/heads/feature/sb-exec-legacy-removal && git rev-parse HEAD` で未 commit と未 push を確かめる（この worktree には remote 追跡 ref `origin/feature/sb-exec-legacy-removal` が無いので `ls-remote` で比べる）。
 3. `gh pr checks 64` で CI の結果を読む。fail があれば log を読んで直す。
 4. PR #64・PR #65 の merge の順と実走は Sam の指示を待つ。
+
+## PR #64・#65 の親 merge と統合 tree の実走（#34）: 2026-12-26T00:34Z 時点
+
+この節が最新。前の節（2026-12-26T00:18Z 時点）の「この節が最新」と「未実施・未確認」は古い状態を表す。
+
+### 状態
+
+- PR #64（`feature/sb-exec-legacy-removal`、head `dca5f5b`）と PR #65（`feature/sb-exec-spec-docs`、head `fb1612d`）を、この順に親 `feature/sb-exec-direct` へ merge した。merge commit は `0adfc3b`（#64、2026-12-26T00:32:35Z）と `2f53279`（#65、2026-12-26T00:32:46Z）。
+- 親の先頭 `2f53279` の tree は、merge の前に検証した統合 tree `ed2fe87`（worktree `.scratch/sb34/int`、detached）と同一（`git diff --quiet ed2fe87 origin/feature/sb-exec-direct` が 0）。
+- PR #64 は draft だったので、merge の前に `gh pr ready 64` で解除した。
+- この追記は branch `docs/sb34-handoff-merge`（worktree `.scratch/sb34/wt`、親 `2f53279` から作成）にある。親へは PR で入れる。
+- develop（`3cb3cd4`）と main（`c61708f`）には触っていない。issue #34 は OPEN のまま。
+
+### 確認できた事実
+
+- PR #65 単独の CI の cargo 失敗は、2 つの job（160354152697・160354160986）とも `superbash_json` の schema 試験 2 件（`schema_accepts_valid_and_rejects_structural_invalid`・`schema_reuses_toolconfig_definitions_and_has_no_named_toolset`）だけだった（job の log を API で取得して確認）。
+- merge の時点で、PR #64・#65 の macOS 系 CI は pending だった。
+
+### 検証（統合 tree `ed2fe87`、macOS の手元で実行）
+
+- `cargo fmt --check`・`cargo clippy --all-targets --locked -- -D warnings`: 通過。
+- `cargo test --locked --no-fail-fast`: 24 target、153 件成功、失敗 0。
+- `cargo build --release --locked`: 成功（`superbash 0.5.0`）。
+- `node scripts/npx-smoke.mjs <release binary> <作業 dir>`: `OK: npx-smoke`。
+- `node scripts/registry-e2e.mjs <release binary> <作業 dir> <verdaccio>`: `OK: registry-e2e`（verdaccio は 127.0.0.1:4873、終了後に listen が残っていない事を確認）。
+- `cargo test --locked --test sandbox` 6 件、`--lib sandbox` 12 件、`--test sandbox_repo` 2 件: 成功。Linux だけの試験は SKIP。
+
+### 未実施・未確認
+
+- 親 `2f53279`・`0adfc3b` の push の CI（`commands`・`dist`）は、追記の時点で queued。結果は未確認。
+- Linux での sandbox 実走（手元は macOS だけ）。
+- `docs/superbash-design.md` の 3.5・5 章・9〜11 章、`docs/toolset-convention.md` の 5.3・6.4・6.5・7 章の個々の行は直していない（冒頭の注記で「記録」と示しただけ）。
+- 親 `feature/sb-exec-direct` から develop への merge、配布、issue #34 の close。
+- この追記の PR の merge。
+
+### 再開の手順
+
+1. `mcp__agent-messenger__check_messages` で Sam の指示を読む。
+2. `gh run list --branch feature/sb-exec-direct --limit 6` で親 `2f53279` の CI の結果を読む。fail があれば `gh api repos/agent-hand/superbash/actions/jobs/<job>/logs` で log を読んで直す（`gh run view --log-failed` は 1 行しか返さない事があった）。
+3. `gh pr list --state open --base feature/sb-exec-direct` でこの追記の PR の状態を読む。
+4. develop への merge と #34 の close は Sam の指示を待つ。
