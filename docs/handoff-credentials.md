@@ -639,3 +639,15 @@
 - 変更ファイル: この文書だけ。code の変更・試験の追加実行は無い。
 - 未実施・未検証: 追記12 の一覧のまま変わらない。
 - 再開の手順: 報告は送り直さない。`check_messages` で sam-http・bantou-board の返信を確かめ、指示があるまで新規実装・実秘密・実 Host には触れない。
+
+## 2026-12-29 追記14: sam-http の「全担当指示待ち確認」への返信（最新の状態。再開の手順は追記13 のまま）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78、draft）。この追記の前の origin と local は `3ac16a0`（差 0/0、worktree は clean）。
+- 実施内容: sam-http（peer id `p7e45uq8`、bantou-board 0.5.0 の `instruct`、宛先 `SB-RELEASE`）から、PR 78 の実作業・停止状態、Sam 判断待ちの未決事項、受領済みの指示で継続できるか、保全済みかの照会を受け、事実だけの返信を出した（送達の結果はこの追記の時点で未確認）。照会には「新規実装・配布・再開は依頼していない」とある。
+- 返信の要点: 実作業は無く停止中。保全は済み（push 済み、引継ぎは追記11〜13）。受領済みの指示だけでは継続できない。Sam 判断待ちは次の 3 点。
+  1. Host 側の確認（実物の Host での表示・送信、CSP の meta、`register_submit` の引数の記録・redaction、app-only の visibility）の進め方と担当。
+  2. Host が誤りを返した時に欄の値を消すか。
+  3. PR 78 を draft から外す時期と merge の判断。
+- 変更ファイル: この文書だけ。code の変更・試験の追加実行は無い。
+- 未実施・未検証: 追記12 の一覧のまま変わらない。
+- 再開の手順: 追記13 のまま。報告は送り直さず、`check_messages` で返信を確かめ、指示があるまで新規実装・配布・実秘密・実 Host には触れない。
