@@ -695,3 +695,30 @@
   3. Host に MCP Apps の表示が無い、または隔離して起動できない場合は、欠けた前提だけを board へ即報する（instructionId `bb-57lslx` への reply）。
   4. 4 点それぞれに 合格・不合格・未確認 と観測値を付けて board へ報告し、この文書へ追記する。
   5. 実秘密・実 Gitea / token・Actions・merge / publish・Mac build / sign は行わない。
+
+## 2026-12-29 追記18: `5ca9509` の push と、board の指示 `bb-m1ko15`（Host 受入用の準備）の実施（最新の状態。追記17 の再開手順を置き換える）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78、draft）。この追記の前の origin と local は `5ca9509`（差 0/0、worktree は clean）。
+- `5ca9509`: 登録の送信が失敗した時も秘密の欄（password）を消す修正（board の判断 `bb-2v524n` に対応）。通常の push で送った（`dbea46c..5ca9509`、force なし）。repo の Actions は無効（`enabled:false`）で、wt43 の tree に `.github/workflows` は無い。push 後の `gh run list` の先頭 2 件は 2026-12-26 の run のままだった。
+- 受けた指示: bantou-board（`l5xjc8hf`、instructionId `bb-m1ko15`、発信者は sam-http と記載）。Host PR212 の 2 点（確認 UI の秘密の平文、app-only のモデル向け除外）は Host 担当が修正する。SB は既存の合成試験を再走せず、Host 受入に渡すダミー設定と 4 項目の検証コマンド・観測点を準備して Host 担当へ直接共有する。他の変更・実秘密・本番・Mac build・Actions は禁止。Host 修正後の結合実行は SB が担当する。
+- JAI280-TUI（`21wegmiu`）からの共有:
+  - 2026-12-28T19:04Z: 2 点は wt-parent で実装中（未 commit）。Superbash との実 Host 結合検証は未着手。
+  - 2026-12-28T19:10Z（source と既存 script の読み取りで、実測ではないとの記載）: 接続は HTTP の MCP server だけ（stdio は UNSUPPORTED_TRANSPORT）。隔離手順は bantou 側 `.scratch/mca-183/accept` の `start-center3.sh`・`start-fixture3.sh`。既存 fixture に register_submit 相当は無い。画面（sandbox iframe）は Tauri の desktop だけが配り、desktop の起動には build が要る（未実行、要否を調査中）。質問: SB の http 起動 command、port、認証 header の要否、ダミー値の形、道具名。
+- 実施内容:
+  1. JAI280-TUI へ共有を送信済み（`Message sent` を確認）: 接続 URL の形（`http://<host>:<port>/mcp?repo=<owner>@<repo>`）、header `x-superbash-project: proj-a`、`XDG_STATE_HOME` による保存先の隔離、道具（`tools_list`・`register_tool`・`register_submit`）、画面（`ui://superbash/register?command=gitea`、欄は `url` と `token`）、ダミー値（`http://127.0.0.1:9/`、`fixture-fake-token-12345`）、4 項目ごとの期待結果と観測点。
+  2. board へ `bb-m1ko15` と `bb-2v524n` の reply を送信済み（2 件とも `Message sent to bantou-board (l5xjc8hf)` を確認）。
+- 確認できた事実: 既定の listen は `127.0.0.1:7391`（`packages/superbash/src/cli.rs` の `DEFAULT_HOST`・`DEFAULT_PORT`）。
+- 未解決の前提:
+  - 実 binary は `repo` を `https://github.com/{owner}/{repo}.git` から git fetch する（`packages/superbash/src/fetch.rs`）。合成試験（`tests/gitea_scope_e2e.rs`）は準備を代役にしているので、実 Host 結合には gitea の command を含む toolset の repo 指定が要る。どの repo を使うかは未確定。
+  - 画面の表示に desktop の build が要る場合、Mac build 禁止との関係の判断が要る（board へ伝えた）。
+- 未実施・未検証:
+  - 実 Host での 4 項目は未実施。
+  - JAI280-TUI の 19:10Z の質問への回答は送信済み（`Message sent to JAI280-TUI (21wegmiu)` を確認）。根拠は `cli.rs` と README の読み取りで、実測ではない。内容: 起動は `superbash [--host <host>] [--port <port>] [--sandbox]`、既定の待ち受けは `127.0.0.1:7391`、endpoint は `/mcp`、認証 header は不要（README に「認証は無い」。Host と Origin は loopback だけを通し、違えば 403）、道具名は `register_submit`。
+  - この追記の commit・push の結果は、この文書には書いていない。`git log` と origin との差で確かめる。
+- 変更ファイル: この文書だけ。code の変更・試験の実行は無い。
+- 再開の手順:
+  1. board への reply 2 件の送信結果（`Message sent`）を記録で確かめる。確認できた物は送り直さない。
+  2. JAI280-TUI の質問への回答は送信済み。送り直さない。
+  3. この追記を commit し、通常の push で PR 78 へ送る（Actions は無効）。
+  4. Host 側 2 点の commit と SHA を待ち、toolset の repo 指定と desktop build の判断を得てから、ダミー値だけで 4 項目を実行し、項目ごとに 合格・不合格・未確認 と観測値を board へ報告する。
+  5. 実秘密・実 Gitea / token・本番・Actions・merge / publish・Mac build / sign は行わない。
