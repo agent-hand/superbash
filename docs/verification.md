@@ -144,12 +144,39 @@ npm test
 
 自動の公開は無い。公開は指示がある時だけ、5 の tarball を手で出す。
 
-- 出す前に、対象の commit、5 つの tarball の sha256、`npm view <package>@<版> version --registry https://registry.npmjs.org/` が未公開（E404）である事を確かめる。
+- 出す前に、対象の commit、5 つの tarball の sha256、`npm view <package>@<版> version --json --registry https://registry.npmjs.org/` が未公開である事を確かめる。未公開と扱うのは、終了 code が非 0 で、出力の JSON の `error.code` が `E404` の時だけ。それ以外（network の失敗など）は判定できないので、公開しない。
+- 認証は手元の既存の npm login を使う。`npm whoami --registry https://registry.npmjs.org/` の出力が、公開に使うつもりの account 名と完全に一致する事、`npm owner ls <package> --registry https://registry.npmjs.org/` の一覧にその account 名が居る事を、5 つの package すべてで確かめる。どれかが失敗したら公開しない。
 - 順番は OS・CPU ごとの 4 つ（`superbash-darwin-arm64`・`superbash-darwin-x64`・`superbash-linux-arm64`・`superbash-linux-x64`）を先、本体 `superbash` を最後。
 - `npm publish <tarball> --access public --registry https://registry.npmjs.org/`。旧 `publish.yml` の `--provenance` は GitHub Actions の中で付けていた物で、手元の公開には付けない。
-- まず `--dry-run` で通し、公開の後は `npm view` で版と shasum を読み戻す。
-- registry は手元の npm の設定（`.npmrc`・環境変数）に任せない。`npm view`・`--dry-run`・`npm publish`・読み戻しの全部に `--registry https://registry.npmjs.org/` を付ける。
-- token は file や log に書かない。
+- まず `--dry-run` で通す。dry-run の成功は認証と公開権限を保証しない。認証と権限は上の `npm whoami` と `npm owner ls` で確かめる。
+- 公開の後、package ごとに読み戻して照合する。下の block は、registry の `dist.integrity` が手元の tarball の sha512 と一致し、registry から取り直した tarball の sha256 が 5 の sha256 と一致する時だけ、終了 code が 0 になる。取得の失敗・不一致は不合格で、そこで止めて残りを公開しない。
+
+  ```
+  set -euo pipefail
+  P='<package>'; V='<版>'; F='<tarball の path>'; WANT_S='<5 の sha256>'
+  REG=https://registry.npmjs.org/
+  LOCAL_S=$(shasum -a 256 "$F" | cut -d' ' -f1)
+  test -n "$WANT_S"
+  test "$LOCAL_S" = "$WANT_S"
+  WANT_I="sha512-$(openssl dgst -sha512 -binary "$F" | openssl base64 -A)"
+  GOT_I=$(npm view "$P@$V" dist.integrity --registry "$REG")
+  URL=$(npm view "$P@$V" dist.tarball --registry "$REG")
+  T=$(mktemp)
+  trap 'rm -f "$T"' EXIT
+  curl -fsSL "$URL" -o "$T"
+  GOT_S=$(shasum -a 256 "$T" | cut -d' ' -f1)
+  test -n "$GOT_I"
+  test "$GOT_I" = "$WANT_I"
+  test "$GOT_S" = "$WANT_S"
+  echo "VERIFY_OK $P@$V"
+  ```
+
+  `dist.shasum` は SHA-1 なので、判定には使わない。
+- 公開が受理された（`+ <package>@<版>` と出た）直後は、`npm view` がまだ E404 を返す事がある。0.6.0 の公開では、見えるまで数分かかった package があった。この時は公開をやり直さない。`npm view` で見えるまで読み取りだけで待ち、それから上の block で照合する。同じ版は二度と公開できない。
+- 受理の表示が出た物、または公開の結果が分からない物は、E404 だけで未公開と判断しない。見えるまで読み取りだけで待つ。続きの公開を自動で行う script を使う場合も同じで、その script が E404 だけで未公開と判定するなら、見えるまで再開を任せない。
+- 途中で止まった時は、どの package が公開済みかを `npm view` で確かめ、未公開の物だけを続きから出す。公開済みの物はもう一度出さず、上の block で照合だけ行う。
+- registry は手元の npm の設定（`.npmrc`・環境変数）に任せない。`npm view`・`npm whoami`・`npm owner ls`・`--dry-run`・`npm publish`・読み戻しの全部に `--registry https://registry.npmjs.org/` を付ける。
+- token・OTP は file・log・コマンドの引数に書かない。
 
 ## 8. 結果の書き方
 
