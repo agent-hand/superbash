@@ -313,7 +313,8 @@
 
 - 成功: `cargo test --test gitea_scope_e2e`（`packages/superbash` で実行）は 1 passed、0 failed（2026-12-28 に再実行）。
 - 成功: `cargo fmt --check` は終了コード 0。
-- 未実施: この 2 commit の後の、superbash の全 test と `packages/commands` の全 test の通し実行は、この追記の時点で確認していない。
+- 成功（2026-12-28 12:14Z、HEAD `822c0c7` で実行）: `packages/superbash` の `cargo test` は全 target で failed 0（終了コード 0）。`packages/commands` の `npm test`（`node --test`）は tests 135、pass 134、fail 0、skipped 1（darwin 以外向けの 1 件）。
+- 未実施: この 2 commit の後の `cargo clippy --all-targets` の結果は、この文書には記録していない。
 
 ### 未完了・阻害要因
 
@@ -323,5 +324,5 @@
 ### 再開の手順
 
 1. `sam-http` からの push の許可、またはユーザー本人の許可を確認する。
-2. `packages/superbash` で `cargo test`、`packages/commands` で全 test を実行する。
-3. 通れば `git push origin feature/sb-credentials`。
+2. HEAD が変わっていれば、`packages/superbash` で `cargo test`、`packages/commands` で `npm test` を再実行する（変わっていなければ上の結果のまま）。
+3. `git push origin feature/sb-credentials`。
