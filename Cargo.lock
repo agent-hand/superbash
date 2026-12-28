@@ -1690,6 +1690,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "http",
  "libc",
  "rmcp",
  "serde",

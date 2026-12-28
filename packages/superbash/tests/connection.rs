@@ -523,3 +523,35 @@ async fn project_header_reaches_the_tool_per_request() {
         assert!(!r.body.contains("\"isError\":true"), "case {i}: {}", r.body);
     }
 }
+
+/// 実際の MCP client（rmcp）が header を付けた時も、tool の process まで届く（#43）。
+#[tokio::test]
+async fn project_header_from_a_real_mcp_client_reaches_the_tool() {
+    use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+    let addr = start_env("connection_project_header_client").await;
+    let url = format!("http://{addr}/mcp?repo=acme@one");
+    let args = json!({ "action": "execute", "name": "hello", "args": { "who": "x" } });
+    for (value, want) in [
+        (Some("Proj-1"), "project=Proj-1 state=valid"),
+        (None, "project=<unset> state=missing"),
+        (Some("a/b"), "project=<unset> state=invalid"),
+    ] {
+        let mut headers = std::collections::HashMap::new();
+        if let Some(v) = value {
+            headers.insert(
+                http::HeaderName::from_static("x-superbash-project"),
+                http::HeaderValue::from_static(v),
+            );
+        }
+        let config =
+            StreamableHttpClientTransportConfig::with_uri(url.clone()).custom_headers(headers);
+        let c: Client = ().serve(StreamableHttpClientTransport::from_config(config)).await.unwrap();
+        let params = CallToolRequestParams::new("superbash-command")
+            .with_arguments(args.as_object().unwrap().clone());
+        let r = c.call_tool(params).await.expect("tools/call");
+        let j = serde_json::to_value(&r).unwrap().to_string();
+        assert!(j.contains(want), "{value:?}: want {want}: {j}");
+        assert!(!j.contains("\"isError\":true"), "{value:?}: {j}");
+        let _ = c.cancel().await;
+    }
+}
