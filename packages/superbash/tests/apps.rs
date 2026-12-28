@@ -285,6 +285,8 @@ fn app_js_passes_uri_through_and_builds_fields_by_dom() {
         "screenEl.replaceChildren(...nodes);",
         "const missing = fields.find((field) => field.required && field.value === \"\");",
         "name: \"register_submit\",",
+        // 失敗（isError・例外）でも秘密の欄は消す。他の欄は残す
+        "for (const field of fields) if (ok || field.type === \"password\") field.value = \"\";",
     ] {
         assert!(js.contains(want), "register.js に {want} が無い");
     }

@@ -137,16 +137,19 @@ submitEl.addEventListener("click", async () => {
   for (const field of fields) values[field.name] = field.value;
   submitEl.disabled = true;
   let message = "登録できなかった";
+  let ok = false;
   try {
     const result = await app.callServerTool({
       name: "register_submit",
       arguments: { uri: currentUri, values },
     });
     message = textOf(result) || (result?.isError ? "登録できなかった" : "登録した");
-    if (!result?.isError) for (const field of fields) field.value = "";
+    ok = !result?.isError;
   } catch {
     // 失敗の詳細は出さない（値を含みうる）
   }
+  // 成功なら全ての欄を、失敗なら秘密の欄（password）だけを消す（他の欄は直して送り直せるよう残す）
+  for (const field of fields) if (ok || field.type === "password") field.value = "";
   resultEl.textContent = message;
   resultEl.hidden = false;
   submitEl.disabled = false;
