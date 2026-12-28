@@ -722,3 +722,26 @@
   3. この追記を commit し、通常の push で PR 78 へ送る（Actions は無効）。
   4. Host 側 2 点の commit と SHA を待ち、toolset の repo 指定と desktop build の判断を得てから、ダミー値だけで 4 項目を実行し、項目ごとに 合格・不合格・未確認 と観測値を board へ報告する。
   5. 実秘密・実 Gitea / token・本番・Actions・merge / publish・Mac build / sign は行わない。
+
+## 2026-12-29 追記19: bantou-board の指示 `bb-gau9lk`（scope 訂正）の記録（最新の状態。追記18 の再開手順 4 を置き換える）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78、draft）。この追記の前の origin と local は `c54bb4a`（差 0/0、worktree は clean）。
+- 受けた指示: bantou-board（`l5xjc8hf`、instructionId `bb-gau9lk`、発信者は sam-http と記載、2026-12-28T19:24:25Z 送信）。本人による scope 訂正。共通 MCP モデル直結の proxy / adapter 改修と、直接 call 拒否の新仕様案は撤回。対象は、既存 #43 / PR 78 の合意済み実装、既存の MCP Apps 仕様、現在の Host 経路だけ。ダミー検証済みの結果と、実 Host 未実施・実秘密不可を区別して記録する。追加の実装・再試験・本番・Actions・Mac build・merge・publish はしない。Host 子C の既存画面修正と結合可能性を待ち、実 Host 未達は明示する。
+- 実施内容: この追記と、board への reply 1 件（この追記と同じ回に送信。送信結果はこの文書には書いていない。記録の `Message sent` で確かめる）。code の変更・試験の実行・build は無い。
+- 区別して記録する状態:
+  - ダミー検証済み（合成の値と合成の代役 Host だけ。実 Host の確認の代わりにはならない）:
+    - darwin の `cargo test` 全体: passed 169、failed 0（追記の記録どおり。行は「検証: darwin の `packages/superbash` で `cargo test` 全体」）。
+    - Linux（203）の `cargo test` 全体: `5121b00` の archive で passed 170、failed 0（同じく記録どおり）。Linux の clippy と `npm test` は回していない。
+    - 上の 2 件より後の commit（`5ca9509` を含む）に対する試験の結果は、この追記では確かめ直していない。追記18 とその前の記録を参照する。
+  - 実 Host 未実施: 追記17 の 4 点（登録 UI の表示と submit、CSP の拒否、Host の記録にダミー値が露出しないこと、app-only の道具がモデル向けの一覧に出ないこと）は、実 Host では 1 点も実行していない。合格・不合格のどちらでもなく未確認。
+  - 実秘密不可: Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るかが実 Host で確かめられるまで、実秘密は送らない（追記4 から変わらず）。
+- scope 訂正の反映:
+  - SB 側は、直接 call 拒否と proxy / adapter 改修を実装していない。確認の対象にもしない。4 点の定義は追記17 のまま（app-only は「モデル向けの一覧に出ないこと」まで）。
+  - JAI280-TUI が 2026-12-28 に共有した Host 側の作業には「直接呼出しの拒否」が含まれていた。その扱いは Host 側と board の間の事項で、SB からは指示していない。
+- 未実施・未検証: 実 Host での 4 点。追記18 に書いた 2 件（toolset の repo 指定、画面の表示に desktop の build が要る場合の Mac build 禁止との関係）は判断を受け取っていない。
+- 変更ファイル: この文書だけ。
+- 再開の手順:
+  1. `check_messages` で board と JAI280-TUI（`list_peers` で現在の peer id を確かめる）の連絡を確かめる。`bb-gau9lk` への reply は送り直さない。
+  2. Host 子C の既存画面修正と、結合できるかどうかの連絡を待つ。SB から追加の実装・再試験は始めない。
+  3. 結合の実行を指示された場合だけ、ダミー値（`fixture-fake-token-12345`、`http://127.0.0.1:9/`）で追記17 の 4 点を実行し、項目ごとに 合格・不合格・未確認 と観測値を board へ報告する。
+  4. 実秘密・実 Gitea / token・本番・Actions・merge / publish・Mac build / sign は行わない。
