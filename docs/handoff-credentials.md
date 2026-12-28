@@ -374,3 +374,14 @@
 1. `apps.rs` と `mcp-app/register.js` を通読し、入力値を渡す経路が本当に無いかを確定する。
 2. 範囲の指示を受けてから、入力値の受け渡しの設計を決めて実装する。
 3. push は許可を確認してから `git push origin feature/sb-credentials`。
+
+## 2026-12-28 追記: 登録画面の入力値の経路の読み取り確認（#43。最新の状態）
+
+対象: branch `feature/sb-credentials`、worktree `.scratch/sb-release/wt43`。code は変えていない（読み取りだけ）。
+
+- `packages/superbash/mcp-app/register.js`（全 64 行）: tool result の URI を `readServerResource` へ渡し、返った HTML を `sandbox=""` の iframe の srcdoc に入れるだけ。form・input の値を読む処理、server へ送る処理は無い。
+- `packages/superbash/src/mcp/apps.rs` の `screen_html`: CSP は `default-src 'none'; form-action 'none'`、script を入れない。
+- `src/mcp/server.rs`: 登録画面まわりの道具は `tools_list` と `register_tool` だけ。`register_tool` は URI だけを返す。
+- `packages/commands` の `registerProjectToken`（`src/gitea/lib/credential.ts`）: 定義の行を除いた参照は 2 行（node_modules と dist を除く grep）。
+- 未実装: 画面の入力値を受け取って資格情報を保存する経路。範囲の指示を受けてから着手する。
+- push は保留のまま（理由は前の節のとおり）。
