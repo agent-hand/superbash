@@ -91,3 +91,34 @@
 - agent-messenger の `sam`（ID wlkcok91）宛に、到達点・未実装・確認したい点を pull で送り、送信は成功した。開封と返答は未確認。
 - 返答待ちの確認: (1) env の名前 `SUPERBASH_PROJECT`・`SUPERBASH_PROJECT_STATE` でよいか、(2) commands 側で env から `ConnectionContext.projectHeader` を組む所（合成の provider だけの fixture の test まで）へ進んでよいか。
 - 上の「次に再開する手順」の 4 以降は、(1)(2) の返答を読んでから始める。env の名前が変わる時は `packages/superbash/src/mcp/exec.rs` の `PROJECT_ENV`・`PROJECT_STATE_ENV` と、test 3 file（`tests/project_scope.rs`・`tests/exec_project_env.rs`・`tests/connection.rs`）を合わせて直す。
+
+## 2026-12-28T11:10Z の追記（commands 側の接合と sandbox 下の test。最新）
+
+対象: worktree `.scratch/sb-release/wt43`、branch `feature/sb-credentials`、draft PR #78。上の 11:01Z の節は古い状態（返答待ち）で、この節が最新。
+
+### 実施内容
+
+- agent-messenger の `sam` から返答を受け、env の名前 `SUPERBASH_PROJECT`・`SUPERBASH_PROJECT_STATE` の採用と、commands 側の接合へ進むことの GO を得た。
+- `aaf59f5`: `packages/commands/src/lib/credentials.ts` に `connectionFromEnv(env, id)` を足した。server が渡す 2 つの env から `ConnectionContext` を組む。test は `packages/commands/src/lib/credentials.test.ts`（合成の provider だけ）。
+- `5fb0860`: `packages/superbash/tests/sandbox.rs` に、実際の sandbox の prefix の下でも project の env が tool の process に届くことの test を足した。
+
+### 確認できた事実
+
+- push 済み。`gh pr view 78` は head `5fb0860`、draft、OPEN、commits 8。
+- `packages/superbash` で `cargo fmt --check` は終了 0、`cargo test` は合計 passed 160・failed 0・ignored 0（2026-12-28T11:09Z に取り直した）。
+- `packages/commands` で `npm test`（`node --test`）は終了 0。集計: tests 134 pass 133 fail 0 skipped 1 （この追記の直前に取り直した）。
+- `connectionFromEnv` を参照しているのは `credentials.ts` と `credentials.test.ts` だけ（`git grep` の結果）。実際の command からはまだ呼んでいない。
+
+### 未実装・未検証
+
+- 実際の command が `connectionFromEnv` で接続の文脈を組み、資格情報の核を使う所は未実装。
+- 合成でない provider を使った確認は未実施。
+- 実際の MCP client が header `X-Superbash-Project` を付けた時の端から端までの確認は未実施（test は生の POST と `Runner` の直呼びまで）。
+- draft の解除と merge は指示待ちで、行っていない。
+
+### 次に再開する手順
+
+1. `cd .scratch/sb-release/wt43` で `git status --short` が空、`git rev-parse --short HEAD` が remote の branch の先頭と同じことを確かめる。
+2. agent-messenger の `check_messages` で `sam` の指示を読む。どの command から接合するかの指示が無ければ `sam` に確認する。
+3. 指示を受けた command で `connectionFromEnv()` を呼ぶ所を実装し、`packages/commands` で `npm test`、`packages/superbash` で `cargo test` を通す。
+4. 作業を止める時はこの文書へ追記してから commit・push する。
