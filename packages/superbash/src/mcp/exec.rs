@@ -67,6 +67,51 @@ pub struct BackgroundRead {
     pub available_bytes: u64,
 }
 
+/// tool の process へ渡す project 名の env（正しい値の時だけ）。
+pub const PROJECT_ENV: &str = "SUPERBASH_PROJECT";
+/// header の状態の env（`valid`・`missing`・`invalid`）。値そのものは入れない。
+pub const PROJECT_STATE_ENV: &str = "SUPERBASH_PROJECT_STATE";
+
+/// 利用側が header `X-Superbash-Project` で指定した project 名を、server 側で確かめた結果（request ごと）。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ProjectScope {
+    /// header が無い
+    #[default]
+    Missing,
+    /// 型に合わない・空・複数ある
+    Invalid,
+    /// 型に合う値（1〜64 文字、先頭は英数字、以降は英数字と `.` `_` `-`）
+    Valid(String),
+}
+
+fn valid_project_name(v: &[u8]) -> bool {
+    (1..=64).contains(&v.len())
+        && v[0].is_ascii_alphanumeric()
+        && v.iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+impl ProjectScope {
+    /// 同じ名前の header の値の列から決める。前後の空白の除去や正規化はしない。
+    pub fn from_header_values(values: &[&[u8]]) -> Self {
+        match values {
+            [] => ProjectScope::Missing,
+            [v] if valid_project_name(v) => {
+                ProjectScope::Valid(String::from_utf8_lossy(v).into_owned())
+            }
+            _ => ProjectScope::Invalid,
+        }
+    }
+
+    pub fn state(&self) -> &'static str {
+        match self {
+            ProjectScope::Missing => "missing",
+            ProjectScope::Invalid => "invalid",
+            ProjectScope::Valid(_) => "valid",
+        }
+    }
+}
+
 pub struct Runner {
     jobs: Mutex<HashMap<String, JobRecord>>,
     /// 準備済みの toolset（node・wrapper・package_root と定義）。`Runner` は key ごとに 1 つ
@@ -162,7 +207,7 @@ impl Runner {
         &self.prepared.key
     }
 
-    fn command(&self, name: &str, args_json: &str) -> Result<Command> {
+    fn command(&self, name: &str, args_json: &str, project: &ProjectScope) -> Result<Command> {
         let p = &self.prepared;
         check_prepared(p)?;
         let mut c = Command::new(&p.node);
@@ -180,6 +225,12 @@ impl Runner {
                 c.env(SANDBOX_ENV, serde_json::to_string(&prefix)?);
             }
         }
+        // server の env から継いだ値を scope と誤認させない。正しい値の時だけ渡す。
+        c.env_remove(PROJECT_ENV);
+        if let ProjectScope::Valid(v) = project {
+            c.env(PROJECT_ENV, v);
+        }
+        c.env(PROJECT_STATE_ENV, project.state());
         c.arg(&p.wrapper).arg(name).arg(args_json);
         c.stdin(Stdio::null()).process_group(0);
         Ok(c)
@@ -187,7 +238,19 @@ impl Runner {
 
     /// 完了するか時間切れまで待ち、その時までの出力を返す。
     pub async fn run(&self, name: &str, args_json: &str, timeout: Duration) -> Result<Outcome> {
-        let mut cmd = self.command(name, args_json)?;
+        self.run_scoped(name, args_json, timeout, &ProjectScope::Missing)
+            .await
+    }
+
+    /// `run` と同じ。project 名の scope（request ごと）を tool の process へ渡す。
+    pub async fn run_scoped(
+        &self,
+        name: &str,
+        args_json: &str,
+        timeout: Duration,
+        project: &ProjectScope,
+    ) -> Result<Outcome> {
+        let mut cmd = self.command(name, args_json, project)?;
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn().context("node を起動できない")?;
         let guard = GroupKill::new(&child);
@@ -225,6 +288,17 @@ impl Runner {
 
     /// background で起動する。出力は file に書く。
     pub async fn start_background(&self, name: &str, args_json: &str) -> Result<Background> {
+        self.start_background_scoped(name, args_json, &ProjectScope::Missing)
+            .await
+    }
+
+    /// `start_background` と同じ。project 名の scope（request ごと）を tool の process へ渡す。
+    pub async fn start_background_scoped(
+        &self,
+        name: &str,
+        args_json: &str,
+        project: &ProjectScope,
+    ) -> Result<Background> {
         // 起動できない指定では、job の dir を作る前に誤りで返す。
         check_prepared(&self.prepared)?;
         let millis = SystemTime::now()
@@ -255,7 +329,7 @@ impl Runner {
             .open(&bg.output)?;
         let reader = file.try_clone()?;
 
-        let mut cmd = self.command(name, args_json)?;
+        let mut cmd = self.command(name, args_json, project)?;
         cmd.stdout(Stdio::from(file.try_clone()?))
             .stderr(Stdio::from(file));
         let mut child = cmd.spawn().context("node を起動できない")?;
