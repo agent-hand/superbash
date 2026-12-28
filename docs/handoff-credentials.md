@@ -150,3 +150,35 @@
 1. agent-messenger の `check_messages` で `sam` の返答を読む。
 2. 接合先の指示があればその command で、無ければ `gitea` を候補として `sam` に確認してから、`connectionFromEnv()` で接続の文脈を組む所を実装する。
 3. `packages/commands` で `npm test`、`packages/superbash` で `cargo test` を通し、この文書へ追記してから commit・push する。
+
+## 2026-12-28T11:15Z の追記（実際の MCP client からの test。返答待ち。最新）
+
+対象: worktree `.scratch/sb-release/wt43`、branch `feature/sb-credentials`、draft PR #78。上の 11:11Z の節までは古い状態で、この節が最新。
+
+### 実施内容
+
+- `6eabdde`: `packages/superbash/tests/connection.rs` に `project_header_from_a_real_mcp_client_reaches_the_tool` を足した。rmcp の client が `custom_headers` で `x-superbash-project` を付け、`tools/call` の結果に tool の process の env が出ることを見る（値あり・header 無し・不正な値 `a/b` の 3 通り）。
+- このために dev-dependencies へ `http = "1.5.0"` を足した（`packages/superbash/Cargo.toml`、`Cargo.lock` は 1 行追加）。
+
+### 確認できた事実
+
+- `cargo test --test connection` は 8 件成功・失敗 0。
+- `packages/superbash` で `cargo fmt --check` は終了 0、`cargo test` は合計 passed 161・failed 0・ignored 0（commit の直前に取り直した）。
+- push 済み。local の HEAD と remote の branch の先頭はどちらも `6eabdde`。
+- この追記の直前の `gh pr view 78`: head 6eabdde、draft=true、OPEN、commits 11。push の直後は head が `8644b5a` のままだった。
+- `packages/commands` はこの節では変えておらず、`npm test` も取り直していない（最後の結果は 11:10Z の節）。
+
+### 未実装・未検証
+
+- 実際の command が `connectionFromEnv` を呼ぶ所は未実装。最初に接合する command は `sam` に確認中で、返答はまだ無い。
+- 合成でない provider を使った確認は未実施。
+- Linux の bwrap の下での env の確認は未実施（sandbox の test を走らせたのは macOS だけ）。
+- rmcp 以外の MCP client での確認は未実施。
+- draft の解除と merge は指示待ちで、行っていない。
+
+### 次に再開する手順
+
+1. `cd .scratch/sb-release/wt43` で `git status --short` が空、`git rev-parse --short HEAD` が remote の branch の先頭と同じことを確かめる。
+2. agent-messenger の `check_messages` で `sam` の返答（接合する command、draft の扱い）を読む。
+3. 指示を受けた command で `connectionFromEnv()` を呼ぶ所を実装し、`packages/commands` で `npm test`、`packages/superbash` で `cargo test` を通す。
+4. 作業を止める時はこの文書へ追記してから commit・push する。
