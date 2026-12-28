@@ -745,3 +745,19 @@
   2. Host 子C の既存画面修正と、結合できるかどうかの連絡を待つ。SB から追加の実装・再試験は始めない。
   3. 結合の実行を指示された場合だけ、ダミー値（`fixture-fake-token-12345`、`http://127.0.0.1:9/`）で追記17 の 4 点を実行し、項目ごとに 合格・不合格・未確認 と観測値を board へ報告する。
   4. 実秘密・実 Gitea / token・本番・Actions・merge / publish・Mac build / sign は行わない。
+
+## 2026-12-29 追記20: 既存 toolset 候補 `agent-hand/superbash-bantou` の manifest の読取確認（最新の状態。追記19 の再開手順に追加する）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78、draft）。この追記の前の origin と local は `2f18bba`（差 0/0、worktree は clean）。
+- 受けた指示（sam-http、2026-12-28T19:25Z）: 既存 toolset 候補はユーザー指定済みの `agent-hand/superbash-bantou`（既存 0.1.1 系）。既存 repo の manifest に gitea command があるかを読取確認だけ行う。無ければその事実だけ記録し、新 repo・command 改修はしない。Mac dev build は本人例外未承認、Host 未達のまま保全。追加実装・新しい実試験なし。
+- 実施内容: `gh api` の読み取りだけ（repo 情報、tags、releases、branches、tree、`.manifest/toolconfig.json`）。clone・書き込み・build・試験はしていない。
+- 確認できた事実:
+  - repo は public、archived ではない。default branch は `main`（head `f1445ef`、2026-12-22T15:23:56Z）。
+  - tag と release は `v0.10.0-rc.1`（`a134bb0`、prerelease）の 1 件だけ。0.1.1 に一致する tag・release は見えなかった。branch は一覧の先頭 20 件だけを見ており（全件は未確認）、その中に 0.1.1 を含む名前は無い。
+  - `.manifest/toolconfig.json` に gitea command はある。`main`: version 0.9.0、`v0.10.0-rc.1`: version 0.10.0-rc.1。どちらも `gitea repo create` と `gitea release create` を持つ。top-level の command は `main` で macbuild・npm・github・gitea・release。
+  - どちらの ref の manifest にも `register`（登録画面の宣言）を持つ command は、どの階層にも無い（`"register"` を含む行は 0）。manifest の説明では、gitea の token は実行時に `git credential fill` で引く。
+- 未確認: 「既存 0.1.1 系」がどの ref・package を指すか。登録画面の宣言が無い manifest に対する superbash の登録画面の実際の挙動（実行していない）。
+- 変更ファイル: この文書だけ。code・試験・build の変更や実行は無い。
+- 状態の区別（追記19 から変更なし）: ダミー検証済み（合成値と代役 Host だけ）／実 Host 未実施（追記17 の 4 点はすべて未確認）／実秘密不可。Mac dev build は未承認で、実行していない。
+- 残作業・阻害要因: Host 側の画面修正と結合可否の連絡待ち。既存 repo の manifest に登録画面の宣言が無いことと、0.1.1 系の ref が見当たらないことの扱いは、sam の判断待ち（新 repo・command 改修は指示により行わない）。
+- 次に再開する手順: 1) `check_messages` で sam-http・bantou-board・JAI280-TUI の連絡を確認する。2) 指示が無い限り、実装・試験・build・結合は行わない。3) 結合の実行を指示された場合は追記18 の手順 4 から。
