@@ -81,7 +81,7 @@ var CLIError = class extends Error {
     this.code = code;
   }
 };
-function parseRawArgs(args3 = [], opts = {}) {
+function parseRawArgs(args4 = [], opts = {}) {
   const booleans = new Set(opts.boolean || []);
   const strings = new Set(opts.string || []);
   const aliasMap = opts.alias || {};
@@ -126,10 +126,10 @@ function parseRawArgs(args3 = [], opts = {}) {
   for (const [alias, main2] of aliasToMain.entries()) if (alias.length === 1 && options[main2] && !options[main2].short) options[main2].short = alias;
   const processedArgs = [];
   const negatedFlags = {};
-  for (let i = 0; i < args3.length; i++) {
-    const arg = args3[i];
+  for (let i = 0; i < args4.length; i++) {
+    const arg = args4[i];
     if (arg === "--") {
-      processedArgs.push(...args3.slice(i));
+      processedArgs.push(...args4.slice(i));
       break;
     }
     if (arg.startsWith("--no-")) {
@@ -188,8 +188,8 @@ function parseArgs(rawArgs, argsDef) {
     alias: {},
     default: {}
   };
-  const args3 = resolveArgs(argsDef);
-  for (const arg of args3) {
+  const args4 = resolveArgs(argsDef);
+  for (const arg of args4) {
     if (arg.type === "positional") continue;
     if (arg.type === "string" || arg.type === "enum") parseOptions.string.push(arg.name);
     else if (arg.type === "boolean") parseOptions.boolean.push(arg.name);
@@ -209,7 +209,7 @@ function parseArgs(rawArgs, argsDef) {
   const parsedArgsProxy = new Proxy(parsed, { get(target, prop) {
     return target[prop] ?? target[camelCase(prop)] ?? target[kebabCase(prop)];
   } });
-  for (const [, arg] of args3.entries()) if (arg.type === "positional") {
+  for (const [, arg] of args4.entries()) if (arg.type === "positional") {
     const nextPositionalArgument = positionalArguments.shift();
     if (nextPositionalArgument !== void 0) parsedArgsProxy[arg.name] = nextPositionalArgument;
     else if (arg.default === void 0 && arg.required !== false) throw new CLIError(`Missing required positional argument: ${arg.name.toUpperCase()}`, "EARG");
@@ -222,13 +222,13 @@ function parseArgs(rawArgs, argsDef) {
   return parsedArgsProxy;
 }
 function resolveArgs(argsDef) {
-  const args3 = [];
-  for (const [name, argDef] of Object.entries(argsDef || {})) args3.push({
+  const args4 = [];
+  for (const [name, argDef] of Object.entries(argsDef || {})) args4.push({
     ...argDef,
     name,
     alias: toArray(argDef.alias)
   });
-  return args3;
+  return args4;
 }
 async function resolvePlugins(plugins) {
   return Promise.all(plugins.map((p) => resolveValue(p)));
@@ -349,10 +349,10 @@ var EnvError = class extends Error {
 var isNegated = (def) => def.type === "boolean" && def.default === true;
 var kebab = (key) => key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 var manifestKey = (key, def) => isNegated(def) ? "no" + key[0].toUpperCase() + key.slice(1) : key;
-function normalizeArgv(args3, rest) {
+function normalizeArgv(args4, rest) {
   const flags = /* @__PURE__ */ new Map();
   const positionals = [];
-  for (const [key, def] of Object.entries(args3 ?? {})) {
+  for (const [key, def] of Object.entries(args4 ?? {})) {
     if (def.type === "positional") {
       positionals.push({ name: key, required: def.required === true });
     } else {
@@ -404,14 +404,14 @@ function findLeaf(main2, argv, helpHint) {
   }
   return { names: argv.slice(0, i), cmd: node, rest: argv.slice(i) };
 }
-function valuesOf(defs, args3) {
+function valuesOf(defs, args4) {
   const values = {};
   for (const [key, def] of Object.entries(defs ?? {})) {
     const k = manifestKey(key, def);
     if (def.type === "boolean") {
-      values[k] = isNegated(def) ? args3[key] === false : Boolean(args3[key]);
-    } else if (args3[key] !== void 0) {
-      values[k] = args3[key];
+      values[k] = isNegated(def) ? args4[key] === false : Boolean(args4[key]);
+    } else if (args4[key] !== void 0) {
+      values[k] = args4[key];
     }
   }
   return values;
@@ -575,8 +575,8 @@ var help = defineCommand({
 });
 
 // src/gitea/lib/gitea.ts
-import fs4 from "node:fs";
-import path4 from "node:path";
+import fs6 from "node:fs";
+import path6 from "node:path";
 
 // src/lib/common.ts
 import fs2 from "node:fs";
@@ -672,11 +672,11 @@ function which(cmd, env = process.env) {
   return null;
 }
 var MAX_OUTPUT = 4 * 1024 * 1024;
-function run(cmd, args3, { cwd, env, input, timeout = 9 * 6e4 } = {}) {
+function run(cmd, args4, { cwd, env, input, timeout = 9 * 6e4 } = {}) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(cmd, args3, { cwd, env, stdio: [input === void 0 ? "ignore" : "pipe", "pipe", "pipe"] });
+      child = spawn(cmd, args4, { cwd, env, stdio: [input === void 0 ? "ignore" : "pipe", "pipe", "pipe"] });
     } catch (error) {
       resolve({ status: null, signal: null, stdout: "", stderr: "", error, timedOut: false });
       return;
@@ -709,6 +709,226 @@ function run(cmd, args3, { cwd, env, input, timeout = 9 * 6e4 } = {}) {
   });
 }
 
+// src/lib/credentials.ts
+import crypto from "node:crypto";
+import fs4 from "node:fs";
+import path4 from "node:path";
+var CredentialError = class extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "CredentialError";
+    this.code = code;
+  }
+};
+var DEFAULT_MAX_LENGTH = 4096;
+var COMMAND_RE = /^[a-z][a-z0-9-]{0,63}$/;
+var UnboundScopeResolver = class {
+  async resolve() {
+    throw new CredentialError("scope_unbound", "\u63A5\u7D9A\u306E scope \u304C\u672A\u78BA\u5B9A\u306E\u305F\u3081\u3001\u8CC7\u683C\u60C5\u5831\u3092\u6271\u3048\u306A\u3044");
+  }
+};
+var PROJECT_HEADER = "x-superbash-project";
+var PROJECT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+var ProjectScopeResolver = class {
+  async resolve(conn) {
+    const vals = conn?.projectHeader;
+    if (vals === void 0 || vals === null || Array.isArray(vals) && vals.length === 0) {
+      throw new CredentialError("scope_unbound", `\u63A5\u7D9A\u306B ${PROJECT_HEADER} \u304C\u7121\u3044\u305F\u3081\u3001\u8CC7\u683C\u60C5\u5831\u3092\u6271\u3048\u306A\u3044`);
+    }
+    if (!Array.isArray(vals) || vals.length !== 1 || typeof vals[0] !== "string" || !PROJECT_NAME_RE.test(vals[0])) {
+      throw new CredentialError("scope_invalid", `${PROJECT_HEADER} \u306E\u5024\u304C\u4F7F\u3048\u306A\u3044\uFF081 \u3064\u3060\u3051\u30011\u301C64 \u6587\u5B57\u3001\u82F1\u6570\u5B57\u3068 . _ -\u3001\u5148\u982D\u306F\u82F1\u6570\u5B57\uFF09`);
+    }
+    return `project:${vals[0]}`;
+  }
+};
+var PROJECT_ENV = "SUPERBASH_PROJECT";
+var PROJECT_STATE_ENV = "SUPERBASH_PROJECT_STATE";
+function connectionFromEnv(env = process.env, id = "env") {
+  const state = env[PROJECT_STATE_ENV];
+  if (state === void 0 || state === "missing") return { id };
+  if (state === "valid") return { id, projectHeader: [env[PROJECT_ENV] ?? ""] };
+  return { id, projectHeader: [""] };
+}
+function ensureDir(dir) {
+  fs4.mkdirSync(dir, { recursive: true, mode: 448 });
+  fs4.chmodSync(dir, 448);
+}
+function writeAtomic(file, body, mode = 384) {
+  ensureDir(path4.dirname(file));
+  const tmp = `${file}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  try {
+    fs4.writeFileSync(tmp, body, { mode, flag: "wx" });
+    fs4.renameSync(tmp, file);
+  } catch (e) {
+    fs4.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+function validateInput(manifest, input) {
+  const bad = (m) => new CredentialError("invalid_input", `${manifest.command}: ${m}`);
+  const fields = manifest.form?.fields;
+  if (!Array.isArray(fields)) throw bad("form \u3067\u306E\u5165\u529B\u3092\u53D7\u3051\u306A\u3044");
+  if (input === null || typeof input !== "object" || Array.isArray(input)) throw bad("\u5165\u529B\u306F object \u3067\u6E21\u3059");
+  const names = new Set(fields.map((f) => f.name));
+  for (const k of Object.keys(input)) if (!names.has(k)) throw bad("\u5BA3\u8A00\u306B\u7121\u3044\u9805\u76EE\u304C\u3042\u308B");
+  const out = {};
+  for (const f of fields) {
+    const v = Object.hasOwn(input, f.name) ? input[f.name] : void 0;
+    if (v === void 0) {
+      if (f.required !== false) throw bad(`${f.name} \u306F\u5FC5\u9808`);
+      continue;
+    }
+    if (f.type === "file") throw bad(`${f.name}: \u578B file \u306E\u5165\u529B\u306F\u53D7\u3051\u306A\u3044`);
+    if (f.type !== "text" && f.type !== "password") throw bad(`${f.name}: \u578B\u304C\u4E0D\u660E`);
+    if (typeof v !== "string" || v.length === 0) throw bad(`${f.name} \u306F\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u6E21\u3059`);
+    if (v.length > (f.maxLength ?? DEFAULT_MAX_LENGTH)) throw bad(`${f.name} \u304C\u9577\u3059\u304E\u308B`);
+    if (/[\0\r\n]/.test(v)) throw bad(`${f.name} \u306B\u6539\u884C\u30FBNUL \u306F\u5165\u308C\u3089\u308C\u306A\u3044`);
+    out[f.name] = v;
+  }
+  return out;
+}
+var CredentialCore = class {
+  #root;
+  #providers;
+  #resolver;
+  #now;
+  #redactor = makeRedactor();
+  constructor(opts) {
+    this.#root = path4.resolve(opts.root);
+    this.#providers = /* @__PURE__ */ new Map();
+    for (const [name, p] of Object.entries(opts.providers)) {
+      if (!COMMAND_RE.test(name) || p?.manifest?.command !== name) throw new TypeError("provider \u306E\u540D\u524D\u304C manifest \u306E command \u3068\u5408\u308F\u306A\u3044\u3001\u307E\u305F\u306F\u4F7F\u3048\u306A\u3044\u540D\u524D");
+      this.#providers.set(name, p);
+    }
+    this.#resolver = opts.resolver ?? new UnboundScopeResolver();
+    this.#now = opts.now ?? Date.now;
+  }
+  /** 出力に通す伏字化（Core が知っている秘密を伏せる）。 */
+  redact(text) {
+    return this.#redactor.redact(text);
+  }
+  async #open(conn, command) {
+    const provider = typeof command === "string" ? this.#providers.get(command) : void 0;
+    if (!provider) throw new CredentialError("target_not_allowed", "\u8A31\u53EF\u3055\u308C\u3066\u3044\u306A\u3044 command");
+    const scope = await this.#resolver.resolve(conn);
+    const key = crypto.createHash("sha256").update(scope).digest("hex").slice(0, 32);
+    ensureDir(this.#root);
+    ensureDir(path4.join(this.#root, key));
+    const scopeDir = path4.join(this.#root, key, command);
+    ensureDir(scopeDir);
+    const ctx = { scope, scopeDir, addSecret: (v) => this.#redactor.add(v), now: this.#now };
+    return { provider, ctx };
+  }
+  /** 自前の error は message を伏せて投げ直し、それ以外は handler_failed にする（元の error は付けない）。 */
+  async #guard(work) {
+    try {
+      return await work();
+    } catch (e) {
+      if (e instanceof CredentialError) throw new CredentialError(e.code, this.#redactor.redact(e.message));
+      throw new CredentialError("handler_failed", this.#redactor.redact(String(e?.message ?? e)));
+    }
+  }
+  async status(conn, command) {
+    return this.#guard(async () => {
+      const { provider, ctx } = await this.#open(conn, command);
+      return this.#redactor.redactDeep(await provider.status(ctx));
+    });
+  }
+  async register(conn, command, input) {
+    return this.#guard(async () => {
+      const { provider, ctx } = await this.#open(conn, command);
+      const clean = validateInput(provider.manifest, input);
+      for (const f of provider.manifest.form?.fields ?? []) if (f.type === "password" && clean[f.name] !== void 0) ctx.addSecret(clean[f.name]);
+      return this.#redactor.redactDeep(await provider.register(ctx, clean));
+    });
+  }
+  /** 実行時の参照。caller（呼んでいる command）と対象が同じ時だけ返す。未登録・期限切れは拒否する。 */
+  async resolve(conn, command, caller) {
+    return this.#guard(async () => {
+      if (caller !== command) throw new CredentialError("target_not_allowed", "\u4ED6\u306E command \u306E\u8CC7\u683C\u60C5\u5831\u306F\u53C2\u7167\u3067\u304D\u306A\u3044");
+      const { provider, ctx } = await this.#open(conn, command);
+      const st = await provider.status(ctx);
+      if (st.state === "unset") throw new CredentialError("not_registered", `${command}: \u8CC7\u683C\u60C5\u5831\u304C\u767B\u9332\u3055\u308C\u3066\u3044\u306A\u3044`);
+      if (st.state === "expired") throw new CredentialError("expired", `${command}: \u8CC7\u683C\u60C5\u5831\u306E\u671F\u9650\u304C\u5207\u308C\u3066\u3044\u308B`);
+      if (st.state !== "ready") throw new CredentialError("handler_failed", `${command}: \u767B\u9332\u304C\u4F7F\u3048\u308B\u72B6\u614B\u3067\u306A\u3044`);
+      const use = await provider.resolve(ctx);
+      for (const v of Object.values(use.env ?? {})) ctx.addSecret(v);
+      return use;
+    });
+  }
+};
+
+// src/gitea/lib/credential.ts
+import crypto2 from "node:crypto";
+import fs5 from "node:fs";
+import path5 from "node:path";
+var CREDENTIAL_ROOT_ENV = "SUPERBASH_CREDENTIAL_ROOT";
+var COMMAND = "gitea";
+var TOKEN_ENV = "GITEA_TOKEN";
+function credentialRoot(env) {
+  const explicit = env[CREDENTIAL_ROOT_ENV];
+  if (explicit === void 0 || explicit === "") throw new EnvError(`${CREDENTIAL_ROOT_ENV} \u304C\u7121\u3044\uFF08\u4FDD\u5B58\u5148\u306F server \u304C\u6C7A\u3081\u308B\u3002\u4ED6\u306E\u5834\u6240\u3078 fallback \u3057\u306A\u3044\uFF09`);
+  if (!path5.isAbsolute(explicit)) throw new EnvError(`${CREDENTIAL_ROOT_ENV} \u306F\u7D76\u5BFE path \u3067\u6E21\u3059`);
+  return explicit;
+}
+function giteaProvider(target) {
+  const name = crypto2.createHash("sha256").update(`${target.protocol}://${target.host}`).digest("hex").slice(0, 32) + ".json";
+  const file = (ctx) => path5.join(ctx.scopeDir, name);
+  const read = (ctx) => {
+    let text;
+    try {
+      text = fs5.readFileSync(file(ctx), "utf8");
+    } catch (e) {
+      if (e?.code === "ENOENT") return void 0;
+      return null;
+    }
+    try {
+      const v = JSON.parse(text);
+      return v && typeof v.token === "string" && v.token !== "" ? { token: v.token } : null;
+    } catch {
+      return null;
+    }
+  };
+  const status = async (ctx) => {
+    const v = read(ctx);
+    if (v === void 0) return { state: "unset", source: "none" };
+    if (v === null) return { state: "invalid", source: "registered", detail: "\u4FDD\u5B58\u3057\u305F\u5185\u5BB9\u3092\u8AAD\u3081\u306A\u3044" };
+    return { state: "ready", source: "registered", fields: { token: "set" } };
+  };
+  return {
+    manifest: { command: COMMAND, version: 1, form: { fields: [{ name: "token", type: "password" }] } },
+    status,
+    async register(ctx, input) {
+      writeAtomic(file(ctx), JSON.stringify({ token: input.token }));
+      return status(ctx);
+    },
+    async resolve(ctx) {
+      const v = read(ctx);
+      if (!v) throw new CredentialError("handler_failed", `${COMMAND}: \u4FDD\u5B58\u3057\u305F\u5185\u5BB9\u3092\u8AAD\u3081\u306A\u3044`);
+      return { env: { [TOKEN_ENV]: v.token } };
+    }
+  };
+}
+function core(target, env) {
+  return new CredentialCore({ root: credentialRoot(env), providers: { [COMMAND]: giteaProvider(target) }, resolver: new ProjectScopeResolver() });
+}
+async function registerProjectToken(target, env, token) {
+  return core(target, env).register(connectionFromEnv(env), COMMAND, { token });
+}
+async function projectToken(target, ctx) {
+  try {
+    const use = await core(target, ctx.env).resolve(connectionFromEnv(ctx.env), COMMAND, COMMAND);
+    const token = use.env?.[TOKEN_ENV];
+    if (typeof token !== "string" || token === "") throw new CredentialError("handler_failed", `${COMMAND}: token \u304C\u7A7A`);
+    ctx.addSecret(token);
+    return token;
+  } catch (e) {
+    if (e instanceof CredentialError) throw new EnvError(`project \u306E\u8CC7\u683C\u60C5\u5831\u3067 ${target.host} \u306E token \u304C\u53D6\u308C\u306A\u3044\uFF08${e.code}\uFF09: ${e.message}`);
+    throw e;
+  }
+}
+
 // src/gitea/lib/gitea.ts
 var REQUEST_TIMEOUT_MS = 12e4;
 function giteaTarget(values) {
@@ -717,6 +937,7 @@ function giteaTarget(values) {
   return { baseUrl: (u.origin + u.pathname).replace(/\/+$/, ""), host: u.host, protocol: u.protocol.slice(0, -1) };
 }
 async function fetchToken(cfg, ctx) {
+  if (ctx.env[PROJECT_STATE_ENV] !== void 0) return projectToken(cfg, ctx);
   const git = which("git", ctx.env);
   if (!git) throw new EnvError("git \u304C PATH \u306B\u7121\u3044");
   const input = `protocol=${cfg.protocol}
@@ -830,8 +1051,8 @@ async function releaseCreate(values, ctx) {
   for (const file of assets) {
     try {
       const form = new FormData();
-      form.append("attachment", new Blob([fs4.readFileSync(file)]), path4.basename(file));
-      await api("POST", `${rel}/${encodeURIComponent(release2.id)}/assets?name=${encodeURIComponent(path4.basename(file))}`, { form });
+      form.append("attachment", new Blob([fs6.readFileSync(file)]), path6.basename(file));
+      await api("POST", `${rel}/${encodeURIComponent(release2.id)}/assets?name=${encodeURIComponent(path6.basename(file))}`, { form });
       uploaded.push(file);
     } catch (e) {
       if (!(e instanceof GiteaError)) throw e;
@@ -890,6 +1111,110 @@ var release = defineCommand({
   subCommands: { create: create2 }
 });
 
+// src/lib/stdin.ts
+async function readStdinText(stream = process.stdin, maxBytes = 64 * 1024) {
+  if (stream.isTTY) throw new UsageError("\u5024\u306F stdin \u3067\u6E21\u3059\uFF08\u7AEF\u672B\u304B\u3089\u306E\u5165\u529B\u306F\u53D7\u3051\u306A\u3044\uFF09");
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+    size += b.length;
+    if (size > maxBytes) throw new UsageError(`stdin \u306E\u5165\u529B\u304C\u5927\u304D\u3059\u304E\u308B\uFF08\u4E0A\u9650 ${maxBytes} byte\uFF09`);
+    chunks.push(b);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+// src/gitea/lib/register.ts
+function targetOf(url) {
+  if (typeof url !== "string" || url === "") throw new UsageError("--url \u304C\u7121\u3044");
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new UsageError("--url \u304C URL \u306E\u5F62\u3067\u306A\u3044");
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new UsageError("--url \u306F http \u304B https");
+  if (u.username !== "" || u.password !== "") throw new UsageError("--url \u306B\u8A8D\u8A3C\u60C5\u5831\u3092\u5165\u308C\u306A\u3044");
+  if (u.host === "") throw new UsageError("--url \u306B host \u304C\u7121\u3044");
+  return { protocol: u.protocol.slice(0, -1), host: u.host };
+}
+function checkToken(token) {
+  if (token === "") throw new UsageError("token \u304C\u7A7A\uFF08stdin \u3067\u6E21\u3059\uFF09");
+  if (/[\s\u0000-\u001f\u007f]/.test(token)) throw new UsageError("token \u306B\u7A7A\u767D\u30FB\u6539\u884C\u30FB\u5236\u5FA1\u6587\u5B57\u306F\u4F7F\u3048\u306A\u3044");
+  return token;
+}
+function tokenOf(text) {
+  return checkToken(text.replace(/\r?\n$/, ""));
+}
+function jsonInputOf(text, addSecret2 = () => {
+}) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new UsageError("stdin \u304C JSON \u306E\u5F62\u3067\u306A\u3044");
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new UsageError("stdin \u306E JSON \u306F object\uFF08url \u3068 token\uFF09");
+  }
+  const input = parsed;
+  if (typeof input.token === "string" && input.token !== "") addSecret2(input.token);
+  for (const key of Object.keys(input)) {
+    if (key !== "url" && key !== "token") throw new UsageError("stdin \u306E JSON \u306B url \u3068 token \u4EE5\u5916\u306E key \u304C\u3042\u308B");
+  }
+  if (typeof input.token !== "string") throw new UsageError("stdin \u306E JSON \u306B token\uFF08string\uFF09\u304C\u7121\u3044");
+  return { url: input.url, token: input.token };
+}
+async function credentialRegister(values, ctx, readInput = () => readStdinText()) {
+  const json = values.stdinJson === true;
+  if (json && values.url !== void 0 && values.url !== "") {
+    throw new UsageError("--stdin-json \u306E\u6642\u306F --url \u3092\u4ED8\u3051\u306A\u3044\uFF08url \u306F stdin \u306E JSON \u3067\u6E21\u3059\uFF09");
+  }
+  let target = json ? void 0 : targetOf(values.url);
+  const text = await readInput();
+  const raw = text.replace(/\r?\n$/, "");
+  if (raw !== "") ctx.addSecret(raw);
+  let token;
+  if (json) {
+    const input = jsonInputOf(raw, (v) => ctx.addSecret(v));
+    token = checkToken(input.token);
+    target = targetOf(input.url);
+  } else {
+    token = tokenOf(text);
+  }
+  if (!target) throw new UsageError("--url \u304C\u7121\u3044");
+  const { protocol, host } = target;
+  try {
+    const status = await registerProjectToken(target, ctx.env, token);
+    if (status.state !== "ready") throw new EnvError(`\u767B\u9332\u3057\u305F\u5185\u5BB9\u3092\u78BA\u304B\u3081\u3089\u308C\u306A\u3044\uFF08${status.state}\uFF09`);
+    return { exitCode: EXIT.OK, result: { ok: true, protocol, host, state: status.state } };
+  } catch (e) {
+    if (e instanceof CredentialError) throw new EnvError(`project \u306E\u8CC7\u683C\u60C5\u5831\u306B ${host} \u306E token \u3092\u767B\u9332\u3067\u304D\u306A\u3044\uFF08${e.code}\uFF09: ${e.message}`);
+    throw e;
+  }
+}
+
+// src/gitea/command/credential/register.ts
+var args3 = {
+  url: { type: "string", description: "Gitea \u306E URL\uFF08\u5FC5\u9808\u3002http \u304B https\u3002\u8A8D\u8A3C\u60C5\u5831\u3092\u5165\u308C\u306A\u3044\uFF09\u3002protocol \u3068 host \u304C\u767B\u9332\u306E\u63A5\u7D9A\u5148\u306B\u306A\u308B" },
+  stdinJson: { type: "boolean", description: "stdin \u3092 1 \u884C\u306E JSON\uFF08{ url, token }\uFF09\u3068\u3057\u3066\u8AAD\u3080\uFF08\u767B\u9332\u753B\u9762\u306E\u9001\u4FE1\u306E\u5F62\uFF09\u3002\u3053\u306E\u6642\u306F --url \u3092\u4ED8\u3051\u306A\u3044" }
+};
+var register = defineCommand({
+  meta: { name: "register", description: "Gitea \u306E token \u3092 project scope \u306E\u8CC7\u683C\u60C5\u5831\u306B\u767B\u9332\u3059\u308B\uFF08\u4FDD\u5B58\u3060\u3051\u3002Gitea \u306E API \u306F\u547C\u3070\u306A\u3044\uFF09\u3002token \u306F stdin \u3067\u53D7\u3051\u3001argv\u30FBenv\u30FB\u51FA\u529B\u306B\u8F09\u305B\u306A\u3044\u3002\u4FDD\u5B58\u5148\u3068 project \u306F Superbash \u306E server \u304C\u6E21\u3059 env \u3067\u6C7A\u307E\u308A\u3001\u7121\u3044\u6642\u30FB\u578B\u306B\u5408\u308F\u306A\u3044\u6642\u306F\u62D2\u5426\u3059\u308B\u3002" },
+  args: args3,
+  async run({ args: parsed }) {
+    const values = valuesOf(args3, parsed);
+    await runLeaf("gitea", (ctx) => credentialRegister(values, ctx));
+  }
+});
+
+// src/gitea/command/credential/index.ts
+var credential = defineCommand({
+  meta: { name: "credential", description: "project scope \u306E\u8CC7\u683C\u60C5\u5831\u306E\u64CD\u4F5C" },
+  subCommands: { register }
+});
+
 // src/gitea/main.ts
 var main = defineCommand({
   meta: {
@@ -897,7 +1222,7 @@ var main = defineCommand({
     version: "0.9.0",
     description: "Gitea \u306E repo \u3068 release \u3092\u4F5C\u308B\uFF08\u5B9F\u969B\u306B\u4F5C\u3089\u308C\u308B\uFF09\u3002Gitea \u306E URL \u306F\u547C\u3076\u6642\u306E --url \u3067\u53D7\u3051\u3001token \u306F git credential fill \u3067\u5F15\u304F\u3002"
   },
-  subCommands: { help, repo, release }
+  subCommands: { help, repo, release, credential }
 });
 
 // src/gitea/module.ts
