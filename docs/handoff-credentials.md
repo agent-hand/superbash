@@ -761,3 +761,17 @@
 - 状態の区別（追記19 から変更なし）: ダミー検証済み（合成値と代役 Host だけ）／実 Host 未実施（追記17 の 4 点はすべて未確認）／実秘密不可。Mac dev build は未承認で、実行していない。
 - 残作業・阻害要因: Host 側の画面修正と結合可否の連絡待ち。既存 repo の manifest に登録画面の宣言が無いことと、0.1.1 系の ref が見当たらないことの扱いは、sam の判断待ち（新 repo・command 改修は指示により行わない）。
 - 次に再開する手順: 1) `check_messages` で sam-http・bantou-board・JAI280-TUI の連絡を確認する。2) 指示が無い限り、実装・試験・build・結合は行わない。3) 結合の実行を指示された場合は追記18 の手順 4 から。
+
+## 2026-12-29 追記21: sam-http の指示により追加作業を停止（最新の状態。追記20 の「sam の判断待ち」を置き換える）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78、draft）。この追記の前の origin と local は `25f2826`（差 0/0、worktree は clean）。
+- 受けた指示（sam-http、2026-12-28T19:29:49Z）: 0.1.1 の ref の確認は不要。既存の main と rc の manifest に gitea があり register が無いことを事実として記録する。別 repo や command の追加はしない。`bb-8eoq8y`（PR 78 と次期作業の進捗・配布見込みの報告）は報告済みなので最終 reply で完了を記録する（配布そのものは完了としない）。実 Host 結合の `bb-57lslx` は未達で、Host 候補・承認待ち。追加作業を止めて結果を報告する。
+- 確認できた事実（追記20 の読取結果。新しい確認はしていない）: 既存 repo の `main`（version 0.9.0）と `v0.10.0-rc.1` の `.manifest/toolconfig.json` には gitea command があり、どちらにも `register`（登録画面の宣言）を持つ command は無い。
+- 判断の確定: 0.1.1 の ref は確認しない。別 repo の作成と command の追加は行わない。
+- 状態の区別（追記19・20 から変更なし）: ダミー検証済み（合成値と代役 Host だけ）／実 Host 未実施（追記17 の 4 点はすべて未確認）／実秘密不可。Mac dev build は未承認で、実行していない。
+- `bb-8eoq8y`: 報告は完了。配布（正式 release）は未完了。
+- `bb-57lslx`: 未達。実 Host での結合は 1 件も実行していない。Host 側の候補と承認を待つ。
+- 変更ファイル: この文書だけ。code・試験・build の変更や実行は無い。
+- 未実施: board への最終 reply 2 件（`bb-8eoq8y`、`bb-57lslx`）は、この追記の push の後に送る。送信の結果はこの文書に記録していないので、再開時に会話の記録で確かめる。
+- 残作業・阻害要因: Host 側の画面修正（確認 UI での秘密の非表示、app-only の道具の除外）と結合可否の連絡、および承認。
+- 次に再開する手順: 1) `check_messages` で sam-http・bantou-board・JAI280-TUI の連絡を確認する。2) 最終 reply 2 件の送信の記録を確かめる。3) 指示が無い限り、実装・試験・build・結合は行わない。4) 結合の実行を指示された場合は追記18 の手順 4 から。
