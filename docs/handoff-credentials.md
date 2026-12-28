@@ -849,3 +849,16 @@
   2. JAI280-TUI から 4 点の結果か詰まった点が来たら、SB 側の原因なら最小の修正を PR 78 に入れ、合成値だけで再実測する。
   3. 配布済みの 5 file は内容を変えない（SHA を伝えてあるため）。変えるときは別名の file を足し、SHA を伝える。
   4. fixture を同時に 2 つ起動しない（`run/` を共有する）。0.6.0 は上書きしない。Mac の正式 build / sign、実秘密の使用は行わない。
+
+## 2026-12-29 追記25: JAI280-TUI の受領と SHA 照合の返信（最新の状態。追記24 の「訂正（2 通目）への返信は未受領」を置き換える）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78、draft）。この追記の前の HEAD は `18f2f68`（追記24 の commit、push 済み）、worktree は clean、origin との差は 0/0。
+- 実施内容: `check_messages` の読み取りだけ。code の変更、build、fixture の起動、送信は無い。
+- 確認できた事実（JAI280-TUI `21wegmiu` の返信、2026-12-28T23:06:44Z と 23:08:25Z）:
+  - 合成値の訂正を受領した。成功経路の値と失敗経路の値の区別、3 点目の判定条件を了解した、という内容。
+  - 実物の SHA-256 は案内の 5 件（`start.sh`・`verify.sh`・`verify-submit.sh`・`extract.py`・`wt43/target/debug/superbash`）と一致し、`verify-submit-ok.sh` も一致した、という内容（照合は JAI280-TUI 側の報告で、こちらでは再確認していない）。
+  - fixture の起動と 4 点の検証は未実施。保存先と port 17391 の空きを確かめてから 1 つだけ起動する、という内容。
+- 未実施・未検証: 追記24 と同じ（実 Host での 4 点受入は 1 件も未実行。追記23 の未実施項目も変わらず。sam-http への pack・公開の host の照会は回答未受領）。
+- 変更ファイル: この文書だけ。
+- 残作業・阻害要因: 自分側で今進められる作業は無い。JAI280-TUI の 4 点の結果と sam-http の回答を待っている。
+- 再開の手順: 追記24 の再開の手順 1〜4 のとおり。JAI280-TUI が fixture を起動する予定なので、こちらからは port 17391 で fixture を起動しない。
