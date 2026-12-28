@@ -122,3 +122,31 @@
 2. agent-messenger の `check_messages` で `sam` の指示を読む。どの command から接合するかの指示が無ければ `sam` に確認する。
 3. 指示を受けた command で `connectionFromEnv()` を呼ぶ所を実装し、`packages/commands` で `npm test`、`packages/superbash` で `cargo test` を通す。
 4. 作業を止める時はこの文書へ追記してから commit・push する。
+
+## 2026-12-28T11:11Z の追記（接合先の候補の調査。返答待ち。最新）
+
+対象: worktree `.scratch/sb-release/wt43`、branch `feature/sb-credentials`、draft PR #78。code の変更は無い（調査のみ）。直前の節の到達点はそのまま有効。
+
+### 実施内容
+
+- `sam` へ到達点と質問（最初に接合する command、draft の扱い）を agent-messenger で送った。この追記の時点で返答は届いていない。
+- `packages/commands/src` の各 command が資格情報をどう扱うかを `git grep` で調べた（読み取りだけ）。
+
+### 確認できた事実
+
+- command は `gitea`・`github`・`macbuild`・`npm` の 4 つ。
+- token を自分で取り出しているのは `gitea` だけ（`src/gitea/lib/gitea.ts` の `fetchToken` が `git credential fill` で取り、`ctx.addSecret` で redactor に登録する）。
+- `github` は host の gh の認証を、`npm` は host の npm の設定をそのまま使う（どちらも token を読まないと comment にある）。
+- `macbuild` は config が指す env の名前で値を受ける（`src/macbuild/lib/tauri.ts`、`release.ts`）。
+- `connectionFromEnv` と `CredentialCore` を呼んでいる command は無い（参照は `lib/credentials.ts` と `lib/credentials.test.ts` だけ）。
+
+### 未実装・未検証
+
+- 直前の節の「未実装・未検証」から変化なし。接合の実装には着手していない。
+- `gitea` を最初の接合先にする案は候補であって、`sam` の承認は得ていない。
+
+### 次に再開する手順
+
+1. agent-messenger の `check_messages` で `sam` の返答を読む。
+2. 接合先の指示があればその command で、無ければ `gitea` を候補として `sam` に確認してから、`connectionFromEnv()` で接続の文脈を組む所を実装する。
+3. `packages/commands` で `npm test`、`packages/superbash` で `cargo test` を通し、この文書へ追記してから commit・push する。
