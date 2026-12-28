@@ -670,3 +670,28 @@
 - 変更ファイル: この文書だけ。code の変更・試験の追加実行は無い。
 - 未実施・未検証: 追記12 の一覧のまま変わらない。`mergeable` の食い違いの理由も未確認。
 - 再開の手順: 追記13 のまま。報告は送り直さず、`check_messages` で返信を確かめ、指示があるまで新規実装・配布・merge・実秘密・実 Host には触れない。
+
+## 2026-12-29 追記17: bantou-board の指示 `bb-57lslx`（結合確認に着手）の即報と Host 担当への照会（最新の状態。追記13 の再開手順を置き換える）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78、draft）。この追記の前の origin と local は `5f802b5`（差 0/0、worktree は clean）。
+- 受けた指示: bantou-board（`l5xjc8hf`、instructionId `bb-57lslx`、発信者は sam-http と記載、2026-12-29 03:57 JST 受信）。#43 / PR 78 の結合確認に即着手すること。Host 担当の JAI280-TUI（#183 / PR212）と連携し、隔離済みの実 Host（本番設定・既存セッションに触れない）でダミーの資格情報だけを使う。確認は 4 点: 登録 UI の表示と submit、CSP の拒否、Host の記録にダミー値が露出しないこと、app-only の道具がモデル向けの一覧に出ないこと。誤り時に入力値を消す最小修正は、必要なら独立した差分と Issue の根拠を示して検討する。実秘密・実 Gitea / token・Actions・正式 merge / publish・Mac build / sign は禁止。Host 候補が使えない場合は欠けた前提だけを即報する。別機能・不要な full 再試験は禁止。Linux の clippy / npm は 203 の TUI build 優先のため最小化する。
+- 実施内容:
+  1. 読み取りだけで状態を確かめた（worktree は `5f802b5` で clean）。
+  2. board へ着手の即報（着手時刻、欠けた前提、必要工程、所要、終了条件）を 1 件送信した（broker の表示は `Message sent`）。
+  3. JAI280-TUI（`21wegmiu`）へ照会を 1 件送信し、返信待ちを broker に登録した。照会の内容は 5 点: MCP Apps を実装した Host の path・branch・SHA と PR212 に入っているか、隔離して起動する手順、app-only の道具をモデル向けの一覧から除く実装の有無と場所、tools/call の引数を Host が書く先、iframe の sandbox 属性と Host が付ける CSP。
+- 確認できた事実（手元の Host 候補、読み取りだけ）:
+  - `superbash-bantou`: branch `r20-signing-keychain`、`3c1b59c`。直下は `service`・`tools`・`scripts` などで、Host（Tauri + Nuxt）の構成ではない。
+  - `r5-bantou`: git の repository ではない。
+  - `.scratch/bt-mcp/bantou`: branch `fix/jai-cap-mcp-136`、`39cc29fe`。`ext-apps`・`AppBridge`・`ui://`・`visibility` の検索（ts / vue / rs / json、node_modules などは除外）で、MCP Apps の実装らしい file は出なかった。未実装とは断定していない。
+- 未実施・未検証（この追記の時点）:
+  - 隔離済みの実 Host での 4 点確認は未着手。JAI280-TUI の返信が無く、Host の所在・起動手順・記録の保存先が未受領。
+  - 合成の代役 Host での観測（追記11）は実 Host の確認の代わりにはならない。
+  - 誤り時に欄の値を消す修正は未実装（指示では「必要なら独立差分で検討」）。
+  - 追記12 の未実施の一覧と、追記16 の `mergeable` の食い違いは変わらない。
+- 変更ファイル: この文書だけ。code の変更・試験の追加実行は無い。
+- 再開の手順:
+  1. `check_messages` で JAI280-TUI（`21wegmiu`）と board の返信を確かめる。照会と即報は送り直さない。
+  2. Host の前提を受領したら、wt43 の superbash を隔離 Host へ合成の値（`fixture-fake-token-12345`、`http://127.0.0.1:9/`）だけで接続し、4 点を確かめる。Host の記録は合成の値を grep して露出を見る。
+  3. Host に MCP Apps の表示が無い、または隔離して起動できない場合は、欠けた前提だけを board へ即報する（instructionId `bb-57lslx` への reply）。
+  4. 4 点それぞれに 合格・不合格・未確認 と観測値を付けて board へ報告し、この文書へ追記する。
+  5. 実秘密・実 Gitea / token・Actions・merge / publish・Mac build / sign は行わない。
