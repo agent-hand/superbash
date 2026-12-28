@@ -17,6 +17,8 @@ use crate::config::{Command, FieldType, RegisterDef, Resolved, ScreenDef, resolv
 
 pub const TOOLS_LIST: &str = "tools_list";
 pub const REGISTER_TOOL: &str = "register_tool";
+/// 画面の送信を受ける道具（app-only。model には見せない）。
+pub const REGISTER_SUBMIT: &str = "register_submit";
 /// 共通 App の固定 URI。
 pub const REGISTER_URI: &str = "ui://superbash/register";
 /// MCP Apps の HTML の MIME。
@@ -69,6 +71,26 @@ pub fn register_tool() -> Tool {
         "ui": { "resourceUri": REGISTER_URI },
         // 旧い形の key（公式 SDK の registerAppTool も両方を付ける）
         "ui/resourceUri": REGISTER_URI
+    }))))
+}
+
+/// 画面の送信を受ける道具。`_meta.ui.visibility` を app だけにし、Host は model へ出さない。
+pub fn register_submit_tool() -> Tool {
+    Tool::new(
+        REGISTER_SUBMIT,
+        "登録画面（共通 App）からの送信を受ける。uri には register_tool が返した URI、values には画面の欄の値を渡す。値は宣言された command の stdin だけへ渡し、結果には成否だけを返す。",
+        Arc::new(object(json!({
+            "type": "object",
+            "properties": {
+                "uri": { "type": "string" },
+                "values": { "type": "object", "additionalProperties": { "type": "string" } }
+            },
+            "required": ["uri", "values"],
+            "additionalProperties": false
+        }))),
+    )
+    .with_meta(MetaObject(object(json!({
+        "ui": { "resourceUri": REGISTER_URI, "visibility": ["app"] }
     }))))
 }
 
@@ -166,6 +188,90 @@ pub fn call_register_tool(commands: &[Command], args: &Map<String, Value>) -> Ca
     result
 }
 
+// ---- 画面の送信 ----
+
+/// 送信の実行計画（どの葉を、どの固定引数で起動し、stdin に何を渡すか）。
+pub struct Submission {
+    pub command: String,
+    pub args_json: String,
+    pub stdin: Vec<u8>,
+}
+
+/// `register_submit` の引数を確かめ、実行計画を作る。誤りの文に入力値は入れない。
+pub fn plan_submit(commands: &[Command], args: &Map<String, Value>) -> Result<Submission, String> {
+    if args
+        .keys()
+        .any(|key| !matches!(key.as_str(), "uri" | "values"))
+    {
+        return Err("register_submit は uri と values だけを受け取る".into());
+    }
+    let Some(uri) = args.get("uri").and_then(Value::as_str) else {
+        return Err("uri（string）が必要".into());
+    };
+    let Some(Target::Screen(name)) = parse_uri(uri) else {
+        return Err("画面の URI では無い".into());
+    };
+    let register = match find(commands, &name) {
+        Some((canonical, register)) if canonical == name => register,
+        _ => return Err("登録画面の無い command".into()),
+    };
+    let Some(submit) = &register.submit else {
+        return Err("この画面は送信を宣言していない".into());
+    };
+    let Some(Value::Object(values)) = args.get("values") else {
+        return Err("values（object）が必要".into());
+    };
+    let fields = &register.screen.fields;
+    for (key, value) in values {
+        if !fields.iter().any(|field| &field.name == key) {
+            return Err("values に画面に無い欄がある".into());
+        }
+        if !value.is_string() {
+            return Err("values の値は string".into());
+        }
+    }
+    for field in fields.iter().filter(|field| field.required) {
+        let filled = values
+            .get(&field.name)
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty());
+        if !filled {
+            return Err(format!("必須の欄が空: {}", field.name));
+        }
+    }
+    let words = split_seq(&submit.command);
+    if !matches!(resolve(commands, &words), Resolved::Leaf { .. }) {
+        return Err("送信先の command が葉では無い".into());
+    }
+    let mut stdin =
+        serde_json::to_vec(values).map_err(|_| "values を直列化できない".to_string())?;
+    stdin.push(b'\n');
+    Ok(Submission {
+        command: words.join(" "),
+        args_json: Value::Object(submit.args.clone()).to_string(),
+        stdin,
+    })
+}
+
+/// 送信の結果。成否と終了 code だけを返す（command の出力は返さない）。
+pub fn submit_result(ok: bool, exit_code: Value, timed_out: bool) -> CallToolResult {
+    let data = json!({ "ok": ok, "exit_code": exit_code, "timed_out": timed_out });
+    let text = if ok {
+        "登録した"
+    } else if timed_out {
+        "登録できなかった（時間切れ）"
+    } else {
+        "登録できなかった"
+    };
+    let mut result = if ok {
+        CallToolResult::success(vec![ContentBlock::text(text)])
+    } else {
+        CallToolResult::error(vec![ContentBlock::text(text)])
+    };
+    result.structured_content = Some(data);
+    result
+}
+
 // ---- URI ----
 
 fn is_unreserved(byte: u8) -> bool {
@@ -247,7 +353,13 @@ pub fn read(commands: &[Command], uri: &str) -> Option<String> {
         Target::Screen(name) => {
             let (canonical, register) = find(commands, &name)?;
             // register_tool が返す形（空白を揃えた名前）だけを受ける
-            (canonical == name).then(|| screen_html(&register.screen))
+            (canonical == name).then(|| {
+                if register.submit.is_some() {
+                    screen_html_with(&register.screen, true)
+                } else {
+                    screen_html(&register.screen)
+                }
+            })
         }
     }
 }
@@ -318,6 +430,11 @@ fn input_type(ty: FieldType) -> &'static str {
 /// 画面定義から HTML を作る（全 command で共通の処理。command ごとの分岐は無い）。
 /// 定義の文字列はすべて `esc` を通し、script は入れない。CSP でも script と送信を止める。
 pub fn screen_html(screen: &ScreenDef) -> String {
+    screen_html_with(screen, false)
+}
+
+/// `screen_html` と同じ。`submit` が true なら form に送信できる印（`data-submit`）を付ける。
+fn screen_html_with(screen: &ScreenDef, submit: bool) -> String {
     let mut h = String::new();
     h.push_str("<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n");
     h.push_str("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\">\n");
@@ -328,7 +445,11 @@ pub fn screen_html(screen: &ScreenDef) -> String {
     if let Some(description) = &screen.description {
         let _ = writeln!(h, "<p id=\"description\">{}</p>", esc(description));
     }
-    h.push_str("<form id=\"fields\" autocomplete=\"off\">\n");
+    if submit {
+        h.push_str("<form id=\"fields\" autocomplete=\"off\" data-submit=\"1\">\n");
+    } else {
+        h.push_str("<form id=\"fields\" autocomplete=\"off\">\n");
+    }
     for (i, field) in screen.fields.iter().enumerate() {
         h.push_str("<div class=\"field\">\n");
         let _ = writeln!(h, "<label for=\"field-{i}\">{}</label>", esc(&field.label));
@@ -395,7 +516,7 @@ mod tests {
         assert!(html.contains("const SuperbashSdkApp = "));
         assert!(html.contains("app.readServerResource({ uri })"));
         assert!(html.contains("addEventListener(\"toolresult\""));
-        assert!(html.contains("sandbox=\"\""));
+        assert!(html.contains("sandbox=\"allow-same-origin\""));
         // module は 1 つで、中に script の終わりは無い
         assert_eq!(html.matches("</script").count(), 1);
         assert_eq!(html.matches("<script").count(), 1);

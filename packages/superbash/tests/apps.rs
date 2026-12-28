@@ -58,10 +58,18 @@ async fn register_screens_over_http() {
     let sb = Sandbox::new("apps-register");
     let c = start(&sb, toolset(), None).await;
 
-    // 01: 道具は 3 つ。register_tool だけが共通 App の固定 URI を meta に持つ
+    // 01: 道具は 4 つ。register_tool だけが共通 App の固定 URI を meta に持つ
     let tools = c.list_tools(None).await.expect("tools/list").tools;
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
-    assert_eq!(names, ["superbash-command", "tools_list", "register_tool"]);
+    assert_eq!(
+        names,
+        [
+            "superbash-command",
+            "tools_list",
+            "register_tool",
+            "register_submit"
+        ]
+    );
     let as_json: Vec<Value> = tools
         .iter()
         .map(|t| serde_json::to_value(t).unwrap())
@@ -139,7 +147,9 @@ async fn register_screens_over_http() {
     // 04: 固定 URI は共通 App。03 の URI をそのまま渡すと、command の画面定義から作った HTML
     let app = read_html(&c, REGISTER_URI).await;
     assert!(app.contains("readServerResource"), "共通 App に処理が無い");
-    assert!(app.contains("<iframe id=\"screen\" title=\"register\" sandbox=\"\" hidden>"));
+    assert!(app.contains(
+        "<iframe id=\"screen\" title=\"register\" sandbox=\"allow-same-origin\" hidden>"
+    ));
     assert!(!app.contains("__SUPERBASH_"), "置き換えの印が残っている");
 
     let ready = read_html(&c, &uris[0]).await;
@@ -168,6 +178,61 @@ async fn register_screens_over_http() {
     assert!(!blocked.contains("<b>"), "{blocked}");
 
     let nested = read_html(&c, &uris[2]).await;
+
+    // 06: 画面の送信（app-only の道具）。値は stdin だけで command へ届き、結果に値は出ない
+    {
+        let tools = serde_json::to_value(c.list_all_tools().await.unwrap()).unwrap();
+        let submit = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "register_submit")
+            .expect("register_submit が無い");
+        assert_eq!(submit["_meta"]["ui"]["visibility"], json!(["app"]));
+        assert!(ready.contains("data-submit=\"1\""), "{ready}");
+        assert!(!blocked.contains("data-submit"), "{blocked}");
+        // 合成の値だけを使う。fixture の command は stdin の JSON を見て終了 code で答える
+        let r = call_named(
+            &c,
+            "register_submit",
+            json!({ "uri": &uris[0], "values": { "account": "synthetic-account", "token": "synthetic-token-0001" } }),
+        )
+        .await;
+        assert!(!is_error(&r), "{}", text(&r));
+        assert_eq!(
+            r.structured_content.clone().unwrap(),
+            json!({ "ok": true, "exit_code": 0, "timed_out": false })
+        );
+        assert!(!text(&r).contains("synthetic"), "{}", text(&r));
+        let r = call_named(
+            &c,
+            "register_submit",
+            json!({ "uri": &uris[0], "values": { "account": "synthetic-account", "token": "synthetic-token-0002" } }),
+        )
+        .await;
+        assert!(is_error(&r));
+        assert_eq!(
+            r.structured_content.clone().unwrap(),
+            json!({ "ok": false, "exit_code": 3, "timed_out": false })
+        );
+        assert!(!text(&r).contains("synthetic"), "{}", text(&r));
+        // 引数の誤り・送信を宣言しない画面・画面に無い欄・必須の欄の欠けは error（値は返さない）
+        for bad in [
+            json!({}),
+            json!({ "uri": &uris[0] }),
+            json!({ "uri": "ui://superbash/register", "values": {} }),
+            json!({ "uri": &uris[1], "values": { "note": "synthetic-note" } }),
+            json!({ "uri": &uris[0], "values": { "token": "synthetic-token-0001" } }),
+            json!({ "uri": &uris[0], "values": { "account": "synthetic-account", "other": "synthetic-x" } }),
+            json!({ "uri": &uris[0], "values": { "account": 1 } }),
+            json!({ "uri": &uris[0], "values": { "account": "synthetic-account" }, "extra": 1 }),
+        ] {
+            let r = call_named(&c, "register_submit", bad.clone()).await;
+            assert!(is_error(&r), "{bad}");
+            assert!(r.structured_content.is_none(), "{bad}");
+            assert!(!text(&r).contains("synthetic"), "{}", text(&r));
+        }
+    }
     assert!(nested.contains("<h1 id=\"title\">dummy nested の登録</h1>"));
     assert!(!nested.contains("field-0"), "{nested}");
 
@@ -213,7 +278,7 @@ fn app_js_passes_uri_through_and_shows_in_sandbox() {
         "if (structured && typeof structured.uri === \"string\") return structured.uri;",
         "const uri = screenUriOf(result);",
         "await app.readServerResource({ uri })",
-        "screenEl.setAttribute(\"sandbox\", \"\");",
+        "screenEl.setAttribute(\"sandbox\", \"allow-same-origin\");",
         "screenEl.srcdoc = html.text;",
     ] {
         assert!(js.contains(want), "register.js に {want} が無い");
@@ -228,19 +293,17 @@ fn app_js_passes_uri_through_and_shows_in_sandbox() {
         "XMLHttpRequest",
         "localStorage",
         "sessionStorage",
-        "callServerTool",
         "sendMessage",
         "allow-scripts",
         "allow-forms",
-        "allow-same-origin",
         "eval(",
     ] {
         assert!(!js.contains(banned), "register.js に {banned} がある");
         assert!(!html.contains(banned), "register.html に {banned} がある");
     }
-    assert!(
-        html.contains("<iframe id=\"screen\" title=\"register\" sandbox=\"\" hidden></iframe>")
-    );
+    assert!(html.contains(
+        "<iframe id=\"screen\" title=\"register\" sandbox=\"allow-same-origin\" hidden></iframe>"
+    ));
     assert!(!html.contains("<form"), "register.html に form がある");
     assert!(!html.contains("<input"), "register.html に input がある");
 }

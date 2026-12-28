@@ -478,3 +478,25 @@
 - 引き続き未実施: 画面・server の経路（register.js・register.html・server.rs。sam-http の承認待ち）、実物の Gitea・実 token での確認、Linux での再確認、commit と PR。
 - 阻害要因: sam-http へ方式案の可否と commit・PR の可否を問い合わせ済みで、この時点で返信が無い。
 - 再開の手順: `check_messages` で sam-http の返信を確かめる → 方式案の承認があれば server.rs と register.js から着手し test を足す → commit・PR は返信に従う。
+
+## 2026-12-28 追記4: 画面から server への送信の経路（fixture まで。最新の状態。追記3 の「画面・server の経路は未実施」を更新）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78）。この追記と下記の変更は同じ commit に入れる。直前の HEAD は `f12b73b`（command 側の `gitea credential register`）。
+- sam-http の設計 GO（2026-12-28T13:33Z）: command manifest → 共通 Host 画面 → server 限定経路、project scope、合成値のみ、URL・token を出力・argv・env に載せない。
+- 実施内容（packages/superbash）:
+  - `src/config.rs`: `register.submit`（`SubmitDef`: `command` と固定の `args`）を追加。宣言がある画面だけ送信できる。
+  - `src/mcp/apps.rs`: app-only の道具 `register_submit`（`_meta.ui.visibility` は `["app"]`）、送信の計画（`plan_submit`）、結果（`submit_result`）。送信できる画面の form に `data-submit` を付ける。
+  - `src/mcp/exec.rs`: `run_scoped_stdin`。入力値は 1 行の JSON にして葉の stdin だけへ渡す。
+  - `src/mcp/server.rs`: `register_submit` を受け、request の header の project scope で葉を起動する。command の出力は返さず、成否と終了 code だけ返す。
+  - `mcp-app/register.js`・`register.html`: 登録の button を足し、iframe の欄の値を `register_submit` へ渡す。iframe の sandbox を `""` から `"allow-same-origin"` へ変えた（欄の値を共通 App が読むため。script と form の送信は許していない）。
+  - `tests/apps.rs`、`tests/common/mod.rs`、`tests/fixtures/register-tools`（manifest と `noop-cli/main.js` の `receive`）。
+- 検証（darwin、合成の値だけ）:
+  - `cargo fmt --check` 終了 0。`cargo clippy --all-targets` 終了 0、`^warning` 0 件。
+  - `cargo test` 終了 0、`test result: FAILED` の行は 0 件。
+  - `tests/apps.rs` の 06: `register_submit` の visibility が `["app"]`、合成の値が stdin で fixture の command へ届く（fixture は値が argv か env にあると終了 5 で答える）、値が違う時・欄が足りない時は誤り、結果の文字列に合成の値が出ない。
+- 未実施・未検証（完了ではない）:
+  - 入力値は `register_submit` の tools/call の引数に入る。Host（Bantou など）がこの引数を記録・redaction するかは確かめていない。app-only の visibility を Host が実際に守るかも、実物の Host では確かめていない。この 2 点が確かめられるまで実秘密は送らない。
+  - sandbox を `allow-same-origin` にした変更は sam-http の確認を受けていない。
+  - 実物の command（`gitea credential register`）の manifest へ `register.submit` を書く作業、実物の Gitea・実 token での確認、Linux での再確認、実物の Host 上での画面の操作。
+  - packages/commands の toolconfig の schema に `submit` を足したかは確かめていない。
+- 再開の手順: `check_messages` で sam-http の返信を確かめる → Host の記録・redaction の経路を調べて結果を報告 → 承認があれば `gitea credential register` の manifest に `register.submit` を書き、`gitea_scope_e2e` に画面経由の test を足す。

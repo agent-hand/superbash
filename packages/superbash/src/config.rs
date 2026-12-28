@@ -80,6 +80,20 @@ pub struct RegisterDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<String>,
     pub screen: ScreenDef,
+    /// 画面の送信の宣言。ある時だけ、画面の入力値を `register_submit` で command へ渡せる
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub submit: Option<SubmitDef>,
+}
+
+/// 画面の送信の宣言。入力値は 1 行の JSON にして、葉 `command` の stdin だけへ渡す（argv・env には入れない）。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubmitDef {
+    /// 起動する葉の名前（空白で区切った並び）
+    pub command: String,
+    /// 葉へ渡す固定の引数（宣言値。入力値は入れない）
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub args: serde_json::Map<String, serde_json::Value>,
 }
 
 /// 画面定義。superbash がここから HTML を作る。

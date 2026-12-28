@@ -310,10 +310,33 @@ impl Runner {
         timeout: Duration,
         project: &ProjectScope,
     ) -> Result<Outcome> {
+        self.run_scoped_stdin(name, args_json, timeout, project, None)
+            .await
+    }
+
+    /// `run_scoped` と同じ。`stdin` がある時は、その bytes を tool の stdin へ書いて閉じる。
+    /// 秘密は argv・env に載せず、ここで渡す。
+    pub async fn run_scoped_stdin(
+        &self,
+        name: &str,
+        args_json: &str,
+        timeout: Duration,
+        project: &ProjectScope,
+        stdin: Option<&[u8]>,
+    ) -> Result<Outcome> {
         let mut cmd = self.command(name, args_json, project)?;
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        if stdin.is_some() {
+            cmd.stdin(Stdio::piped());
+        }
         let mut child = cmd.spawn().context("node を起動できない")?;
         let guard = GroupKill::new(&child);
+        if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
+            use tokio::io::AsyncWriteExt;
+            // 相手が読まずに終わっても誤りにしない（結果は終了 code で見る）
+            let _ = pipe.write_all(bytes).await;
+            let _ = pipe.shutdown().await;
+        }
 
         let out = Arc::new(Mutex::new(Vec::new()));
         let err = Arc::new(Mutex::new(Vec::new()));

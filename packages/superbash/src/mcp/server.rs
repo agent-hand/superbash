@@ -139,6 +139,32 @@ impl SuperbashServer {
         }
     }
 
+    /// 登録画面の送信（app-only の道具）。入力値は stdin だけで command へ渡し、command の出力は返さない。
+    async fn submit(&self, args: &Map<String, Value>, project: &ProjectScope) -> CallToolResult {
+        let plan = match apps::plan_submit(&self.inner.commands, args) {
+            Ok(plan) => plan,
+            Err(message) => return error_result(&message),
+        };
+        let run = self
+            .inner
+            .runner
+            .run_scoped_stdin(
+                &plan.command,
+                &plan.args_json,
+                resolve_timeout(None),
+                project,
+                Some(&plan.stdin),
+            )
+            .await;
+        match run {
+            Ok(o) => {
+                let ok = !o.timed_out && o.exit_code == Some(0);
+                apps::submit_result(ok, json!(o.exit_code), o.timed_out)
+            }
+            Err(_) => error_result("登録の command を起動できない"),
+        }
+    }
+
     async fn call(&self, args: Map<String, Value>, project: &ProjectScope) -> CallToolResult {
         match args.get("action") {
             None => {}
@@ -468,6 +494,7 @@ impl ServerHandler for SuperbashServer {
             self.tool(),
             apps::tools_list_tool(),
             apps::register_tool(),
+            apps::register_submit_tool(),
         ]))
     }
 
@@ -478,6 +505,10 @@ impl ServerHandler for SuperbashServer {
     ) -> Result<CallToolResponse, McpError> {
         let args = request.arguments.unwrap_or_default();
         let name: &str = &request.name;
+        if name == apps::REGISTER_SUBMIT {
+            let project = project_scope(&context);
+            return Ok(self.submit(&args, &project).await.into());
+        }
         match name {
             TOOL_NAME => {
                 let project = project_scope(&context);
