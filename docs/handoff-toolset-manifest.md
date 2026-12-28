@@ -1,5 +1,7 @@
 # 引継ぎ: `.superbash.json` の CLI・mode・生成の接合と統合（#25 TS-A）
 
+> 注（#74、2026-12-28）: この文書にある CI・`gh pr checks`・GitHub Actions の log・artifact の案内（「再開の手順」を含む）は #74 より前の物。GitHub Actions は廃止済みで、現行の検証は repo の root の `docs/verification.md` に従う。日付の付いた過去の実行結果はそのまま残している。
+
 > 注（2026-12-26、#39 の monorepo 化）: この文書は移行前の記録。文中の `src/`・`tests/`・`wrapper/`・`mcp-app/` は、今は `packages/superbash/` の下にある（対応は `docs/monorepo-plan.md` の 3 章）。本文の path は当時のまま残す。
 
 - 担当: TS-A。Issue: agent-hand/superbash #25。契約: `docs/toolset-manifest.md`。

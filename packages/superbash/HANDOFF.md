@@ -1,5 +1,7 @@
 # 引継ぎ: Rust 本体の package 化（Issue #41 SB-MONO-B）
 
+> 注（#74、2026-12-28）: この文書にある CI・`gh pr checks`・GitHub Actions の log・artifact の案内（「再開の手順」を含む）は #74 より前の物。GitHub Actions は廃止済みで、現行の検証は repo の root の `docs/verification.md` に従う。日付の付いた過去の実行結果はそのまま残している。
+
 - Issue: https://github.com/agent-hand/superbash/issues/41 （親 #39。契約の正本は `docs/monorepo-plan.md`）
 - branch: `feature/41-rust-package`（基点は親 `feature/sb-monorepo` e62283511adb771d53a964cb77764d32afe969c5。Issue #41 の Development に紐付け済み）。PR は `feature/sb-monorepo` 宛
 - worktree（作業した場所）: `.scratch/sb41/wt`。log の控えは `.scratch/sb41/notes/`（repo の外）

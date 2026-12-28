@@ -3,6 +3,8 @@
 この repo は GitHub Actions を使わない（#74）。`.github/workflows/` は無く、push・pull request で自動に走る検証は無い。
 検証は下のコマンドを手元で流し、結果（コマンド・終了 code・log の末尾・対象の commit）を PR に書く。流していない項目は「未検証」と書く。
 
+検証の前に `git rev-parse HEAD` と `git status --short` を読む。旧 workflow は commit を checkout して検証していたが、手元では commit していない内容も検証できてしまう。staged・unstaged・未追跡の検証対象 file がある時は、その結果を commit の検証結果として扱わない（6 の `git diff --exit-code -- .` は staged の差分を検出しない）。
+
 コマンドの block は bash 用で、block ごとに 1 つの script として流す（file に保存して `bash <file>`。対話の shell に 1 行ずつ貼らない）。各 block の先頭の `set -euo pipefail` で、途中のコマンドや pipeline の左側が失敗した時点で止まり、終了 code が 0 以外になる。最後まで通って終了 code が 0 の時だけ、その block を合格とする。
 
 ## 1. 旧 workflow の job との対応
@@ -26,7 +28,15 @@ rustup toolchain install 1.100.0 --profile minimal --component rustfmt --compone
 rustc +1.100.0 --version
 ```
 
-別の CPU 用に build する時は `rustup target add --toolchain 1.100.0 <triple>` も要る。使った `rustc` の版を結果に書く。1.100.0 以外で作った実行 file は公開に使わない。
+3 の build と 4 の sandbox は、旧 job と同じ stable で流す。手元の既定の toolchain は変えず、コマンドに `+stable` を付けて選ぶ:
+
+```
+set -euo pipefail
+rustup toolchain install stable --profile minimal
+rustc +stable --version
+```
+
+別の CPU 用に build する時は `rustup target add --toolchain <stable または 1.100.0> <triple>` も要る。使った `rustc` の版を結果に書く。1.100.0 以外で作った実行 file は公開に使わない。
 
 ## 2. cargo（fmt・clippy・test）
 
@@ -58,7 +68,7 @@ Claude Code の test は、結果を次の 3 つに分けて書く（block の�
 set -euo pipefail
 T=$(mktemp -d)
 trap '[ -f "$T/registry-e2e/verdaccio.pid" ] && kill "$(cat "$T/registry-e2e/verdaccio.pid")" 2>/dev/null || true' EXIT
-cargo build --release --locked
+cargo +stable build --release --locked
 node scripts/npx-smoke.mjs target/release/superbash "$T/smoke"
 B="$PWD/target/release/superbash"
 node scripts/stage-npm.mjs "$T/stage" darwin-arm64="$B" darwin-x64="$B" linux-arm64="$B" linux-x64="$B"
@@ -71,7 +81,7 @@ node scripts/registry-e2e.mjs target/release/superbash "$T/registry-e2e" "$T/ver
 - `trap` の行は verdaccio の後始末で、途中で失敗して止まった時にも走る。終わった後に `pgrep -fl verdaccio` で残りが無い事を見る。
 - `npx-smoke.mjs`・`registry-e2e.mjs`・本体の `bin/superbash.js` は、package の名前を `process.platform`-`process.arch`（node の物）で決める。別の CPU 用の実行 file を emulation で動かしても、node が元の CPU の物なら、その CPU の package 名での解決は試験した事にならない。
 - Linux は container の中で流せる（例: `node:22-bookworm` に rustup で Rust を入れ、worktree を読み取り専用で mount し、写しの上で上のコマンドを流す）。container の CPU は `uname -m` で確かめて結果に書く。
-- 別の CPU 用に実行 file だけを作る時は `cargo build --release --locked --target <triple>`（例: `x86_64-apple-darwin`、`x86_64-unknown-linux-gnu`）。出力は `target/<triple>/release/superbash`。cross build は実行の試験の代わりにならない。
+- 別の CPU 用に実行 file だけを作る時は `cargo +stable build --release --locked --target <triple>`（例: `x86_64-apple-darwin`、`x86_64-unknown-linux-gnu`）。出力は `target/<triple>/release/superbash`。cross build は実行の試験の代わりにならない。
 - 公開する実行 file を作る時は `cargo +1.100.0 build --release --locked`（別の CPU 用は `--target <triple>` も付ける。1 の「Rust の版」）。
 
 4 つの key（darwin-arm64・darwin-x64・linux-x64・linux-arm64）のうち、その CPU の node と実行環境で流せなかった物は「未検証」と書く。
@@ -83,8 +93,8 @@ Linux（bubblewrap が要る。`bwrap --version` で確かめる）と macOS で
 ```
 set -euo pipefail
 T=$(mktemp -d)
-cargo test --test sandbox -- --nocapture 2>&1 | tee "$T/sandbox-test.log"
-cargo test --lib sandbox
+cargo +stable test --test sandbox -- --nocapture 2>&1 | tee "$T/sandbox-test.log"
+cargo +stable test --lib sandbox
 if grep -q "SKIP: sandbox が使えない" "$T/sandbox-test.log"; then echo "sandbox の実機 test が skip になった"; exit 1; fi
 ```
 

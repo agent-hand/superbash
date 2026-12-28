@@ -1,5 +1,7 @@
 # 引継ぎ: 接続単位の toolset 実行（#34 SB-EXEC-A）
 
+> 注（#74、2026-12-28）: この文書にある CI・`gh pr checks`・GitHub Actions の log・artifact の案内（「再開の手順」を含む）は #74 より前の物。GitHub Actions は廃止済みで、現行の検証は repo の root の `docs/verification.md` に従う。日付の付いた過去の実行結果はそのまま残している。
+
 - 対象: agent-hand/superbash、Issue #34（親）・#36・#35・#38・#53（子）
 - 統合 branch: `feature/sb-exec-direct`（基点 `develop` 3cb3cd473ca290f67d475a571b2db7449663515c、PR 先 `develop`）
 - worktree: `.scratch/sb34/wt`（作業 dir `/Users/koube/work/mcp-tools/superbash` の下）

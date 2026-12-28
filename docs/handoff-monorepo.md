@@ -1,5 +1,7 @@
 # 引継ぎ: monorepo 化（Issue #39 SB-MONO-A、子 #41・#42）
 
+> 注（#74、2026-12-28）: この文書にある CI・`gh pr checks`・GitHub Actions の log・artifact の案内（「再開の手順」を含む）は #74 より前の物。GitHub Actions は廃止済みで、現行の検証は repo の root の `docs/verification.md` に従う。日付の付いた過去の実行結果はそのまま残している。
+
 - 正本: `docs/monorepo-plan.md`（構成・対応表・build と参照の契約・所有境界・未決）
 - 親 branch: `feature/sb-monorepo`（基点 `develop` 8ba57790618a793fdf8b5627eed15c97eb404cc5。Issue #39 の Development に紐付け済み）
 - worktree: `.scratch/sb39/wt`。Issue の控え: `.scratch/sb39/notes/`（repo の外）
