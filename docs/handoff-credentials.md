@@ -182,3 +182,80 @@
 2. agent-messenger の `check_messages` で `sam` の返答（接合する command、draft の扱い）を読む。
 3. 指示を受けた command で `connectionFromEnv()` を呼ぶ所を実装し、`packages/commands` で `npm test`、`packages/superbash` で `cargo test` を通す。
 4. 作業を止める時はこの文書へ追記してから commit・push する。
+
+## 2026-12-28T11:28Z の追記（Gitea の fetchToken への接合。未 commit。最新）
+
+上の各節は古い状態。worktree `.scratch/sb-release/wt43`、branch `feature/sb-credentials`、HEAD `992db88`（この節の変更は未 commit・未 push）。
+
+### 実施内容
+
+- `packages/commands/src/gitea/lib/credential.ts` を新規追加。gitea の資格情報 provider（接続先の protocol と host ごとに scope × command の directory へ token を保存）、`registerProjectToken`、`projectToken`。
+- `packages/commands/src/gitea/lib/gitea.ts` の `fetchToken` を変更。`SUPERBASH_PROJECT_STATE` が env にある時は project scope に登録した token だけを使い、未登録・`missing`・`invalid`・型に合わない project 名は `EnvError`（終了 code 4）で拒否する。`git credential fill` へは fallback しない。env が無い時は従来どおり `git credential fill`。
+- `packages/commands/tests/publish.test.js` に test を 1 件追加（合成の token と fake の Gitea・fake の git credential を使用）。
+- `npm run build` で `packages/commands/tools/gitea/dist/cli.mjs`・`main.mjs` を作り直した（追跡対象の file で、差分が出ている）。
+
+### 確認できた事実
+
+- `packages/commands` で `node --test`: 135 件中 134 件通過、失敗 0、skip 1（`upload/release: darwin 以外では終了 4…`。今回の変更と無関係）。
+- 追加した test で確認した内容: 未登録は `not_registered`、state `missing` は `scope_unbound`、state `invalid` と型に合わない project 名は `scope_invalid` で終了 code 4。拒否時は API の要求 0 件、fake の git credential の呼び出し記録なし。`proj-a` に登録すると `proj-a` では登録した token で API に届き、`proj-b` は `not_registered`。
+- test は `tools/gitea/dist/cli.mjs` を起動する。source を変えた後は build し直さないと古い挙動のまま走る（build 前は 1 件失敗した）。
+- Rust 側（`packages/superbash/src/mcp/exec.rs`）が定義する env は `SUPERBASH_PROJECT` と `SUPERBASH_PROJECT_STATE`。保存の根を表す env は Rust 側と docs に見当たらない。
+
+### 未実装・未検証
+
+- 保存の根の env 名 `SUPERBASH_CREDENTIAL_ROOT`（無ければ `XDG_STATE_HOME`、`HOME/.local/state` の下の `superbash/credentials`）は仮の名前。Rust 側は渡しておらず、sandbox の下でその path へ読み書きできるかは未検証。
+- 「env 自体が無い時は `git credential fill` を残す」は `sam` の指示に明記が無い解釈。未確認。
+- token を登録する経路（UI や MCP の tool）は未実装。今は `registerProjectToken` を直接呼ぶだけ。
+- Superbash の server から実際の MCP client 経由で gitea の tool を呼ぶ通しの test は未実施。
+- github・npm など他の command への接合は未着手。
+- commit・push・PR の更新は未実施。PR は draft のまま（draft 解除・merge は不可の指示）。
+
+### 次に再開する手順
+
+1. `sam` の返答（保存の根の env 名、env が無い時の扱い）を `check_messages` で確認する。
+2. 返答に合わせて `credential.ts` の `credentialRoot` と `fetchToken` の分岐を直し、`npm run build` の後に `node --test` を実行する。
+3. 差分（source 2 件、test 1 件、dist 2 件、この文書）を commit し、指示があれば push する。
+
+## 2026-12-28T11:50Z の追記（保存の根を server が決める配線・sandbox の write を scope dir へ絞る。最新）
+
+上の各節は古い状態。特に 11:28Z の節の「保存の根は仮の名前」「XDG_STATE_HOME・HOME へ fallback」は、この節で置き換えた。worktree `.scratch/sb-release/wt43`、branch `feature/sb-credentials`。この節の変更は local に commit する（push は未実施）。
+
+### `sam` の指示（この節の前提）
+
+- 保存の根は npm cache の下に置かない。CLI 引数は足さない。
+- server が `$XDG_STATE_HOME`（未指定なら `$HOME/.local/state`）の下の `superbash/credentials` を決める。
+- command 側は server が渡した値以外へ fallback しない。
+- sandbox の write を scope dir へ絞れるか確認する。
+
+### 実施内容
+
+- `packages/superbash/src/mcp/exec.rs`: `CREDENTIAL_ROOT_ENV`（`SUPERBASH_CREDENTIAL_ROOT`）、`credential_root_from`（XDG_STATE_HOME が絶対 path ならそれ、無ければ HOME/.local/state。どちらも使えなければ None）、`credential_scope_dir`（`<root>/<sha256("project:<name>") の hex 先頭 32 文字>`）、`Runner::with_credential_root` を追加。tool の process では server の env の `SUPERBASH_CREDENTIAL_ROOT` を外し、server が決めた絶対 path の時だけ渡す。sandbox の時は、project が valid の呼び出しに限り scope dir を 0700 で作って write に足す。
+- `packages/superbash/src/sandbox.rs`: `prefix_for_with(tool, extra_write)` を追加（その呼び出しだけ write を足す。tool の定義の write は広げない）。`prefix_for` はこれを空で呼ぶ。
+- `packages/superbash/src/main.rs`: 起動時に `credential_root_from` で根を決めて各 Runner へ渡す。決まらない時は警告を出し、env を渡さない。
+- `packages/commands/src/gitea/lib/credential.ts`: `credentialRoot` から XDG_STATE_HOME・HOME の fallback を外した。`SUPERBASH_CREDENTIAL_ROOT` が無い・空・相対 path は `EnvError`。
+- test: `packages/superbash/tests/credential_root.rs`（新規）、`tests/sandbox_credential_scope.rs`（新規）、`tests/exec_project_env.rs`（変更）、`packages/commands/tests/publish.test.js`（根を渡す・根が無い時の拒否を追加）。
+- `npm run build` で `packages/commands/tools/gitea/dist/cli.mjs`・`main.mjs` を作り直した。
+
+### 確認できた事実
+
+- `packages/superbash`: `cargo fmt --check` 終了 0、`cargo clippy --all-targets` の warning・error 0 件、`cargo test` 合計 passed 166・failed 0・ignored 0（macOS）。
+- `packages/commands`: `npm test` は 135 件中 pass 134・fail 0・skip 1（clippy の修正より前の実行。その後 `packages/commands` は変えていない）。
+- `credential_root.rs`: Rust の scope dir の key は `proj-a` で `9259befc868e69f3408f36181a826bf8`（commands の `src/lib/credentials.ts` と同じ算出であることを test に固定）。
+- `publish.test.js`: 根が無い時は終了 code 4、error に `SUPERBASH_CREDENTIAL_ROOT` を含み、`HOME/.local/state/superbash` を作らない。
+- `sandbox_credential_scope.rs` は macOS の sandbox の下で通過した（scope dir への書き込みと、scope が無い呼び出しでは在る scope dir へ書けないことを確かめる test）。
+
+### 未実装・未検証
+
+- Linux の bwrap の下での確認は未実施（sandbox の test を走らせたのは macOS だけ）。
+- 「`SUPERBASH_PROJECT_STATE` 自体が無い時は `git credential fill` を残す」は `sam` の指示に明記が無い解釈のまま。未確認。
+- token を登録する経路（UI や MCP の tool）は未実装。
+- Superbash の server から実際の MCP client 経由で gitea の tool を呼ぶ通しの test は未実施。
+- github・npm など他の command への接合は未着手。
+- push・PR の更新は未実施。PR 78 は draft のまま（draft 解除・merge は不可の指示）。
+
+### 次に再開する手順
+
+1. `cd .scratch/sb-release/wt43` で `git status --short` と `git log --oneline -3` を見て、この節の commit が在ること、remote の branch の先頭（この節の時点で `992db88`）との差を確かめる。
+2. agent-messenger の `check_messages` で `sam` の返答（push の可否、env が無い時の扱い、次に接合する command）を読む。
+3. push の指示があれば `git push origin feature/sb-credentials` の後、`gh pr view 78` で head を確かめる。
+4. Linux の bwrap での確認は、Linux の環境で `cargo test --test sandbox_credential_scope` を実行する。

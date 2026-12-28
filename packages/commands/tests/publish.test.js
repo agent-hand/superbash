@@ -601,3 +601,51 @@ test('gitea release create: API が url を返さなければ null。asset の�
   assert.equal(r.json.failedAsset, path.join(work, 'bad.bin'));
   noLeak(r, H.FAKE.giteaToken);
 });
+
+test('gitea: project scope（SUPERBASH_PROJECT_STATE がある時）は登録した token だけを使い、git credential fill へ fallback しない', async (t) => {
+  const { server, credRecord, grun, env } = await giteaSetup(t);
+  const { registerProjectToken } = await import('../src/gitea/lib/credential.ts');
+  const HOST_TOKEN = 'fixture-host-fallback-DDDDDDDDDDDD';
+  const target = { protocol: 'http', host: server.host };
+  // 保存の根は server が決めて渡す（test では HOME の下の専用 dir）。
+  const ROOT = path.join(env.HOME, 'state', 'superbash', 'credentials');
+  const NO_ROOT = { SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'proj-a', FAKE_CRED_VALUE: HOST_TOKEN };
+  const A = { ...NO_ROOT, SUPERBASH_CREDENTIAL_ROOT: ROOT };
+  const B = { ...A, SUPERBASH_PROJECT: 'proj-b' };
+
+  // 保存の根が渡されない時は拒否（XDG や HOME へ fallback しない）。
+  const noRoot = await grun(REPO, [`${H.FAKE.giteaUser}/x`], NO_ROOT);
+  assert.equal(noRoot.status, EXIT.ENV, noRoot.stderr);
+  assert.ok(noRoot.json.error.includes('SUPERBASH_CREDENTIAL_ROOT'), noRoot.json.error);
+  noLeak(noRoot, HOST_TOKEN);
+  assert.ok(!fs.existsSync(path.join(env.HOME, '.local', 'state', 'superbash')), '既定の場所を作らない');
+
+  // 未登録・header 無し・型に合わない値は拒否。host の git credential は呼ばない。
+  for (const [more, code] of [
+    [A, 'not_registered'],
+    [{ ...A, SUPERBASH_PROJECT_STATE: 'missing' }, 'scope_unbound'],
+    [{ ...A, SUPERBASH_PROJECT_STATE: 'invalid' }, 'scope_invalid'],
+    [{ ...A, SUPERBASH_PROJECT: 'bad name' }, 'scope_invalid'],
+  ]) {
+    const r = await grun(REPO, [`${H.FAKE.giteaUser}/x`], more);
+    assert.equal(r.status, EXIT.ENV, `${code}: ${r.stderr}`);
+    assert.ok(r.json.error.includes(code), r.json.error);
+    noLeak(r, HOST_TOKEN);
+  }
+  assert.equal(server.requests.length, 0, '拒否した時は API を呼ばない');
+  assert.ok(!fs.existsSync(credRecord), 'git credential fill を呼ばない');
+
+  // proj-a に登録すると proj-a だけが使える。
+  const st = await registerProjectToken(target, { ...env, ...A }, H.FAKE.giteaToken);
+  assert.equal(st.state, 'ready');
+  const ok = await grun(REPO, [`${H.FAKE.giteaUser}/mine`], A);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(server.requests[1].headers.authorization, `token ${H.FAKE.giteaToken}`);
+  noLeak(ok, H.FAKE.giteaToken);
+  const n = server.requests.length;
+  const other = await grun(REPO, [`${H.FAKE.giteaUser}/x`], B);
+  assert.equal(other.status, EXIT.ENV, other.stderr);
+  assert.ok(other.json.error.includes('not_registered'), other.json.error);
+  assert.equal(server.requests.length, n, '別の project では API を呼ばない');
+  assert.ok(!fs.existsSync(credRecord), 'git credential fill を呼ばない');
+});

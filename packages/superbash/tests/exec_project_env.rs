@@ -10,7 +10,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use superbash::config::ToolConfig;
-use superbash::mcp::exec::{PROJECT_ENV, PROJECT_STATE_ENV, ProjectScope, Runner};
+use superbash::mcp::exec::{
+    CREDENTIAL_ROOT_ENV, PROJECT_ENV, PROJECT_STATE_ENV, ProjectScope, Runner,
+};
 use superbash::prepared::PreparedToolset;
 
 fn node() -> PathBuf {
@@ -31,7 +33,8 @@ fn prepared(sb: &common::Sandbox) -> PreparedToolset {
     fs::write(
         &main,
         "#!/usr/bin/env node\n'use strict';\nconst e = process.env;\n\
-         console.log(`project=${e.SUPERBASH_PROJECT ?? '<unset>'} state=${e.SUPERBASH_PROJECT_STATE ?? '<unset>'}`);\n",
+         console.log(`project=${e.SUPERBASH_PROJECT ?? '<unset>'} state=${e.SUPERBASH_PROJECT_STATE ?? '<unset>'}`);\n\
+         console.error(`root=${e.SUPERBASH_CREDENTIAL_ROOT ?? '<unset>'}`);\n",
     )
     .unwrap();
     fs::set_permissions(&main, fs::Permissions::from_mode(0o755)).unwrap();
@@ -56,7 +59,9 @@ async fn project_scope_reaches_the_tool_process_env() {
     unsafe {
         std::env::set_var(PROJECT_ENV, "inherited");
         std::env::set_var(PROJECT_STATE_ENV, "valid");
+        std::env::set_var(CREDENTIAL_ROOT_ENV, "/inherited/credential-root");
     }
+    assert_eq!(CREDENTIAL_ROOT_ENV, "SUPERBASH_CREDENTIAL_ROOT");
 
     let sb = common::Sandbox::new("exec_project_env");
     let r = Runner::new(Arc::new(prepared(&sb)), sb.root.join("runs"));
@@ -66,6 +71,21 @@ async fn project_scope_reaches_the_tool_process_env() {
     let o = r.run_scoped("hello", ARGS, LONG, &valid).await.unwrap();
     assert_eq!(o.exit_code, Some(0), "{}", o.stderr);
     assert_eq!(o.stdout, "project=Proj-Name.1 state=valid\n");
+    // 保存の根を決めていない: server の env から継いだ値は渡らない
+    assert_eq!(o.stderr, "root=<unset>\n");
+
+    // 保存の根を決めた: server が決めた絶対 path だけが渡る（継いだ値ではない）
+    let cred = sb.root.join("credentials");
+    assert!(cred.is_absolute());
+    let rc = Runner::new(Arc::new(prepared(&sb)), sb.root.join("runs"))
+        .with_credential_root(cred.clone());
+    let o = rc.run_scoped("hello", ARGS, LONG, &valid).await.unwrap();
+    assert_eq!(o.exit_code, Some(0), "{}", o.stderr);
+    assert_eq!(o.stderr, format!("root={}\n", cred.display()));
+    // 相対 path は起動の前に拒否する
+    let rel = Runner::new(Arc::new(prepared(&sb)), sb.root.join("runs"))
+        .with_credential_root(PathBuf::from("relative/credentials"));
+    assert!(rel.run_scoped("hello", ARGS, LONG, &valid).await.is_err());
 
     // header が無い: 値は渡らず、継いだ値も消える
     let o = r

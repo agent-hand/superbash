@@ -71,6 +71,32 @@ pub struct BackgroundRead {
 pub const PROJECT_ENV: &str = "SUPERBASH_PROJECT";
 /// header の状態の env（`valid`・`missing`・`invalid`）。値そのものは入れない。
 pub const PROJECT_STATE_ENV: &str = "SUPERBASH_PROJECT_STATE";
+/// 資格情報の保存の根の env。server が決めた絶対 path だけを渡す（request・args・server の env からは決めない）。
+pub const CREDENTIAL_ROOT_ENV: &str = "SUPERBASH_CREDENTIAL_ROOT";
+
+/// 資格情報の保存の根を server の環境から決める: `$XDG_STATE_HOME`（絶対 path の時だけ）、
+/// 無ければ `$HOME/.local/state` の下の `superbash/credentials`。どちらも使えなければ None
+/// （env を渡さず、tool の側が拒否する）。npm cache の下には置かない。
+pub fn credential_root_from(
+    xdg_state_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    let abs = |v: Option<&std::ffi::OsStr>| v.map(PathBuf::from).filter(|p| p.is_absolute());
+    let state =
+        abs(xdg_state_home).or_else(|| abs(home).map(|h| h.join(".local").join("state")))?;
+    Some(state.join("superbash").join("credentials"))
+}
+
+/// project の資格情報の scope dir: `<root>/<sha256("project:<name>") の hex 先頭 32 文字>`。
+/// commands の `src/lib/credentials.ts` と同じ算出（command ごとの dir はこの下）。
+pub fn credential_scope_dir(root: &std::path::Path, project: &str) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let hex: String = Sha256::digest(format!("project:{project}").as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    root.join(&hex[..32])
+}
 
 /// 利用側が header `X-Superbash-Project` で指定した project 名を、server 側で確かめた結果（request ごと）。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -120,6 +146,8 @@ pub struct Runner {
     seq: AtomicU64,
     /// `--sandbox` の時の方針（command の名前から tool を引く木は `prepared` の定義）
     sandbox: Option<Sandbox>,
+    /// 資格情報の保存の根（server が決めた絶対 path）。無い時は env を渡さず、tool の側が拒否する
+    credential_root: Option<PathBuf>,
 }
 
 /// `node`・`wrapper`・`package_root` が無い時は明示の誤り（npx・npm でやり直さない）。
@@ -193,7 +221,14 @@ impl Runner {
             runs_dir,
             seq: AtomicU64::new(0),
             sandbox: None,
+            credential_root: None,
         }
+    }
+
+    /// 資格情報の保存の根を決める（絶対 path。tool の process へ `SUPERBASH_CREDENTIAL_ROOT` で渡す）。
+    pub fn with_credential_root(mut self, root: PathBuf) -> Self {
+        self.credential_root = Some(root);
+        self
     }
 
     /// tool の process を sandbox の中で起こす（wrapper に prefix を渡す）。
@@ -217,8 +252,25 @@ impl Runner {
                 .first()
                 .and_then(|w| p.commands().iter().find(|c| c.name == *w));
             if let Some(top) = top {
+                // 資格情報は project の scope dir だけ書ける（保存の根の全体は write に入れない）。
+                // sandbox の仕組みは無い path を扱えないことがあるので、渡す前に 0700 で作る。
+                let mut extra = Vec::new();
+                if let (Some(root), ProjectScope::Valid(v)) = (&self.credential_root, project)
+                    && root.is_absolute()
+                {
+                    use std::os::unix::fs::DirBuilderExt;
+                    let dir = credential_scope_dir(root, v);
+                    std::fs::DirBuilder::new()
+                        .recursive(true)
+                        .mode(0o700)
+                        .create(&dir)
+                        .with_context(|| {
+                            format!("資格情報の scope dir を作れない: {}", dir.display())
+                        })?;
+                    extra.push(dir);
+                }
                 let prefix: Vec<String> = sb
-                    .prefix_for(top.tool_name())?
+                    .prefix_for_with(top.tool_name(), &extra)?
                     .iter()
                     .map(|a| a.to_string_lossy().into_owned())
                     .collect();
@@ -231,6 +283,14 @@ impl Runner {
             c.env(PROJECT_ENV, v);
         }
         c.env(PROJECT_STATE_ENV, project.state());
+        // 保存の根も server の env からは継がない。server が決めた絶対 path の時だけ渡す。
+        c.env_remove(CREDENTIAL_ROOT_ENV);
+        if let Some(root) = &self.credential_root {
+            if !root.is_absolute() {
+                bail!("資格情報の保存の根が絶対 path でない: {}", root.display());
+            }
+            c.env(CREDENTIAL_ROOT_ENV, root);
+        }
         c.arg(&p.wrapper).arg(name).arg(args_json);
         c.stdin(Stdio::null()).process_group(0);
         Ok(c)

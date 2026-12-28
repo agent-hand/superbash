@@ -4,7 +4,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use clap::Parser;
 use superbash::cli::{self, Cli};
-use superbash::mcp::exec::Runner;
+use superbash::mcp::exec::{Runner, credential_root_from};
 use superbash::mcp::http;
 use superbash::mcp::server::{ConnectionServer, RunnerFactory};
 use superbash::npm::Npm;
@@ -43,10 +43,23 @@ fn serve(cli: &Cli) -> Result<()> {
     };
     let npm = Npm::default();
     let runs_dir = npm.cache_dir()?.join("_superbash").join("runs");
+    // 資格情報の保存の根は server だけが決める（引数は無い。npm cache の下には置かない）
+    let credential_root = credential_root_from(
+        std::env::var_os("XDG_STATE_HOME").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    );
+    if credential_root.is_none() {
+        eprintln!(
+            "superbash: 警告: 資格情報の保存の根が決まらない（XDG_STATE_HOME・HOME が絶対 path でない）。資格情報を使う tool は拒否する"
+        );
+    }
     // 準備は接続 URL の repo ごと（#36）。Runner は準備済みの toolset ごとに 1 つ（#35・#38）
     let prepare: Arc<dyn Prepare> = Arc::new(NpmPrepare::new(npm));
     let factory: RunnerFactory = Arc::new(move |p: &Arc<PreparedToolset>| {
-        let runner = Runner::new(p.clone(), runs_dir.clone());
+        let mut runner = Runner::new(p.clone(), runs_dir.clone());
+        if let Some(root) = &credential_root {
+            runner = runner.with_credential_root(root.clone());
+        }
         // `--sandbox` の方針は準備済みの toolset ごとに作る（書ける場所が実行 dir ごとに違う）
         let Some((mech, env)) = &sandbox else {
             return Ok(runner);
