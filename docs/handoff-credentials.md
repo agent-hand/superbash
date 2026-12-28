@@ -385,3 +385,31 @@
 - `packages/commands` の `registerProjectToken`（`src/gitea/lib/credential.ts`）: 定義の行を除いた参照は 2 行（node_modules と dist を除く grep）。
 - 未実装: 画面の入力値を受け取って資格情報を保存する経路。範囲の指示を受けてから着手する。
 - push は保留のまま（理由は前の節のとおり）。
+
+## 2026-12-28T13:04Z の状態（最新。これより上の「push は保留」は古い状態）
+
+対象: branch `feature/sb-credentials`、worktree `.scratch/sb-release/wt43`。
+
+### 実施内容
+
+- agent-messenger の `sam-http`（id p7e45uq8、peer 一覧に在席）の指示を受けて、`93e6b94..ef81272` の 7 commit を push した（force なし）。
+- push の結果を `sam-http`（p7e45uq8）へ pull で送った（送信は成功。開封と返答は未確認）。
+
+### 確認できた事実（2026-12-28T13:04Z に読み取り）
+
+- local の HEAD、`git ls-remote` の `refs/heads/feature/sb-credentials`、PR 78 の head はすべて `ef81272`。local の先行は 0 commit。
+- PR 78 は OPEN・draft のまま（draft 解除と merge はしていない）。
+- `gh run list --branch feature/sb-credentials` は 0 件。
+- push 前の検証（code の変更は `3e0437e` が最後）: `packages/superbash` の `cargo test` は失敗 0、`packages/commands` の `npm test` は 135 件中 pass 134・fail 0・skip 1。
+
+### 未実装・未検証（完了ではない）
+
+- Gitea の登録経路（共通 manifest、個別 HTML なし）と、合成 fixture での登録から利用までの E2E は未着手。
+- Linux の bwrap での確認は、この Mac では実行していない。
+- この節を足した commit は push していない（local のみ）。
+
+### 再開の手順
+
+1. `check_messages` で `sam-http` の返答を読む。
+2. `sam-http` の指示の原文で次の実装の範囲を確かめてから、登録経路の実装に着手する。実秘密・実登録・本番は使わない。
+3. 変更の後は `packages/superbash` で `cargo test`・`cargo clippy --all-targets`・`cargo fmt --check`、`packages/commands` で `npm test` を実行する。
