@@ -554,3 +554,14 @@
   - 実物の Gitea・実 token での確認。レビューの低の指摘への対応。
   - `611e377` とこの commit の push。
 - 再開の手順: `check_messages` で sam / sam-http の返信を確かめる → push の可否を確かめて push → 実物の Host（browser）で登録画面の表示と送信を合成の値で確かめる → Host の記録・redaction を確かめた後に実 token へ進む。
+
+## 2026-12-28 追記8: `611e377`・`2972761` を push 済み（最新の状態。追記7 の「push は未実施」を更新）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78）。
+- 確認できた事実: `git push origin HEAD:feature/sb-credentials` が終了 0（`1beba63..2972761`、force なし）。push 後の fetch で origin との差は 0/0。
+- この追記は文書だけの変更。source と test は `2972761` から変えていない。
+- 未実施・未検証（追記7 から変わらず。完了ではない）:
+  - `register.js` を browser や実物の Host で実行しての表示・送信の確認、CSP の meta が Host の中で効くかの確認。
+  - Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか。確かめられるまで実秘密は送らない。
+  - 実物の Gitea・実 token での確認、Linux での再確認、`2972761` の後の `packages/commands` の `npm test` の再実行、レビューの低の指摘への対応。
+- 再開の手順: `check_messages` で sam-http の返信を確かめる → 実物の Host（browser）で登録画面の表示と送信を合成の値で確かめる → Host の記録・redaction を確かめた後に実 token へ進む。
