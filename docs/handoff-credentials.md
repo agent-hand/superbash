@@ -816,3 +816,36 @@
   2. sam-http が pack・公開の host を回答したら、案 (a)〜(e) を `docs/verification.md` の 5 章・7 章と照合して手順を確定し、sam-http へ送る。build・pack・公開は指示があるまで実行しない。
   3. Host 側の commit SHA と実行可能時刻を受領したら、追記17 の再開手順 2〜4 のとおり合成の値だけで 4 点を確かめる。
   4. 0.6.0 は上書きしない。Mac の正式 build / sign、実秘密の使用は行わない。
+
+## 2026-12-29 追記24: Host 結合用 fixture の作成・実測と JAI280-TUI への引渡し（最新の状態。追記23 の「Host との隔離結合」の項を更新する）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78、draft）、HEAD `35e47ea`。この追記の前の worktree は clean、origin との差は 0/0。
+- 実施内容（2026-12-28T23:03Z〜23:06Z。code・試験 code の変更、build、pack、公開は無い）:
+  1. 主 repo の `.scratch/sb-release/host-fixture/`（git の管理外）に Host 結合用の script を作った。既存の実行 file `wt43/target/debug/superbash` と `tests/fixtures/register-tools` を使い、127.0.0.1 だけで待ち受ける（既定 port 17391、保存先は `host-fixture/run/` だけ）。
+  2. curl で直接（Host なし）実測した。
+  3. JAI280-TUI（`21wegmiu`）へ一式の案内（23:05Z 頃）と、合成値の訂正（23:06Z 頃）を送った。broker の表示はどちらも `Message sent`。
+- file と SHA-256:
+  - `start.sh` 76422a2d525899de548f0c987408c7ac7990dc475bbdb2ea3e6be924457cf4a7
+  - `verify.sh` b1a296df59b0ce49cb96ea0c67a3d7b4565adbaa88fad3ea9f57af54ff1f5038
+  - `verify-submit.sh` 261951501016d3005b43588840a85540e839f0fa507ae4eaea374e8152d61528（失敗経路の合成値）
+  - `extract.py` ec2b5a893965a2421f0ba5538727f154ff909dea1d8105036dfbe7d6fea45a7b
+  - `verify-submit-ok.sh` c8ba6ca70c29aef391385c52db8878ed6eb89fda212824f707d4fb2bbe91cf05（成功経路の合成値）
+  - 実行 file `wt43/target/debug/superbash` dbd7a48a354a15b5ce0bc974c75a10c7738f8cf149f69e343030d2617160409a（`start.sh` が起動前に照合する）
+- 確認できた事実（SB 側の実測、Host なし）:
+  - 起動して `superbash: listening on http://127.0.0.1:17391/mcp` が出る。SIGTERM で止まり、port は解放される。
+  - `register_tool` が `ui://superbash/register?command=<name>` を返す。固定 App `ui://superbash/register` の CSP の meta は `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'`。
+  - Origin が loopback 以外の initialize は 403。
+  - `register_submit`（command `dummy-ready`）: `account=synthetic-account`・`token=synthetic-token-0001` で `ok:true, exit_code:0`、応答に token は 0 件。それ以外の値（例 `fixture-account` / `fixture-fake-token-12345`）は `isError:true, exit_code:3`。これは fixture の `tools/noop-cli/main.js:25` の仕様どおり。
+  - `account` を空にすると `必須の欄が空: account`。`dummy-blocked` への送信は `この画面は送信を宣言していない`。
+  - 失敗経路の token は `run`・`start.out`・`start.err` に 0 件。成功経路の token が `run/` で一致するのは fixture の `main.js` の複製 2 件（比較用の定数）だけ。
+- JAI280-TUI の状況: 1 通目の受領の返信あり（23:05:50Z。SHA の照合と script の読み取りをこれから行う、fixture は未起動、という内容）。訂正（2 通目）への返信は未受領。
+- 未実施・未検証:
+  - 実 Host での 4 点受入（登録 UI の表示と submit、iframe 内の CSP の効き、Host の記録への非露出、app-only の道具が model 向け一覧に出ないこと）。1 件も未実行。
+  - `verify.sh` が出す tools/list の `_meta` の内容は、この追記では結果を書き写していない（必要なら再実行して確かめる）。
+  - 追記23 の未実施項目（次版の版番号・build・pack・公開、tag・release、PR 78 の merge、pack・公開の host の照会への回答）は変わらず。
+- 変更ファイル: この文書だけ。`host-fixture/` は git の管理外。
+- 再開の手順:
+  1. `check_messages` で JAI280-TUI と sam-http の返信を確かめる（peer id は `list_peers` で確かめる）。案内と訂正は送り直さない。
+  2. JAI280-TUI から 4 点の結果か詰まった点が来たら、SB 側の原因なら最小の修正を PR 78 に入れ、合成値だけで再実測する。
+  3. 配布済みの 5 file は内容を変えない（SHA を伝えてあるため）。変えるときは別名の file を足し、SHA を伝える。
+  4. fixture を同時に 2 つ起動しない（`run/` を共有する）。0.6.0 は上書きしない。Mac の正式 build / sign、実秘密の使用は行わない。
