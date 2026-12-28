@@ -5,9 +5,10 @@
 // ここでするのは 4 つだけ:
 //   1. 公式 SDK で tool result を受け取る
 //   2. 結果の URI をそのまま readServerResource へ渡す
-//   3. 得た HTML を sandbox の iframe に入れる（中の script も form の送信も動かない）
+//   3. 得た HTML を DOMParser で読み（中の script は動かず、外の resource も読まれない）、
+//      title・説明・欄だけを取り出して、この文書へ DOM API で作り直す（HTML の文字列は挿し込まない）
 //   4. 送信できる画面なら、欄の値を app-only の道具 register_submit へ渡す（URI は変えない）
-// 画面の組み立て（form の生成）は superbash の側で行い、ここには書かない。
+// 画面の定義（どの欄を出すか）は superbash の側の HTML が決め、ここには command ごとの分岐を書かない。
 // 欄の値は道具の引数にだけ入れ、表示・保持・記録はしない。
 const app = new SuperbashSdkApp({ name: "superbash-register", version: "__SUPERBASH_VERSION__" });
 const statusEl = document.getElementById("status");
@@ -18,6 +19,7 @@ let currentUri = "";
 
 const showStatus = (message) => {
   currentUri = "";
+  screenEl.replaceChildren();
   screenEl.hidden = true;
   submitEl.hidden = true;
   resultEl.hidden = true;
@@ -39,6 +41,54 @@ const screenUriOf = (result) => {
   return textOf(result);
 };
 
+const el = (tag, text) => {
+  const node = document.createElement(tag);
+  if (typeof text === "string") node.textContent = text;
+  return node;
+};
+
+// 画面の HTML から title・説明・欄を取り出し、この文書の要素として作る。
+// 取り出すのは文字と、欄の name・type・required だけ。送信できる画面なら true を返す。
+const buildScreen = (htmlText) => {
+  const parsed = new DOMParser().parseFromString(htmlText, "text/html");
+  const form = parsed.querySelector("#fields");
+  if (!form) return null;
+  const nodes = [];
+  const title = parsed.querySelector("#title");
+  if (title) nodes.push(el("h1", title.textContent ?? ""));
+  const description = parsed.querySelector("#description");
+  if (description) nodes.push(el("p", description.textContent ?? ""));
+  const fields = el("div");
+  fields.id = "fields";
+  let index = 0;
+  for (const source of form.querySelectorAll(".field")) {
+    const input = source.querySelector("input[name]");
+    if (!input) continue;
+    const id = `field-${index++}`;
+    const row = el("div");
+    row.className = "field";
+    const label = el("label", source.querySelector("label")?.textContent ?? "");
+    label.htmlFor = id;
+    const field = el("input");
+    field.id = id;
+    field.name = input.getAttribute("name") ?? "";
+    field.type = input.getAttribute("type") === "password" ? "password" : "text";
+    field.required = input.hasAttribute("required");
+    field.autocomplete = "off";
+    row.append(label, field);
+    const hint = source.querySelector(".hint");
+    if (hint) {
+      const p = el("p", hint.textContent ?? "");
+      p.className = "hint";
+      row.append(p);
+    }
+    fields.append(row);
+  }
+  nodes.push(fields);
+  screenEl.replaceChildren(...nodes);
+  return form.hasAttribute("data-submit");
+};
+
 const showScreen = async (result) => {
   if (result?.isError) {
     showStatus(textOf(result) || "register_tool が失敗した");
@@ -56,11 +106,14 @@ const showScreen = async (result) => {
       showStatus("画面の HTML が無い");
       return;
     }
-    // script と form の送信を許さない iframe に入れる。欄の値はこの App が読む（同じ origin だけを許す）。
-    screenEl.setAttribute("sandbox", "allow-same-origin");
-    screenEl.srcdoc = html.text;
+    const canSubmit = buildScreen(html.text);
+    if (canSubmit === null) {
+      showStatus("画面の HTML に欄が無い");
+      return;
+    }
     currentUri = uri;
-    submitEl.hidden = true;
+    // 送信を宣言した画面（form に data-submit がある）の時だけ、登録の button を出す。
+    submitEl.hidden = !canSubmit;
     resultEl.hidden = true;
     statusEl.hidden = true;
     screenEl.hidden = false;
@@ -69,15 +122,9 @@ const showScreen = async (result) => {
   }
 };
 
-// 送信を宣言した画面（form に data-submit がある）の時だけ、登録の button を出す。
-screenEl.addEventListener("load", () => {
-  const form = screenEl.contentDocument?.querySelector("#fields[data-submit]");
-  submitEl.hidden = !(currentUri && form);
-});
-
 submitEl.addEventListener("click", async () => {
   if (!currentUri) return;
-  const fields = Array.from(screenEl.contentDocument?.querySelectorAll("#fields input[name]") ?? []);
+  const fields = Array.from(screenEl.querySelectorAll("#fields input[name]"));
   const values = {};
   for (const field of fields) values[field.name] = field.value;
   submitEl.disabled = true;

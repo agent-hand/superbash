@@ -536,3 +536,21 @@
   - sandbox の `allow-same-origin` の可否（sam-http へ判断を依頼済み、返信なし）。
   - 実物の Gitea・実 token での確認、Linux での再確認。
 - 再開の手順: サブ実行 29078・29178 の本文を read_history で読み、高・中の指摘を整理 → `allow-same-origin` をやめる案（外側の DOM へ欄を作る）と外側の CSP を実装し、fmt・clippy・全 test を通す → push して sam へ報告 → Host の確認の方法を sam と決める。
+
+## 2026-12-28 追記7: 登録画面の内側 iframe と allow-same-origin をやめ、欄を DOM API で作る形へ変更（最新の状態。追記4 の「sandbox を allow-same-origin にした」を更新）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78）。直前の HEAD は `611e377`（local だけ。この追記の時点で origin へは未 push）。この追記と下の変更は同じ commit に入れる。
+- 経緯: 独立レビュー（読み取りだけのサブエージェント）の指摘のうち、内側 iframe の `allow-same-origin` と、外側の `register.html` に CSP が無い点に対応した。
+- 実施内容（変更 file）:
+  - `packages/superbash/mcp-app/register.html`: 内側の iframe を `<div id="screen" hidden></div>` に替え、CSP の meta（`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'`）を足した。
+  - `packages/superbash/mcp-app/register.js`: server が作った画面の HTML を `DOMParser` で読み、文字（`textContent`）と欄の属性だけを DOM API でこの文書へ作り直す。`innerHTML`・`srcdoc`・iframe は使わない。欄の値は `register_submit` へ渡す。
+  - `packages/superbash/src/mcp/apps.rs`: 共通 App に iframe と `allow-same-origin` が無いことを確かめる unit test の期待値。
+  - `packages/superbash/tests/apps.rs`: 04・05 の期待値を新しい構成に合わせた（test 名は `app_js_passes_uri_through_and_builds_fields_by_dom`）。
+- 検証（darwin、合成の値だけ）: `cargo fmt --check` 終了 0。`cargo clippy --all-targets` で `^warning`・`^error` の行は 0 件。`cargo test` の `test result` は全 suite が ok、failed 0。
+- 未実施・未検証（完了ではない）:
+  - `register.js` は test で source の文字列を確かめただけ。browser や実物の Host で実行して、欄の表示・送信が動くことは確かめていない。CSP の meta が Host の中で意図どおり効くかも未確認。
+  - この変更の後に `packages/commands` の `npm test` は再実行していない（command 側の source は変えていない）。Linux での再確認も未実施。
+  - Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか（追記4 から変わらず）。確かめられるまで実秘密は送らない。
+  - 実物の Gitea・実 token での確認。レビューの低の指摘への対応。
+  - `611e377` とこの commit の push。
+- 再開の手順: `check_messages` で sam / sam-http の返信を確かめる → push の可否を確かめて push → 実物の Host（browser）で登録画面の表示と送信を合成の値で確かめる → Host の記録・redaction を確かめた後に実 token へ進む。

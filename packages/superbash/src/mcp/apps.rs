@@ -516,7 +516,12 @@ mod tests {
         assert!(html.contains("const SuperbashSdkApp = "));
         assert!(html.contains("app.readServerResource({ uri })"));
         assert!(html.contains("addEventListener(\"toolresult\""));
-        assert!(html.contains("sandbox=\"allow-same-origin\""));
+        // 欄は外側の文書へ DOM API で作る。内側の iframe と allow-same-origin は使わない。
+        assert!(!html.contains("<iframe"));
+        assert!(!html.contains("allow-same-origin"));
+        assert!(!html.contains("innerHTML"));
+        assert!(html.contains("new DOMParser().parseFromString(htmlText, \"text/html\")"));
+        assert!(html.contains("http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'"));
         // module は 1 つで、中に script の終わりは無い
         assert_eq!(html.matches("</script").count(), 1);
         assert_eq!(html.matches("<script").count(), 1);

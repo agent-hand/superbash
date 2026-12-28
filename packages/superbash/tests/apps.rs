@@ -147,9 +147,10 @@ async fn register_screens_over_http() {
     // 04: 固定 URI は共通 App。03 の URI をそのまま渡すと、command の画面定義から作った HTML
     let app = read_html(&c, REGISTER_URI).await;
     assert!(app.contains("readServerResource"), "共通 App に処理が無い");
-    assert!(app.contains(
-        "<iframe id=\"screen\" title=\"register\" sandbox=\"allow-same-origin\" hidden>"
-    ));
+    assert!(app.contains("<div id=\"screen\" hidden></div>"));
+    assert!(!app.contains("<iframe"), "共通 App に iframe がある");
+    assert!(!app.contains("allow-same-origin"));
+    assert!(app.contains("http-equiv=\"Content-Security-Policy\""));
     assert!(!app.contains("__SUPERBASH_"), "置き換えの印が残っている");
 
     let ready = read_html(&c, &uris[0]).await;
@@ -264,9 +265,10 @@ async fn register_screens_over_http() {
 }
 
 /// 05: 共通 App の JS は、道具の結果の URI をそのまま公式の readServerResource に渡し、
-/// 得た HTML を sandbox の iframe に入れるだけ。form の組み立て・送信・保存は書かない。
+/// 得た HTML を DOMParser で読み、文字と欄の属性だけを DOM API でこの文書へ作り直す。
+/// HTML の文字列の挿し込み・iframe・外への送信・保存は書かない。
 #[test]
-fn app_js_passes_uri_through_and_shows_in_sandbox() {
+fn app_js_passes_uri_through_and_builds_fields_by_dom() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("mcp-app");
     let js = fs::read_to_string(root.join("register.js")).unwrap();
     let html = fs::read_to_string(root.join("register.html")).unwrap();
@@ -278,14 +280,19 @@ fn app_js_passes_uri_through_and_shows_in_sandbox() {
         "if (structured && typeof structured.uri === \"string\") return structured.uri;",
         "const uri = screenUriOf(result);",
         "await app.readServerResource({ uri })",
-        "screenEl.setAttribute(\"sandbox\", \"allow-same-origin\");",
-        "screenEl.srcdoc = html.text;",
+        "new DOMParser().parseFromString(htmlText, \"text/html\")",
+        "node.textContent = text;",
+        "screenEl.replaceChildren(...nodes);",
+        "name: \"register_submit\",",
     ] {
         assert!(js.contains(want), "register.js に {want} が無い");
     }
-    // 画面を JS で組み立てない・外へ送らない・保存しない
+    // HTML の文字列を挿し込まない・iframe を使わない・外へ送らない・保存しない
     for banned in [
-        "createElement",
+        "<iframe",
+        "srcdoc",
+        "allow-same-origin",
+        "outerHTML",
         "innerHTML",
         "insertAdjacentHTML",
         "document.write",
@@ -301,8 +308,9 @@ fn app_js_passes_uri_through_and_shows_in_sandbox() {
         assert!(!js.contains(banned), "register.js に {banned} がある");
         assert!(!html.contains(banned), "register.html に {banned} がある");
     }
+    assert!(html.contains("<div id=\"screen\" hidden></div>"));
     assert!(html.contains(
-        "<iframe id=\"screen\" title=\"register\" sandbox=\"allow-same-origin\" hidden></iframe>"
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\">"
     ));
     assert!(!html.contains("<form"), "register.html に form がある");
     assert!(!html.contains("<input"), "register.html に input がある");
