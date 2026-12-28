@@ -114,11 +114,13 @@ function baseEnv({ home, bin, work, extra = {} }) {
 }
 
 /** publish の CLI を起動する（非同期。偽の Gitea server と同じ process で動くため spawnSync にしない）。 */
-function runPublish(args, { env, cwd }) {
+function runPublish(args, { env, cwd, input }) {
   return new Promise((resolve) => {
     const [tool, ...rest] = args;
     if (!TOOLS.includes(tool)) throw new Error(`主体でない: ${tool}`);
-    const child = spawn(process.execPath, [mainOf(tool), ...rest], { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    // input がある時だけ stdin を開き、書いて閉じる（無い時は今まで通り ignore）。
+    const child = spawn(process.execPath, [mainOf(tool), ...rest], { env, cwd, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+    if (input !== undefined) child.stdin.end(input);
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (c) => (stdout += c));

@@ -19,6 +19,7 @@ const TOOLS_OF = {
   'github release create': ['gh'],
   'gitea repo create': ['git'],
   'gitea release create': ['git'],
+  'gitea credential register': [],
   'macbuild info': [],
   'macbuild tauri': ['codesign', 'cargo'],
   'macbuild sign': ['codesign'],

@@ -34,7 +34,7 @@ function parse([tool, ...rest]) {
   const got = defs[tool](rest);
   return { subcommand: `${tool} ${got.subcommand}`, values: got.values };
 }
-const NAMES = ['npm publish', 'github repo create', 'github release create', 'gitea repo create', 'gitea release create'];
+const NAMES = ['npm publish', 'github repo create', 'github release create', 'gitea repo create', 'gitea release create', 'gitea credential register'];
 
 const REGISTRY = 'http://registry.example.invalid:4873/';
 const OTHER_REGISTRY = 'http://other.example.invalid:4873/';
@@ -48,7 +48,8 @@ function setup(t, { extra = {} } = {}) {
   const record = path.join(work, 'record');
   fs.mkdirSync(record);
   const env = H.baseEnv({ home, bin, work, extra: { FAKE_RECORD: record, ...extra } });
-  const run = (args, more = {}) => H.runPublish(args, { env: { ...env, ...more }, cwd: work });
+  // opts.input を渡すと、その文字列を CLI の stdin に流す（秘密を argv・env に載せない入口のため）。
+  const run = (args, more = {}, opts = {}) => H.runPublish(args, { env: { ...env, ...more }, cwd: work, ...opts });
   return { work, home, record, env, run };
 }
 
@@ -68,7 +69,7 @@ const noLeak = (r, ...secrets) => {
 
 // ---- spec と CLI の整合 ----
 
-test('manifest の木: 上の要素は npm・github・gitea（各 spec.subcommand に同じ語）、葉は 5 つ、版は 0.9.0、PR と CI の command は無い', () => {
+test('manifest の木: 上の要素は npm・github・gitea（各 spec.subcommand に同じ語）、葉は 6 つ、版は 0.9.0、PR と CI の command は無い', () => {
   assert.deepEqual(pubTops.map((c) => [c.name, c.tool, c.version]), [
     ['npm', 'npm', '0.9.0'],
     ['github', 'github', '0.9.0'],
@@ -642,6 +643,56 @@ test('gitea: project scope（SUPERBASH_PROJECT_STATE がある時）は登録し
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(server.requests[1].headers.authorization, `token ${H.FAKE.giteaToken}`);
   noLeak(ok, H.FAKE.giteaToken);
+  const n = server.requests.length;
+  const other = await grun(REPO, [`${H.FAKE.giteaUser}/x`], B);
+  assert.equal(other.status, EXIT.ENV, other.stderr);
+  assert.ok(other.json.error.includes('not_registered'), other.json.error);
+  assert.equal(server.requests.length, n, '別の project では API を呼ばない');
+  assert.ok(!fs.existsSync(credRecord), 'git credential fill を呼ばない');
+});
+
+test('gitea credential register: token は stdin で受け、project scope に保存し、出力に出さない', async (t) => {
+  const { server, credRecord, grun, env, work } = await giteaSetup(t);
+  const HOST_TOKEN = 'fixture-host-fallback-EEEEEEEEEEEE';
+  const ROOT = path.join(env.HOME, 'state', 'superbash', 'credentials');
+  const NO_ROOT = { SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'proj-a', FAKE_CRED_VALUE: HOST_TOKEN };
+  const A = { ...NO_ROOT, SUPERBASH_CREDENTIAL_ROOT: ROOT };
+  const B = { ...A, SUPERBASH_PROJECT: 'proj-b' };
+  const reg = (more, input, args = ['--url', server.url]) =>
+    H.runPublish(['gitea', 'credential', 'register', ...args], { env: { ...env, ...more }, cwd: work, input });
+
+  // 使い方の誤り: stdin 無し・空・空白を含む値・--url 無し・認証情報入りの --url。保存しない。
+  const BAD = 'fixture-bad token-FFFFFFFF';
+  for (const [input, args] of [[undefined], [''], ['\n'], [`${BAD}\n`], [`${H.FAKE.giteaToken}\n`, []], [`${H.FAKE.giteaToken}\n`, ['--url', 'http://u:p@127.0.0.1:1']]]) {
+    const r = await reg(A, input, args);
+    assert.equal(r.status, EXIT.USAGE, `${JSON.stringify(input)} ${JSON.stringify(args)}: ${r.stderr}`);
+    noLeak(r, BAD);
+    noLeak(r, H.FAKE.giteaToken);
+  }
+  assert.ok(!fs.existsSync(ROOT), '使い方の誤りでは保存先を作らない');
+
+  // 保存の根・scope が無い時は拒否（既定の場所へ fallback しない）。
+  for (const more of [NO_ROOT, { ...A, SUPERBASH_PROJECT_STATE: 'missing' }, { ...A, SUPERBASH_PROJECT: 'bad name' }]) {
+    const r = await reg(more, `${H.FAKE.giteaToken}\n`);
+    assert.equal(r.status, EXIT.ENV, r.stderr);
+    assert.equal(r.json.ok, false);
+    noLeak(r, H.FAKE.giteaToken);
+  }
+  assert.ok(!fs.existsSync(path.join(env.HOME, '.local', 'state', 'superbash')), '既定の場所を作らない');
+
+  // 登録（末尾の改行 1 つは落とす）。API も git credential も呼ばない。出力に token を出さない。
+  const ok = await reg(A, `${H.FAKE.giteaToken}\n`);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(ok.json, { ok: true, protocol: 'http', host: server.host, state: 'ready' });
+  noLeak(ok, H.FAKE.giteaToken);
+  assert.equal(server.requests.length, 0, '登録は API を呼ばない');
+  assert.ok(!fs.existsSync(credRecord), 'git credential fill を呼ばない');
+
+  // 登録した project だけが、その token で API を呼べる。
+  const use = await grun(REPO, [`${H.FAKE.giteaUser}/mine`], A);
+  assert.equal(use.status, 0, use.stderr);
+  assert.equal(server.requests.at(-1).headers.authorization, `token ${H.FAKE.giteaToken}`);
+  noLeak(use, H.FAKE.giteaToken);
   const n = server.requests.length;
   const other = await grun(REPO, [`${H.FAKE.giteaUser}/x`], B);
   assert.equal(other.status, EXIT.ENV, other.stderr);

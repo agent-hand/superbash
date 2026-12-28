@@ -445,3 +445,36 @@
 1. `packages/superbash/src/mcp/apps.rs` と `mcp-app/register.js` を通読し、(a) の方式を決める。
 2. (b)〜(e) を実装する。実秘密・実登録・本番は使わない。
 3. `packages/superbash` で `cargo test`・`cargo clippy --all-targets`・`cargo fmt --check`、`packages/commands` で `npm test`。Linux の再確認は 203 の `~/sb74-xbuild/sb43-bwrap` と同じ手順を新しい directory で行う。
+
+## 2026-12-28 追記: gitea credential register（command 側の登録の入口。最新の状態）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`、HEAD: `953b320`。下記の変更は未 commit。
+- 実施内容: `gitea credential register --url <url>` を追加した。token は stdin で受け、argv・env・出力に載せない。project scope の資格情報へ保存するだけで、Gitea の API も git credential fill も呼ばない。
+- 変更ファイル（packages/commands）: 新規 `src/gitea/command/credential/`、`src/gitea/lib/register.ts`、`src/lib/stdin.ts`。変更 `src/gitea/main.ts`、`.manifest/toolconfig.json`（葉の追加、`spec.in.stdin` の記述）、`tests/publish.test.js`、`tests/helpers/publish.js`（`runPublish` の input）、`tests/exitcodes.test.js`、`tests/spec.test.js`、`tools/gitea/dist/{cli,main}.mjs`（build の生成物）。
+- 検証（実施済み・合成の値だけ）:
+  - `npm run build` 成功。
+  - `npm test`（packages/commands）: 136 件中 pass 135・fail 0・skipped 1。
+  - 追加した test「gitea credential register: token は stdin で受け…」単体 1/1 成功（使い方の誤りは終了 2 で保存先を作らない、保存の根・scope が無い時は終了 4、登録した project だけがその token で API を呼べる、別 project は not_registered、出力に token が出ない）。
+  - `cargo test --test consumer_schema --test gitea_scope_e2e`（packages/superbash）: 2 passed と 1 passed、失敗 0。
+- 未実施・未検証:
+  - 画面・server の経路（register.js・register.html・server.rs から この入口を呼ぶ部分）は未着手。方式案を sam-http へ送り、承認待ち。
+  - 実物の Gitea・実物の token での確認は行っていない（安全が証明されない状態で実秘密は送らない、という sam-http の指示）。
+  - Rust の `SpecIn` に stdin の欄は無い。manifest の `spec.in.stdin` を Rust 側が読み捨てることは上の 2 test が通ることでしか確かめていない。cargo の全 test は未実行。
+  - skipped 1 件の中身は未確認。
+- 残作業: 方式案の承認後に画面・server の経路を実装し test を足す。cargo の全 test を実行する。commit と PR。
+- 再開の手順: `.scratch/sb-release/notes-43-register.md` の追記 1〜5 を読む → `check_messages` で sam-http の返信を確かめる → 承認があれば server.rs 425-500 と register.js から着手、無ければ `cd packages/superbash && cargo test` を実行する。
+
+## 2026-12-28 追記2: cargo 全 test と skip の確認（上の追記の「未実行・未確認」を更新）
+
+- `cd packages/superbash && cargo test`（darwin、未 commit の変更を含む worktree）: 終了コード 0。全ての test binary で `test result: ok`、failed 0・ignored 0。上の追記で「cargo の全 test は未実行」とした項目は実行済みになった。
+- `npm test` の skipped 1 件は「upload/release: darwin 以外では終了 4、受け口と一時保存を作らない」。darwin 上の実行で skip された。darwin 以外での実行結果は今回は確認していない。
+- 引き続き未実施: 画面・server の経路（sam-http の承認待ち）、実物の Gitea・実 token での確認、`cargo clippy --all-targets`・`cargo fmt --check`、Linux での再確認、commit と PR。
+- 再開の手順: `check_messages` で sam-http の返信を確かめる → 承認があれば server.rs と register.js から着手、commit・PR の可否も返信に従う。返信が無い間は `cargo clippy --all-targets` と `cargo fmt --check` を実行する。
+
+## 2026-12-28 追記3: clippy と fmt の確認（追記2 の「未実施」を更新。最新の状態）
+
+- `cd packages/superbash && cargo fmt --check`: 終了コード 0（差分の出力なし）。
+- `cargo clippy --all-targets`: 終了コード 0、`^warning` の行は 0 件。どちらも darwin、未 commit の変更を含む worktree で実行した。
+- 引き続き未実施: 画面・server の経路（register.js・register.html・server.rs。sam-http の承認待ち）、実物の Gitea・実 token での確認、Linux での再確認、commit と PR。
+- 阻害要因: sam-http へ方式案の可否と commit・PR の可否を問い合わせ済みで、この時点で返信が無い。
+- 再開の手順: `check_messages` で sam-http の返信を確かめる → 方式案の承認があれば server.rs と register.js から着手し test を足す → commit・PR は返信に従う。

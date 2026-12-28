@@ -83,7 +83,7 @@ var CLIError = class extends Error {
     this.code = code;
   }
 };
-function parseRawArgs(args3 = [], opts = {}) {
+function parseRawArgs(args4 = [], opts = {}) {
   const booleans = new Set(opts.boolean || []);
   const strings = new Set(opts.string || []);
   const aliasMap = opts.alias || {};
@@ -128,10 +128,10 @@ function parseRawArgs(args3 = [], opts = {}) {
   for (const [alias, main2] of aliasToMain.entries()) if (alias.length === 1 && options[main2] && !options[main2].short) options[main2].short = alias;
   const processedArgs = [];
   const negatedFlags = {};
-  for (let i = 0; i < args3.length; i++) {
-    const arg = args3[i];
+  for (let i = 0; i < args4.length; i++) {
+    const arg = args4[i];
     if (arg === "--") {
-      processedArgs.push(...args3.slice(i));
+      processedArgs.push(...args4.slice(i));
       break;
     }
     if (arg.startsWith("--no-")) {
@@ -190,8 +190,8 @@ function parseArgs(rawArgs, argsDef) {
     alias: {},
     default: {}
   };
-  const args3 = resolveArgs(argsDef);
-  for (const arg of args3) {
+  const args4 = resolveArgs(argsDef);
+  for (const arg of args4) {
     if (arg.type === "positional") continue;
     if (arg.type === "string" || arg.type === "enum") parseOptions.string.push(arg.name);
     else if (arg.type === "boolean") parseOptions.boolean.push(arg.name);
@@ -211,7 +211,7 @@ function parseArgs(rawArgs, argsDef) {
   const parsedArgsProxy = new Proxy(parsed, { get(target, prop) {
     return target[prop] ?? target[camelCase(prop)] ?? target[kebabCase(prop)];
   } });
-  for (const [, arg] of args3.entries()) if (arg.type === "positional") {
+  for (const [, arg] of args4.entries()) if (arg.type === "positional") {
     const nextPositionalArgument = positionalArguments.shift();
     if (nextPositionalArgument !== void 0) parsedArgsProxy[arg.name] = nextPositionalArgument;
     else if (arg.default === void 0 && arg.required !== false) throw new CLIError(`Missing required positional argument: ${arg.name.toUpperCase()}`, "EARG");
@@ -224,13 +224,13 @@ function parseArgs(rawArgs, argsDef) {
   return parsedArgsProxy;
 }
 function resolveArgs(argsDef) {
-  const args3 = [];
-  for (const [name, argDef] of Object.entries(argsDef || {})) args3.push({
+  const args4 = [];
+  for (const [name, argDef] of Object.entries(argsDef || {})) args4.push({
     ...argDef,
     name,
     alias: toArray(argDef.alias)
   });
-  return args3;
+  return args4;
 }
 async function resolvePlugins(plugins) {
   return Promise.all(plugins.map((p) => resolveValue(p)));
@@ -351,10 +351,10 @@ var EnvError = class extends Error {
 var isNegated = (def) => def.type === "boolean" && def.default === true;
 var kebab = (key) => key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 var manifestKey = (key, def) => isNegated(def) ? "no" + key[0].toUpperCase() + key.slice(1) : key;
-function normalizeArgv(args3, rest) {
+function normalizeArgv(args4, rest) {
   const flags = /* @__PURE__ */ new Map();
   const positionals = [];
-  for (const [key, def] of Object.entries(args3 ?? {})) {
+  for (const [key, def] of Object.entries(args4 ?? {})) {
     if (def.type === "positional") {
       positionals.push({ name: key, required: def.required === true });
     } else {
@@ -406,14 +406,14 @@ function findLeaf(main2, argv, helpHint) {
   }
   return { names: argv.slice(0, i), cmd: node, rest: argv.slice(i) };
 }
-function valuesOf(defs, args3) {
+function valuesOf(defs, args4) {
   const values = {};
   for (const [key, def] of Object.entries(defs ?? {})) {
     const k = manifestKey(key, def);
     if (def.type === "boolean") {
-      values[k] = isNegated(def) ? args3[key] === false : Boolean(args3[key]);
-    } else if (args3[key] !== void 0) {
-      values[k] = args3[key];
+      values[k] = isNegated(def) ? args4[key] === false : Boolean(args4[key]);
+    } else if (args4[key] !== void 0) {
+      values[k] = args4[key];
     }
   }
   return values;
@@ -674,11 +674,11 @@ function which(cmd, env = process.env) {
   return null;
 }
 var MAX_OUTPUT = 4 * 1024 * 1024;
-function run(cmd, args3, { cwd, env, input, timeout = 9 * 6e4 } = {}) {
+function run(cmd, args4, { cwd, env, input, timeout = 9 * 6e4 } = {}) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(cmd, args3, { cwd, env, stdio: [input === void 0 ? "ignore" : "pipe", "pipe", "pipe"] });
+      child = spawn(cmd, args4, { cwd, env, stdio: [input === void 0 ? "ignore" : "pipe", "pipe", "pipe"] });
     } catch (error) {
       resolve({ status: null, signal: null, stdout: "", stderr: "", error, timedOut: false });
       return;
@@ -915,6 +915,9 @@ function giteaProvider(target) {
 function core(target, env) {
   return new CredentialCore({ root: credentialRoot(env), providers: { [COMMAND]: giteaProvider(target) }, resolver: new ProjectScopeResolver() });
 }
+async function registerProjectToken(target, env, token) {
+  return core(target, env).register(connectionFromEnv(env), COMMAND, { token });
+}
 async function projectToken(target, ctx) {
   try {
     const use = await core(target, ctx.env).resolve(connectionFromEnv(ctx.env), COMMAND, COMMAND);
@@ -1110,6 +1113,75 @@ var release = defineCommand({
   subCommands: { create: create2 }
 });
 
+// src/lib/stdin.ts
+async function readStdinText(stream = process.stdin, maxBytes = 64 * 1024) {
+  if (stream.isTTY) throw new UsageError("\u5024\u306F stdin \u3067\u6E21\u3059\uFF08\u7AEF\u672B\u304B\u3089\u306E\u5165\u529B\u306F\u53D7\u3051\u306A\u3044\uFF09");
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+    size += b.length;
+    if (size > maxBytes) throw new UsageError(`stdin \u306E\u5165\u529B\u304C\u5927\u304D\u3059\u304E\u308B\uFF08\u4E0A\u9650 ${maxBytes} byte\uFF09`);
+    chunks.push(b);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+// src/gitea/lib/register.ts
+function targetOf(url) {
+  if (typeof url !== "string" || url === "") throw new UsageError("--url \u304C\u7121\u3044");
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new UsageError("--url \u304C URL \u306E\u5F62\u3067\u306A\u3044");
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new UsageError("--url \u306F http \u304B https");
+  if (u.username !== "" || u.password !== "") throw new UsageError("--url \u306B\u8A8D\u8A3C\u60C5\u5831\u3092\u5165\u308C\u306A\u3044");
+  if (u.host === "") throw new UsageError("--url \u306B host \u304C\u7121\u3044");
+  return { protocol: u.protocol.slice(0, -1), host: u.host };
+}
+function tokenOf(text) {
+  const token = text.replace(/\r?\n$/, "");
+  if (token === "") throw new UsageError("token \u304C\u7A7A\uFF08stdin \u3067\u6E21\u3059\uFF09");
+  if (/[\s\u0000-\u001f\u007f]/.test(token)) throw new UsageError("token \u306B\u7A7A\u767D\u30FB\u6539\u884C\u30FB\u5236\u5FA1\u6587\u5B57\u306F\u4F7F\u3048\u306A\u3044");
+  return token;
+}
+async function credentialRegister(values, ctx, readInput = () => readStdinText()) {
+  const target = targetOf(values.url);
+  const text = await readInput();
+  const raw = text.replace(/\r?\n$/, "");
+  if (raw !== "") ctx.addSecret(raw);
+  const token = tokenOf(text);
+  try {
+    const status = await registerProjectToken(target, ctx.env, token);
+    if (status.state !== "ready") throw new EnvError(`\u767B\u9332\u3057\u305F\u5185\u5BB9\u3092\u78BA\u304B\u3081\u3089\u308C\u306A\u3044\uFF08${status.state}\uFF09`);
+    return { exitCode: EXIT.OK, result: { ok: true, protocol: target.protocol, host: target.host, state: status.state } };
+  } catch (e) {
+    if (e instanceof CredentialError) throw new EnvError(`project \u306E\u8CC7\u683C\u60C5\u5831\u306B ${target.host} \u306E token \u3092\u767B\u9332\u3067\u304D\u306A\u3044\uFF08${e.code}\uFF09: ${e.message}`);
+    throw e;
+  }
+}
+
+// src/gitea/command/credential/register.ts
+var args3 = {
+  url: { type: "string", description: "Gitea \u306E URL\uFF08\u5FC5\u9808\u3002http \u304B https\u3002\u8A8D\u8A3C\u60C5\u5831\u3092\u5165\u308C\u306A\u3044\uFF09\u3002protocol \u3068 host \u304C\u767B\u9332\u306E\u63A5\u7D9A\u5148\u306B\u306A\u308B" }
+};
+var register = defineCommand({
+  meta: { name: "register", description: "Gitea \u306E token \u3092 project scope \u306E\u8CC7\u683C\u60C5\u5831\u306B\u767B\u9332\u3059\u308B\uFF08\u4FDD\u5B58\u3060\u3051\u3002Gitea \u306E API \u306F\u547C\u3070\u306A\u3044\uFF09\u3002token \u306F stdin \u3067\u53D7\u3051\u3001argv\u30FBenv\u30FB\u51FA\u529B\u306B\u8F09\u305B\u306A\u3044\u3002\u4FDD\u5B58\u5148\u3068 project \u306F Superbash \u306E server \u304C\u6E21\u3059 env \u3067\u6C7A\u307E\u308A\u3001\u7121\u3044\u6642\u30FB\u578B\u306B\u5408\u308F\u306A\u3044\u6642\u306F\u62D2\u5426\u3059\u308B\u3002" },
+  args: args3,
+  async run({ args: parsed }) {
+    const values = valuesOf(args3, parsed);
+    await runLeaf("gitea", (ctx) => credentialRegister(values, ctx));
+  }
+});
+
+// src/gitea/command/credential/index.ts
+var credential = defineCommand({
+  meta: { name: "credential", description: "project scope \u306E\u8CC7\u683C\u60C5\u5831\u306E\u64CD\u4F5C" },
+  subCommands: { register }
+});
+
 // src/gitea/main.ts
 var main = defineCommand({
   meta: {
@@ -1117,7 +1189,7 @@ var main = defineCommand({
     version: "0.9.0",
     description: "Gitea \u306E repo \u3068 release \u3092\u4F5C\u308B\uFF08\u5B9F\u969B\u306B\u4F5C\u3089\u308C\u308B\uFF09\u3002Gitea \u306E URL \u306F\u547C\u3076\u6642\u306E --url \u3067\u53D7\u3051\u3001token \u306F git credential fill \u3067\u5F15\u304F\u3002"
   },
-  subCommands: { help, repo, release }
+  subCommands: { help, repo, release, credential }
 });
 
 // src/gitea/module.ts
