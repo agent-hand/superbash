@@ -565,3 +565,15 @@
   - Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか。確かめられるまで実秘密は送らない。
   - 実物の Gitea・実 token での確認、Linux での再確認、`2972761` の後の `packages/commands` の `npm test` の再実行、レビューの低の指摘への対応。
 - 再開の手順: `check_messages` で sam-http の返信を確かめる → 実物の Host（browser）で登録画面の表示と送信を合成の値で確かめる → Host の記録・redaction を確かめた後に実 token へ進む。
+
+## 2026-12-28 追記9: `2972761` の後の `packages/commands` の `npm test` を再実行（最新の状態。追記8 の「`npm test` の再実行」は未実施から実施済みへ）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78）。実行時の HEAD は `d0588e6`。
+- 検証（darwin）: `packages/commands` で `npm test` を実行。tests 137、pass 136、fail 0、skipped 1（darwin 以外向けの 1 件）。実行後の `git status --short` は空。
+- この追記は文書だけの変更。source と test は `2972761` から変えていない。
+- sam-http（peer id p7e45uq8）へ到達点と未検証の項目を報告済み。実物の Host での登録画面の確認を、こちらで進めるか #183 の担当（JAI280-TUI）へ依頼するかの指示を求めた。返信はまだ無い。
+- 未実施・未検証（完了ではない）:
+  - `register.js` を browser や実物の Host で実行しての表示・送信の確認、CSP の meta が Host の中で効くかの確認。
+  - Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか。確かめられるまで実秘密は送らない。
+  - 実物の Gitea・実 token での確認、Linux での再確認、レビューの低の指摘への対応。
+- 再開の手順: `check_messages` で sam-http の返信を確かめる → 指示に従い、実物の Host（browser）で登録画面の表示と送信を合成の値で確かめる → Host の記録・redaction を確かめた後に実 token へ進む。
