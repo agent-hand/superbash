@@ -500,3 +500,13 @@
   - 実物の command（`gitea credential register`）の manifest へ `register.submit` を書く作業、実物の Gitea・実 token での確認、Linux での再確認、実物の Host 上での画面の操作。
   - packages/commands の toolconfig の schema に `submit` を足したかは確かめていない。
 - 再開の手順: `check_messages` で sam-http の返信を確かめる → Host の記録・redaction の経路を調べて結果を報告 → 承認があれば `gitea credential register` の manifest に `register.submit` を書き、`gitea_scope_e2e` に画面経由の test を足す。
+
+## 2026-12-28 追記5: toolconfig.schema.json に register.submit を追加（最新の状態。追記4 の「schema に submit を足したかは確かめていない」を更新）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78）。直前の HEAD は `85dde40`。この追記と schema の変更は同じ commit に入れる。
+- 確認できた事実: `85dde40` の時点で `toolconfig.schema.json` の `register` に `submit` が無く、`additionalProperties: false` のため fixture の `register.submit` は schema 上は不正だった。
+- 実施内容: `toolconfig.schema.json` の `definitions.register.properties` に `submit`（`command` 必須の string、`args` は object、`additionalProperties: false`）を追加。`src/config.rs` の `SubmitDef` に合わせた。変更 file はこの 1 つと本書だけ。
+- 検証（darwin）: `cargo test --test static_checks --test consumer_schema` 終了 0、4 件 ok・failed 0。全 test・fmt・clippy はこの変更の後には再実行していない（Rust の source は変えていない）。
+- 進行中: `85dde40` までの差分の独立レビュー（読み取りだけのサブエージェント）を依頼した。結果は未受領で、指摘への対応は未実施。
+- 未実施・未検証（追記4 から変わらず）: Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか。sandbox の `allow-same-origin` の可否（sam-http へ判断を依頼済み、返信なし）。実物の `gitea credential register` の manifest への `register.submit` の記載、`gitea_scope_e2e` の画面経由の test、Linux での再確認、実物の Host・実 Gitea での確認。
+- 再開の手順: レビュー結果を読み、高・中の指摘を直して fmt・clippy・全 test を通す → `check_messages` で sam-http の返信を確かめる → 承認があれば実物の manifest へ進む。
