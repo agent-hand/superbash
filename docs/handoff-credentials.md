@@ -577,3 +577,18 @@
   - Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか。確かめられるまで実秘密は送らない。
   - 実物の Gitea・実 token での確認、Linux での再確認、レビューの低の指摘への対応。
 - 再開の手順: `check_messages` で sam-http の返信を確かめる → 指示に従い、実物の Host（browser）で登録画面の表示と送信を合成の値で確かめる → Host の記録・redaction を確かめた後に実 token へ進む。
+
+## 2026-12-28 追記10: Linux（203）で `cargo test` 全体を再確認（最新の状態。追記9 の「Linux での再確認」は未実施から、cargo test だけ実施済みへ）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78）。対象の commit は `20056e0`（origin と同じ）。
+- sam-http の指示（2026-12-28T14:15Z）: 実 Host 本番や設定変更はまだ不可。#183 担当（peer id 21wegmiu）への連携は読取照合に限定して許可。子3件（DOM/CSP の browser 合成 fixture、実 Host source の visibility/redaction 差と否定ケース、Linux 短回帰・独立読取）を使い、親は統合と最小修正。実 Desktop 本番操作・Mac 署名 build・Actions・実 secret は使わない。
+- 実施内容: 203（ssh の Host 名は小文字の `proa1706`、user は vagrant。大文字の `proA1706` は `~/.ssh/config` に一致せず認証で拒まれた）の隔離作業域 `~/sb74-xbuild/sb43-linux-20056e0` へ `git archive HEAD` を展開し、`packages/superbash` で `cargo test` を実行した。書き込みはこの新しい directory だけ。
+- 確認できた事実（Linux 7.0.0-42 x86_64、cargo 1.94.1、bwrap 0.9.0、合成の値だけ）: `cargo test` 終了 0。`test result` は全 suite が ok、failed 0。`register_screen_submit_registers_gitea_token_for_project_end_to_end`・`project_header_decides_gitea_credential_scope_end_to_end`・`app_js_passes_uri_through_and_builds_fields_by_dom`・`register_screens_over_http` は ok。log は 203 の `~/sb74-xbuild/sb43-linux-20056e0/test-all.log`。
+- この追記は文書だけの変更。source と test は `2972761` から変えていない。
+- 未実施・未検証（完了ではない）:
+  - Linux での `packages/commands` の `npm test`（`npm ci` に registry への接続が要るため実行していない）。Linux での clippy・fmt。
+  - 子3件（model は gemini-3.8-flash）は実行中で、この追記の時点で結果を受け取っていない。結果の統合と最小修正は未実施。
+  - `register.js` を browser や実物の Host で実行しての表示・送信の確認、CSP の meta が Host の中で効くかの確認。
+  - Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか。確かめられるまで実秘密は送らない。
+  - 実物の Gitea・実 token での確認、レビューの低の指摘への対応。
+- 再開の手順: 子3件の結果を受け取る（途切れていたら、完了済みの成果を調べて未完了の分だけ出し直す）→ 指摘を統合して最小修正 → darwin と 203 で `cargo test` を再実行 → sam-http（p7e45uq8）へ ETA と結果を報告。203 の作業域は `sb43-linux-20056e0` と `sb43-bwrap` で、不要になれば directory ごと削除できる。
