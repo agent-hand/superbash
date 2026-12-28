@@ -413,3 +413,35 @@
 1. `check_messages` で `sam-http` の返答を読む。
 2. `sam-http` の指示の原文で次の実装の範囲を確かめてから、登録経路の実装に着手する。実秘密・実登録・本番は使わない。
 3. 変更の後は `packages/superbash` で `cargo test`・`cargo clippy --all-targets`・`cargo fmt --check`、`packages/commands` で `npm test` を実行する。
+
+## 2026-12-28T13:15Z 追記: Linux の bwrap での確認（#43。最新。これより上の「Linux の bwrap は未実施」は古い状態）
+
+対象: branch `feature/sb-credentials`、worktree `.scratch/sb-release/wt43`。`sam-http`（p7e45uq8）の指示で、既存の 203（proA1706）への ssh 接続と隔離作業域を使った。
+
+### 実施内容
+
+- 203 の `~/sb74-xbuild/sb43-bwrap` を新しく作り、local の HEAD `eb11e12` を `git archive` で `src/` へ送った（既存の file は変えていない。取り消しはこの directory の削除）。
+- `packages/superbash` で `cargo test --test sandbox --test sandbox_credential_scope --test sandbox_repo -- --nocapture` を実行した（`CARGO_TARGET_DIR` は同じ directory の `target/`、log は `test-sandbox.log`）。
+
+### 確認できた事実
+
+- 環境: Ubuntu 24.04 LTS、Linux 7.0.0-42-generic x86_64、bubblewrap 0.9.0、cargo 1.94.1。`unprivileged_userns_clone=1`、`apparmor_restrict_unprivileged_userns=0`。
+- 結果: `sandbox` 7 件、`sandbox_credential_scope` 1 件（`only_the_project_scope_dir_is_writable`）、`sandbox_repo` 2 件がすべて ok、失敗 0、ignored 0。
+- skip ではない根拠: log に `skip`・`not available`・`unavailable` は 0 件、`superbash: sandbox: bwrap` の行がある。
+
+### 未実施・未検証
+
+- Linux での `cargo test` 全体と `packages/commands` の `npm test` は実行していない（上の 3 つの test だけ）。
+- Gitea の登録経路と、合成 fixture での登録から利用までの E2E は未実装。
+- `eb11e12` とこの節の commit は push していない（local のみ）。
+
+### Gitea 登録経路の見積（予想。実測ではない）
+
+- 前回の 60〜90 分は、画面の入力値を server が受け取る経路が既にある前提だった。12:39Z の調査でその経路が見つからず（`submit` 0 件、`register.js` に `postMessage`・`callTool`・`tools/call`・`fetch(` 0 件）、(a)〜(c) の工程が加わった。
+- (a) `apps.rs`・`register.js` の通読と受け渡し方式の決定 30〜40 分 / (b) server 側の受け口の実装（秘密を log と応答に出さない） 60〜80 分 / (c) `register.js` の送信の実装 20〜30 分 / (d) toolconfig.json の gitea の register 定義と `registerProjectToken` の入口 30〜40 分 / (e) 合成 fixture の E2E 40〜50 分 / (f) 全体の検証と引継ぎ 15〜20 分。合計 約 3 時間 15 分〜4 時間 20 分。
+
+### 再開の手順
+
+1. `packages/superbash/src/mcp/apps.rs` と `mcp-app/register.js` を通読し、(a) の方式を決める。
+2. (b)〜(e) を実装する。実秘密・実登録・本番は使わない。
+3. `packages/superbash` で `cargo test`・`cargo clippy --all-targets`・`cargo fmt --check`、`packages/commands` で `npm test`。Linux の再確認は 203 の `~/sb74-xbuild/sb43-bwrap` と同じ手順を新しい directory で行う。
