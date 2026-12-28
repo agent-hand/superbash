@@ -509,7 +509,7 @@ busybox 化の土台:
 
 | 案 | 利点 | 欠点 |
 |---|---|---|
-| repo に `dist/` を置き、CI で「build し直して差分が無い」を確かめる | 取得の経路（registry・git）に依らず動く | 生成物を repo に持つ |
+| repo に `dist/` を置き、手元の検証（`docs/verification.md`）で「build し直して差分が無い」を確かめる | 取得の経路（registry・git）に依らず動く | 生成物を repo に持つ |
 | registry に出す時は `prepack`、git で指す時は `prepare` で build する | repo に生成物を持たない | `npm pack <git の指定>` で `prepare` が走り、build の道具が入るかは未確認（設計 3.5 の (5) は npx に git を直に渡した時の確かめ） |
 
 決定: 当面は repo に置く（bantou は git の repo の名前で指す使い方があるため）。

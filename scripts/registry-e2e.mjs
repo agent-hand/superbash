@@ -1,4 +1,4 @@
-// GitHub Actions の runner の中だけで行う、使い捨ての registry（verdaccio）を使った試験。
+// 使い捨ての registry（verdaccio）を使った試験。手元の非 Actions の検証（docs/verification.md）で行う。
 // 使い方: node scripts/registry-e2e.mjs <build した superbash の path> <作業 dir（無ければ作る）> <verdaccio の bin>
 //
 // - verdaccio は 127.0.0.1 だけで listen し、uplink（公開 npm への中継）を持たない。storage は作業 dir の中。

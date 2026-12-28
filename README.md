@@ -184,3 +184,5 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
 test は空き port で起動し、起動の 1 行から address を読む。
+
+GitHub Actions は使わない。merge・release の前に流す検証の手順（旧 workflow の job との対応を含む）は `docs/verification.md`。

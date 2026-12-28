@@ -256,7 +256,7 @@ npm test
 ```
 
 - まとめる道具は esbuild、定義と引数の読みは citty。どちらも `devDependencies`（superbash は `dependencies` だけを生成した package に写す）。citty は `dist/cli.mjs` と `dist/main.mjs` の中にそれぞれ入っているので、実行の時は何も取りに行かない。`dist/` は node 18 で動く形（`target: node18`、ESM）。
-- **`dist/` は repo に commit する**（manifest の entry・module が指す物で、toolset として渡した時にその場で build はしない）。source（`src/`）を変えたら `npm run build` をして `dist/` も commit する。CI（repo の root の `.github/workflows/commands.yml`）は `packages/commands` で build し直して `git diff --exit-code` で差分が無い事を確かめる。
+- **`dist/` は repo に commit する**（manifest の entry・module が指す物で、toolset として渡した時にその場で build はしない）。source（`src/`）を変えたら `npm run build` をして `dist/` も commit する。手元の検証（repo の root の `docs/verification.md` の 6 章。GitHub Actions は使わない）で、`packages/commands` で build し直して `git diff --exit-code` で差分が無い事を確かめる。
 - 構成は上の「構成」。manifest（`.manifest/toolconfig.json`）が正本で、citty の定義（名前・説明・引数）は手で同じに書き、`tests/citty.test.js` が `src/<名前>/main.ts` を読み込んで `subCommands` を辿り、manifest と照合する（作法 6.2 (a)）。
 - 入口（`run`。`module.ts`）は citty の `runMain` を使わない（引数のどこかに `-h` があると usage を出して終了 0 で抜け、誤りの終了 code が全部 1 になるため）。`run` が argv を厳しく検査し（知らない option・2 度の option・値の無い option・多すぎる／足りない positional は終了 2。options の後に `--`、その後が positional）、`runCommand` に渡す。
 - test は、`src/lib/*.ts` を node の型の除去で直に読み込む（**node 22.18 以上**で test を回す）。command の実行の test は `dist/cli.mjs` を子 process で起動する。`tests/module.test.js` は `dist/main.mjs` を `import()` して `run` の返す数を確かめ、`cli.mjs` と同じ結果になる事も見る。配る物（`dist/cli.mjs`）の動く node は 18 以上。

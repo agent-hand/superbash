@@ -1,6 +1,6 @@
 // 各主体の src/<主体>/cli.ts（入口）を tools/<主体>/dist/cli.mjs に、src/<主体>/module.ts（main と run。読み込んでも走らない）を
 // tools/<主体>/dist/main.mjs に、それぞれ citty も中に入れた 1 file にまとめる（node 18 で動く形）。
-// 実行の権限と shebang を付ける。dist/ は repo に commit し、CI で「build し直して差分が無い」を確かめる。
+// 実行の権限と shebang を付ける。dist/ は repo に commit し、手元の検証（docs/verification.md）で「build し直して差分が無い」を確かめる。
 
 import { chmodSync } from 'node:fs';
 import path from 'node:path';

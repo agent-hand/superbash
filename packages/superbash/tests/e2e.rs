@@ -1,7 +1,7 @@
 //! 実際の入口からの確認: repo の名前（手元の bare repo）で渡す事と、Claude Code から道具を呼ぶ事。
 //!
 //! registry（使い捨ての verdaccio）からの取得の test は、tests ではなく scripts/registry-e2e.mjs
-//! （dist workflow の runner の中）で行う。ここには置かない。
+//! （手元の非 Actions の検証。docs/verification.md）で行う。ここには置かない。
 
 mod common;
 
