@@ -351,3 +351,26 @@
 1. push はユーザー本人または `sam-http` の許可を確認してから行う。
 2. Linux の環境（OrbStack を起動する、または Linux の host）で `packages/superbash` の `cargo test --test sandbox_credential_scope` と `--test sandbox` を実行する。
 3. 登録経路と github・npm の接合は、範囲の指示を受けてから着手する。
+
+## 2026-12-28 12:39Z 追記: 登録画面の server 側の範囲（#43。調査のみ、code の変更なし）
+
+対象: branch `feature/sb-credentials`、worktree `.scratch/sb-release/wt43`。
+
+### 確認できた事実（読み取りと検索の結果）
+
+- `packages/superbash/src/mcp/apps.rs`（513 行）: 道具 `register_tool` は command の名前を受けて画面の URI だけを返す。resource `ui://superbash/register?command=<名前>` は画面定義（`RegisterDef`）から HTML を作る。入力欄の型は text と password。
+- `src/mcp/` と `mcp-app/register.js`（64 行）を検索して、`submit` は 0 件。`register.js` に `postMessage`・`callTool`・`tools/call`・`fetch(` は 0 件。
+- test の fixture（`tests/fixtures/register-tools`）の画面の説明は「入力しても何も起きない」。
+- 上から、画面の入力値を server が受け取る経路は見つかっていない（検索語に無い名前の実装がある可能性は未確認）。
+
+### 未実施
+
+- `apps.rs` と `register.js` の全文の通読。
+- Gitea の登録経路の実装（toolconfig.json の gitea への register 定義、`registerProjectToken` を呼ぶ入口、入力値を渡す経路）。範囲の指示待ち。
+- push。本人または `sam-http` の許可待ち。
+
+### 再開の手順
+
+1. `apps.rs` と `mcp-app/register.js` を通読し、入力値を渡す経路が本当に無いかを確定する。
+2. 範囲の指示を受けてから、入力値の受け渡しの設計を決めて実装する。
+3. push は許可を確認してから `git push origin feature/sb-credentials`。
