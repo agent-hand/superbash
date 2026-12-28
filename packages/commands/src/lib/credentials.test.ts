@@ -9,8 +9,11 @@ import {
   CredentialError,
   FixtureScopeResolver,
   ProjectScopeResolver,
+  PROJECT_ENV,
   PROJECT_HEADER,
+  PROJECT_STATE_ENV,
   UnboundScopeResolver,
+  connectionFromEnv,
   writeAtomic,
   type CredentialContext,
   type CredentialProvider,
@@ -236,4 +239,39 @@ test('FixtureScopeResolver: 対応に無い接続は scope_unbound', async () =>
 test('provider の名前が manifest と合わなければ作れない', () => {
   assert.throws(() => new CredentialCore({ root: tmpRoot(), providers: { wrong: synth() } }), TypeError);
   assert.throws(() => new CredentialCore({ root: tmpRoot(), providers: { 'Bad/Name': synth('Bad/Name') } }), TypeError);
+});
+
+test('connectionFromEnv: server が渡した env の状態から接続を組む', async () => {
+  const core = projectCore();
+  assert.equal(PROJECT_ENV, 'SUPERBASH_PROJECT');
+  assert.equal(PROJECT_STATE_ENV, 'SUPERBASH_PROJECT_STATE');
+
+  const ok = connectionFromEnv({ SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'proj-a' });
+  assert.deepEqual(ok.projectHeader, ['proj-a']);
+  assert.equal((await core.status(ok, 'synth')).state, 'unset');
+
+  // header 無し・Superbash の外で起動: scope_unbound
+  assert.equal(await code(core.status(connectionFromEnv({}), 'synth')), 'scope_unbound');
+  assert.equal(await code(core.status(connectionFromEnv({ SUPERBASH_PROJECT_STATE: 'missing' }), 'synth')), 'scope_unbound');
+  // 状態が valid で無い時は、継いだ値を読まない
+  assert.equal(await code(core.status(connectionFromEnv({ SUPERBASH_PROJECT: 'proj-a' }), 'synth')), 'scope_unbound');
+  assert.equal(await code(core.status(connectionFromEnv({ SUPERBASH_PROJECT_STATE: 'missing', SUPERBASH_PROJECT: 'proj-a' }), 'synth')), 'scope_unbound');
+  assert.equal(await code(core.status(connectionFromEnv({ SUPERBASH_PROJECT_STATE: 'invalid', SUPERBASH_PROJECT: 'proj-a' }), 'synth')), 'scope_invalid');
+
+  // 不正・不明な状態・値の欠け・型に合わない値: scope_invalid
+  assert.equal(await code(core.status(connectionFromEnv({ SUPERBASH_PROJECT_STATE: 'invalid' }), 'synth')), 'scope_invalid');
+  assert.equal(await code(core.status(connectionFromEnv({ SUPERBASH_PROJECT_STATE: 'other', SUPERBASH_PROJECT: 'proj-a' }), 'synth')), 'scope_invalid');
+  assert.equal(await code(core.status(connectionFromEnv({ SUPERBASH_PROJECT_STATE: 'valid' }), 'synth')), 'scope_invalid');
+  assert.equal(await code(core.status(connectionFromEnv({ SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: '../x' }), 'synth')), 'scope_invalid');
+});
+
+test('connectionFromEnv: 同じ project 名は共有、異なる project 名は分離', async () => {
+  const core = projectCore();
+  const a = connectionFromEnv({ SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'proj-a' });
+  const a2 = connectionFromEnv({ SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'proj-a' }, 'other-id');
+  const b = connectionFromEnv({ SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'proj-b' });
+  assert.equal((await core.register(a, 'synth', { token: TOKEN_A })).state, 'ready');
+  assert.equal((await core.status(a2, 'synth')).state, 'ready');
+  assert.equal((await core.status(b, 'synth')).state, 'unset');
+  assert.equal(await code(core.resolve(b, 'synth', 'synth')), 'not_registered');
 });

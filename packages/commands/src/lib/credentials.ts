@@ -114,6 +114,24 @@ export class ProjectScopeResolver implements ScopeResolver {
   }
 }
 
+/** Superbash の server が tool の process へ渡す env（Rust 側の `PROJECT_ENV`・`PROJECT_STATE_ENV` と同じ名前）。 */
+export const PROJECT_ENV = 'SUPERBASH_PROJECT';
+export const PROJECT_STATE_ENV = 'SUPERBASH_PROJECT_STATE';
+
+/**
+ * tool の process の env から接続を組む（server が request ごとに header を確かめた結果を受け取る）。
+ * - 状態が valid の時だけ値を使う。値は ProjectScopeResolver がもう一度型を確かめる。
+ * - 状態が missing、または状態の env 自体が無い時（Superbash の外で起動した時）は header 無しとして扱う（scope_unbound）。
+ * - 状態が invalid・不明、valid なのに値が無い時は、型に合わない値として扱う（scope_invalid）。
+ * 状態が valid で無い時は SUPERBASH_PROJECT の値を読まない（継いだ値を scope と誤認しない）。
+ */
+export function connectionFromEnv(env: Record<string, string | undefined> = process.env, id = 'env'): ConnectionContext {
+  const state = env[PROJECT_STATE_ENV];
+  if (state === undefined || state === 'missing') return { id };
+  if (state === 'valid') return { id, projectHeader: [env[PROJECT_ENV] ?? ''] };
+  return { id, projectHeader: [''] };
+}
+
 /** test 用。接続の id と scope の固定の対応だけを返す。対応に無い接続は拒否する。 */
 export class FixtureScopeResolver implements ScopeResolver {
   #map: Map<string, string>;
