@@ -155,7 +155,9 @@ npm test
   set -euo pipefail
   P='<package>'; V='<版>'; F='<tarball の path>'; WANT_S='<5 の sha256>'
   REG=https://registry.npmjs.org/
-  test "$(shasum -a 256 "$F" | cut -d' ' -f1)" = "$WANT_S"
+  LOCAL_S=$(shasum -a 256 "$F" | cut -d' ' -f1)
+  test -n "$WANT_S"
+  test "$LOCAL_S" = "$WANT_S"
   WANT_I="sha512-$(openssl dgst -sha512 -binary "$F" | openssl base64 -A)"
   GOT_I=$(npm view "$P@$V" dist.integrity --registry "$REG")
   URL=$(npm view "$P@$V" dist.tarball --registry "$REG")
@@ -171,7 +173,7 @@ npm test
 
   `dist.shasum` は SHA-1 なので、判定には使わない。
 - 公開が受理された（`+ <package>@<版>` と出た）直後は、`npm view` がまだ E404 を返す事がある。0.6.0 の公開では、見えるまで数分かかった package があった。この時は公開をやり直さない。`npm view` で見えるまで読み取りだけで待ち、それから上の block で照合する。同じ版は二度と公開できない。
-- 受理の表示が出た物、または公開の結果が分からない物は、E404 だけで未公開と判断しない。見えるまで読み取りだけで待つ。
+- 受理の表示が出た物、または公開の結果が分からない物は、E404 だけで未公開と判断しない。見えるまで読み取りだけで待つ。続きの公開を自動で行う script を使う場合も同じで、その script が E404 だけで未公開と判定するなら、見えるまで再開を任せない。
 - 途中で止まった時は、どの package が公開済みかを `npm view` で確かめ、未公開の物だけを続きから出す。公開済みの物はもう一度出さず、上の block で照合だけ行う。
 - registry は手元の npm の設定（`.npmrc`・環境変数）に任せない。`npm view`・`npm whoami`・`npm owner ls`・`--dry-run`・`npm publish`・読み戻しの全部に `--registry https://registry.npmjs.org/` を付ける。
 - token・OTP は file・log・コマンドの引数に書かない。
