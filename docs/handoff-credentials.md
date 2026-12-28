@@ -510,3 +510,29 @@
 - 進行中: `85dde40` までの差分の独立レビュー（読み取りだけのサブエージェント）を依頼した。結果は未受領で、指摘への対応は未実施。
 - 未実施・未検証（追記4 から変わらず）: Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか。sandbox の `allow-same-origin` の可否（sam-http へ判断を依頼済み、返信なし）。実物の `gitea credential register` の manifest への `register.submit` の記載、`gitea_scope_e2e` の画面経由の test、Linux での再確認、実物の Host・実 Gitea での確認。
 - 再開の手順: レビュー結果を読み、高・中の指摘を直して fmt・clippy・全 test を通す → `check_messages` で sam-http の返信を確かめる → 承認があれば実物の manifest へ進む。
+
+## 2026-12-28 追記6: 実物の gitea の manifest へ register を記述し、画面経由の E2E を追加（最新の状態。追記5 の「実物の manifest への記述は未実施」を更新）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78）。直前の HEAD は `1beba63`。この追記と下記の変更は同じ commit に入れる。この追記の時点では push していない。
+- 実施内容（変更 file）:
+  - `packages/commands/.manifest/toolconfig.json`: `gitea credential register` に `register`（画面の欄と送信先）を記述。
+  - `packages/commands/src/gitea/lib/register.ts`、`packages/commands/src/gitea/command/credential/register.ts`: stdin の 1 行 JSON で入力値を受ける経路。
+  - `packages/commands/tools/gitea/dist/{cli.mjs,main.mjs}`: `npm run build` の再生成物。
+  - `packages/commands/tests/publish.test.js`: 上記の test を追加。
+  - `packages/superbash/tests/gitea_scope_e2e.rs`: 画面経由（`register_submit`）の E2E を追加。
+- 検証（darwin、合成の値だけ。実物の Gitea・実 token は使っていない。API は local の偽 server で 500 を返す）:
+  - `cargo test --test gitea_scope_e2e`: 2 passed。確かめた事: project の header が無い送信は誤りで結果に値が出ない／token の欄が欠けた送信は誤り／proj-a の登録は `ok: true, exit_code: 0, timed_out: false` だけを返す／登録は API を呼ばない／runs の file に token が無い／別の project（proj-b）は `not_registered` で API を呼ばない／登録した project は `authorization: token <合成の値>` で API を呼ぶ／道具の結果に token が出ない。
+  - `npm test`（packages/commands）: 136 pass / 1 skip。`cargo test`（全 suite）ok、`cargo fmt --check` ok。
+  - その後 `cargo clippy --fix` で新しい test の `collapsible_if` 1 件を直し、`cargo fmt --check` 終了 0、`cargo clippy --all-targets` の warning なし、`cargo test --test gitea_scope_e2e --test apps` は通過。全 suite の `cargo test` はこの修正の後には再実行していない（変更は test file 1 つの書き換えだけ）。
+- 独立レビューの結果（読み取りだけのサブエージェント）:
+  - iframe の調査（サブ実行 29180）: 中 2 件・低 1 件。いずれも未対応。
+    - 中: 内側 iframe の `sandbox=allow-same-origin`（`mcp-app/register.html:17`、`register.js:59`）。推奨は、内側 iframe をやめて欄を外側の文書へ DOM API で作る案。
+    - 中: 外側の `register.html` に CSP の meta が無い。
+    - 低: `apps.rs` の `field.name`・`placeholder` の escape を test で担保する。レビュー側も「確認が必要」としており、漏れの有無は未確認。
+  - 登録経路のレビュー（サブ実行 29078）と Host の調査（29178）: 完了しているが、この追記の時点で本文を読み直せておらず、指摘への対応は未実施。
+- 未実施・未検証（完了ではない）:
+  - 上記レビューの指摘への対応。
+  - Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか。実物の Host 上での画面の操作。確かめられるまで実秘密は送らない。
+  - sandbox の `allow-same-origin` の可否（sam-http へ判断を依頼済み、返信なし）。
+  - 実物の Gitea・実 token での確認、Linux での再確認。
+- 再開の手順: サブ実行 29078・29178 の本文を read_history で読み、高・中の指摘を整理 → `allow-same-origin` をやめる案（外側の DOM へ欄を作る）と外側の CSP を実装し、fmt・clippy・全 test を通す → push して sam へ報告 → Host の確認の方法を sam と決める。

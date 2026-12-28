@@ -1139,31 +1139,66 @@ function targetOf(url) {
   if (u.host === "") throw new UsageError("--url \u306B host \u304C\u7121\u3044");
   return { protocol: u.protocol.slice(0, -1), host: u.host };
 }
-function tokenOf(text) {
-  const token = text.replace(/\r?\n$/, "");
+function checkToken(token) {
   if (token === "") throw new UsageError("token \u304C\u7A7A\uFF08stdin \u3067\u6E21\u3059\uFF09");
   if (/[\s\u0000-\u001f\u007f]/.test(token)) throw new UsageError("token \u306B\u7A7A\u767D\u30FB\u6539\u884C\u30FB\u5236\u5FA1\u6587\u5B57\u306F\u4F7F\u3048\u306A\u3044");
   return token;
 }
+function tokenOf(text) {
+  return checkToken(text.replace(/\r?\n$/, ""));
+}
+function jsonInputOf(text, addSecret2 = () => {
+}) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new UsageError("stdin \u304C JSON \u306E\u5F62\u3067\u306A\u3044");
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new UsageError("stdin \u306E JSON \u306F object\uFF08url \u3068 token\uFF09");
+  }
+  const input = parsed;
+  if (typeof input.token === "string" && input.token !== "") addSecret2(input.token);
+  for (const key of Object.keys(input)) {
+    if (key !== "url" && key !== "token") throw new UsageError("stdin \u306E JSON \u306B url \u3068 token \u4EE5\u5916\u306E key \u304C\u3042\u308B");
+  }
+  if (typeof input.token !== "string") throw new UsageError("stdin \u306E JSON \u306B token\uFF08string\uFF09\u304C\u7121\u3044");
+  return { url: input.url, token: input.token };
+}
 async function credentialRegister(values, ctx, readInput = () => readStdinText()) {
-  const target = targetOf(values.url);
+  const json = values.stdinJson === true;
+  if (json && values.url !== void 0 && values.url !== "") {
+    throw new UsageError("--stdin-json \u306E\u6642\u306F --url \u3092\u4ED8\u3051\u306A\u3044\uFF08url \u306F stdin \u306E JSON \u3067\u6E21\u3059\uFF09");
+  }
+  let target = json ? void 0 : targetOf(values.url);
   const text = await readInput();
   const raw = text.replace(/\r?\n$/, "");
   if (raw !== "") ctx.addSecret(raw);
-  const token = tokenOf(text);
+  let token;
+  if (json) {
+    const input = jsonInputOf(raw, (v) => ctx.addSecret(v));
+    token = checkToken(input.token);
+    target = targetOf(input.url);
+  } else {
+    token = tokenOf(text);
+  }
+  if (!target) throw new UsageError("--url \u304C\u7121\u3044");
+  const { protocol, host } = target;
   try {
     const status = await registerProjectToken(target, ctx.env, token);
     if (status.state !== "ready") throw new EnvError(`\u767B\u9332\u3057\u305F\u5185\u5BB9\u3092\u78BA\u304B\u3081\u3089\u308C\u306A\u3044\uFF08${status.state}\uFF09`);
-    return { exitCode: EXIT.OK, result: { ok: true, protocol: target.protocol, host: target.host, state: status.state } };
+    return { exitCode: EXIT.OK, result: { ok: true, protocol, host, state: status.state } };
   } catch (e) {
-    if (e instanceof CredentialError) throw new EnvError(`project \u306E\u8CC7\u683C\u60C5\u5831\u306B ${target.host} \u306E token \u3092\u767B\u9332\u3067\u304D\u306A\u3044\uFF08${e.code}\uFF09: ${e.message}`);
+    if (e instanceof CredentialError) throw new EnvError(`project \u306E\u8CC7\u683C\u60C5\u5831\u306B ${host} \u306E token \u3092\u767B\u9332\u3067\u304D\u306A\u3044\uFF08${e.code}\uFF09: ${e.message}`);
     throw e;
   }
 }
 
 // src/gitea/command/credential/register.ts
 var args3 = {
-  url: { type: "string", description: "Gitea \u306E URL\uFF08\u5FC5\u9808\u3002http \u304B https\u3002\u8A8D\u8A3C\u60C5\u5831\u3092\u5165\u308C\u306A\u3044\uFF09\u3002protocol \u3068 host \u304C\u767B\u9332\u306E\u63A5\u7D9A\u5148\u306B\u306A\u308B" }
+  url: { type: "string", description: "Gitea \u306E URL\uFF08\u5FC5\u9808\u3002http \u304B https\u3002\u8A8D\u8A3C\u60C5\u5831\u3092\u5165\u308C\u306A\u3044\uFF09\u3002protocol \u3068 host \u304C\u767B\u9332\u306E\u63A5\u7D9A\u5148\u306B\u306A\u308B" },
+  stdinJson: { type: "boolean", description: "stdin \u3092 1 \u884C\u306E JSON\uFF08{ url, token }\uFF09\u3068\u3057\u3066\u8AAD\u3080\uFF08\u767B\u9332\u753B\u9762\u306E\u9001\u4FE1\u306E\u5F62\uFF09\u3002\u3053\u306E\u6642\u306F --url \u3092\u4ED8\u3051\u306A\u3044" }
 };
 var register = defineCommand({
   meta: { name: "register", description: "Gitea \u306E token \u3092 project scope \u306E\u8CC7\u683C\u60C5\u5831\u306B\u767B\u9332\u3059\u308B\uFF08\u4FDD\u5B58\u3060\u3051\u3002Gitea \u306E API \u306F\u547C\u3070\u306A\u3044\uFF09\u3002token \u306F stdin \u3067\u53D7\u3051\u3001argv\u30FBenv\u30FB\u51FA\u529B\u306B\u8F09\u305B\u306A\u3044\u3002\u4FDD\u5B58\u5148\u3068 project \u306F Superbash \u306E server \u304C\u6E21\u3059 env \u3067\u6C7A\u307E\u308A\u3001\u7121\u3044\u6642\u30FB\u578B\u306B\u5408\u308F\u306A\u3044\u6642\u306F\u62D2\u5426\u3059\u308B\u3002" },

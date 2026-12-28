@@ -5,6 +5,7 @@ import { runLeaf } from '../../../lib/runtime.ts';
 
 const args = {
   url: { type: "string", description: "Gitea の URL（必須。http か https。認証情報を入れない）。protocol と host が登録の接続先になる" },
+  stdinJson: { type: "boolean", description: "stdin を 1 行の JSON（{ url, token }）として読む（登録画面の送信の形）。この時は --url を付けない" },
 } as const;
 
 export const register = defineCommand({
