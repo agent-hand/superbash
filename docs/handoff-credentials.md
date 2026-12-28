@@ -775,3 +775,18 @@
 - 未実施: board への最終 reply 2 件（`bb-8eoq8y`、`bb-57lslx`）は、この追記の push の後に送る。送信の結果はこの文書に記録していないので、再開時に会話の記録で確かめる。
 - 残作業・阻害要因: Host 側の画面修正（確認 UI での秘密の非表示、app-only の道具の除外）と結合可否の連絡、および承認。
 - 次に再開する手順: 1) `check_messages` で sam-http・bantou-board・JAI280-TUI の連絡を確認する。2) 最終 reply 2 件の送信の記録を確かめる。3) 指示が無い限り、実装・試験・build・結合は行わない。4) 結合の実行を指示された場合は追記18 の手順 4 から。
+
+## 2026-12-29 追記22: 最終 reply の送信と bb-ycniyv の終了（最新の状態。追記21 の「未実施: 最終 reply 2 件」を置き換える）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78、draft）。この追記の前の origin と local は `058837e`（差 0/0、worktree は clean）。board と sam-http への報告に書いた head はこの `058837e`。
+- 実施内容（送信だけ。いずれも送信成功の応答まで確認し、相手側の開封は確認していない）:
+  - board へ `bb-8eoq8y` の最終 reply を送信。内容: 報告は完了、配布（正式 release）は未完了。
+  - board へ `bb-57lslx` の最終 reply を送信。内容: 未達。実 Host での結合は 1 件も実行していない。
+  - sam-http へ結果報告を送信。
+  - board から指示 `bb-ycniyv`（from sam-http、2026-12-28T19:43:01Z）を受信。内容: `bb-57lslx` の終了報告の整理だけ。toolset repo の追加指定の判断は不要（既存の事実記録で終了）。Mac desktop build の判断も現在不要（未承認・実行なし・実 Host 結合は未達停止）。旧 2 質問は撤回済み。追加の実装・試験・build・配布は一切しない。
+  - board へ `bb-ycniyv` の最終 reply を送信。内容: 両質問は判断不要、実結合未達停止。
+- 状態の区別（追記19〜21 から変更なし）: ダミー検証済み（合成値と代役 Host だけ）／実 Host 未実施（追記17 の 4 点はすべて未確認）／実秘密不可。Mac dev build は未承認で、実行していない。
+- 変更ファイル: この文書だけ。code・試験・build の変更や実行は無い。
+- 未実施・未確認: 実 Host 結合、正式 release、送信した reply の開封確認。
+- 残作業・阻害要因: 現時点で自分側の残作業は無い。実 Host 結合は Host 側の候補・承認と画面修正の連絡が来るまで停止。
+- 次に再開する手順: 1) `check_messages` で連絡を確認する。2) 指示が無い限り、実装・試験・build・結合・配布は行わない。3) 結合の実行を指示された場合は追記18 の手順 4 から。
