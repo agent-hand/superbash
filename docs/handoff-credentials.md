@@ -33,3 +33,10 @@
 2. Rust 側の配線の形を決める（草案 15.6 の 2）。`mcp/http.rs` で header を読み、`mcp/exec.rs` の command 起動へ渡す経路を設計する。
 3. `cd packages/commands && npm ci --ignore-scripts && node --test && node scripts/build.mjs` で現状を再確認してから続ける。
 4. push と PR は、サムの指示を受けてから行う。
+
+## 2026-12-28T10:41Z の追記（報告の送付と返答待ち）
+
+- 上の内容を local commit `6965775`（`feature/sb-credentials`、origin より先、push なし）にした。
+- agent-messenger の `sam-http` 宛の報告は届かなかった（peer の一覧に `sam-http` が無い）。同じ報告を `sam`（ID wlkcok91）宛に pull で送り、送信は成功した。開封と返答は未確認。
+- 返答待ちの確認: (1) header 名 `X-Superbash-Project` と値の型、(2) push と PR の可否、(3) Rust 側の配線の設計に進んでよいか。
+- 再開の時は、まず `check_messages` で `sam`・`sam-http` の返答を読む。返答が無ければ push・PR はしない。
