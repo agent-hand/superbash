@@ -614,3 +614,19 @@
   - Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか。確かめられるまで実秘密は送らない。
   - Host が誤りを返した時に欄の値を消すかどうかの判断、子3 の低の指摘への対応、実物の Gitea・実 token での確認。
 - 再開の手順: `git status` と `git log --oneline -3` で commit と push の状態を確かめる → 203 の隔離作業域で `cargo test` を再実行 → sam-http（`list_peers` で現在の peer id を確かめる）へ結果を報告。
+
+## 2026-12-28 追記12: `5121b00` の push と、その後の Linux・clippy・fmt・npm の再確認（最新の状態。追記11 の未実施のうち下記 4 点を実施済みへ）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78、draft）。`5121b00` を origin へ通常の push で送った（`9b2515c..5121b00`、push 後の origin との差 0/0）。
+- 検証（すべて `5121b00` の内容）:
+  - Linux（203 = proa1706、`uname` は Linux 7.0.0-42-generic、`git archive 5121b00` を新しい隔離 directory `~/sb74-xbuild/sb43-linux-5121b00` へ展開）: `packages/superbash` で `cargo test` 全体。終了 0、passed 170、failed 0、ignored 0（log は 203 の `~/sb74-xbuild/sb43-linux-5121b00/cargo-full.log`）。darwin は passed 169 で、1 件の差の内訳は確かめていない。
+  - darwin: `cargo clippy --all-targets -- -D warnings` 終了 0、warning・error の行 0。`cargo fmt --check` 終了 0。
+  - darwin: `packages/commands` で `npm test`（`node --test`）。終了 0、tests 137、pass 136、fail 0、skipped 1（`upload/release: darwin 以外では終了 4…` の 1 件）。
+- 変更ファイル: この文書だけ。
+- 未実施・未検証（完了ではない。追記11 から残る物）:
+  - 実物の Host（Bantou Desktop）での登録画面の表示・送信、CSP の meta が Host の中で効くかの確認。browser での観測は代役 Host だけ。
+  - Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか。確かめられるまで実秘密は送らない。
+  - Host が誤りを返した時に欄の値を消すかどうかの判断、子3 の低の指摘への対応、実物の Gitea・実 token での確認。
+  - Linux での clippy と `npm test` は回していない（Linux は `cargo test` だけ）。
+  - 203 の `~/sb74-xbuild/sb43-linux-5121b00` は残してある（不要になったら削除）。
+- 再開の手順: `git status` と `git rev-list --left-right --count @{u}...HEAD` で push の状態を確かめる → sam-http（`list_peers` で現在の peer id を確かめる。2026-12-28 時点は `p7e45uq8`）へ報告し、Host 側の確認の進め方の指示を受ける。
