@@ -84,3 +84,10 @@
 4. commands 側で env `SUPERBASH_PROJECT_STATE`・`SUPERBASH_PROJECT` から `ConnectionContext.projectHeader` を組む所を足す（`missing` は空、`invalid` は `scope_invalid` になる形、`valid` は値 1 つ）。合成の provider だけの fixture の test を足す。
 5. sandbox を使う実行で env が届くかを test で確かめる。
 6. 契約の草案 15 章へ env の名前と 3 状態を書き、サムへ報告する。draft の解除と merge はサムの指示を受けてから行う。
+
+## 2026-12-28T11:01Z の追記（報告の送付と返答待ち。最新）
+
+- 上の 11:00Z の節を引継ぎの commit として push した。その直後、`git ls-remote` の branch の先頭と `gh pr view 78` の head が local の HEAD と一致した（draft、OPEN、commits 5）。
+- agent-messenger の `sam`（ID wlkcok91）宛に、到達点・未実装・確認したい点を pull で送り、送信は成功した。開封と返答は未確認。
+- 返答待ちの確認: (1) env の名前 `SUPERBASH_PROJECT`・`SUPERBASH_PROJECT_STATE` でよいか、(2) commands 側で env から `ConnectionContext.projectHeader` を組む所（合成の provider だけの fixture の test まで）へ進んでよいか。
+- 上の「次に再開する手順」の 4 以降は、(1)(2) の返答を読んでから始める。env の名前が変わる時は `packages/superbash/src/mcp/exec.rs` の `PROJECT_ENV`・`PROJECT_STATE_ENV` と、test 3 file（`tests/project_scope.rs`・`tests/exec_project_env.rs`・`tests/connection.rs`）を合わせて直す。
