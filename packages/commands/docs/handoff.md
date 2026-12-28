@@ -12,7 +12,7 @@
   - `github repo create`・`github release create`
   - `gitea repo create`・`gitea release create`
 - source は `src/<名前>/`（共通は `src/lib/`）、build の結果は `tools/<名前>/dist/cli.mjs` と `dist/main.mjs`（repo に commit する）。
-- CI は repo の root の `.github/workflows/commands.yml`（新規。linux と macos で `npm ci`・build・`git diff --exit-code`・test）。
+- 検証は手元で流す（repo の root の `docs/verification.md` の 6。linux と macos で `npm ci`・build・`git diff --exit-code`・test）。以前の `.github/workflows/commands.yml` は #74 で削除した。
 
 ## 移していない物
 
