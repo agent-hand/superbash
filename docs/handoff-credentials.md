@@ -659,3 +659,14 @@
 - 変更ファイル: この文書だけ。code の変更・試験の追加実行は無い。
 - 未実施・未検証: 追記12 の一覧のまま変わらない。Sam 判断待ちの 3 点は追記14 のまま。
 - 再開の手順: 追記13 のまま。報告は送り直さず、`check_messages` で返信を確かめ、指示があるまで新規実装・配布・実秘密・実 Host には触れない。
+
+## 2026-12-29 追記16: bantou-board の照会 `bb-8eoq8y` への回答（最新の状態。再開の手順は追記13 のまま）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78、draft）。この追記の前の origin と local は `0b289fc`（差 0/0、worktree は clean）。
+- 実施内容: bantou-board（`l5xjc8hf`、bantou-board 0.6.0、instructionId `bb-8eoq8y`、発信者は sam-http と記載）から、最新差分・残タスク・実 Host の阻害・正式 release の見込みの照会を受けた。照会には「新規実装・merge/publish/Actions 等は行わない」とある。読み取りだけで状態を確かめ、回答を 1 件出した（送達の結果はこの追記の時点で未確認）。
+- 確認できた事実（`gh pr view 78` と git、読み取りだけ）: state=OPEN、isDraft=true、mergeable=MERGEABLE、mergeStateStatus=CLEAN、reviewDecision は空、statusCheckRollup は空、base=main。main に対して ahead 35 / behind 0、差は 44 files、+3992 / -110。
+- 食い違い: 照会には「API で mergeable=false」とあるが、gh の表示は MERGEABLE だった。理由は未確認。`git merge-tree --write-tree` は手元の git が古く実行できず（終了 129）、衝突の有無を独自には確かめていない。
+- 回答の要点: 残タスクと Sam 判断待ちの 3 点は追記12・追記14 のまま。実物の Host では一度も動かしておらず、表示・送信、CSP の meta の効き、`register_submit` の引数の記録・redaction、app-only の visibility の 4 点が未確認。正式 release の日付は出せないと回答した。
+- 変更ファイル: この文書だけ。code の変更・試験の追加実行は無い。
+- 未実施・未検証: 追記12 の一覧のまま変わらない。`mergeable` の食い違いの理由も未確認。
+- 再開の手順: 追記13 のまま。報告は送り直さず、`check_messages` で返信を確かめ、指示があるまで新規実装・配布・merge・実秘密・実 Host には触れない。
