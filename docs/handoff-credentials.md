@@ -299,3 +299,29 @@
 2. agent-messenger の `check_messages` で `sam` の返答（push の可否、次の作業）を読む。
 3. push の指示があれば `git push origin feature/sb-credentials` の後、`gh pr view 78` で head を確かめる。
 4. 通しの test は `packages/superbash/tests/connection.rs` の実際の MCP client の test を土台に、gitea の tool を header 無しで呼んで `scope_unbound` を確かめる。
+
+## 2026-12-28 追記: 通しの test と wrapper の修正（#43。最新の状態）
+
+対象: branch `feature/sb-credentials`、worktree `.scratch/sb-release/wt43`。
+
+### 実施内容
+
+- `777a2f6`: wrapper の経路で project の状態の env が無い時は `missing` を渡す（host の既存認証へ fallback させない）。
+- `3e0437e`: `packages/superbash/tests/gitea_scope_e2e.rs` を追加（128 行、test 1 件 `project_header_decides_gitea_credential_scope_end_to_end`）。実際の MCP client → server → 実物の wrapper → 実物の gitea（`packages/commands` の dist）を通し、header `X-Superbash-Project` の有無・値で gitea の資格情報の解決が変わる事と、拒否の時は API を呼ばない事（待ち受けだけの listener）を確かめる。
+
+### 検証の結果
+
+- 成功: `cargo test --test gitea_scope_e2e`（`packages/superbash` で実行）は 1 passed、0 failed（2026-12-28 に再実行）。
+- 成功: `cargo fmt --check` は終了コード 0。
+- 未実施: この 2 commit の後の、superbash の全 test と `packages/commands` の全 test の通し実行は、この追記の時点で確認していない。
+
+### 未完了・阻害要因
+
+- push していない。remote `origin/feature/sb-credentials` は `93e6b94` のまま、local が 2 commit（とこの追記の commit）先。
+- 理由: push の許可は agent-messenger の `sam`（id wlkcok91）から届いたが、規約が承認済みと定める送信元は `sam-http`。`sam-http` は 2026-12-28 12:12Z の peer 一覧に居ない。
+
+### 再開の手順
+
+1. `sam-http` からの push の許可、またはユーザー本人の許可を確認する。
+2. `packages/superbash` で `cargo test`、`packages/commands` で全 test を実行する。
+3. 通れば `git push origin feature/sb-credentials`。
