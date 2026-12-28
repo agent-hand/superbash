@@ -1,7 +1,7 @@
 # 引継ぎ: 資格情報の核（#43）
 
 - 親 Issue: https://github.com/agent-hand/superbash/issues/43
-- branch: `feature/sb-credentials`（worktree `.scratch/sb-release/wt43`。push はしていない）
+- branch: `feature/sb-credentials`（worktree `.scratch/sb-release/wt43`。2026-12-28T10:59Z の時点で `3ee9202` まで push 済み、draft PR #78。最新の状態は末尾の節）
 - 契約の草案: `.scratch/sb-release/c43/contract-review-draft.md`（repo の外。15 節が scope の決め方）
 
 ## 2026-12-28T10:40Z の状態
@@ -40,3 +40,47 @@
 - agent-messenger の `sam-http` 宛の報告は届かなかった（peer の一覧に `sam-http` が無い）。同じ報告を `sam`（ID wlkcok91）宛に pull で送り、送信は成功した。開封と返答は未確認。
 - 返答待ちの確認: (1) header 名 `X-Superbash-Project` と値の型、(2) push と PR の可否、(3) Rust 側の配線の設計に進んでよいか。
 - 再開の時は、まず `check_messages` で `sam`・`sam-http` の返答を読む。返答が無ければ push・PR はしない。
+
+## 2026-12-28T11:00Z の状態（最新。上の 2 節は古い状態）
+
+上の節の「push はしていない」「Rust 側の配線は未実装」「返答待ち」は、この節で置き換わった。
+
+### サムの返答（2026-12-28T10:46Z、`sam` ID wlkcok91）
+
+- header 名 `X-Superbash-Project` と、値の型（1〜64 文字、先頭は英数字、以降は英数字と `.` `_` `-`、大文字小文字を区別）を最小の契約として採用。
+- #43 限定の fixture の commit `6965775` は draft PR と通常 push が可。
+- Rust の HTTP 配線は設計から隔離 fixture まで着手可。条件: request 単位の scope、Runner の共有と資格情報を使わない実行を壊さない、header が無い時に他の scope へ fallback しない、server 側で検証し安全な scope だけを対象の process へ渡す。
+- 秘密の実入力、本番、実 OAuth はまだ不可。
+
+### 実施内容
+
+- draft PR #78（https://github.com/agent-hand/superbash/pull/78 、base `main`、head `feature/sb-credentials`）を作った。
+- commit `3ee9202`（push 済み）で Rust 側の配線を足した。
+  - `packages/superbash/src/mcp/exec.rs`: `ProjectScope`（`Missing`・`Invalid`・`Valid(String)`）と `from_header_values`。`Runner::command` が scope を受け、`Valid` の時だけ env `SUPERBASH_PROJECT` を tool の process へ渡す。それ以外の時は同じ名前の env を `env_remove` する。状態は env `SUPERBASH_PROJECT_STATE`（`valid`・`missing`・`invalid`）で渡す。`run`・`start_background` は引数を変えず（scope は `Missing`）、`run_scoped`・`start_background_scoped` を足した。
+  - `packages/superbash/src/mcp/server.rs`: `call_tool` が request ごとに `Parts` の header `x-superbash-project` を全部読み、`ProjectScope` を決めて `call` へ渡す。session には覚えない。HTTP の request で無い時は `Missing`。
+  - test を足した: `tests/project_scope.rs`（4 件）、`tests/exec_project_env.rs`（1 件）、`tests/connection.rs` の `project_header_reaches_the_tool_per_request`（1 件）。
+
+### 確認できた事実（HEAD `3ee9202`、2026-12-28T10:59Z）
+
+- `packages/superbash` で `cargo fmt --check` は終了 0。`cargo test` は終了 0、`test result` の合計は passed 159・failed 0・ignored 0。
+- 足した test（`project_scope` 4 件、`project_scope_reaches_the_tool_process_env`、`project_header_reaches_the_tool_per_request`）は ok。
+- PR #78 の head は `3ee9202`、draft、OPEN。checks の報告は無い（repo の Actions は無効）。
+
+### 未実装・未検証（完了ではない）
+
+- commands 側（`packages/commands`）に env `SUPERBASH_PROJECT`・`SUPERBASH_PROJECT_STATE` を読む code は無い。`ConnectionContext.projectHeader` を env から組む所が未実装で、HTTP の header から `CredentialCore` までは繋がっていない。
+- `CredentialCore` の既定の resolver は `UnboundScopeResolver`（全て拒否）のまま。どの command からも核を呼んでいない。
+- wrapper（`packages/superbash/wrapper/run.js`）は 2 つの env をそのまま tool へ継ぐ前提で、wrapper の変更と wrapper 単体の test はしていない。
+- sandbox を使う実行で 2 つの env が tool まで届くかは確かめていない。
+- `packages/commands` の `node --test`・build は `3ee9202` では取り直していない（10:40Z の結果は `6965775` の内容に対する物。`3ee9202` は `packages/commands` を変えていない）。`npm test`・`npm pack --dry-run` は未実行。
+- 契約の草案（`.scratch/sb-release/c43/contract-review-draft.md`、repo の外）へ env の名前を反映していない。review も受けていない。
+- 秘密の入力経路、実登録、実鍵、実 OAuth 登録、実公開は扱っていない（サムの指示でまだ不可）。
+
+### 次に再開する手順
+
+1. `check_messages` でサムの返答を読む。
+2. `cd .scratch/sb-release/wt43 && git status --short && git log --oneline origin/main..HEAD` で状態を確かめる。
+3. `cd packages/superbash && cargo fmt --check && cargo test` で現状を再確認する。
+4. commands 側で env `SUPERBASH_PROJECT_STATE`・`SUPERBASH_PROJECT` から `ConnectionContext.projectHeader` を組む所を足す（`missing` は空、`invalid` は `scope_invalid` になる形、`valid` は値 1 つ）。合成の provider だけの fixture の test を足す。
+5. sandbox を使う実行で env が届くかを test で確かめる。
+6. 契約の草案 15 章へ env の名前と 3 状態を書き、サムへ報告する。draft の解除と merge はサムの指示を受けてから行う。
