@@ -630,3 +630,12 @@
   - Linux での clippy と `npm test` は回していない（Linux は `cargo test` だけ）。
   - 203 の `~/sb74-xbuild/sb43-linux-5121b00` は残してある（不要になったら削除）。
 - 再開の手順: `git status` と `git rev-list --left-right --count @{u}...HEAD` で push の状態を確かめる → sam-http（`list_peers` で現在の peer id を確かめる。2026-12-28 時点は `p7e45uq8`）へ報告し、Host 側の確認の進め方の指示を受ける。
+
+## 2026-12-29 追記13: sam-http への報告と bantou-board の照会への返信（最新の状態。追記12 の再開手順を置き換える）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78）。この追記の前の origin と local は `d4e1e60`（差 0/0）。`gh pr view 78` は OPEN・draft、mergeable は UNKNOWN、review の判定なし。
+- 実施内容: 追記11・12 の結果を sam-http（peer id `p7e45uq8`）へ agent-messenger で送信した（送信は成功の応答。返信は未受領）。伺った 2 点は、Host 側の確認（visibility・引数の記録）の進め方と担当、Host の誤り時に欄の値を消すか。
+- bantou-board（`l5xjc8hf`、instructionId `bb-ny3167`、発信者は sam-http と記載）から、最終 SHA・完了試験・残作業・正式配布時刻見込みの照会と「新規実装は開始しない」の指示を受け、事実だけの返信を出した（送達の結果はこの追記の時点で未確認）。正式配布時刻の見込みは「出せる根拠がない」と返した。
+- 変更ファイル: この文書だけ。code の変更・試験の追加実行は無い。
+- 未実施・未検証: 追記12 の一覧のまま変わらない。
+- 再開の手順: 報告は送り直さない。`check_messages` で sam-http・bantou-board の返信を確かめ、指示があるまで新規実装・実秘密・実 Host には触れない。
