@@ -592,3 +592,25 @@
   - Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか。確かめられるまで実秘密は送らない。
   - 実物の Gitea・実 token での確認、レビューの低の指摘への対応。
 - 再開の手順: 子3件の結果を受け取る（途切れていたら、完了済みの成果を調べて未完了の分だけ出し直す）→ 指摘を統合して最小修正 → darwin と 203 で `cargo test` を再実行 → sam-http（p7e45uq8）へ ETA と結果を報告。203 の作業域は `sb43-linux-20056e0` と `sb43-bwrap` で、不要になれば directory ごと削除できる。
+
+## 2026-12-28 追記11: 登録画面を headless browser の合成 fixture で実行し、必須欄が空の時は送信しない確認を追加（最新の状態。追記10 の「`register.js` を browser で実行しての確認」は未実施から、合成 fixture だけ実施済みへ）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78）。変更前の HEAD は `9b2515c`。
+- 実施内容:
+  - 子1（gemini-3.8-flash）が作った probe（worktree の外の `.scratch/sb-release/probe43-dom/`、commit の対象外）を親が直して再実行した。子の script は `page.frame({ name: '' })` の誤りと、代役 Host の `ui/initialize` の応答に `hostContext` が無い誤りで止まっていたため、`run_rerun2.js`・`run_rerun3.js` として直した。d を無条件に合格と書く script だったため、判定は観測値で行った。
+  - `packages/superbash/mcp-app/register.js`: 送信の処理で、必須の欄が空なら tools/call を出さず、「必須の欄が空」と表示してその欄へ focus する確認を追加。
+  - `packages/superbash/tests/apps.rs`: `app_js_passes_uri_through_and_builds_fields_by_dom` に、上の確認の文字列の期待値を 1 行追加。
+- 確認できた事実（darwin、Google Chrome の headless、playwright-core、合成の値だけ、代役 Host）:
+  - a 正常: `register_submit` 宛の tools/call は 1 回、引数は入力値と一致、成功の後の欄は空。
+  - b 悪意の画面 HTML: `__pwn` は未定義、外への request 0 件、navigation 無し、作られた DOM に script・iframe・form・on* 属性は残らない。
+  - c CSP: fetch・img・外部 script は meta の CSP で拒まれた（enforce の違反 3 件）。
+  - d 否定: 修正前は必須欄が空のまま tools/call が 1 回出た（値は空文字）。修正後の再実行（`run_rerun3.js`）では 0 件。localStorage・sessionStorage・cookie は空。Host が誤りを返した時、欄の値は欄に残る（type は password のまま。結果の文面に値は出ない）。
+- 検証: darwin の `packages/superbash` で `cargo test` 全体。終了 0、passed 169、failed 0、ignored 0（log は `/tmp/sb43-cargo-full.log`）。
+- 変更ファイル: `packages/superbash/mcp-app/register.js`、`packages/superbash/tests/apps.rs`、この文書。
+- 子2（実 Host source の読み取り）・子3（独立読取レビュー）は完了。Host 側のブロッカーは PR 78 の本文へ節として追記済み（編集前の本文は `.scratch/sb-release/pr78-body-before.md`）。
+- 未実施・未検証（完了ではない）:
+  - この変更の後の Linux（203）での `cargo test`、clippy・fmt、`packages/commands` の `npm test` の再実行。
+  - 実物の Host（Bantou Desktop）での登録画面の表示・送信、CSP の meta が Host の中で効くかの確認。今回の観測は代役 Host だけ。
+  - Host が `register_submit` の引数を記録・redaction するか、app-only の visibility を守るか。確かめられるまで実秘密は送らない。
+  - Host が誤りを返した時に欄の値を消すかどうかの判断、子3 の低の指摘への対応、実物の Gitea・実 token での確認。
+- 再開の手順: `git status` と `git log --oneline -3` で commit と push の状態を確かめる → 203 の隔離作業域で `cargo test` を再実行 → sam-http（`list_peers` で現在の peer id を確かめる）へ結果を報告。

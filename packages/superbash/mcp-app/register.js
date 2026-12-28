@@ -125,6 +125,14 @@ const showScreen = async (result) => {
 submitEl.addEventListener("click", async () => {
   if (!currentUri) return;
   const fields = Array.from(screenEl.querySelectorAll("#fields input[name]"));
+  // 必須の欄が空なら送らない（server も拒むが、空の値を Host へ渡さない）
+  const missing = fields.find((field) => field.required && field.value === "");
+  if (missing) {
+    resultEl.textContent = "必須の欄が空";
+    resultEl.hidden = false;
+    missing.focus();
+    return;
+  }
   const values = {};
   for (const field of fields) values[field.name] = field.value;
   submitEl.disabled = true;

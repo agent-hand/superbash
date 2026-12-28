@@ -283,6 +283,7 @@ fn app_js_passes_uri_through_and_builds_fields_by_dom() {
         "new DOMParser().parseFromString(htmlText, \"text/html\")",
         "node.textContent = text;",
         "screenEl.replaceChildren(...nodes);",
+        "const missing = fields.find((field) => field.required && field.value === \"\");",
         "name: \"register_submit\",",
     ] {
         assert!(js.contains(want), "register.js に {want} が無い");
