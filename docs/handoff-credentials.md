@@ -259,3 +259,43 @@
 2. agent-messenger の `check_messages` で `sam` の返答（push の可否、env が無い時の扱い、次に接合する command）を読む。
 3. push の指示があれば `git push origin feature/sb-credentials` の後、`gh pr view 78` で head を確かめる。
 4. Linux の bwrap での確認は、Linux の環境で `cargo test --test sandbox_credential_scope` を実行する。
+
+## 2026-12-28T11:55Z の追記（Superbash の経路で project の状態の env が欠けた時は missing として渡す。最新）
+
+上の各節は古い状態。11:50Z の節の「`SUPERBASH_PROJECT_STATE` 自体が無い時は `git credential fill` を残す、は未確認」は、この節で置き換えた。worktree `.scratch/sb-release/wt43`、branch `feature/sb-credentials`。この節の変更は local に commit する（push は未実施）。
+
+### `sam` の指示（この節の前提）
+
+- MCP 経路で状態の env が欠けた時は、host の既存認証（`git credential fill`）へ fallback させず拒否する。
+- Superbash の外から直に起動する CLI だけ、今までの動き（`git credential fill`）を残す。
+- 欠落・上書きの拒否を test で確かめる。
+
+### 実施内容
+
+- `packages/superbash/wrapper/run.js`: tool を起動する前に、`SUPERBASH_PROJECT_STATE` が無ければ `missing` を置く。在る値は書き換えない。
+- `packages/superbash/wrapper/dispatch.mjs`: module を読み込む前に同じ処理を置く（振り分けの file を直に起こした時も同じ）。
+- `packages/superbash/tests/box.rs`: `project_state_is_never_absent_on_the_superbash_route` を追加（wrapper 経由・振り分けの file の直起動で env が無い時に `missing` が届くこと、`valid`・`invalid`・`missing` を渡した時はそのまま届くこと）。
+- `packages/superbash/tests/fixtures/box-tools/tools/box-cli/dist/main.mjs`: `echo` の出力に `projectState` を足した（test 用の fixture）。
+- `packages/commands` は変えていない。直に起動する CLI（`cli.mjs`）は wrapper を通らないので、状態の env が無ければ今までどおり `git credential fill` を使う。
+
+### 確認できた事実
+
+- `packages/superbash`: `cargo test` は全 file で failed 0（`box.rs` の変更後に実行）。`cargo clippy --all-targets` の warning・error 0 件。`cargo fmt --check` 終了 0。macOS での実行。
+- `packages/commands`: `node --test` は 135 件中 pass 134・fail 0・skip 1（wrapper の変更後に実行）。
+- gitea は `SUPERBASH_PROJECT_STATE=missing` を `scope_unbound`、`invalid` と型に合わない project 名を `scope_invalid` で拒否し、API も `git credential fill` も呼ばない（`packages/commands/tests/publish.test.js` の既存の test）。
+- server（`src/mcp/exec.rs`）は継いだ `SUPERBASH_PROJECT`・`SUPERBASH_CREDENTIAL_ROOT` を外し、`SUPERBASH_PROJECT_STATE` を常に渡す（`tests/exec_project_env.rs` の既存の test）。
+
+### 未実装・未検証
+
+- 実際の MCP client から server・wrapper を通して gitea の tool を呼び、header が無い時に拒否される所までの通しの test は未実施（確かめたのは wrapper と gitea の command のそれぞれ）。
+- Linux の bwrap の下での確認は未実施。
+- token を登録する経路（UI や MCP の tool）は未実装。登録は `registerProjectToken`（関数）だけ。
+- github・npm など他の command への接合は未着手。
+- push・PR の更新は未実施。PR 78 は draft のまま（draft 解除・merge は不可の指示）。remote の先頭はこの節の時点で `93e6b94`。
+
+### 次に再開する手順
+
+1. `cd .scratch/sb-release/wt43` で `git status --short` と `git log --oneline -3` を見て、この節の commit が在ることと remote（`93e6b94`）との差を確かめる。
+2. agent-messenger の `check_messages` で `sam` の返答（push の可否、次の作業）を読む。
+3. push の指示があれば `git push origin feature/sb-credentials` の後、`gh pr view 78` で head を確かめる。
+4. 通しの test は `packages/superbash/tests/connection.rs` の実際の MCP client の test を土台に、gitea の tool を header 無しで呼んで `scope_unbound` を確かめる。

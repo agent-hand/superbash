@@ -28,6 +28,10 @@ if (!tool || !table.has(tool)) {
   fail(`tool を選べない: ${tool ?? '(無し)'}。選べる物: [${[...table.keys()].join(', ')}]`, 2);
 }
 
+// ここを通るのは Superbash の wrapper からの起動だけ。project の状態の env が無い時は「未確定」として渡し、
+// tool が host の既存認証（git credential fill など）へ fallback しないようにする（直接起動の CLI はここを通らない）。
+if (process.env.SUPERBASH_PROJECT_STATE === undefined) process.env.SUPERBASH_PROJECT_STATE = 'missing';
+
 let code;
 try {
   const file = path.join(ROOT, 'tools', tool, table.get(tool));
