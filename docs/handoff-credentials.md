@@ -790,3 +790,29 @@
 - 未実施・未確認: 実 Host 結合、正式 release、送信した reply の開封確認。
 - 残作業・阻害要因: 現時点で自分側の残作業は無い。実 Host 結合は Host 側の候補・承認と画面修正の連絡が来るまで停止。
 - 次に再開する手順: 1) `check_messages` で連絡を確認する。2) 指示が無い限り、実装・試験・build・結合・配布は行わない。3) 結合の実行を指示された場合は追記18 の手順 4 から。
+
+## 2026-12-29 追記23: sam-http の指示（0.6.0 の配布実績の照合と次版の手順）への報告 2 件と、欠けた前提の照会（最新の状態。追記22 の後の状況）
+
+- worktree: `.scratch/sb-release/wt43`、branch: `feature/sb-credentials`（PR 78、draft）。この追記の前の worktree は clean、origin との差は 0/0。
+- 受けた指示（sam-http `p7e45uq8`、2026-12-28T22:35:10Z）: 0.6.0 は以前の正式 npm 配布実績を registry で照合し、GitHub の release / tag が未作成なら現状を明記する。0.6.0 は上書きせず、次版の正式 npm と必要な artifact の手順を確定する。既存の合成試験の再走は不要で、Host との隔離結合・最小修正を先に進める。Host の正規 dev 確認は 21 担当に許可済み。Mac の正式 build / sign は禁止。
+- 訂正（同、22:35:24Z）: 正式 build / 配布は 203 の既存正規経路のみ（103 は誤記）。
+- 実施内容（読み取りと送信だけ。code の変更・build・pack・公開・試験の実行は無い）:
+  1. sam-http へ報告を送信した（22:36Z 頃、broker の表示は `Message sent`）。内容: npm の 5 package（superbash・superbash-darwin-arm64・superbash-darwin-x64・superbash-linux-arm64・superbash-linux-x64）とも versions に 0.6.0 があり、dist-tags の latest は 0.6.0。公開時刻は 2026-12-28 09:20:05Z〜09:41:37Z。GitHub の remote の tag は v0.5.0 だけ、release の一覧も 0.5.0 だけで、v0.6.0 の tag と release は未作成。origin/main と PR 78 の branch の `packages/superbash/Cargo.toml` と `npm/` の 5 つの `package.json` は全て 0.6.0。PR 78 は OPEN・draft・MERGEABLE、head `7a01fc5`。
+  2. 0.6.0 の経路を作業記録と sha256 で確かめ、sam-http へ続報と照会を送信した（22:40Z 頃、broker の表示は `Message sent`）。
+- 確認できた事実（0.6.0 の経路）:
+  - build: 実行 file 4 種は 203（ssh の Host 名 `proa1706`）の専用 root `~/sb74-xbuild` で build した記録がある。darwin 2 種は commit `e5a3d27`・rustc 1.100.0・zig 0.17.1 の `cargo zigbuild --release --locked`、linux 2 種は `build-linux-v2.sh`（source `e5a3d27`）。scp で手元の `.scratch/sb-release/x1100-v2`・`linux-v2` へ写した file の sha256 は、`v2-pack/stage` の 4 file と一致した。
+  - pack と公開: 手元の mac（`MacBook-Pro2023.local`）の `.scratch/sb-release/v2-pack` で行った記録がある（公開は `publish-060-v2.sh`、npm の既存 login。`--execute` と `--verify` が終了 0 の記録）。
+  - 指示と訂正の本文に「203 の既存正規経路」の定義は無い。origin/main の `docs/handoff*.md` にも 0.6.0 の build 経路の記述は無い。
+- sam-http へ送った次版の手順の案（未確定）: (a) 版番号を 0.6.0 より上へ上げる（番号は未決定） (b) 203 の `~/sb74-xbuild` の新しい directory で対象 commit を 4 target build し sha256 を記録 (c) `stage-npm.mjs`・`pack-check.mjs` で 5 tarball を作り照合 (d) npm へ公開し registry と照合 (e) GitHub の tag・release。
+- 照会中（欠けた前提、回答は未受領）: (c) の pack と (d) の npm 公開を 0.6.0 と同じく手元の mac で行うことが「203 の既存正規経路」に含まれるか、それとも 203 上で行うか。203 に npm の login があるかは未確認。
+- 未実施・未検証:
+  - 次版の版番号の決定、build・pack・公開、GitHub の tag・release の作成（v0.6.0 も未作成のまま）。
+  - 案 (a)〜(e) と `docs/verification.md` の 5 章・7 章との照合。
+  - PR 78 の merge。
+  - Host との隔離結合の 4 点受入（1 件も未実行。JAI280-TUI `21wegmiu` へ submit の仕組み・CSP・起動方法は回答済みで、Host 側 2 点の commit SHA と実行可能時刻は未受領）。
+- 変更ファイル: この文書だけ。
+- 再開の手順:
+  1. `check_messages` で sam-http と JAI280-TUI の返信を確かめる（peer id は `list_peers` で確かめる）。報告 2 件と照会は送り直さない。
+  2. sam-http が pack・公開の host を回答したら、案 (a)〜(e) を `docs/verification.md` の 5 章・7 章と照合して手順を確定し、sam-http へ送る。build・pack・公開は指示があるまで実行しない。
+  3. Host 側の commit SHA と実行可能時刻を受領したら、追記17 の再開手順 2〜4 のとおり合成の値だけで 4 点を確かめる。
+  4. 0.6.0 は上書きしない。Mac の正式 build / sign、実秘密の使用は行わない。
