@@ -1,5 +1,7 @@
 # monorepo 化の正本（Issue #39 SB-MONO-A）
 
+> 注（#74、2026-12-28）: 文中の `.github/workflows/` の file（`dist.yml`・`publish.yml`・`commands.yml`・`ci.yml`）と workflow・CI の記述は #74 より前の記録。GitHub Actions は廃止済みで、workflow の file は削除した。現行の検証は `docs/verification.md` に従う。
+
 - 親 Issue: https://github.com/agent-hand/superbash/issues/39
 - 子: #41 SB-MONO-B（Rust 本体の package 化）、#42 SB-MONO-C（TS command の統合）
 - 状態（2026-12-26 更新）: #41・#42 を親 branch `feature/sb-monorepo` に合流し（e609b9d）、親が 6 章の統合の確認（一体の build・pack、`packages/commands` を local の path で渡した隔離 MCP での 4 主体 10 葉の発見と無害な呼び出し）を行った。結果は `docs/handoff-monorepo.md` の 7 章。版上げ・公開・配布・切替、#34 の接合、9 章の未決は行っていない。この文書の 2〜5 章の `src/` などの表記は、対応表の移行元と、`packages/commands` の中の相対 path
@@ -46,7 +48,7 @@ packages/
 - `scripts/stage-npm.mjs` は root の `npm/superbash`・`npm/platforms/<key>`・`LICENSE` を読む。root に残せば配布の入口は変わらない
 - `docs/toolset-convention.md` が `raw.githubusercontent.com/agent-hand/superbash/main/toolconfig.schema.json` を公開の参照先にしている。schema を動かすとこの URL が切れる
 - superbash は toolset の `tools/<name>/` の中だけを生成 package に写す（`generate.rs`）。だから成果物は `tools/<主体>/dist/` に置き、source は `src/` に分ける
-- toolset は build の段無しで取得される（`npm pack`）ので、`dist/` は commit し、CI で「build し直して差分が無い」を確かめる（旧 repo と同じ扱い）
+- toolset は build の段無しで取得される（`npm pack`）ので、`dist/` は commit し、「build し直して差分が無い」を検証で確かめる（旧 repo と同じ扱い。#74 より前は CI、今は手元で流す。手順は `docs/verification.md`）
 
 ## 3. 対応表: Rust 本体（#41）
 
@@ -112,7 +114,7 @@ packages/
 |---|---|
 | Cargo | root は virtual workspace。package は `packages/superbash` の 1 つ。lock・`target/` は root。版は 0.5.0 のまま（版上げは親が統合の後に行う） |
 | TS の package | `packages/commands` は単独の npm project（root に npm の workspace は作らない）。名前は `superbash-commands`、toolconfig の `name` も同じ。版は親が決めるまで旧の 0.9.0 を写す。npm には公開しない |
-| TS の build | `npm ci && npm run build`（esbuild。`cli.mjs` は shebang と実行 bit 付き、`module` は読み込んでも走らない。target は node18）。`dist/` は commit、CI で差分無しを確かめる |
+| TS の build | `npm ci && npm run build`（esbuild。`cli.mjs` は shebang と実行 bit 付き、`module` は読み込んでも走らない。target は node18）。`dist/` は commit、差分無しは手元の検証で確かめる（`docs/verification.md`。#74 より前は CI） |
 | 本体の npm pack | 今のまま: `cargo build --release` → `scripts/stage-npm.mjs`（root の `npm/` + `target/release/superbash`）→ `scripts/pack-check.mjs`。5 つの package |
 | toolset としての参照 | `packages/commands` を toolset の root として渡す（今ある local の path の形）。統合の確認は `superbash <絶対 path>/packages/commands` で行う |
 | JSON の定義 | 今回は旧と同じ `.manifest/toolconfig.json`。`.superbash.json` への移行・Bantou 側の定義の形は別（9 章） |

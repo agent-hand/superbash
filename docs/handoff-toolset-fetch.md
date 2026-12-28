@@ -2,6 +2,8 @@
 
 > 注（2026-12-26、#39 の monorepo 化）: この文書は移行前の記録。文中の `src/`・`tests/`・`wrapper/`・`mcp-app/` は、今は `packages/superbash/` の下にある（対応は `docs/monorepo-plan.md` の 3 章）。本文の path は当時のまま残す。
 
+> 注（#74、2026-12-28）: この文書にある CI・`gh pr checks`・`gh run list`・GitHub Actions の job や log の案内（「再開の手順」を含む）は #74 より前の物。GitHub Actions は廃止済みで、現行の検証は repo の root の `docs/verification.md` に従う。日付の付いた過去の実行結果はそのまま残している。
+
 担当 TS-B。issue agent-hand/superbash #27。branch `feat/toolset-fetch-next`（worktree `ts-b-fetch/`）、PR 先 `feat/toolset-manifest-next`（TS-A、#25）。
 正本の契約は TS-A の `docs/toolset-manifest.md`（統合 branch 側にある。この branch には無い）。マージは TS-A が行う。
 

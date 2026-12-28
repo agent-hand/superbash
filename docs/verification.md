@@ -20,7 +20,7 @@
 
 必要な物: Rust、node 22（`packages/commands` の test は 22.18 以上）、npm。Linux の sandbox の test は bubblewrap。
 
-Rust の版: 旧 workflow の `cargo` job と `publish.yml`（公開する実行 file の build）は 1.100.0、他の job は stable だった。repo に `rust-toolchain` の file は無いので、版はコマンドで選ぶ。2 の検証と、公開する実行 file（5・7 で使う物）の build は 1.100.0 で流す:
+Rust の版: 旧 workflow の `cargo` job と `publish.yml`（公開する実行 file の build）は 1.100.0、Rust を設定する他の job（`npx-smoke`・`sandbox`）は stable だった（`commands.yml` の job、`dist.yml` の `npm-packages`、`publish.yml` の `publish` には Rust を設定する step が無かった）。repo に `rust-toolchain` の file は無いので、版はコマンドで選ぶ。2 の検証と、公開する実行 file（5・7 で使う物）の build は 1.100.0 で流す:
 
 ```
 set -euo pipefail

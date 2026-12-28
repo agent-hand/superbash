@@ -2,6 +2,8 @@
 
 > 注（2026-12-26、#39 の monorepo 化）: この文書は移行前の記録。文中の `src/`・`tests/`・`wrapper/`・`mcp-app/` は、今は `packages/superbash/` の下にある（対応は `docs/monorepo-plan.md` の 3 章）。本文の path は当時のまま残す。
 
+> 注（#74、2026-12-28）: この文書にある CI・`gh pr checks`・`gh run list`・GitHub Actions の job や log の案内（「再開の手順」を含む）は #74 より前の物。GitHub Actions は廃止済みで、現行の検証は repo の root の `docs/verification.md` に従う。日付の付いた過去の実行結果はそのまま残している。
+
 - Issue: https://github.com/agent-hand/superbash/issues/54 （親 #43。#47/#48 の先行基盤）
 - branch: `feature/54-mcp-apps-base`（基点 `develop` 3766c43。Issue の Development に紐付け済み）。PR は `develop` 宛
 - worktree（作業した場所）: `.scratch/sb54/wt`
