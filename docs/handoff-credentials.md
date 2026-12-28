@@ -326,3 +326,28 @@
 1. `sam-http` からの push の許可、またはユーザー本人の許可を確認する。
 2. HEAD が変わっていれば、`packages/superbash` で `cargo test`、`packages/commands` で `npm test` を再実行する（変わっていなければ上の結果のまま）。
 3. `git push origin feature/sb-credentials`。
+
+## 2026-12-28 12:21Z 追記: 残件の調査（読み取りだけ。code は変えていない）
+
+対象: branch `feature/sb-credentials`、worktree `.scratch/sb-release/wt43`。
+
+### 確認できた事実
+
+- 手元（Darwin arm64）では Linux の実行手段が使えなかった: `docker info` は daemon（`~/.orbstack/run/docker.sock`）に接続できない、`orb list` は出力なし、`limactl list` は「running under rosetta」の fatal で終了。
+- `registerProjectToken`（`packages/commands/src/gitea/lib/credential.ts:86`）は、`packages` の `.ts`・`.rs`（dist・node_modules・target を除く）を grep した範囲で、定義の他に呼び出し元が見つからなかった。
+- `projectToken` は `gitea.ts:32` から、env `SUPERBASH_PROJECT_STATE` が定義されている時だけ呼ばれる。
+- `github` は host の gh の認証を、`npm` は host の npm の設定をそのまま使う（各 lib の先頭の comment の記載）。
+- `packages/commands/.manifest/toolconfig.json` の `gitea`・`github`・`npm` の sandbox の write は `~/.npm`・`~/.config/gh`・`$TMPDIR`、network は true。
+
+### 未実施・未完了
+
+- Linux の bwrap の下での `cargo test --test sandbox_credential_scope` は未実施（上の理由）。
+- Gitea の token の登録経路（`registerProjectToken` を呼ぶ command・画面）は未着手。
+- github・npm への接合は未着手。
+- push していない（理由は前の節と同じ）。
+
+### 再開の手順
+
+1. push はユーザー本人または `sam-http` の許可を確認してから行う。
+2. Linux の環境（OrbStack を起動する、または Linux の host）で `packages/superbash` の `cargo test --test sandbox_credential_scope` と `--test sandbox` を実行する。
+3. 登録経路と github・npm の接合は、範囲の指示を受けてから着手する。
