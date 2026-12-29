@@ -862,3 +862,37 @@
 - 変更ファイル: この文書だけ。
 - 残作業・阻害要因: 自分側で今進められる作業は無い。JAI280-TUI の 4 点の結果と sam-http の回答を待っている。
 - 再開の手順: 追記24 の再開の手順 1〜4 のとおり。JAI280-TUI が fixture を起動する予定なので、こちらからは port 17391 で fixture を起動しない。
+
+## 2026-12-29 追記26: PR 78 の merge、0.7.0 の正式 build と pack（最新の状態。公開は未実施。追記25 の「自分側で今進められる作業は無い」を置き換える）
+
+- worktree: `.scratch/sb-release/wt070`、branch: `docs/070-release-handoff`（この追記だけ。`origin/main` の `4314431` から切った）。`feature/sb-credentials`（PR 78）は merge 済みで、head は `ed7c359` のまま。
+- 実施内容:
+  - PR 78 を main へ通常 merge した（merge commit `4314431`、mergedAt 2026-12-28T23:48:51Z）。merge 前の head `ed7c359` で、toolchain 1.100.0 の fmt・clippy・test は終了 0（passed=169、failed=0）。独立 review の判定は merge 可。
+  - 203（`proa1706`）の `~/sb74-xbuild` で 0.7.0 の正式 build をした。source は `4314431` の `git archive`（`src/superbash-4314431`）。script は前版 v2 の path だけを置き換えた `build-darwin-070.sh`・`build-linux-070.sh`、出力は `target-070`・`logs-070`・`run-070.out`。23:51:32Z 開始、4 target とも rc=0、00:00:16Z 完了。既存の v2 の物は上書き・削除していない。
+  - Mac の `.scratch/sb-release/v070-pack/` で stage（rc=0）、pack-check（rc=0、5 package とも ok）、npm pack（tarball 5 個）をした。
+- 確認できた事実:
+  - binary の sha256（203 の値と、手元へ取得した物が 4 件とも一致。tarball の中の binary も一致）:
+    - darwin-arm64 `b686072d5955afee49e9af4199d5641a6c2dd4c5dd87a91d184b4061bbc48e25`
+    - darwin-x64 `98e7dba46be27088bbafa01ba0fae269847004cb4201bba39c0019f771e6b1f6`
+    - linux-arm64 `f6ba19f1e87e9c0130d56da470d8d1edb4c1cbb65b9cd4f0ff8ac599f1b29e92`
+    - linux-x64 `296c7968e1c431035aa8d029d52f47b6ef3ad4355dbc16bb6f6b4e48257a50ce`
+  - tarball の sha256（`v070-pack/SHA256SUMS-070.txt`）:
+    - superbash-0.7.0.tgz `404884f2db6bec728ff3bb60efc51f359a8de6354dab59a1dfa0da3825322919`
+    - darwin-arm64 `f0c0fb3f2ad2eae3f8f64b647b4d82492adbab5d0dfc979570a8ba075d54e3f2`
+    - darwin-x64 `4449e94872d4ec6cea0a353aebdd940041b6a65fa029f3f42e06708189c3383d`
+    - linux-arm64 `3080787ac582ab5891d34e13a25f78ee6fb3183d4ae837c50628b944bd999ecd`
+    - linux-x64 `03fb139446d6e52383bf29cab7d4ffdcee6a2fce5d29a476abd6b10888dde8e7`
+  - 公開前の確認（読み取りだけ）: `npm view <package>@0.7.0 version --json` は 5 package とも終了 code 1・`error.code` が `E404`。latest は 5 package とも 0.6.0。`npm whoami` は `tamamushi`、`npm owner ls` は 5 package とも `tamamushi` を含む。
+  - 署名: 0.7.0 の darwin-arm64 には LC_CODE_SIGNATURE があり、darwin-x64 には無い。手元の前版 0.6.0 の stage は darwin-arm64 が adhoc・linker-signed、darwin-x64 は未署名で、同じ形。repo の docs・scripts と 203 の build script に署名の手順は無い。
+  - #43 は CLOSED。本文の終了条件 3 に「実運用相当Host受入」がある。
+- 未実施・未検証:
+  - npm への公開（dry-run を含む）、registry の integrity・sha256 の照合、0.7.0 の tag・Release。どれも 1 件も実行していない。
+  - 実 Host での 4 点受入は 1 件も未実行（追記24・25 と同じ）。
+  - Developer ID 署名・公証が要るかは未確認。
+- 変更ファイル: この文書だけ。repo の外では 203 の `~/sb74-xbuild` に上の 0.7.0 用の物を足し、手元に `.scratch/sb-release/v070-pack/` を作った（どちらも commit の対象外）。
+- 残作業・阻害要因: 公開は保留している。理由は実 Host の 4 点受入が未実行のため。Host 合格を待たずに公開してよいかを sam-http へ照会した（pack 完了の報告と同じ message）。回答は未受領。
+- 再開の手順:
+  1. `check_messages` で sam-http の回答（公開の可否）と JAI280-TUI の 4 点の結果を読む。
+  2. 公開の指示があれば、`docs/verification.md` の 7 のとおりに進める。まず `v070-pack/tarballs` の 5 個の sha256 を上の値と照合し、5 package の `0.7.0` が E404 である事と `npm whoami`・`npm owner ls` を確かめ直す。
+  3. `--dry-run` の後、`superbash-darwin-arm64`・`superbash-darwin-x64`・`superbash-linux-arm64`・`superbash-linux-x64`、最後に `superbash` の順で公開する。package ごとに 7 の block で照合し、不一致なら止める。受理の後に E404 が続く時は公開をやり直さず、見えるまで読み取りで待つ。
+  4. 照合が 5 件とも通ってから、`4314431` に 0.7.0 の tag と Release を作り、結果を sam-http へ報告する。この追記の branch は、その結果の追記と合わせて PR にする。
