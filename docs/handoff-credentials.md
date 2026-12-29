@@ -862,3 +862,47 @@
 - 変更ファイル: この文書だけ。
 - 残作業・阻害要因: 自分側で今進められる作業は無い。JAI280-TUI の 4 点の結果と sam-http の回答を待っている。
 - 再開の手順: 追記24 の再開の手順 1〜4 のとおり。JAI280-TUI が fixture を起動する予定なので、こちらからは port 17391 で fixture を起動しない。
+
+## 2026-12-29 追記26: PR 78 の merge、0.7.0 の 203 正式 build・pack・dry-run（公開は保留。最新の状態。追記23〜25 の「次版の版番号・build・pack、PR 78 の merge は未実施」を置き換える）
+
+- branch: この追記は `docs/handoff-070-pack`（`origin/main` `4314431` から作成）。`feature/sb-credentials`（PR 78、head `ed7c359`）は main へ merge 済み。
+- 受けた指示（sam-http）: 正式 build / 配布は 203 の既存正規経路だけ（103 は誤記との訂正あり）。203 の `~/sb74-xbuild` で 4 target を build し、SHA を照合して Mac で pack。その後の指示で、公開はせず dry-run と registry の確認までに止める。
+- 実施内容と確認できた事実（道具の出力で確認）:
+  - PR 78 は MERGED。merge commit `4314431`、mergedAt 2026-12-28T23:48:51Z。`origin/main` の `packages/superbash/Cargo.toml` は 0.7.0。merge 前の head `ed7c359` で、toolchain 1.100.0 の fmt・clippy・test は終了 0（passed=169、failed=0）。独立 review の判定は「merge 可」。
+  - 203（`proa1706`）の `~/sb74-xbuild`: source は `git archive 4314431` を `src/superbash-4314431/` へ展開。`build-darwin-070.sh`・`build-linux-070.sh` は前版 `build-*-v2.sh` の path だけを置き換えた写し（`target-070`・`logs-070`）。2026-12-28T23:51:32Z に開始し、4 target（aarch64-apple-darwin、x86_64-apple-darwin、x86_64-unknown-linux-gnu、aarch64-unknown-linux-gnu）とも rc=0。出力は `run-070.out`。既存の v2 の物は上書き・削除していない。
+  - 4 binary を手元へ取り、203 側の sha256 と一致を確かめた（一覧は下の `BIN-SHA256-203.txt`）。
+  - 署名: repo の docs・npm・scripts と 203 の build script に署名の手順は無い。0.7.0 の darwin-arm64 には LC_CODE_SIGNATURE があり、darwin-x64 には無い。手元の前版 0.6.0 の stage は darwin-arm64 が adhoc・linker-signed、darwin-x64 は未署名で、同じ形。Developer ID 署名・公証の要否は未確認。
+  - 手元（Mac）の `.scratch/sb-release/v070-pack/`（git の管理外）で stage・pack-check・pack を行い、tarball 5 件を作った（`stage.log`・`pack-check.log`・`pack.log`、sha256 は下の `SHA256SUMS-070.txt`）。
+  - registry（`https://registry.npmjs.org/`）: 5 package とも `0.7.0` は終了 1・`E404`、latest は 0.6.0。`npm whoami` は `tamamushi`。`npm publish --dry-run --access public` は 5 件とも終了 0。dry-run の後も 5 件とも E404。dry-run の成功は認証と公開権限を保証しない。
+  - 0.6.0 の tarball との比較: 5 package とも file 一覧は同じ。`package.json` の差は version と、本体の optionalDependencies 4 件の 0.6.0→0.7.0 だけ。
+  - #43 の本文: 終了条件 3 に「実運用相当 Host 受入」がある。issue の state は CLOSED。
+  - 上の結果は sam-http（`p7e45uq8`）へ pull で報告済み（build 途中の報告と dry-run の結果の 2 通）。公開の可否の回答は、この追記の時点で未受領。
+- 未実施・未検証:
+  - npm への公開、公開後の registry 照合（`docs/verification.md` 7 の block）、0.7.0 の tag・Release。どれも行っていない。
+  - 実 Host での 4 点受入は 1 件も未実行（追記24・25 のまま）。
+  - `npm owner ls` の結果は、この追記には書き写していない（公開の直前に 5 package で取り直す）。
+- 変更ファイル: この文書だけ。203 の `~/sb74-xbuild` に `src/superbash-4314431*`・`build-*-070.sh`・`target-070/`・`logs-070/`・`run-070.out` を足した。手元の `.scratch/sb-release/v070-pack/` は git の管理外。
+- 残作業・阻害要因: 公開は sam-http の指示で保留中。指示が来るまで公開・tag・Release は行わない。
+- 再開の手順:
+  1. `check_messages` で sam-http の回答を確かめる（peer id は `list_peers` で確かめる）。dry-run の報告は送り直さない。
+  2. 公開の指示が来たら、`docs/verification.md` 7 のとおりに行う。直前に tarball 5 件の sha256 を `SHA256SUMS-070.txt` と照合し、5 package の E404、`npm whoami`、`npm owner ls` を取り直す。順番は OS・CPU の 4 つが先、本体 `superbash` が最後。全部に `--registry https://registry.npmjs.org/` を付ける。
+  3. 受理の表示の後に E404 が続いても公開をやり直さない。見えるまで読み取りで待ち、5 件の照合が通ってから tag `v0.7.0`（`4314431`）と Release を作る。
+  4. tarball と 203 の binary は作り直さない（SHA を報告済み）。0.6.0 の物は上書きしない。
+- 203 の binary の sha256（`v070-pack/BIN-SHA256-203.txt` の写し）:
+
+```
+b686072d5955afee49e9af4199d5641a6c2dd4c5dd87a91d184b4061bbc48e25  bins/aarch64-apple-darwin/superbash
+f6ba19f1e87e9c0130d56da470d8d1edb4c1cbb65b9cd4f0ff8ac599f1b29e92  bins/aarch64-unknown-linux-gnu/superbash
+98e7dba46be27088bbafa01ba0fae269847004cb4201bba39c0019f771e6b1f6  bins/x86_64-apple-darwin/superbash
+296c7968e1c431035aa8d029d52f47b6ef3ad4355dbc16bb6f6b4e48257a50ce  bins/x86_64-unknown-linux-gnu/superbash
+```
+
+- tarball の sha256（`v070-pack/SHA256SUMS-070.txt` の写し）:
+
+```
+404884f2db6bec728ff3bb60efc51f359a8de6354dab59a1dfa0da3825322919  superbash-0.7.0.tgz
+f0c0fb3f2ad2eae3f8f64b647b4d82492adbab5d0dfc979570a8ba075d54e3f2  superbash-darwin-arm64-0.7.0.tgz
+4449e94872d4ec6cea0a353aebdd940041b6a65fa029f3f42e06708189c3383d  superbash-darwin-x64-0.7.0.tgz
+3080787ac582ab5891d34e13a25f78ee6fb3183d4ae837c50628b944bd999ecd  superbash-linux-arm64-0.7.0.tgz
+03fb139446d6e52383bf29cab7d4ffdcee6a2fce5d29a476abd6b10888dde8e7  superbash-linux-x64-0.7.0.tgz
+```
