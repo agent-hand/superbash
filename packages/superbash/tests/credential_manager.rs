@@ -891,10 +891,23 @@ async fn t40_sandbox_denies_writes_to_the_root() {
         !files_under(&p.root).is_empty(),
         "T-40: project の登録の後、保存の根に record の file が無い"
     );
-    // 2 回目の登録コマンド（t2）は、t1 の record が在る状態で起きる
-    register_ok(&a1, "probe", json!({ "target": "t2" })).await;
-    let reg = p.records("reg-direct");
-    assert_eq!(reg.len(), 2, "T-40: 登録コマンドの記録が 2 行ある");
+    // 2 回目の登録コマンドは、probe の record が在る状態で起きる。
+    // 同じ接続元キー・同じ最上位への再登録が置換か拒否かは未決定（ADR 0001 D4）なので、ここでは固定しない。
+    // 別の最上位（probe-nf。未登録）の正当な初回の登録を使う。
+    register_ok(&a1, "probe-nf", json!({})).await;
+    let first = p.records("reg-direct");
+    assert_eq!(
+        first.len(),
+        1,
+        "T-40: probe の登録コマンドの記録が 1 行ある"
+    );
+    let second = p.records("reg-nofield");
+    assert_eq!(
+        second.len(),
+        1,
+        "T-40: probe-nf の登録コマンドの記録が 1 行ある"
+    );
+    let reg: Vec<Value> = first.into_iter().chain(second).collect();
     for (i, rec) in reg.iter().enumerate() {
         assert_eq!(
             rec["rootWrite"],
