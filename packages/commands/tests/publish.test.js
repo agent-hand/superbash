@@ -693,6 +693,81 @@ test('gitea: server からの起動（SUPERBASH_PROJECT_STATE がある時）は
   noLeak(direct, H.FAKE.giteaToken, HOST_TOKEN);
 });
 
+test('gitea: server からの起動の補足（--url の表記違い・scope の印が missing・形式の欠け・401/403・応答に混ざった token）', async (t) => {
+  const { server, credRecord, grun, run } = await giteaSetup(t, {
+    handler: (req) => {
+      if (req.url.endsWith('/orgs/deny401/repos')) return { status: 401, body: { message: 'unauthorized' } };
+      if (req.url.endsWith('/orgs/deny403/repos')) return { status: 403, body: { message: 'forbidden' } };
+      if (req.url.endsWith('/orgs/leak/repos')) return { status: 409, body: { message: `exists (${H.FAKE.giteaToken})` } };
+      return null;
+    },
+  });
+  const HOST_TOKEN = 'fixture-host-fallback-FFFFFFFFFFFF';
+  const S = { SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'proj-a', FAKE_CRED_VALUE: HOST_TOKEN };
+  const use = (cmd, args, input, more = {}) => grun(cmd, args, { ...S, ...more }, { input });
+  const past = new Date(Date.now() - 1000).toISOString();
+  const MINE = [H.FAKE.giteaUser + '/mine'];
+  const rel = (tag) => [H.FAKE.giteaUser + '/mine', tag];
+  const paths = (from) => server.requests.slice(from).map((q) => q.method + ' ' + q.url);
+
+  // 拒否（GU-10・11・12・14 の残り）。Gitea へ何も送らない。
+  const denied = [
+    ['invalid_input', REPO, MINE, giteaCred(server.url, { access_token: undefined })],
+    ['invalid_input', REPO, MINE, giteaCred(server.url, { access_token: '' })],
+    ['invalid_input', REPO, MINE, giteaCred(undefined)],
+    ['invalid_input', REL, rel('v1'), giteaCred(server.url, { scopes: 'write:repository' })],
+    ['target_not_allowed', REL, rel('v1'), giteaCred(server.url.replace('http://', 'https://'))],
+    ['write:repository', REL, rel('v1'), giteaCred(server.url, { scopes: ['read:user'] })],
+    ['expired', REL, rel('v1'), giteaCred(server.url, { expires_at: past })],
+  ];
+  for (const [code, cmd, args, input] of denied) {
+    const r = await use(cmd, args, input);
+    assert.equal(r.status, EXIT.ENV, code + ': ' + r.stderr);
+    assert.equal(r.json.ok, false);
+    assert.ok(r.json.error.includes(code), code + ': ' + r.json.error);
+    noLeak(r, H.FAKE.giteaToken, HOST_TOKEN);
+  }
+  assert.equal(server.requests.length, 0, '拒否した時は API を呼ばない');
+
+  // GU-13: 本人の repo は write:user が要る。GET /user の後で断り、POST は送らない。
+  const mine = await use(REPO, MINE, giteaCred(server.url, { scopes: ['read:user', 'write:organization', 'write:repository'] }));
+  assert.equal(mine.status, EXIT.ENV, mine.stderr);
+  assert.ok(mine.json.error.includes('write:user') && !mine.json.error.includes('scope_insufficient'), mine.json.error);
+  assert.deepEqual(paths(0), ['GET /api/v1/user']);
+
+  // GU-04・05: --url の表記違い（scheme の大文字・末尾の /）は正規化の後で合う。scopes_verified が false・期限無しでも通る。
+  let n = server.requests.length;
+  const variant = 'HTTP://' + server.url.slice('http://'.length) + '/';
+  const v = await run([...REL, '--url', variant, ...rel('v2')], { ...S, FAKE_CRED_RECORD: credRecord }, { input: giteaCred(server.url, { scopes: ['write:repository'], scopes_verified: false }) });
+  assert.equal(v.status, 0, v.stderr);
+  assert.equal(server.requests.at(-1).headers.authorization, 'token ' + H.FAKE.giteaToken);
+  assert.ok(server.requests.length > n);
+
+  // GU-09: scope の印が missing で SUPERBASH_PROJECT が無くても、stdin の資格情報で通る。
+  const sess = await grun(REL, rel('v3'), { SUPERBASH_PROJECT_STATE: 'missing', FAKE_CRED_VALUE: HOST_TOKEN }, { input: giteaCred(server.url, { scopes: ['write:repository'] }) });
+  assert.equal(sess.status, 0, sess.stderr);
+  assert.equal(server.requests.at(-1).headers.authorization, 'token ' + H.FAKE.giteaToken);
+
+  // GU-02: organization の repo。
+  n = server.requests.length;
+  const org = await use(REPO, ['example-org/theirs'], giteaCred(server.url));
+  assert.equal(org.status, 0, org.stderr);
+  assert.deepEqual(paths(n), ['GET /api/v1/user', 'POST /api/v1/orgs/example-org/repos']);
+  for (const q of server.requests.slice(n)) assert.equal(q.headers.authorization, 'token ' + H.FAKE.giteaToken);
+
+  // GU-15・16: 401／403 は終了 code 1 で、呼び直さない。応答に混ざった token は伏せる。
+  for (const owner of ['deny401', 'deny403', 'leak']) {
+    n = server.requests.length;
+    const r = await use(REPO, [owner + '/x'], giteaCred(server.url));
+    assert.equal(r.status, 1, owner + ': ' + r.stderr);
+    assert.equal(r.json.ok, false);
+    assert.deepEqual(paths(n), ['GET /api/v1/user', 'POST /api/v1/orgs/' + owner + '/repos'], owner);
+    noLeak(r, H.FAKE.giteaToken, HOST_TOKEN);
+  }
+  assert.ok(!server.requests.some((q) => q.url.includes('/login/oauth/')), 'refresh をしない');
+  assert.ok(!fs.existsSync(credRecord), 'server からの起動では git credential fill を呼ばない');
+});
+
 test('gitea credential register: token は stdin で受け、project scope に保存し、出力に出さない', async (t) => {
   const { server, credRecord, grun, env, work } = await giteaSetup(t);
   const HOST_TOKEN = 'fixture-host-fallback-EEEEEEEEEEEE';
