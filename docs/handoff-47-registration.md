@@ -244,3 +244,40 @@
 - PR #135 の Development リンク（`closingIssuesReferences` が空）。付け方は調査中。
 - callback の Host header 推測の解消（#50 の統合待ち）。
 - 上の節の未検証の項目（#82 の試験本体待ち）はそのまま。
+
+## 2026-12-31 追記 3: #82 の crate 内試験の本体（`e492a25`）の取り込みと、外の 4 本の失敗 24 件の分類（最新）
+
+この節が最新。上の節の「remote の head は `2d7b170`」「#82 の試験本体待ち」は古い状態。
+
+- branch: `feat/47-registration-with-96`（worktree `repo/impl-47`）。draft PR #135。
+
+### 実施内容
+
+- `156074c`: `packages/superbash/src/mcp/register_v12_internal_tests.rs` を、#82 の `e492a25`（branch `test/82-credential-register-v12`）の本体に置き換えた。413 行、sha256 `7f31a98a959cb70d0f341c604c2b6a033af1c535c98a044c5be51b925e7807f8`（SB-82 の申告と一致を確認）。中身は #82 の物のままで、#47 は変えていない。
+- 外の 4 本（`tests/register_v12_*.rs`）も `e492a25` の版に取り直した（未追跡のまま。commit していない）。`e492a25` と `2d7e4ab` の差は crate 内試験と #82 の引継ぎ文書だけで、外の 4 本の中身は同じ。
+
+### 検証の結果（実行して確認した物）
+
+- `156074c` と同じ内容の作業 tree（commit の前）で全件（lib・bins・tests、#97 の 16 件を含む）を 1 回:
+  - lib は 80 通過・0 失敗。`register_v12_internal_*` の 7 件は全て通過（completed で put 1 回、input の後の completed で put 1 回、failed・cancel・期限切れで put 0 回、callbackUrl 無しの callback 待ちは失敗、callbackUrl 有りは待つ）。
+  - `register_v12_*` 以外の試験 binary は全て失敗 0。`credential_manager` は 16 通過・0 失敗。
+  - 外の 4 本は 7 通過・24 失敗（input 0/7、manifest 2/4、secret 3/7、state 2/6。通過/失敗）。
+  - fmt は差分なし。clippy は既存の警告 1 件。
+- 失敗 24 件の文面を全件読んだ:
+  - 18 件は、4 本それぞれの `assert_put_calls`（input 218 行、manifest 180 行、secret 256 行、state 281 行）が出す Red。この関数は引数を `_sb` で受けて使わず、必ず panic する。製品側の変更では通らない。
+  - 6 件は外の試験に口が無い物: T-26（state 541 行）、T-49（manifest 471 行）、T-07（manifest 361 行）、T-55 の期限（secret 789 行）、server の log（secret 842 行）、T-30 の時間切れ（state 606 行、`Elapsed`）。
+
+### 未実施・未検証
+
+- `156074c` の commit の後の head での再実行（実測は commit の前の同じ内容の作業 tree）。release の binary の確認。
+- 外の 4 本の 24 件を通す事。外の試験（server は子 process）から `#[cfg(test)]` の口には届かない。外の 4 本をどう扱うか（削る・crate 内へ移す・残す）は #82 と Board の判断で、未確定。
+- T-30 の時間切れ: crate 内試験は `with_step_timeout` を使っていない（SB-82 の申告）。時間切れの検証は未着。
+- PR #135 の Development リンク（`closingIssuesReferences` が空）。#126 は base を変えた 2 分後に `connected` の event で #50 に繋がっていた。#135 での付け方は未特定。
+- callback の Host header 推測の解消（#50 の統合待ち）。#50 の `Events` との接合。clippy の警告 1 件。
+
+### 再開の手順
+
+1. `check_messages` で SB-82・`bantou-board` の返信を読む。
+2. 外の 4 本の扱いが決まったら、#82 の新しい SHA から取り直して全件を 1 回実行する。#47 は試験 file を変えない。
+3. T-30 の時間切れの crate 内試験が来たら、同じ path に sha256 を照合して採り、`cargo test --lib` を実行する。
+4. 未追跡の写し（`tests/credential_manager.rs`、`tests/register_v12_*.rs`）は commit しない。
