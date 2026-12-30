@@ -54,7 +54,7 @@
 - `target` の正規化のうち https・既定の port は loopback で流せない。通信の要らない段で観測する: 仕様 5.1 の 4・5 は 6（版の確認）より前なので、設定に `redirect_uri` を 1 字変えた 1 件を置き、`callback_mismatch`（同じ target）と `client_config_missing`（別の target）で見分ける。host は `git.example.invalid`。
 - 共通側の条件（state の照合、期限、取消、put/get、UI）は書かない（#82・#95・#97・#98 と重ねない）。
 
-## 2026-12-31 T2: 試験 code の統合と実行（最新の状態。commit・push・PR は未実施）
+## 2026-12-31 T2: 試験 code の統合と実行（古い状態。T2 の時点。最新は末尾の T4 の章）
 
 ### 書いた file（全て新規・未 commit。製品 code `src/`・`tools/`・`.manifest/` は変えていない）
 
@@ -92,7 +92,7 @@
 - 未実施: 試験 file の実行、現行の製品での合否、`npm test` の既存の試験への影響、子の成果の親による点検。
 - 実施: 既存の `tests/module.test.js` が現行で 5 件合格する事（環境の確認）。
 
-## 残作業と再開の手順（最新）
+## 残作業と再開の手順（古い状態。T2 の時点。最新は末尾の T4 の章）
 
 下の旧い手順の 1・2 は済み。3 から続ける: Issue #102 のチェック → commit → push → 試験専用の PR（`Closes #102`）→ Board へ固定 SHA と合否を報告 → この文書へ追記。
 
