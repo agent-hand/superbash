@@ -1,0 +1,63 @@
+# 引継ぎ: #109 GitHub 既存コマンドの登録済み資格情報の利用の独立試験コード
+
+## 2026-12-31 追記1（最新の状態。PR #136 を提出し、Sam のレビュー待ち）
+
+- 対象: Issue #109、PR #136（https://github.com/agent-hand/superbash/pull/136）、worktree `repo/test-109`、branch `test/109-github-use`、base `integration/80-12-1-github-use`（#80 項目 12.1）。
+- 受けた指示: Board の instruction `bb-nu0upb`（from `sam-http`、2026-12-30T17:39:33Z）。受領と着手報告は返信済み。
+- 基準の仕様: `docs/specs/github-credential-use.md` 第 2 版、固定 SHA `5dc01fbd798776537470ab999f6b2da8483f8c23`（PR #117。PR #117 の head は `72dd3b6` で、固定 SHA とは別）。写しは `.scratch/109-spec/github-credential-use.5dc01fbd.md`（worktree の外）。
+- 試験の固定 SHA: `134b3e1f9a085d8952b735a9d234819619f8847d`。これ以降の commit はこの引継ぎ文書だけ。
+
+### 実施した事
+
+- 旧担当の未 commit の成果（`publish.test.js` の変更、未追跡の `github-use.test.js`・`helpers/github.js`・`helpers/github-fixture.mjs`）を `.scratch/109-preserve-20261231-024027/`（patch と tar）へ退避してから引き継いだ。
+- 読取だけの子 2 件で独立照合を行った。
+  - 仕様と試験の照合: 仕様 8 章の期待に対する欠落は報告されなかった。葉が何もしなくても通る assert が挙がった。
+  - #52 側の根拠の照合（公式 REST 資料、2026-12-31 取得）: `account.type` は利用者の例が `User`、organization の例が `Organization`。repo 作成は Administration (write) または Repository creation (write)。release の作成・更新は Contents (write)（workflow file を変える commit を指す時は Workflows (write) も）。
+- 照合を受けて、GU-22・28、GU-24、GU-27、GU-31、GU-33、GU-34 に assert を足した（request が届いた事、接続を試みた事、合成の server が 307 を返した事、部分失敗を実際に起こす事、応答の message を error に残す事）。helper の偽 server は返した status を request の記録に残す。
+- `exitcodes.test.js`・`publish.test.js` の、github の終了 code 4 の説明の期待を「資格情報の不足（道具の名前を挙げない）」へ変えた（仕様 5.7・UQ-8）。
+- `gh issue develop` で Issue #109 に branch を正式リンクし、通常の push で `134b3e1` を送り、PR #136 を作った（draft で無い）。PR 本文の先頭は `Closes #109`。
+- Issue #109 の本文のチェックは、この追記の commit の後に行う（T1〜T4・E1〜E3。E4 は Sam の承認待ちで未チェック）。結果は下の「追記の後の操作」を見る。
+
+### 変更 file
+
+- `packages/commands/tests/github-use.test.js`（新規、27 件）
+- `packages/commands/tests/helpers/github.js`（新規）
+- `packages/commands/tests/helpers/github-fixture.mjs`（新規）
+- `packages/commands/tests/publish.test.js`（gh の argv を見る 3 件を削除、終了 code 4 の期待を変更）
+- `packages/commands/tests/exitcodes.test.js`（github の葉の道具を空に、終了 code 4 の期待を変更）
+- `docs/handoff-109-github-use-tests.md`（この文書）
+- 製品コード（`packages/commands/tests/` の外）の変更は 0 件。
+
+### 検証（local、`packages/commands` で `node --test`。実施済み）
+
+| 対象 | tests | pass | fail | skipped |
+|---|---|---|---|---|
+| worktree（葉は gh を起動する旧実装） | 161 | 131 | 29 | 1 |
+| #52 の未 commit の差分の退避（`scratch-52/impl-52-uncommitted-20261231-023832.patch`、tests を除く）を当てた写し `.scratch/109-verify-20261231-024758` | 161 | 160 | 0 | 1 |
+
+- Red の 29 件: `github-use.test.js` 26 件（通るのは GU-05 だけ）、`exitcodes.test.js` 2 件、`publish.test.js` 1 件。ほかの試験の失敗は無い。
+- この結果は commit の直前の作業 tree で取った。commit `134b3e1` はその tree をそのまま入れた物で、commit の後の再実行はしていない。
+- `git diff --check` は通った。Actions の run は 0 件（`gh run list --branch test/109-github-use`）。
+
+### 未実施・未確認
+
+- PR #134（#52 の実装）の head に対する試験の実行。写しの結果は退避 patch に対する物。
+- GU-15・GU-16（Server 経由）、UQ-1・UQ-6（未決）。指示により試験していない。
+- GU-24 の時間切れ、GU-25 の後始末の request の有無（「行うなら今回の draft だけ」だけを確かめる）。
+- organization への installation で `account.type` が `Organization` になる公式の例。helper の `ACCOUNT_TYPE` の「仮の値」の注記は残した。
+- asset の添付（Upload a release asset）の細粒度の権限。公式の Upload の節に記載が無かった。
+- PR #136 の `closingIssuesReferences` は空（base が default branch で無い）。branch の正式リンクは `gh issue develop --list 109` に出る。
+- fixture は `globalThis.fetch` と `dns.lookup` だけを包む。葉が `node:https`・`node:net`・`undici` の別の入口・`dns.resolve` を直接使う実装は検出しない（未対応）。
+- 試験が仕様 5.5 の「#52 の初回の照合で固定」より先に固定している点（PR 本文に列挙）への Sam の判断。
+- Sam による `134b3e1` のレビュー・承認は未受領。E4（承認済み固定 SHA の引渡し）は未完了。
+
+### 追記の後の操作（この commit には結果を書けない物）
+
+- Issue #109 の本文のチェック、Board への `bb-nu0upb` の reply、`sam-http` への報告は、この追記の commit と push の後に行う。成否は次の追記か、Issue・PR の現状で確かめる。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/test-109`、`git status -sb`、`git log --oneline -3` を確かめる（試験は `134b3e1`、その上は文書だけ）。
+2. `check_messages` と `gh pr view 136 --repo agent-hand/superbash --json headRefOid,reviews,comments,isDraft` で現状を読む。
+3. 指摘があれば同じ branch へ commit を足す（force push はしない。承認済みの期待は Sam の承認無しに変えない）。
+4. Sam の承認を受けたら、承認済みの固定 SHA を #52 の担当へ引き渡し（Issue #52 か PR #134 へコメント）、Issue #109 の E4 をチェックする。merge・close は親の Sam。
