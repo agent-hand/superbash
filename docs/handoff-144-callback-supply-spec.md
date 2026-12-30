@@ -4,7 +4,16 @@
 - branch: `docs/144-callback-supply-spec`（base は `develop` の `0ab2d5d`）。worktree: `repo/spec-144`。
 - 更新: 2026-12-31（第 1 版の草案を出した時点）。
 
-## 最新の状態（2026-12-31、PR を作った後）
+## 最新の状態（2026-12-31、補訂の後。この節が最新）
+
+- Bantou/HTTP の境界の子の結果は前置きの 1 行だけで、報告の本文が無かった。親が同じ項目のうち code の側を `git grep`・`git show` で読み直し、仕様書の 2.1・2.4・2.6 を直した（冒頭に「補訂」の行を足した）。仕様書の【未統合】の段は無くなった。
+- 直した事実: 本体が読む env は `XDG_STATE_HOME`・`HOME` だけでは無く、`PATH`（`npm.rs`・`prepare.rs`・`sandbox.rs`）と `TMPDIR`（`sandbox.rs`）も読む。callback URL に当たる env が無い事は変わらない。下の「確認できた事実」の env の行と、Board への初めの報告の env の記述は、この点で古い。
+- 足した事実: `feat/47`（`17c8370`）の `http.rs` 394 行は server の `Events` を route へ渡すが、元は `server.rs` 1053 行の `Events::new(None)`。`main.rs` に `Events` の行はどの branch にも無い。token 交換の body は Gitea・GitHub とも `redirect_uri` を持つ（変数の出所は読んでいない）。`origin/develop` の `docs/` に adr は無い。
+- 残る未確認: 2.1・2.2・2.4 に、親と別の者による確認は付いていない。Bantou の側の接続・運用は、仕様書 2.4 の 4 点より先を読んでいない。GitHub の `app-config.ts` の全文、#88 の S21 の後半、Gitea・GitHub の交換の `redirect_uri` の変数の出所は読んでいない。
+- 下の「残作業」の 1 項目め（子の報告の未統合）と「再開の手順」の 2 は、上の通りに置き換わった。再開の時は、残る未確認を読むか、Sam のレビューの決定を待つ。
+- 検証: `git diff --check` だけ。試験・描画の確認・独立の点検は未実施のままである。
+
+## PR を作った時点の状態（2026-12-31。上の節より古い）
 
 - commit `8b6f295` を `docs/144-callback-supply-spec` へ push し、`develop` 向けの docs-only PR [#146](https://github.com/agent-hand/superbash/pull/146)（本文に `Closes #144`）を作った。レビュー・merge はまだである。
 - PR を作った直後の `gh pr view 146` では `closingIssuesReferences` が空だった（本文に `Closes #144` は在る）。原因は確かめていない。Issue #144 の Development には、`gh issue develop` で branch `docs/144-callback-supply-spec` が付いている。merge の時に #144 が自動で閉じるかは未確認である。

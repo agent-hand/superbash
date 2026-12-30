@@ -5,6 +5,7 @@
 - 範囲: 配備者が明示した callback URL を、本体が起動の時に受け取り、`Events::new(Some(url))` へ渡すまでの契約（供給元・値の形式・検査・未設定の時の動作・配備の手順・HTTP の受入条件）。
 - この文書は仕様案である。製品コード・試験コード・既存の設定は変えていない。試験は実行していない（既知の Red の再実行は #144 が禁じる）。実際の認可・実 Host・実秘密は使っていない。
 - 指示: Board `bb-og3jfs`（送り主 sam-http）。
+- 補訂（2026-12-31、commit `e799deb` の後）: Bantou/HTTP の境界の子の報告は本文が無かったので、同じ項目を親が `git grep`・`git show` で読み直し、2.1・2.4・2.6 を直した。直した所は、本体が読む env（`PATH`・`TMPDIR` を足した）、`with_events` の呼出しの有無（branch ごとに分けた）、token 交換の body の `redirect_uri` である。4 章以降の提案は変えていない。
 - 共通 I/F: #88 `docs/specs/oauth-authorization-flow.md`（第 8 版）、#89 `docs/specs/credential-interface.md`（第 12 版）、図 `docs/specs/credential-sequence.md`。個別: `gitea-credential-registration.md`、`github-credential-registration.md`。
 - ADR は未確定である。4 章以降の I/F は全て【提案】で、Sam のレビューと合意の前に固定しない（#144 の T3）。
 
@@ -24,13 +25,16 @@
 | 項目 | 現行 | 根拠 |
 |---|---|---|
 | 起動の引数 | `--sandbox`・`--host`（address か CIDR）・`--port` の 3 つだけ | `packages/superbash/src/cli.rs` の `Cli`、`docs/exec-contract.md` 7 章（「残す: `--host`・`--port`・`--sandbox`」） |
-| 本体が読む env | `XDG_STATE_HOME`・`HOME`（資格情報の保存の根）だけ | `packages/superbash/src/main.rs` の `serve`、`exec.rs` の `credential_root_from` |
+| 本体が読む env | `XDG_STATE_HOME`・`HOME`（`main.rs`。資格情報の保存の根）、`PATH`（`npm.rs`・`prepare.rs`・`sandbox.rs`）、`HOME`・`TMPDIR`（`sandbox.rs`）。callback URL・外向きの URL に当たる env は無い | `feat/50`（`e53cfa5`）の `packages/superbash/src` を `env::var(_os)?\(` で grep した結果（file 名が試験の物は除いた）: `main.rs` 48・49 行、`npm.rs` 36 行、`prepare.rs` 337 行、`sandbox.rs` 51・52・126 行。`develop`（`0ab2d5d`）の `main.rs` 48・49 行も同じ |
 | state の根 | `$XDG_STATE_HOME`（絶対 path の時だけ）、無ければ `$HOME/.local/state`。資格情報はその下の `superbash/credentials` | `exec.rs` の `credential_root_from` |
 | launchd の雛形 | 引数は `--host 127.0.0.1 --port 7391`、env は `PATH` だけ | `contrib/launchd/io.example.superbash.plist` |
 | 接続 URL | `http://<host>:<port>/mcp?repo=<利用側 repo>`。query はこの 1 つで、知らない query は HTTP 400 | `docs/exec-contract.md` 1 章 |
 | 接続元の検査 | Host は loopback（と `--host` の値）だけ、接続元は TCP の peer の address だけで決め、転送 header は見ない。認証は無い | `README.md` の待ち受けの節 |
 | callback の受け口 | `GET /credential/callback`（#50 の branch に在る。`develop` には無い） | `feat/50` の `mcp/http.rs` の `CALLBACK_PATH` の route |
-| 製品の起動での callback URL | `bind` が `Events::new(None)` を作る。`with_events` は定義だけで `main.rs` からの呼出しは無い | `feat/50` の `http.rs` の `bind`、`docs/handoff-47-registration.md` 追記 7 |
+| 製品の起動での callback URL | `feat/50`（`e53cfa5`）: `bind` が `Events::new(None)` を作る（`mcp/http.rs` 250 行）。`Bound::with_events` は 257 行に定義が在り、grep した file（`main.rs`・`http.rs`・`server.rs`・`registration.rs`・`registration_events.rs`・`exec.rs`・`cli.rs`）に呼出しは無い。`feat/47`（`17c8370`）: `bind` は同じく `Events::new(None)`（`http.rs` 250 行）。`http.rs` 394 行が `bind(host, port).await?.with_events(server.events().clone())` で server の側の `Events` を route へ渡すが、その元は `server.rs` 1053 行の `Events::new(None)` である。`main.rs` に `Events`・`with_events` の行は、どの branch にも無い。`Some(url)` を作るのは試験の code だけである（`http.rs` 480・535 行、`registration.rs` 1213 行など） | 左の各行、`docs/handoff-47-registration.md` 追記 7 |
+| 無設定の時の `begin`・`resume` | `begin` の `context` は `registrationId` と `state` が必須で、`callbackUrl` は `events.callback_url()` が `Some` の時だけ入る。`resume` の `start` は、state と callback URL の両方が在る時だけ入る | `feat/47`（`17c8370`）の `mcp/registration.rs` 706〜714 行、531〜535 行 |
+| 起動の引数の struct | `Cli` の field は `sandbox`・`host`・`port` の 3 つ | `feat/50` の `cli.rs` 16〜30 行 |
+| ADR | `origin/develop` の `docs/` に、名前に adr を含む物は無い | `git ls-tree --name-only origin/develop docs/` |
 | 明示の callback URL に当たる既存の設定 | 見つからなかった | `docs/handoff-50-registration-events.md` 24 行、`handoff-47` 追記 6 |
 
 ### 2.2 固定仕様が求める事
@@ -66,7 +70,7 @@
 - TLS・中継: 「TLS の処理は読んだ範囲に無い」（#88 の `oauth-authorization-flow.md` 293 行）。`redirect_uri` が本体へ届くための配備（外向きの host、TLS、中継）と到達の実測は「対象外」（同 983 行 Q3）。
 - 到達: 実 Bantou Host の認可用 WebView から callback endpoint への到達は、合成の構成では確かめられない、と #89 が書く（`credential-interface.md` 628 行）。
 
-【未統合】読取りだけの子 2 件のうち、provider の境界の結果は 2.6 に統合した。Bantou/HTTP の境界の子は完了したが、その報告の本文をこの版へ統合していない（親が報告の本文を読み直せなかった）。2.1・2.2・2.4 は、親が自分で読んだ範囲だけで書いた。子の報告が親の読みと違えば、次の版で直す。
+【事実】独立の確認について。読取りだけの子 2 件のうち、provider の境界の報告は 2.6 に統合した。Bantou/HTTP の境界の子は、前置きの 1 行だけを返し、報告の本文が無かった。そのため 2.1・2.2・2.4 に、親と別の者による確認は付いていない。補訂で、子に頼んだ項目のうち code の側（`Events` の作り方、引数、env、route、無設定の時の動作、ADR の有無）を親が読み直して 2.1 に書いた。Bantou の側の接続・運用（URL の決め方、中継、TLS、誰が起動するか）は、上の 4 点より先を読んでいない。
 
 ### 2.5 Red の証跡（再実行していない）
 
@@ -96,6 +100,8 @@
 - provider が callback URL の形式に課す制約を、repo の docs が公式文書から引用した文。
 
 子が読めなかった物: Gitea の token 交換の body の `redirect_uri`（`registration.ts` 253 行以降）、GitHub の `app-config.ts` の全文、#88 の 227 行 S21 の後半。
+
+補訂で親が読んだ物（token 交換の body）: Gitea（`0a0a151` の `registration.ts` 250〜256 行）の body は `grant_type`・`code`・`redirect_uri`・`client_id`・`code_verifier` を持つ。GitHub（`ee6d8ca` の `registration.ts` 354〜360 行）の body は `client_id`・`client_secret`・`code`・`redirect_uri`・`code_verifier` を持つ。どちらも変数 `redirect_uri` を入れるが、その変数がどこから来るか（設定の値か、`start.callbackUrl` か）は、読んだ行に無い。GitHub の `app-config.ts` と #88 の S21 の後半は、親も読んでいない。
 
 親の読み（2.3）との違い: 矛盾は無い。2.3 は個別仕様の記載、この節は実装 branch の code である。どちらも、個別コマンドの照合は文字列の一致で、本体が値を変えると合わなくなる事を示す（4.2 の「正規化しない」の根拠）。
 
