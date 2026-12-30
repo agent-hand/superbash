@@ -302,7 +302,7 @@ impl Bound {
                     if !peer_allowed(allow, peer.ip()) {
                         return StatusCode::FORBIDDEN.into_response();
                     }
-                    if by_repo && req.uri().path() == ENDPOINT && let Err(e) = repo_from_uri(req.uri()) {
+                    if by_repo && req.uri().path() != CALLBACK_PATH && let Err(e) = repo_from_uri(req.uri()) {
  return (StatusCode::BAD_REQUEST, e).into_response();
  }
                     // MCP セッションも project の header も無い道具の呼出しは、資格情報の scope が決まらない。
