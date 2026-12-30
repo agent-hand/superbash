@@ -14,6 +14,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 tar = "0.4.46"
+url = "2.5"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "process", "io-util", "time", "sync", "fs", "net", "signal"] }
 
 [dev-dependencies]

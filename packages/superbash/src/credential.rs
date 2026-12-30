@@ -17,6 +17,36 @@ use crate::mcp::exec::credential_scope_dir;
 /// 対象を持たない credential が使う固定の `targetKey`（P-12）。
 pub const DEFAULT_TARGET_KEY: &str = "default";
 
+/// 登録の `target` と実行引数の対象識別子を、同じ規則で `targetKey` にする（#89 P-2、U-1）。
+/// http・https の URL として読める値は `<scheme>://<host>[:<port>]<path>` にする。
+/// scheme と host は小文字、既定の port は付けない、path の末尾の `/` は全て除く（Gitea の登録仕様 6.1 と同じ項目）。
+/// userinfo・query・fragment のある値と、URL として読めない値（owner、package の名前、`default`）は変えない。
+/// 変えない値は、文字列として同じ時だけ同じ対象になる。
+pub fn normalize_target_key(raw: &str) -> String {
+    let Ok(u) = url::Url::parse(raw) else {
+        return raw.to_owned();
+    };
+    if !matches!(u.scheme(), "http" | "https") {
+        return raw.to_owned();
+    }
+    if !u.username().is_empty()
+        || u.password().is_some()
+        || u.query().is_some()
+        || u.fragment().is_some()
+    {
+        return raw.to_owned();
+    }
+    let Some(host) = u.host_str() else {
+        return raw.to_owned();
+    };
+    let mut out = format!("{}://{}", u.scheme(), host);
+    if let Some(port) = u.port() {
+        out.push_str(&format!(":{port}"));
+    }
+    out.push_str(u.path().trim_end_matches('/'));
+    out
+}
+
 /// `Session` の文字列は MCP セッション ID（`session:` 接頭辞は含めない）。
 /// `Project` の文字列は project 名（`project:` 接頭辞は含めない）。
 /// project の scope dir は `credential_scope_dir`（`sha256("project:<name>")` の先頭 32 文字）をそのまま使う。
@@ -660,5 +690,65 @@ mod tests {
         // 元の record は読める
         assert_eq!(m.get(&a, "probe", "t1").unwrap(), secret);
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod target_key_tests {
+    use super::normalize_target_key as n;
+
+    #[test]
+    fn http_url_is_normalized_and_the_result_is_stable() {
+        let cases = [
+            ("https://Git.Example.com/", "https://git.example.com"),
+            ("https://git.example.com:443", "https://git.example.com"),
+            ("http://git.example.com:80//", "http://git.example.com"),
+            ("http://127.0.0.1:3000/", "http://127.0.0.1:3000"),
+            (
+                "https://git.example.com:8443/Sub-A/",
+                "https://git.example.com:8443/Sub-A",
+            ),
+            (
+                "HTTPS://git.example.com/a/b///",
+                "https://git.example.com/a/b",
+            ),
+        ];
+        for (raw, want) in cases {
+            assert_eq!(n(raw), want, "{raw}");
+            assert_eq!(n(want), want, "2 回目で変わる: {want}");
+        }
+    }
+
+    #[test]
+    fn different_targets_stay_different() {
+        let base = n("https://git.example.com/sub-a");
+        for other in [
+            "http://git.example.com/sub-a",
+            "https://git.example.com:8443/sub-a",
+            "https://git.example.com/sub-b",
+            "https://git.example.com",
+            "https://git.example.com/Sub-A",
+            "https://other.example.com/sub-a",
+        ] {
+            assert_ne!(n(other), base, "{other}");
+        }
+    }
+
+    #[test]
+    fn values_that_are_not_plain_http_urls_are_unchanged() {
+        for raw in [
+            "default",
+            "acme",
+            "@acme/tool",
+            "acme/tool",
+            "localhost:3000",
+            "ssh://git@git.example.com/x",
+            "https://user:pw@git.example.com/",
+            "https://git.example.com/?q=1",
+            "https://git.example.com/#f",
+            "",
+        ] {
+            assert_eq!(n(raw), raw, "{raw}");
+        }
     }
 }

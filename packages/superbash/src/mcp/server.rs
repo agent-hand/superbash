@@ -251,6 +251,7 @@ impl SuperbashServer {
         };
         let target_key = target
             .filter(|t| !t.is_empty())
+            .map(|t| crate::credential::normalize_target_key(&t))
             .unwrap_or_else(|| crate::credential::DEFAULT_TARGET_KEY.to_string());
         match manager.put(
             &scope,
@@ -330,7 +331,9 @@ impl SuperbashServer {
                         None | Some(Value::Null) => {
                             crate::credential::DEFAULT_TARGET_KEY.to_string()
                         }
-                        Some(Value::String(s)) if !s.is_empty() => s.clone(),
+                        Some(Value::String(s)) if !s.is_empty() => {
+                            crate::credential::normalize_target_key(s)
+                        }
                         Some(_) => {
                             return code_result("invalid_input", "対象の引数は空でない string");
                         }
