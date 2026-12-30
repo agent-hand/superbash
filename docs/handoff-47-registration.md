@@ -755,3 +755,44 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 1. `check_messages` で Board の指示を読む。
 2. 最終統合の指示が来たら、`f8799ec` を起点に指示の差分を採り、該当の試験を実行する。
 3. 使い捨ての worktree を消す時: `git -C repo/cand-47-50 worktree remove --force ../../.scratch/patch-only-f57`。
+
+## 2026-12-31 追記 15: `f8799ec` を PR #135 の branch へ local で取り込み（Board `bb-7afdox`・`bb-ya5xq2`。最新）
+
+対象: branch `feat/47-registration-with-96`（worktree `repo/impl-47`）。この追記の前の head は `03a3271`。push していない（origin は `68a99e7`）。
+
+### 実施した事
+
+- `f8799ec` を merge した（merge commit `dab9615`、親 `68a99e7` と `f8799ec`。衝突なし）。3 hunk は patch としては当たらない（PR の branch に `registration_events.rs` が無い）ので merge にした。`f8799ec` の側の 12 commit（#50 の接合 `fa6ce89`・`a3a4f7d` を含む）が branch へ入る。
+- `src/mcp/register_v12_internal_tests.rs` を #82 の `d99ffdf` の版へそのまま置き換えた（commit `03a3271`。blob は `d99ffdf` と同一）。merge だけの tree では `submit` の引数の数が合わず lib の試験が compile できない（`E0061` が 3 件、282・293・502 行）ため。
+- Board `bb-ya5xq2` に従い、T-23・T-26・T-59 は実行していない。先に出していた合成接合（3 段の merge と 3 件の試験）のコマンドは、worktree を作る前に中止した。
+
+### 確認できた事実
+
+- 使い捨ての worktree `.scratch/join-bb7afdox`（`68a99e7` + `f8799ec` の merge `8702a77` + crate 内試験の置き換え。未 commit）で `cargo test --no-fail-fast --lib -- --skip t23 --skip t26 --skip t59` を 1 回実行: 119 通過・0 失敗・3 除外（log は `/tmp/sb47-join-lib.log`）。
+- `repo/impl-47` の `packages/superbash/src` は、その使い捨ての worktree と同一（`diff -rq` で差なし）。
+- merge 後の `src` と `68a99e7` の差は `http.rs`・`mod.rs`・`registration.rs`・`registration_events.rs`・`server.rs` と crate 内試験。`registration.rs` 705 行に `issue_state` の呼び出し、`registration_events.rs` 247 行に定義が在る。
+
+### 未検証・未確認
+
+- `repo/impl-47` そのものでの試験の実行（上の結果は `src` が同一の使い捨ての worktree での物）。
+- 外の試験（`tests/` の全 file）と、crate 内試験の `t23`・`t26`・`t59` の 3 件。
+- `a32aa4e5`（`origin/integration/80-05-oauth`）と `d99ffdf` の全体の merge。衝突の有無は未確認。
+- 全件の受入（#82 の最終固定試験）。終了時に行う決まり。
+
+### 変更した file
+
+- commit 済み（local）: merge `dab9615`、`03a3271`（crate 内試験 1 file）、この文書の commit。
+- 未追跡のまま: `packages/superbash/tests/` の `credential_manager.rs` と `register_v12_*.rs` 4 件。
+- 使い捨ての worktree `.scratch/join-bb7afdox`・`.scratch/patch-only-f57` は残してある。
+
+### 残作業・阻害要因
+
+- push は未実施。lib の試験が compile できない head を挟まないよう、merge と crate 内試験の commit を同時に push する準備にしてある。push の可否は Board へ確認中。
+- callback URL を `Events` へ供給する箇所は未決定のまま。推測では入れない。
+- 次の作業: #50 PR #126 の実イベント接合を、既存の契約で出来る範囲だけ固定する（state とイベントの相関）。
+
+### 再開の手順
+
+1. `check_messages` で Board の返事を読む。
+2. push の指示が来たら `git -C repo/impl-47 push origin feat/47-registration-with-96`。取り込みをやめる時は `git -C repo/impl-47 reset --hard 68a99e7`。
+3. #50 の実イベント接合: `repo/impl-50`（head `8b10c13`、PR #126）と `repo/impl-47` の `registration_events.rs`・`http.rs`・`server.rs` の差を読み、契約が決まっている state・相関の部分だけを実装して lib の試験を実行する。
