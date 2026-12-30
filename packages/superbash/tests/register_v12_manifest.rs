@@ -267,10 +267,42 @@ fn is_registration_request(rec: &Value) -> bool {
     }
 }
 
-/// 未確定: 本体の process が読み込んだ file の調べ方。仕様 565 行（T-07）は方法を書いていない。
-/// 方法が決まるまで None を返す。
-fn loaded_files(_server: &Server) -> Option<Vec<String>> {
-    None
+/// 本体の process が開いている file。仕様 565 行（T-07）・625 行は観測の方法を定めていないので、この試験は lsof で見る。
+/// 見えるのは呼んだ時点で開いている file だけ。観測できない時は None を返す。
+fn loaded_files(server: &Server) -> Option<Vec<String>> {
+    // listen 中の port から本体の pid を引き、その process が開いている file（実行 file・mmap を含む）を lsof で読む。
+    // 観測できるのは呼んだ時点で開いている file だけで、開いて閉じた file は見えない。
+    let port = server.addr.port();
+    let out = std::process::Command::new("lsof")
+        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fp"])
+        .output()
+        .ok()?;
+    let mut pids: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.strip_prefix('p').map(str::to_string))
+        .collect();
+    pids.sort();
+    pids.dedup();
+    if pids.len() != 1 {
+        return None;
+    }
+    let out = std::process::Command::new("lsof")
+        .args(["-p", &pids[0], "-Fn"])
+        .output()
+        .ok()?;
+    let files: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.strip_prefix('n').map(str::to_string))
+        .collect();
+    // 観測が効いている事の確認: 本体の実行 file 自身が一覧に在る。無ければ観測できていないと扱う。
+    let exe = fs::canonicalize(env!("CARGO_BIN_EXE_superbash")).ok()?;
+    let exe = exe.to_str()?.to_string();
+    if !files.iter().any(|f| *f == exe) {
+        eprintln!("loaded_files: 本体の実行 file {exe} が一覧に無い: {files:?}");
+        return None;
+    }
+    eprintln!("loaded_files: pid={} files={}", pids[0], files.len());
+    Some(files)
 }
 
 /// 8.2 の接続 a1（proj-a）を持つ環境。
