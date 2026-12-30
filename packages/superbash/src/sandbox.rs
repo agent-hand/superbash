@@ -373,7 +373,19 @@ impl Sandbox {
     }
 
     pub fn prefix_for(&self, tool: &str) -> Result<Vec<OsString>> {
-        Ok(self.mech.prefix(&self.policy(tool)?))
+        self.prefix_for_with(tool, &[])
+    }
+
+    /// `prefix_for` と同じ。この呼び出しだけ書ける path（資格情報の scope dir）を write に足す。
+    /// tool の定義の write は広げない（保存の根の全体は入れない）。
+    pub fn prefix_for_with(&self, tool: &str, extra_write: &[PathBuf]) -> Result<Vec<OsString>> {
+        let mut pol = self.policy(tool)?;
+        for p in extra_write {
+            if !pol.write.contains(p) {
+                pol.write.push(p.clone());
+            }
+        }
+        Ok(self.mech.prefix(&pol))
     }
 }
 

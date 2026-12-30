@@ -103,3 +103,44 @@ fn dispatcher_selects_tool_by_first_argument_and_rejects_unknown() {
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
 }
+
+/// Superbash の経路（wrapper・振り分けの file）では、project の状態の env が欠けても tool には `missing` が渡る
+/// （tool が host の既存認証へ fallback する条件＝状態の env が無い、を作らない）。渡された値は書き換えない。
+#[test]
+fn project_state_is_never_absent_on_the_superbash_route() {
+    const STATE: &str = "SUPERBASH_PROJECT_STATE";
+    let sb = Sandbox::new("box-state");
+    let pt = generated(&sb);
+
+    // wrapper 経由（helper は env を引き継がないので、状態の env は無い）
+    let v = stdout_json(&sb.wrapper(&pt, None, &["echo", r#"{"tag":"t","word":"w"}"#]));
+    assert_eq!(v["via"], "module");
+    assert_eq!(v["projectState"], "missing");
+
+    // 振り分けの file を直に起こしても同じ
+    let d = pt.package_root.join(DISPATCH_PATH);
+    let out = Command::new(&d)
+        .args(["box-cli", "echo", "a"])
+        .env_remove(STATE)
+        .output()
+        .unwrap();
+    assert_eq!(stdout_json(&out)["projectState"], "missing");
+
+    // server が渡した値はそのまま届く（wrapper・振り分けの file は上書きしない）
+    for state in ["valid", "invalid", "missing"] {
+        let out = Command::new(&d)
+            .args(["box-cli", "echo", "a"])
+            .env(STATE, state)
+            .output()
+            .unwrap();
+        assert_eq!(stdout_json(&out)["projectState"], state);
+        let out = Command::new(&pt.node)
+            .arg(&pt.wrapper)
+            .args(["echo", r#"{"tag":"t","word":"w"}"#])
+            .env(STATE, state)
+            .current_dir(&sb.root)
+            .output()
+            .unwrap();
+        assert_eq!(stdout_json(&out)["projectState"], state);
+    }
+}

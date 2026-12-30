@@ -133,6 +133,16 @@
       "properties": {
         "available": { "description": "利用できるか（宣言値）", "type": "boolean" },
         "unavailable_reason": { "description": "利用できない理由（宣言値）", "type": "string" },
+        "submit": {
+          "description": "画面の送信の宣言。ある時だけ、画面の入力値を MCP の道具 register_submit で command へ渡せる。入力値は 1 行の JSON にして葉 command の stdin だけへ渡す（argv・env には入れない）",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {
+            "command": { "description": "起動する葉の名前（空白で区切った並び）", "type": "string" },
+            "args": { "description": "葉へ渡す固定の引数（宣言値。入力値は入れない）", "type": "object" }
+          }
+        },
         "screen": {
           "type": "object",
           "additionalProperties": false,

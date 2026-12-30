@@ -1,6 +1,7 @@
 // gitea repo create・gitea release create: Gitea の REST API（/api/v1）を node の fetch から呼ぶ（curl は使わない）。
 // Gitea の URL は呼ぶ時の --url で受ける（host の設定に持たない）。
 // token は実行時に `git credential fill`（protocol・host は --url から）で取り出す。
+// Superbash の server から起動された時は、project scope に登録した token だけを使う（./credential.ts）。
 // 取り出した token は redactor に登録し、stdout・stderr・error message に出さない。
 
 import fs from 'node:fs';
@@ -9,6 +10,8 @@ import path from 'node:path';
 import * as common from '../../lib/common.ts';
 import { EnvError, UsageError } from '../../lib/errors.ts';
 import { which, run } from '../../lib/proc.ts';
+import { PROJECT_STATE_ENV } from '../../lib/credentials.ts';
+import { projectToken } from './credential.ts';
 
 const REQUEST_TIMEOUT_MS = 120_000;
 
@@ -19,8 +22,14 @@ function giteaTarget(values) {
   return { baseUrl: (u.origin + u.pathname).replace(/\/+$/, ''), host: u.host, protocol: u.protocol.slice(0, -1) };
 }
 
-/** git credential fill で token（password）を取る。取れなければ EnvError。 */
+/**
+ * token を取る。取れなければ EnvError。
+ * - Superbash の server から起動された時（SUPERBASH_PROJECT_STATE がある）は、project scope に登録した token だけを使う。
+ *   未登録・scope が未確定・型に合わない時は拒否し、git credential fill へ fallback しない。
+ * - それ以外（Superbash の外で直接起動）は、git credential fill の password を使う。
+ */
 async function fetchToken(cfg, ctx) {
+  if (ctx.env[PROJECT_STATE_ENV] !== undefined) return projectToken(cfg, ctx);
   const git = which('git', ctx.env);
   if (!git) throw new EnvError('git が PATH に無い');
   const input = `protocol=${cfg.protocol}\nhost=${cfg.host}\n\n`;

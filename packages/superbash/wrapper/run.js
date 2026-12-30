@@ -132,6 +132,9 @@ function main(argv) {
 
   // --sandbox の時、superbash が組んだ prefix（JSON の文字列の配列。先頭が仕組みの実行 file）を前に置いて起動する。
   // prefix が読めない時は、sandbox 無しで起こさず止める。
+  // wrapper を通る起動は Superbash の経路。project の状態の env が無い時は「未確定」（missing）として tool に渡す。
+  // tool は状態の env がある時、project scope の資格情報だけを使い、host の既存認証へ fallback しない。
+  if (process.env.SUPERBASH_PROJECT_STATE === undefined) process.env.SUPERBASH_PROJECT_STATE = 'missing';
   const [exe, exeArgv] = withSandbox(program, programArgv);
   const child = spawn(exe, exeArgv, { stdio: 'inherit' }); // shell を通さない
   child.on('error', (e) => {

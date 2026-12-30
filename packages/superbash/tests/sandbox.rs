@@ -201,3 +201,48 @@ fn wrapper_runs_the_real_prefix_when_available() {
         assert_eq!(o.status.success(), want);
     }
 }
+
+/// project 名の env（#43）は、実際の sandbox の prefix を通しても tool の process まで届く。
+#[test]
+fn project_env_reaches_the_tool_under_the_real_prefix() {
+    let Some(m) = mechanism() else { return };
+    let sb = Sandbox::new("sbx-project-env");
+    let pt = prepared(&sb);
+    let policy = superbash::sandbox::Policy {
+        write: vec![sb.dir("ok")],
+        network: false,
+    };
+    let prefix: Vec<String> = m
+        .prefix(&policy)
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let p = serde_json::to_string(&prefix).unwrap();
+    for (name, want) in [
+        ("SUPERBASH_PROJECT", "env:Proj-1"),
+        ("SUPERBASH_PROJECT_STATE", "env:valid"),
+        ("SUPERBASH_SANDBOX", "env:(unset)"),
+    ] {
+        let mut c = Command::new(&pt.node);
+        c.env_clear().env("PATH", std::env::var_os("PATH").unwrap());
+        for (k, v) in sb.env() {
+            c.env(k, v);
+        }
+        c.env("SUPERBASH_SANDBOX", &p)
+            .env("SUPERBASH_PROJECT", "Proj-1")
+            .env("SUPERBASH_PROJECT_STATE", "valid");
+        let args = json!({ "name": name }).to_string();
+        let o = c
+            .current_dir(&sb.root)
+            .arg(&pt.wrapper)
+            .args(["default-env", args.as_str()])
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&o.stdout).trim(),
+            want,
+            "{name}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+    }
+}

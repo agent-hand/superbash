@@ -16,7 +16,7 @@ use rmcp::service::RequestContext;
 use serde_json::{Map, Value, json};
 
 use super::apps;
-use super::exec::{MAX_BACKGROUND_BYTES, Outcome, Runner, resolve_timeout};
+use super::exec::{MAX_BACKGROUND_BYTES, Outcome, ProjectScope, Runner, resolve_timeout};
 use crate::config::{Command, PositionalDef, Resolved, resolve, split_seq};
 
 pub const TOOL_NAME: &str = "superbash-command";
@@ -139,7 +139,33 @@ impl SuperbashServer {
         }
     }
 
-    async fn call(&self, args: Map<String, Value>) -> CallToolResult {
+    /// 登録画面の送信（app-only の道具）。入力値は stdin だけで command へ渡し、command の出力は返さない。
+    async fn submit(&self, args: &Map<String, Value>, project: &ProjectScope) -> CallToolResult {
+        let plan = match apps::plan_submit(&self.inner.commands, args) {
+            Ok(plan) => plan,
+            Err(message) => return error_result(&message),
+        };
+        let run = self
+            .inner
+            .runner
+            .run_scoped_stdin(
+                &plan.command,
+                &plan.args_json,
+                resolve_timeout(None),
+                project,
+                Some(&plan.stdin),
+            )
+            .await;
+        match run {
+            Ok(o) => {
+                let ok = !o.timed_out && o.exit_code == Some(0);
+                apps::submit_result(ok, json!(o.exit_code), o.timed_out)
+            }
+            Err(_) => error_result("登録の command を起動できない"),
+        }
+    }
+
+    async fn call(&self, args: Map<String, Value>, project: &ProjectScope) -> CallToolResult {
         match args.get("action") {
             None => {}
             Some(Value::String(action)) if action == "execute" => {}
@@ -193,7 +219,10 @@ impl SuperbashServer {
         let runner = &self.inner.runner;
 
         if background {
-            return match runner.start_background(name, &args_json).await {
+            return match runner
+                .start_background_scoped(name, &args_json, project)
+                .await
+            {
                 Ok(bg) => {
                     let mut r = CallToolResult::success(vec![ContentBlock::text(format!(
                         "background で起動した。id: {}\n出力: {}\n状態: {}\nMCP で読む: action=read_background, job_id=上記 id（offset は byte 単位）",
@@ -219,11 +248,29 @@ impl SuperbashServer {
                 None => return error_result("timeout はミリ秒の整数"),
             },
         };
-        match runner.run(name, &args_json, timeout).await {
+        match runner.run_scoped(name, &args_json, timeout, project).await {
             Ok(o) => outcome_result(o),
             Err(e) => error_result(&format!("実行できない: {e:#}")),
         }
     }
+}
+
+/// 利用側が project 名を指定する header（HTTP の header 名は小文字で比べる）。
+pub const PROJECT_HEADER: &str = "x-superbash-project";
+
+/// request の header から project 名の scope を決める（request ごと。session には覚えない）。
+/// HTTP の request で無い時は、header が無い時と同じに扱う。
+fn project_scope(context: &RequestContext<RoleServer>) -> ProjectScope {
+    let Some(parts) = context.extensions.get::<Parts>() else {
+        return ProjectScope::Missing;
+    };
+    let values: Vec<&[u8]> = parts
+        .headers
+        .get_all(PROJECT_HEADER)
+        .iter()
+        .map(|v| v.as_bytes())
+        .collect();
+    ProjectScope::from_header_values(&values)
 }
 
 fn error_result(msg: &str) -> CallToolResult {
@@ -447,18 +494,26 @@ impl ServerHandler for SuperbashServer {
             self.tool(),
             apps::tools_list_tool(),
             apps::register_tool(),
+            apps::register_submit_tool(),
         ]))
     }
 
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
         let args = request.arguments.unwrap_or_default();
         let name: &str = &request.name;
+        if name == apps::REGISTER_SUBMIT {
+            let project = project_scope(&context);
+            return Ok(self.submit(&args, &project).await.into());
+        }
         match name {
-            TOOL_NAME => Ok(self.call(args).await.into()),
+            TOOL_NAME => {
+                let project = project_scope(&context);
+                Ok(self.call(args, &project).await.into())
+            }
             apps::TOOLS_LIST => Ok(apps::call_tools_list(&self.inner.commands, &args).into()),
             apps::REGISTER_TOOL => Ok(apps::call_register_tool(&self.inner.commands, &args).into()),
             _ => Err(McpError::invalid_params(

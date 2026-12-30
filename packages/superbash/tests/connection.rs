@@ -407,3 +407,151 @@ async fn session_is_pinned_at_initialize() {
     assert!(r.body.contains("name: hello"), "{}\n{}", r.head, r.body);
     assert_eq!(f.prepare.calls(), ["acme@one"]);
 }
+
+// ---- #43: header `X-Superbash-Project` が tool の process まで届く（契約草案 15 章） ----
+
+fn real_node() -> PathBuf {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|d| d.join("node"))
+        .find(|p| p.is_absolute() && p.is_file())
+        .expect("node が PATH に無い")
+}
+
+/// 実物の wrapper と node で動く準備。tool の本体は env を出す物に差し替えてある。
+struct EnvPrepare {
+    root: PathBuf,
+}
+
+impl Prepare for EnvPrepare {
+    fn prepare(&self, _target: &ToolsetRef) -> anyhow::Result<Arc<PreparedToolset>> {
+        Ok(Arc::new(PreparedToolset {
+            key: "key-env".into(),
+            node: real_node(),
+            wrapper: self.root.join("wrapper/run.js"),
+            package_root: self.root.clone(),
+            config: ToolConfig::load(&self.root).unwrap(),
+        }))
+    }
+}
+
+async fn start_env(name: &str) -> SocketAddr {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sandbox::new(name);
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = sb.root.join("pkg");
+    common::copy_dir(&manifest.join("tests/fixtures/demo-tools"), &root);
+    std::fs::create_dir_all(root.join("wrapper")).unwrap();
+    std::fs::copy(manifest.join("wrapper/run.js"), root.join("wrapper/run.js")).unwrap();
+    let main = root.join("tools/demo-cli/main.js");
+    std::fs::write(
+        &main,
+        "#!/usr/bin/env node\n'use strict';\nconst e = process.env;\n\
+         console.log(`project=${e.SUPERBASH_PROJECT ?? '<unset>'} state=${e.SUPERBASH_PROJECT_STATE ?? '<unset>'}`);\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&main, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let runs = sb.dir("runs");
+    let factory: RunnerFactory =
+        Arc::new(move |p: &Arc<PreparedToolset>| Ok(Runner::new(p.clone(), runs.clone())));
+    let server = ConnectionServer::new(Arc::new(EnvPrepare { root }), factory);
+    let bound = bind("127.0.0.1", 0).await.unwrap();
+    let addr = bound.addr;
+    tokio::spawn(async move {
+        let _ = bound.run_connections(server).await;
+    });
+    addr
+}
+
+#[tokio::test]
+async fn project_header_reaches_the_tool_per_request() {
+    let addr = start_env("connection_project_header").await;
+    let target = "/mcp?repo=acme@one";
+    let init = post(addr, target, &[], initialize()).await;
+    assert_eq!(init.status, 200, "{}\n{}", init.head, init.body);
+    let sid = init.header("mcp-session-id").expect("session id が無い");
+    let base = vec![
+        ("Mcp-Session-Id".to_string(), sid),
+        ("MCP-Protocol-Version".to_string(), "2025-06-18".to_string()),
+    ];
+    let ready = post(
+        addr,
+        target,
+        &base,
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+    )
+    .await;
+    assert!(
+        ready.status == 200 || ready.status == 202,
+        "{}\n{}",
+        ready.head,
+        ready.body
+    );
+
+    // 同じ session で、header を request ごとに変える（session には覚えない）
+    const H: &str = "X-Superbash-Project";
+    let cases: Vec<(Vec<(&str, &str)>, &str)> = vec![
+        (vec![(H, "Proj-Name.1")], "project=Proj-Name.1 state=valid"),
+        (vec![], "project=<unset> state=missing"),
+        (
+            vec![("x-superbash-project", "other_2")],
+            "project=other_2 state=valid",
+        ),
+        (vec![(H, "a/b")], "project=<unset> state=invalid"),
+        (vec![(H, "a"), (H, "a")], "project=<unset> state=invalid"),
+        (vec![(H, "")], "project=<unset> state=invalid"),
+        (vec![], "project=<unset> state=missing"),
+    ];
+    for (i, (extra, want)) in cases.iter().enumerate() {
+        let mut headers = base.clone();
+        headers.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        let r = post(
+            addr,
+            target,
+            &headers,
+            json!({
+                "jsonrpc": "2.0", "id": i + 2, "method": "tools/call",
+                "params": {
+                    "name": "superbash-command",
+                    "arguments": { "action": "execute", "name": "hello", "args": { "who": "x" } }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(r.status, 200, "case {i}: {}\n{}", r.head, r.body);
+        assert!(r.body.contains(want), "case {i}: want {want}: {}", r.body);
+        // header が無い・不正でも実行は止めない
+        assert!(!r.body.contains("\"isError\":true"), "case {i}: {}", r.body);
+    }
+}
+
+/// 実際の MCP client（rmcp）が header を付けた時も、tool の process まで届く（#43）。
+#[tokio::test]
+async fn project_header_from_a_real_mcp_client_reaches_the_tool() {
+    use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+    let addr = start_env("connection_project_header_client").await;
+    let url = format!("http://{addr}/mcp?repo=acme@one");
+    let args = json!({ "action": "execute", "name": "hello", "args": { "who": "x" } });
+    for (value, want) in [
+        (Some("Proj-1"), "project=Proj-1 state=valid"),
+        (None, "project=<unset> state=missing"),
+        (Some("a/b"), "project=<unset> state=invalid"),
+    ] {
+        let mut headers = std::collections::HashMap::new();
+        if let Some(v) = value {
+            headers.insert(
+                http::HeaderName::from_static("x-superbash-project"),
+                http::HeaderValue::from_static(v),
+            );
+        }
+        let config =
+            StreamableHttpClientTransportConfig::with_uri(url.clone()).custom_headers(headers);
+        let c: Client = ().serve(StreamableHttpClientTransport::from_config(config)).await.unwrap();
+        let params = CallToolRequestParams::new("superbash-command")
+            .with_arguments(args.as_object().unwrap().clone());
+        let r = c.call_tool(params).await.expect("tools/call");
+        let j = serde_json::to_value(&r).unwrap().to_string();
+        assert!(j.contains(want), "{value:?}: want {want}: {j}");
+        assert!(!j.contains("\"isError\":true"), "{value:?}: {j}");
+        let _ = c.cancel().await;
+    }
+}
