@@ -416,3 +416,43 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 2. agent-messenger の `check_messages` で Board・#47・#137 の返信を読む。
 3. 独立試験が届いたら、この枝の上で `cargo check -p superbash --all-targets` と全試験を実行し、結果を Board へ報告する。
 4. 取り消す時: `git push origin --delete candidate/96-adr-0001-command-key`（push 済みの時）、`git worktree remove repo/impl-96-adr`、`git branch -D candidate/96-adr-0001-command-key`。
+
+## 第 11 版（2026-12-31）: integration/80-06-credential-manager 向けの専用 PR の準備（Board 指示 bb-477ho8）
+
+この節が最新の状態である。第 10 版までは過去の経緯として残す。
+
+- worktree: `repo/impl-96-adr`。PR 用の枝: `feat/96-adr-0001-credential-manager`。確定済みの枝 `candidate/96-adr-0001-command-key`（`81a977e`）は動かしていない。
+- product の commit は `0c3c861` のまま。`81a977e` からこの枝の head までの `packages/superbash/src` と `toolconfig.schema.json` の差は 0 件。
+
+### 実施内容
+
+- 向け先 `integration/80-06-credential-manager`（`9cac5c6`）を merge した（`c265dde`）。旧形式の `git merge-tree` では `config.rs` に衝突の印が 2 か所出たが、`git merge -X ours` は衝突 0 件で通り、`config.rs` と schema は `81a977e` と同じ内容になった。向け先から入った物は `docs/handoff-96-register-credential-ref-schema.md`・`docs/handoff-97-credential-manager-tests.md`・`packages/superbash/tests/credential_manager.rs` の 3 file。
+- 未承認の旧提案 `docs/proposal-96-target-resolve.md`（targetKey の案 B）を、この枝からだけ外した。枝 `candidate/96-adr-0001-command-key` には残っている。
+- 試験 file は変更していない（向け先との `packages/superbash/tests` の差は 0 件）。
+
+### 検証の結果（merge 後の tree で実行）
+
+- `cargo fmt -p superbash -- --check`: exit 0。
+- `cargo clippy -p superbash --lib --bins -- -D warnings`: exit 0。
+- `cargo test -p superbash --lib`: 67 passed / 0 failed。
+- 試験 target 24 件: exit 0・0 failed。
+- `credential_manager`（#97 の固定試験）: 1 passed / 15 failed。通ったのは T-58。14 件は登録が「送信先の command が別の最上位 command に属する」で拒否された。fixture は `probe-direct`（`credentialRef: probe`）の送信先が別の最上位 `reg-direct` で、利用側の葉 `probe-use` も別の最上位である（`credential_manager.rs` 174-208 行）。T-41 は「登録コマンドは 1 回起きる」が 0 回で失敗した。同じ拒否が原因かは、出力からは確認していない。
+- `exec_project_env`・`gitea_scope_e2e`・`sandbox_credential_scope`: compile 不可（`Runner::with_credential_root` が src に無い）。未実行。
+
+### 未実施・未検証
+
+- `cargo clippy --all-targets`。
+- ADR 0001 の独立試験（#137）との接合と実行。
+- 実物の gitea の葉を Server 経由で通す確認（#47・#112 の接合の後）。
+- 旧提案を外した後の tree での試験の再実行（外したのは文書 1 file だけ）。
+
+### 残る具体差分（報告だけ。変更していない）
+
+- `toolconfig.schema.json` の `targetBinding` の description に「対象（targetKey）は targetArg の名前の実行引数から決める」が残り、`register.credentialRef` の description に「葉の targetBinding.credentialRef と同じ名前で結ぶ」が残る。実装は保存先の決定に `targetArg` を使わない（`config.rs` 82 行の comment）ので、説明文が実装と合っていない。
+
+### 次に再開する手順
+
+1. この枝の draft PR の番号と head の SHA を、この文書の次の追記で確かめる。
+2. 独立担当の fixture 修正（最上位の跨ぎ、#82）と旧 method の 2 file の修正が向け先へ入ったら、向け先を取り込み直して `credential_manager` と 3 試験を実行する。試験 file はこの枝で変更しない。
+3. schema の説明文の扱いは Sam の判断を待つ。
+4. PR #132（`feat/96-credential-manager`、旧候補）は merge・close・削除をしない。
