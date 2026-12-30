@@ -29,7 +29,8 @@
 
 - JAI 側の正規のセッション名の変更。手元の道具に該当する物が無く、セッションの記録にも名前の欄が無いので、実施していない。記録の file は書き換えていない。Board へ手順の指示を頼んだ。
 - 下の「旧: commit 641e8f3」の節の「未実施・未検証」のうち、push と PR 以外は全て残っている（葉の本番の経路の `endpoints` と固定 URL、App の設定の本番の resolver、Rust の server での manifest の読込み、葉の一覧の期待値 4 件、実通信・WebView の実証、T4 の server 結合）。
-- PR #128 の CI の結果は確かめていない。
+- PR #128 の CI の結果は確かめていない（2026-12-30T16:54Z の時点で check は 0 件）。
+- **#96 への依存（2026-12-31 に確認）**: manifest（`packages/commands/.manifest/toolconfig.json`）の `github.register` は `credentialRef: "github"` を持つ。`origin/develop`（`0ab2d5d`）の `toolconfig.schema.json` と `packages/superbash/src/config.rs` には `credentialRef` が無く（grep で 0 件）、この branch と `repo/impl-47` の schema の `register` は `additionalProperties: false` で、`credentialRef` を定義していない。受け側（schema の `register.credentialRef` と `config.rs` の `credential_ref`）が在るのは `repo/impl-96` の作業ツリーだけで、その HEAD は `develop` と同じ `0ab2d5d`（commit されていない）。確認は key の比較と grep による。schema の検証器（`jsonschema`・`ajv` は手元に無い）と Rust の server での読込みは実行していない。#96 の受け側が `develop` に入るまで、この manifest が server で読めるかは未検証。
 
 ### 再開の手順
 
