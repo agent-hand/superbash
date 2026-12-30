@@ -90,3 +90,13 @@
   1. `cd repo/spec-99 && git status -sb && git log --oneline -5` で、`5858ee0` が `origin` にあるかを確かめる。
   2. 下の「提出の記録（第 3 版）」で、push・PR 本文・#99 のチェック・draft の解除・Sam と Board への報告のうち済んだ物を確かめ、残りを行う。
   3. `check_messages` で返信を読む。上の「この版で足した規定」に指摘があれば直して版を上げる。
+
+### 提出の記録（第 3 版）
+
+- 2026-12-31 01:14 JST: 第 3 版を push した（fast-forward）。仕様書の固定 SHA は `5858ee04bf0399fe28905e9ccf8f5206045e669e`。push の後、local と `origin/docs/99-gitea-credential-spec` が同じ commit である事を確かめた。
+- 2026-12-31 01:15 JST: 次を行い、どれも読み戻しで確かめた。
+  - PR [#113](https://github.com/agent-hand/superbash/pull/113) の本文を第 3 版の内容に更新し、draft を解除した（`isDraft` は false、state は OPEN）。draft へ戻す時は `gh pr ready 113 --undo`。
+  - #99 の T1〜T4・E1〜E4 の 8 件にチェックを付けた（未チェックは 0 件）。E4 のチェックは、下の comment による固定 SHA の引渡しを指す。Sam がレビューしたのは第 1 版 `ea1db52` で、第 3 版の SHA そのものへの Sam の承認はまだ受けていない。
+  - 固定 SHA の引渡しの comment: [#107](https://github.com/agent-hand/superbash/issues/107#issuecomment-8227004877)、[#45](https://github.com/agent-hand/superbash/issues/45#issuecomment-8227005548)、[#102](https://github.com/agent-hand/superbash/issues/102#issuecomment-8227006094)。第 1 版に無く第 3 版で足した規定が Sam の確認を受けていない事を、comment に書いた。
+- Sam（peer `sam`）と Board（`bantou-board`、`bb-39yiyk` への reply）への報告（固定 SHA、draft の解除、PR head）: この記録を書いた時点では送っていない。送信の結果は、この下に追記する。追記が無ければ未送信として扱い、`gh pr view 113 --json headRefOid,isDraft` で PR head を確かめてから送る。
+- 状態: 第 3 版で足した規定への Sam の確認待ち。PR の merge・後片付けは Sam が行う（#99 の作業規約）。
