@@ -1,6 +1,28 @@
 # 引継ぎ: #100 GitHub App 個別登録の詳細仕様
 
-## 2026-12-31 追記3（最新の状態。成果を報告済み、Sam のレビュー待ち）
+## 2026-12-31 追記4（最新の状態。第 2 版を提出し、固定 SHA を引き渡した）
+
+- worktree `repo/spec-100`、branch `docs/100-github-credential-spec`、PR #115（base は `develop`）。
+- 指示: Board の instruction `bb-4zosue`（from `sam-http`、2026-12-30T16:12:47Z）。受領は返信済み。内容は、`ac4ad56` の本文レビュー済み、登録の step の列と credential の型の先行承認、GQ-1〜GQ-19 の決定、E4 のチェックと固定 SHA・draft 解除・PR head の報告。
+- 実施内容:
+  - 仕様書 `docs/specs/github-credential-registration.md` を第 2 版にした。決定は 10.1 に集約し、5〜9 章の第 1 版の記述は残して「10.1 が優先する」と書いた。8 章は T05 を直し、T06・T07・V04 を足した。新しい調査・実証は無い。
+  - commit `4d8b6de08f2ea7e97be5543cfacde2858e579e10` を通常の push で送った（remote と一致を確かめた）。これが仕様書の固定 SHA。
+  - PR #115 の draft を解除した（`gh pr ready`。解除の後 `isDraft` は false、`mergeable` は MERGEABLE、reviews 0、comments 0 だった）。
+  - 引き渡しのコメント（失敗の有無 FAIL=0。0 が全件成功）: #46 https://github.com/agent-hand/superbash/issues/46#issuecomment-8227062833 、#103 https://github.com/agent-hand/superbash/issues/103#issuecomment-8227063460 、#105 https://github.com/agent-hand/superbash/issues/105#issuecomment-8227063990
+  - PR #115 の本文を第 2 版の内容に直した（コメントが全件成功した時だけ実行する手順）。
+  - Issue #100 の E4: CHECKED（CHECKED はチェック済み、NOT_CHECKED は未チェック）。
+- 変更ファイル: 仕様書（`4d8b6de`）、この文書（この追記の commit）。
+- 検証: 仕様書は grep による 13 項目の点検、10.1 と 8 章の表の列数、`git diff --check` を通してから commit した。10.1 は読み戻した。試験は 1 件も実施していない。GitHub の実際の挙動は 1 件も実証していない。
+- 未実施・未確認:
+  - `4d8b6de` 自体への Sam の本文レビューは記録に無い（レビュー済みは `ac4ad56`）。
+  - `develop` `585d29a`（#88・#89 を統合済み）をこの branch へ取り込んでいない。`585d29a` の文書と仕様書の【#89】の引用（v12 `41a857d`）の照合はしていない。`origin/develop` の `credential-interface.md` に U-15 の確定（既存の HTTP の server に `/credential/callback`）がある事だけ grep で見た。
+  - 10.1 の GQ-1・2・3・9 の決定（公式の権限を確かめられた機能だけ）を、`repo.create`・`release.create` の各機能へ当てはめていない。
+  - PR #115 の `closingIssuesReferences` が空だった原因は未確定（base が default branch で無い事との関係を公式資料で確かめる途中で、結果を読んでいない）。
+  - Sam と Board への完了の報告は、この追記の commit の後に送る。送信の成否はこの追記に書けていない（書くと head がもう 1 つ進むため）。
+- 残作業: Sam による PR #115 の判断（統合・Close・後片付けは親の Sam）。未実証の点（GQ-7・8・17・4）は登録の試験・実装の側で実証する。
+- 再開の手順: `gh pr view 115 --repo agent-hand/superbash --json headRefOid,isDraft,reviews,comments` と `check_messages` で現状を読む。指摘があれば同じ branch へ commit を足す（force push はしない）。
+
+## 2026-12-31 追記3（古い状態。最新は追記4。当時の状態: 成果を報告済み、Sam のレビュー待ち）
 
 - worktree・branch・PR は追記2 と同じ。この追記の commit で PR #115 の head は `ac4ad56` から 1 つ進む。変更はこの文書だけで、仕様書 `docs/specs/github-credential-registration.md` の内容は `ac4ad56` の時点と同じ。
 - 実施内容:
