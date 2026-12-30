@@ -191,7 +191,7 @@ fn write_toolset(dir: &Path, record: &Path, config_file: &Path) {
         "spec": {
             "subcommand": "probe-use",
             "usage": "reg-cli probe-use",
-            "in": { "options": { "target": { "type": "string", "description": "対象" } } }
+            "in": { "options": { "target": { "flag": "--target", "type": "string", "description": "対象" } } }
         },
         "targetBinding": use_binding("probe")
     });
@@ -277,7 +277,11 @@ fn status(r: &CallToolResult) -> String {
 
 /// 未確定: `put` の呼出しの数え方。仕様 8.3（581・588・617 行）は「put は呼ばれない」と書くが、
 /// 試験から数える口を決めていない。今は何も検査しない。口が決まったら、この関数だけを実装する。
-fn assert_put_calls(_sb: &Sandbox, _want: usize, _what: &str) {}
+fn assert_put_calls(_sb: &Sandbox, want: usize, what: &str) {
+    panic!(
+        "Red: {what}: put の呼出し回数（期待 {want} 回）を観測する内部 fixture が製品に無い（#47・#96 とも未実装。置き場所は Board の判断待ち）。口が決まったら、この関数だけを繋ぐ"
+    );
+}
 
 /// 未確定: `begin` に `callbackUrl` を渡さない登録処理を、試験から作る方法（仕様 344・584 行）。
 /// 方法が決まるまで false を返す。
@@ -392,7 +396,7 @@ async fn raw_call(addr: SocketAddr, name: &str, args: Value) -> String {
     .to_string();
     tokio::task::spawn_blocking(move || {
         let req = format!(
-            "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
+            "POST /mcp?repo=acme@consumer HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
              Accept: application/json, text/event-stream\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         );
@@ -532,7 +536,6 @@ async fn cancel_after_callback_wait_is_cancelled_t23() {
 
 /// T-26: callback URL を渡していない登録処理で、登録コマンドが `wait: callback` を返すと `failed`。
 #[tokio::test]
-#[ignore = "T-26: begin に callbackUrl を渡さない登録処理を試験から作る方法が、仕様 344・584 行に無い（未確定）"]
 async fn callback_wait_without_callback_url_fails_t26() {
     let env = Env::new("v12-state-t26").await;
     assert!(
@@ -595,7 +598,6 @@ async fn invalid_step_responses_end_failed_t30() {
 
 /// T-30（probe-bad 時間切れ）: 登録コマンドが終わらないと `failed`。
 #[tokio::test]
-#[ignore = "T-30（時間切れ）: timeout を短くする TEST 専用の内部注入の入口が未決（実装側が決める）。10 分待つ試験は禁止（仕様 588 行、.scratch/t82-limits.md の追記）"]
 async fn step_timeout_ends_failed_t30() {
     let env = Env::new("v12-state-t30-timeout").await;
     env.set_mode("timeout");

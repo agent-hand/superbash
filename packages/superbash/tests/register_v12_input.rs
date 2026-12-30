@@ -214,7 +214,11 @@ fn action_url(r: &CallToolResult) -> Option<String> {
 
 /// 未確定: `put` の呼出しの数え方。仕様 8.3 は「put は呼ばれていない」と書くが、試験から数える口を決めていない
 /// （実装者からの連絡待ち）。今は何も検査しない。口が決まったら、この関数だけを実装する。
-fn assert_put_calls(_sb: &Sandbox, _want: usize, _what: &str) {}
+fn assert_put_calls(_sb: &Sandbox, want: usize, what: &str) {
+    panic!(
+        "Red: {what}: put の呼出し回数（期待 {want} 回）を観測する内部 fixture が製品に無い（#47・#96 とも未実装。置き場所は Board の判断待ち）。口が決まったら、この関数だけを繋ぐ"
+    );
+}
 
 /// 結果のどこにも、目印の文字列が無い。
 fn assert_absent(what: &str, r: &CallToolResult, needles: &[&str]) {

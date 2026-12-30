@@ -176,7 +176,11 @@ fn sc(r: &CallToolResult) -> Value {
 
 /// 未確定: `put` の呼出しの数え方。仕様 8.3（559・606 行など）は「put は呼ばれない」と書くが、試験から数える口を
 /// 決めていない（実装者からの連絡待ち）。今は何も検査しない。口が決まったら、この関数だけを実装する。
-fn assert_put_calls(_sb: &Sandbox, _want: usize, _what: &str) {}
+fn assert_put_calls(_sb: &Sandbox, want: usize, what: &str) {
+    panic!(
+        "Red: {what}: put の呼出し回数（期待 {want} 回）を観測する内部 fixture が製品に無い（#47・#96 とも未実装。置き場所は Board の判断待ち）。口が決まったら、この関数だけを繋ぐ"
+    );
+}
 
 /// 結果のどこにも、目印の文字列が無い。
 fn assert_absent(what: &str, r: &CallToolResult, needles: &[&str]) {
@@ -352,7 +356,6 @@ async fn undeclared_command_uri_returns_no_screen_t04() {
 
 /// T-07: 本体の process が読み込んだ file を、T-05 の前後で比べる。個別コマンドの package の code が読み込まれていない。
 #[tokio::test]
-#[ignore = "T-07: 本体の process が読み込んだ file を試験から調べる方法が、仕様 565 行に無い（未確定）"]
 async fn server_process_does_not_load_package_code_t07() {
     let env = Env::new("v12-manifest-t07").await;
     let before = loaded_files(&env.server).expect("T-07: 読み込んだ file を調べる方法が無い");
@@ -464,7 +467,6 @@ async fn added_tools_are_app_only_t49() {
 
 /// T-49（基点との比較）: 既存の command の一覧とフィルタ、既存の葉の出方、既存の道具の引数が基点と同じ。
 #[tokio::test]
-#[ignore = "T-49: 基点の版の一覧（command の一覧・道具の引数の schema）を試験から得る方法が、仕様 607 行に無い（未確定）"]
 async fn command_list_and_arguments_match_baseline_t49() {
     panic!("T-49: 基点の版の一覧の得方が決まっていない");
 }

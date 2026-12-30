@@ -104,7 +104,7 @@ const finish = () => {
     });
   } else if (sub === 'probe-pw-reg' && req.op === 'resume') {
     if (mode === 'failed') out(failed);
-    else if (mode === 'pending') out({ kind: 'pending', context: mark });
+    else if (mode === 'pending') out({ kind: 'pending', retryAfterMs: 1000, context: mark });
     else if (mode === 'creds-pw') out({ kind: 'completed', target, credentials: { secret: values ? values.pw : null } });
     else if (mode === 'creds-target') out({ kind: 'completed', target, credentials: { secret: target } });
     else out({ kind: 'completed', target, credentials: { secret: TOKEN } });
@@ -117,6 +117,7 @@ const finish = () => {
           {
             name: 'perm',
             label: 'permission',
+            type: 'select',
             required: true,
             options: [
               { value: 'p1', label: 'p1' },
@@ -251,7 +252,11 @@ fn status(r: &CallToolResult) -> String {
 
 /// 未確定: `put` の呼出しの数え方。仕様 8.3（613・614 行）は「put は呼ばれない」「put は 1 回呼ばれる」と書くが、
 /// 試験から数える口を決めていない（実装者からの連絡待ち）。今は何も検査しない。口が決まったら、この関数だけを実装する。
-fn assert_put_calls(_sb: &Sandbox, _want: usize, _what: &str) {}
+fn assert_put_calls(_sb: &Sandbox, want: usize, what: &str) {
+    panic!(
+        "Red: {what}: put の呼出し回数（期待 {want} 回）を観測する内部 fixture が製品に無い（#47・#96 とも未実装。置き場所は Board の判断待ち）。口が決まったら、この関数だけを繋ぐ"
+    );
+}
 
 /// 未確定: server の log を試験から読む手段。仕様 463・586・587・611・612 行は log を検査の対象にするが、
 /// 読む口を決めていない。手段が決まるまで None を返す。
@@ -776,7 +781,6 @@ async fn credentials_equal_to_password_are_rejected_t55() {
 
 /// T-55（期限・記録の検査）: 期限・取消・失敗の後、登録処理の記録に合成の password が無い（試験用の検査口で確かめる）。
 #[tokio::test]
-#[ignore = "T-55: 試験用の検査口と、期限を過ぎさせる方法が、仕様 613 行に無い（未確定）"]
 async fn registration_record_drops_password_t55() {
     let env = Env::new("v12-secret-t55-record").await;
     env.set_mode("pending");
@@ -827,7 +831,6 @@ async fn credentials_equal_to_plain_input_are_accepted_t56() {
 
 /// T-28・T-29・T-53・T-54 の log の分: server の log に、合成の token・context の印・stderr の印・password が無い。
 #[tokio::test]
-#[ignore = "T-28・T-29・T-53・T-54: server の log を試験から読む手段が、仕様 463・586・587・611・612 行に無い（未確定）"]
 async fn server_log_has_no_secret_t28_t29_t53_t54() {
     let env = Env::new("v12-secret-log").await;
     env.set_mode("stderr");
