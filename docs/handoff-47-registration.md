@@ -917,7 +917,7 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 2. `git -C repo/impl-47 status --short` と `git -C repo/impl-47 log --oneline origin/feat/47-registration-with-96..HEAD` で、local だけの docs commit を確かめる。
 3. この追記の commit の push は、Board の指示か次の push と一緒に行う。
 
-## 2026-12-31 追記 19: Board `bb-346pam` による停止（最新）
+## 2026-12-31 追記 19: Board `bb-346pam` による停止（古い状態。追記 20 が最新）
 
 対象: branch `feat/47-registration-with-96`（worktree `repo/impl-47`、PR #135 draft）。追記 18 の「次の指示を待つ」はこの追記で古い状態になった。
 
@@ -949,3 +949,47 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 1. #82 の試験の最終版・#96 の候補・callback 供給の仕様が確定した事を Board か Sam の指示で確かめる。
 2. `git -C repo/impl-47 status --short` と `git -C repo/impl-47 log --oneline origin/feat/47-registration-with-96..HEAD` で、未追跡の 5 file と local の docs commit が残っている事を確かめる。
 3. 確定した版を取り込み、`cargo test --no-run --lib` の成功を確かめてから統合受入を実行する。local の docs commit はその時の push と一緒に出す。
+
+## 2026-12-31 追記 20: Board `bb-z6tojx` による #47 の既存修正（最新）
+
+対象: branch `feat/47-registration-with-96`（worktree `repo/impl-47`、PR #135 draft、base `integration/80-02-registration`）。追記 19 の「停止」はこの追記で古い状態になった。
+
+### 実施した事
+
+- Board `bb-z6tojx`（Sam 由来）を受領し、受領・着手を返信した。session 名は `SB-47-registration-state`。
+- `origin/integration/80-02-registration`（head `2a358fa`、#82 の承認済み試験の PR #124 を含む）を merge した。merge commit は `7240877`。
+- 修正 commit `a96c13eacbb49e65206fc60063b38808d8cff894`:
+  - `input_required` の結果が `uri` を返す。
+  - その `uri` の `resources/read` が追加入力のフォーム HTML（`form[data-submit]`・`select`・`multiple`・`option`）を返す。
+  - 変更 file: `packages/superbash/src/mcp/apps.rs`、`src/mcp/registration.rs`、`src/mcp/server.rs`、新規の実装側試験 `tests/register_step_screen.rs`（4 file、+458 / -3）。
+- 今回の編集由来の fmt 差分（`apps.rs`、`register_step_screen.rs`）だけ `rustfmt --edition 2024` で整形した。
+- callback 供給・対象キーの未決部分には触れていない。新しい I/F・設定は足していない。Actions・実秘密・実認可は使っていない。旧 #45 は変更していない。
+
+### 確認できた事実
+
+- 承認済み試験の dir（`packages/superbash/tests`）を `2a358fa` と比べると、変更・削除は 0 件、追加は 2 file。`register_step_screen.rs` は今回の新規。`registration_callback_http.rs` は PR の head `a2ea36a` に元から在る #50 の file（commit `40ca7f8`、blob `bae7c69`）で、今回は変えていない。独立試験は無改変。
+- `cargo test --no-fail-fast`（`a96c13e`、worktree に未追跡の `credential_manager.rs` を含む状態）: 結果行 37、合格 293、失敗 5、ignored 0。
+  - `register_step_screen` 1/1、`apps` 2/2、lib 123/123、`register_v12_manifest` 6/6、`register_v12_secret` 9/9、`credential_manager` 16/16（未追跡の local file）。
+  - 失敗 5 件: `register_v12_input` の T-44・T-45・T-47（4 合格 / 3 失敗）、`register_v12_state` の T-23・T-59（5 合格 / 2 失敗）。全て `waiting` を期待する所で `status: failed / code: registration_failed` になる。Issue が既知の未達とする顔ぶれと同じ。原因は callback URL の供給が未確定な事と判断した（判断であり、原因を切り分ける試験はしていない）。
+- #98 の合成 I/F（worktree `repo/test-98`、head `f4f704e`）の `helpers/synthetic-host.mjs` の `screenHtml` が作る `<form>` と `<h1>` は、`register_step_screen` が `resources/read` で得た HTML（`target/tmp/register-step-screen.html`）と文字列で一致した。
+- `cargo clippy --all-targets`: error 無し、warning だけ。`cargo fmt --check`: `src/mcp/mod.rs` 1 か所と `src/mcp/registration.rs` 2 か所の差分が残る（今回の編集より前から在る差分と見て触っていない）。
+- push 前の origin と PR #135 の head は `a2ea36a`。PR #135 は OPEN・draft・MERGEABLE、本文に `Closes #47`。
+
+### 未達・未検証
+
+- T-23・T-59・T-44・T-45・T-47（callback URL を `Events` へ供給する箇所と対象キーの仕様が未確定）。
+- 実 Host との結合（#80 統合側の担当）。#98 の `register-ui` 試験そのものの実行はしていない（`screenHtml` との文字列照合だけ）。
+- PR #135 の CI（Actions は使っていない）。PR は draft のまま。
+- 残っている fmt 差分 3 か所と clippy の warning。
+
+### 保全している物（消さない）
+
+- 未追跡の `packages/superbash/tests/credential_manager.rs`（worktree に残置）。
+- merge の前に未追跡だった `register_v12_input.rs`・`register_v12_manifest.rs`・`register_v12_secret.rs`・`register_v12_state.rs` の写し: 作業 dir 直下の `.scratch/impl-47-untracked-tests-pre-2a358fa/`。
+- 使い捨ての worktree `.scratch/join-bb7afdox`・`.scratch/patch-only-f57`。
+
+### 再開の手順
+
+1. `git -C repo/impl-47 status -sb` と `git ls-remote origin refs/heads/feat/47-registration-with-96` で、local と origin の head が同じ事を確かめる。
+2. callback 供給・対象キーの仕様が Board か Sam の指示で確定したら、既存の責務内で実装し、`cargo test --test register_v12_input --test register_v12_state` で 5 件を確かめる。
+3. 統合受入と実 Host 結合は #80 統合側の指示に従う。PR #135 の draft 解除は Board の判断を待つ。
