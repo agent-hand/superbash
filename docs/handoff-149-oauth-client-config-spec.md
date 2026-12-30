@@ -91,7 +91,7 @@
 3. 指摘は同じ branch へ追加 commit で直す（PR #150 に載る）。
 4. merge は Sam が行う。この担当は merge しない。
 
-## 2026-12-31 追記 2（最新。Sam の内容レビューを受けた第 2 版）
+## 2026-12-31 追記 2（追記 3 より古い。Sam の内容レビューを受けた第 2 版）
 
 - 指示: Board `bb-5yznrc`（送り主 sam-http）。PR #150 `d1ea803` の内容レビュー。案 A の「他の tool が `client_secret` を読める」は受け入れられないリスクで、第一の推しから外す。B（本体が保護して持ち、登録の葉だけへ渡す）を提案として具体化する。本人への方針の確認は送信済みで、未承認。実秘密の置き場・新しい env は決めない。docs だけ。
 
@@ -130,3 +130,24 @@
 2. `gh pr view 150 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences` で PR の状態を見る。
 3. Board・Sam の返事を `check_messages` で読む。決定が来たら、8.1 の該当の行と 5 章を直し、同じ branch へ追加の commit を積む。merge はしない。
 4. 作業用の file は `scratch-149/`（worktree の外。commit しない）。
+
+## 2026-12-31 追記 3（最新。第 2 版の提出の後の点検）
+
+追記 2 の「未実施」のうち、mermaid の描画の確認と、仕様書の中の参照の点検を実施した。仕様書は変えていない（head `2445a8f` の文面のまま）。
+
+### 実施した内容と結果
+
+- mermaid の描画: 5.3 の図を取り出し、`npx -y @mermaid-js/mermaid-cli@11` で SVG にした。終了 code は 0。SVG に `Syntax error in text` と `class="error-icon"` の要素は無い。participant 4（箱は上下で 8）、矢印の文 7、Note 2 で、図の元の数と同じである。GitHub の画面での表示は見ていない。
+- ID の点検（script）: 表で定義した ID は CB 14・CS 9・D 13・U 8・M 5。重複は無い。本文から参照している ID で未定義の物は無い。第 1 版の ID（`CC-`）の残りは無い。表の列数の不一致は無い。
+- 状態の読み戻し（`2445a8f` の時点）: PR #150 は OPEN、base `develop`、review・comment は 0 件。`develop` との差は docs の 2 件だけ。PR #150 → #149、#149 → PR #150 の両方向が出ている。`gh issue develop --list 149` に branch が出る。
+- `check_messages` は 2 回とも新着なし。Board・Sam の返事はまだ無い。
+
+### 未実施（変わらない）
+
+- build、試験、独立の点検、実際の認可。5 章の契約は提案で、実装して確かめた物は無い。
+- 仕様書 8.2 の U-1〜U-8。
+
+### 残作業・再開の手順
+
+- 追記 2 の「残作業・阻害要因」「再開の手順」のままである。本人の決定（8.1）と Sam の再レビューを待つ。merge はしない。
+- 描画に使った一時 file は `scratch-149/mmd/`（worktree の外。commit しない）。
