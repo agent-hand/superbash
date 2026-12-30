@@ -339,11 +339,6 @@ var UsageError = class extends Error {
     return EXIT.USAGE;
   }
 };
-var EnvError = class extends Error {
-  get exitCode() {
-    return EXIT.ENV;
-  }
-};
 
 // src/lib/argv.ts
 var isNegated = (def) => def.type === "boolean" && def.default === true;
@@ -483,7 +478,7 @@ function makeRun(main2, tool) {
     const { names, cmd, rest } = findLeaf(main2, argv, `${tool} help \u3067\u4E00\u89A7`);
     return [...names, ...normalizeArgv(cmd.args, rest)];
   }
-  return async function run3(rawArgs) {
+  return async function run2(rawArgs) {
     const before = process.exitCode;
     process.exitCode = void 0;
     try {
@@ -574,6 +569,10 @@ var help = defineCommand({
   }
 });
 
+// src/github/lib/github.ts
+import fs3 from "node:fs";
+import path3 from "node:path";
+
 // src/lib/common.ts
 import fs2 from "node:fs";
 import path2 from "node:path";
@@ -634,123 +633,231 @@ function resolveAssets(assets, cwd) {
   return out;
 }
 
-// src/lib/proc.ts
-import { spawn } from "node:child_process";
-import fs3 from "node:fs";
-import path3 from "node:path";
-function isExecutableFile(p) {
-  try {
-    if (!fs3.statSync(p).isFile()) return false;
-    fs3.accessSync(p, fs3.constants.X_OK);
-    return true;
-  } catch {
-    return false;
+// src/lib/stdin.ts
+async function readStdinText(stream = process.stdin, maxBytes = 64 * 1024) {
+  if (stream.isTTY) throw new UsageError("\u5024\u306F stdin \u3067\u6E21\u3059\uFF08\u7AEF\u672B\u304B\u3089\u306E\u5165\u529B\u306F\u53D7\u3051\u306A\u3044\uFF09");
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+    size += b.length;
+    if (size > maxBytes) throw new UsageError(`stdin \u306E\u5165\u529B\u304C\u5927\u304D\u3059\u304E\u308B\uFF08\u4E0A\u9650 ${maxBytes} byte\uFF09`);
+    chunks.push(b);
   }
-}
-function which(cmd, env = process.env) {
-  for (const dir of (env.PATH || "").split(path3.delimiter)) {
-    if (!dir) continue;
-    const p = path3.join(dir, cmd);
-    if (isExecutableFile(p)) return p;
-  }
-  return null;
-}
-var MAX_OUTPUT = 4 * 1024 * 1024;
-function run(cmd, args3, { cwd, env, input, timeout = 9 * 6e4 } = {}) {
-  return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(cmd, args3, { cwd, env, stdio: [input === void 0 ? "ignore" : "pipe", "pipe", "pipe"] });
-    } catch (error) {
-      resolve({ status: null, signal: null, stdout: "", stderr: "", error, timedOut: false });
-      return;
-    }
-    let stdout = "";
-    let stderr2 = "";
-    let timedOut = false;
-    const take = (cur, chunk) => cur.length >= MAX_OUTPUT ? cur : (cur + chunk).slice(0, MAX_OUTPUT);
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (c) => stdout = take(stdout, c));
-    child.stderr.on("data", (c) => stderr2 = take(stderr2, c));
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGTERM");
-    }, timeout);
-    if (input !== void 0) {
-      child.stdin.on("error", () => {
-      });
-      child.stdin.end(input);
-    }
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      resolve({ status: null, signal: null, stdout, stderr: stderr2, error, timedOut });
-    });
-    child.on("close", (status, signal) => {
-      clearTimeout(timer);
-      resolve({ status, signal, stdout, stderr: stderr2, error: null, timedOut });
-    });
-  });
-}
-function firstLines(text, n = 5) {
-  return String(text || "").split("\n").map((s) => s.trim()).filter((s) => s !== "").slice(0, n).join("\n").slice(0, 1e3);
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 // src/github/lib/github.ts
-var URL_RE = /https?:\/\/[^\s'"<>]+/;
-function ghEnv(env) {
-  return { ...env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1", GH_NO_UPDATE_NOTIFIER: "1" };
+var API_HOST = "api.github.com";
+var UPLOAD_HOST = "uploads.github.com";
+var API_ORIGIN = `https://${API_HOST}`;
+var API_VERSION = "2022-11-28";
+var REQUEST_TIMEOUT_MS = 12e4;
+var UPLOAD_TIMEOUT_MS = 9 * 6e4;
+var CREDENTIAL_REF = "github";
+var CREDENTIAL_KIND = "github-app-user-token";
+var TYPE_ORG = "Organization";
+var TYPE_USER = "User";
+var REREGISTER = "\u767B\u9332\u3092\u3084\u308A\u76F4\u3059";
+var GithubError = class extends Error {
+};
+var asciiLower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+var enc = encodeURIComponent;
+async function readCredentials(feature, owner, ctx, deps) {
+  const env4 = (why) => ({ exitCode: EXIT.ENV, why });
+  let text;
+  try {
+    text = await (deps.readStdin ? deps.readStdin() : readStdinText());
+  } catch {
+    return env4("stdin \u304B\u3089\u8CC7\u683C\u60C5\u5831\u3092\u8AAD\u3081\u306A\u3044");
+  }
+  let doc;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C JSON \u3067\u7121\u3044");
+  }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C JSON \u306E object \u3067\u7121\u3044");
+  const c = doc.credentials && typeof doc.credentials === "object" && !Array.isArray(doc.credentials) ? doc.credentials : null;
+  if (c) {
+    ctx.addSecret(c.accessToken);
+    ctx.addSecret(c.refreshToken);
+  }
+  if (doc.credentialRef !== CREDENTIAL_REF) return env4("\u8CC7\u683C\u60C5\u5831\u306E credentialRef \u304C github \u3067\u7121\u3044");
+  if (!c) return env4("\u8CC7\u683C\u60C5\u5831\u306E credentials \u304C object \u3067\u7121\u3044");
+  if (c.kind !== CREDENTIAL_KIND) return env4(`\u8CC7\u683C\u60C5\u5831\u306E kind \u304C ${CREDENTIAL_KIND} \u3067\u7121\u3044`);
+  if (typeof c.accessToken !== "string" || c.accessToken === "") return env4("\u8CC7\u683C\u60C5\u5831\u306B accessToken \u304C\u7121\u3044");
+  const account = c.account && typeof c.account === "object" ? c.account : null;
+  if (!account || typeof account.login !== "string" || asciiLower(account.login) !== asciiLower(owner)) {
+    return env4("\u8CC7\u683C\u60C5\u5831\u306E account \u304C\u5F15\u6570\u306E owner \u3068\u4E00\u81F4\u3057\u306A\u3044");
+  }
+  if (account.type !== TYPE_ORG && account.type !== TYPE_USER) return env4("\u8CC7\u683C\u60C5\u5831\u306E account.type \u304C\u500B\u4EBA\u3067\u3082 organization \u3067\u3082\u7121\u3044");
+  if (!Array.isArray(c.features) || !c.features.includes(feature)) return env4(`\u8CC7\u683C\u60C5\u5831\u306E features \u306B ${feature} \u304C\u7121\u3044`);
+  const exp = typeof c.accessTokenExpiresAt === "string" && c.accessTokenExpiresAt !== "" ? Date.parse(c.accessTokenExpiresAt) : NaN;
+  if (!Number.isFinite(exp)) return { exitCode: EXIT.FAIL, why: `\u8CC7\u683C\u60C5\u5831\u306E\u671F\u9650\uFF08accessTokenExpiresAt\uFF09\u304C\u7121\u3044\u304B\u8AAD\u3081\u306A\u3044\u3002${REREGISTER}` };
+  const now = deps.now ? deps.now() : Date.now();
+  if (now >= exp) return { exitCode: EXIT.FAIL, why: `\u8CC7\u683C\u60C5\u5831\u306E\u671F\u9650\u304C\u5207\u308C\u3066\u3044\u308B\u3002${REREGISTER}` };
+  return { token: c.accessToken, accountType: account.type };
 }
-async function runGh(args3, ctx) {
-  const gh = which("gh", ctx.env);
-  if (!gh) throw new EnvError("gh \u304C PATH \u306B\u7121\u3044");
-  return run(gh, args3, { env: ghEnv(ctx.env), cwd: ctx.cwd });
+function responseDetail(data, text) {
+  let msg = "";
+  if (data && typeof data === "object") {
+    if (typeof data.message === "string") msg = data.message;
+    if (Array.isArray(data.errors)) {
+      const codes = data.errors.map((e) => e && typeof e === "object" ? e.code || e.message : e).filter((v) => typeof v === "string");
+      if (codes.length) msg += `\uFF08${codes.join(", ")}\uFF09`;
+    }
+  } else if (typeof text === "string") {
+    msg = text;
+  }
+  return msg.split("\n").slice(0, 3).join("\n").slice(0, 300).trim();
 }
-function failure(r, what, ctx) {
-  const why = r.timedOut ? "\u6642\u9593\u5207\u308C" : r.error ? r.error.code || r.error.message : `gh \u304C\u7D42\u4E86 code ${r.status}`;
-  const detail = firstLines(ctx.redact(r.stderr || r.stdout));
-  return ctx.redact(`${what}\u304C\u5931\u6557: ${why}${detail ? "\n" + detail : ""}`);
+function client(token, ctx, deps) {
+  const doFetch = deps.fetch || fetch;
+  return async function call(method, url, { json, binary, timeout = REQUEST_TIMEOUT_MS } = {}) {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || u.host !== API_HOST && u.host !== UPLOAD_HOST || u.username || u.password) {
+      throw new GithubError("\u5B9B\u5148\u304C GitHub \u306E\u56FA\u5B9A\u306E host \u3067\u7121\u3044\uFF08request \u3092\u9001\u3089\u306A\u3044\uFF09");
+    }
+    const label = `${method} ${u.pathname}`;
+    const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": API_VERSION, "User-Agent": "superbash-github" };
+    let body;
+    if (json !== void 0) {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(json);
+    } else if (binary !== void 0) {
+      headers["Content-Type"] = "application/octet-stream";
+      headers["Content-Length"] = String(binary.length);
+      body = binary;
+    }
+    let res;
+    let text;
+    try {
+      res = await doFetch(u.href, { method, headers, body, redirect: "manual", signal: AbortSignal.timeout(timeout) });
+      text = await res.text();
+    } catch (e) {
+      const why = e && (e.name === "TimeoutError" || e.name === "AbortError") ? "\u6642\u9593\u5207\u308C" : `\u63A5\u7D9A\u3067\u304D\u306A\u3044: ${e && e.cause && e.cause.code || e && e.name || "error"}`;
+      throw new GithubError(ctx.redact(`${label}: ${why}`));
+    }
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+    }
+    if (res.status >= 300) {
+      const loc = res.status < 400 ? "\uFF08redirect \u306F\u8FFD\u308F\u306A\u3044\uFF09" : "";
+      const hint = res.status === 401 ? `\uFF08\u8A8D\u8A3C\u306E\u8AA4\u308A\u3002${REREGISTER}\uFF09` : "";
+      throw new GithubError(ctx.redact(`${label}: HTTP ${res.status}${loc}${hint} ${responseDetail(data, text)}`.trim()));
+    }
+    return data;
+  };
 }
-function findUrl(r, ctx) {
-  const m = r.stdout.match(URL_RE) || r.stderr.match(URL_RE);
-  return m ? ctx.redact(m[0]) : null;
-}
-async function repoCreate(values, ctx) {
+var webUrl = (data, ctx) => data && typeof data.html_url === "string" && data.html_url !== "" ? ctx.redact(data.html_url) : null;
+async function repoCreate(values, ctx, deps = {}) {
   const repo2 = parseRepo(values.repo);
   const visibility = checkVisibility(values.visibility, ["public", "private", "internal"]);
   checkDescription(values.description);
-  const args3 = ["repo", "create", repo2.full, `--${visibility}`];
-  if (values.description !== void 0) args3.push(`--description=${values.description}`);
+  const base = { repo: repo2.full, visibility };
+  const fail = (exitCode, why) => ({ exitCode, result: { ok: false, ...base, error: ctx.redact(`repo \u306E\u4F5C\u6210\u304C\u5931\u6557: ${why}`) } });
+  const cred = await readCredentials("repo.create", repo2.owner, ctx, deps);
   ctx.stderr.write(`publish: github repo create: ${repo2.full}\uFF08${visibility}\uFF09
 `);
-  const r = await runGh(args3, ctx);
-  if (r.error || r.status !== 0 || r.timedOut) {
-    return { exitCode: 1, result: { ok: false, repo: repo2.full, visibility, error: failure(r, "repo \u306E\u4F5C\u6210", ctx) } };
+  if (!cred.token) return fail(cred.exitCode, cred.why);
+  const api = client(cred.token, ctx, deps);
+  const org = cred.accountType === TYPE_ORG;
+  const payload = org ? { name: repo2.name, visibility } : { name: repo2.name, private: visibility !== "public" };
+  if (!org && visibility === "internal") payload.visibility = "internal";
+  if (values.description !== void 0) payload.description = values.description;
+  try {
+    const data = await api("POST", org ? `${API_ORIGIN}/orgs/${enc(repo2.owner)}/repos` : `${API_ORIGIN}/user/repos`, { json: payload });
+    if (data && typeof data.visibility === "string" && data.visibility !== visibility) {
+      return fail(EXIT.FAIL, `GitHub \u304C ${visibility} \u3067\u4F5C\u3089\u306A\u304B\u3063\u305F\uFF08\u4F5C\u3089\u308C\u305F repo \u306E\u516C\u958B\u7BC4\u56F2: ${data.visibility}\uFF09`);
+    }
+    return { exitCode: EXIT.OK, result: { ok: true, ...base, url: webUrl(data, ctx) } };
+  } catch (e) {
+    if (!(e instanceof GithubError)) throw e;
+    return fail(EXIT.FAIL, e.message);
   }
-  const url = findUrl(r, ctx);
-  return { exitCode: 0, result: { ok: true, repo: repo2.full, visibility, url } };
 }
-async function releaseCreate(values, ctx) {
+function uploadBase(release2) {
+  if (!release2 || typeof release2.upload_url !== "string") return null;
+  const i = release2.upload_url.indexOf("{");
+  let u;
+  try {
+    u = new URL(i > 0 ? release2.upload_url.slice(0, i) : release2.upload_url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.host !== UPLOAD_HOST || u.username || u.password) return null;
+  u.search = "";
+  u.hash = "";
+  return u;
+}
+async function releaseCreate(values, ctx, deps = {}) {
   const repo2 = parseRepo(values.repo);
   const tag = checkTag(values.tag);
   checkTarget(values.target);
   const notes = readNotes(values.notesFile, ctx.cwd);
   const assets = resolveAssets(values.assets, ctx.cwd);
-  const title = values.title !== void 0 ? values.title : tag;
-  const args3 = ["release", "create", tag, ...assets, `--repo=${repo2.full}`, `--title=${title}`];
-  args3.push(notes ? `--notes-file=${notes.abs}` : "--notes=");
-  if (values.target !== void 0) args3.push(`--target=${values.target}`);
-  if (values.draft) args3.push("--draft");
-  if (values.prerelease) args3.push("--prerelease");
+  const base = { repo: repo2.full, tag, draft: values.draft, prerelease: values.prerelease, assets };
+  const fail = (exitCode, why) => ({ exitCode, result: { ok: false, ...base, error: ctx.redact(`release \u306E\u4F5C\u6210\u304C\u5931\u6557: ${why}`) } });
+  const cred = await readCredentials("release.create", repo2.owner, ctx, deps);
   ctx.stderr.write(`publish: github release create: ${repo2.full} ${tag}\uFF08asset ${assets.length} \u4EF6\uFF09
 `);
-  const r = await runGh(args3, ctx);
-  const base = { repo: repo2.full, tag, draft: values.draft, prerelease: values.prerelease, assets };
-  if (r.error || r.status !== 0 || r.timedOut) {
-    return { exitCode: 1, result: { ok: false, ...base, error: failure(r, "release \u306E\u4F5C\u6210", ctx) } };
+  if (!cred.token) return fail(cred.exitCode, cred.why);
+  const api = client(cred.token, ctx, deps);
+  const releases = `${API_ORIGIN}/repos/${enc(repo2.owner)}/${enc(repo2.name)}/releases`;
+  const draftWhileUploading = assets.length > 0 && !values.draft;
+  const payload = {
+    tag_name: tag,
+    name: values.title !== void 0 ? values.title : tag,
+    body: notes ? notes.text : "",
+    draft: draftWhileUploading ? true : Boolean(values.draft),
+    prerelease: Boolean(values.prerelease)
+  };
+  if (values.target !== void 0) payload.target_commitish = values.target;
+  let release2;
+  try {
+    release2 = await api("POST", releases, { json: payload });
+  } catch (e) {
+    if (!(e instanceof GithubError)) throw e;
+    return fail(EXIT.FAIL, e.message);
   }
-  const url = findUrl(r, ctx);
-  return { exitCode: 0, result: { ok: true, ...base, url } };
+  if (assets.length === 0) return { exitCode: EXIT.OK, result: { ok: true, ...base, url: webUrl(release2, ctx) } };
+  const id = release2 && Number.isSafeInteger(release2.id) && release2.id > 0 ? release2.id : null;
+  const cleanup = async () => {
+    if (!draftWhileUploading) return "--draft \u3067\u4F5C\u3063\u305F release \u306F\u6B8B\u3063\u3066\u3044\u308B";
+    if (id === null) return "\u4ECA\u56DE\u4F5C\u3063\u305F draft \u306F\u524A\u9664\u3067\u304D\u306A\u304B\u3063\u305F\uFF08release \u306E id \u304C\u5FDC\u7B54\u306B\u7121\u3044\uFF09";
+    try {
+      await api("DELETE", `${releases}/${id}`);
+      return "\u4ECA\u56DE\u4F5C\u3063\u305F draft \u306F\u524A\u9664\u3057\u305F";
+    } catch (e) {
+      if (!(e instanceof GithubError)) throw e;
+      return `\u4ECA\u56DE\u4F5C\u3063\u305F draft \u306F\u524A\u9664\u3067\u304D\u306A\u304B\u3063\u305F\uFF08${e.message}\uFF09`;
+    }
+  };
+  const upload = uploadBase(release2);
+  if (!upload) return fail(EXIT.FAIL, `asset \u306E\u6DFB\u4ED8\u5148\uFF08upload_url\uFF09\u304C https://${UPLOAD_HOST} \u3067\u7121\u3044\uFF08\u9001\u3089\u306A\u3044\uFF09\u3002${await cleanup()}`);
+  for (const abs of assets) {
+    const name = path3.basename(abs);
+    try {
+      const u = new URL(upload.href);
+      u.searchParams.set("name", name);
+      await api("POST", u.href, { binary: fs3.readFileSync(abs), timeout: UPLOAD_TIMEOUT_MS });
+    } catch (e) {
+      const why = e instanceof GithubError ? e.message : `file \u3092\u8AAD\u3081\u306A\u3044: ${e && e.code || "error"}`;
+      return fail(EXIT.FAIL, `asset \u306E\u6DFB\u4ED8\u304C\u5931\u6557\uFF08${name}\uFF09: ${why}\u3002${await cleanup()}`);
+    }
+  }
+  if (!draftWhileUploading) return { exitCode: EXIT.OK, result: { ok: true, ...base, url: webUrl(release2, ctx) } };
+  if (id === null) return fail(EXIT.FAIL, `\u516C\u958B\u3078\u306E\u66F4\u65B0\u304C\u5931\u6557: release \u306E id \u304C\u5FDC\u7B54\u306B\u7121\u3044\u3002${await cleanup()}`);
+  try {
+    const published = await api("PATCH", `${releases}/${id}`, { json: { draft: false } });
+    return { exitCode: EXIT.OK, result: { ok: true, ...base, url: webUrl(published, ctx) } };
+  } catch (e) {
+    if (!(e instanceof GithubError)) throw e;
+    return fail(EXIT.FAIL, `\u516C\u958B\u3078\u306E\u66F4\u65B0\u304C\u5931\u6557: ${e.message}\u3002${await cleanup()}`);
+  }
 }
 
 // src/github/command/repo/create.ts
@@ -760,7 +867,7 @@ var args = {
   repo: { type: "positional", required: true, description: "owner/name" }
 };
 var create = defineCommand({
-  meta: { name: "create", description: "host \u306E gh \u306E CLI\uFF08gh repo create\uFF09\u3067 GitHub \u306E repo \u3092\u4F5C\u308B\u3002\u8A8D\u8A3C\u306F host \u306E gh \u306E\u8A8D\u8A3C\u3092\u305D\u306E\u307E\u307E\u4F7F\u3046\u3002\u516C\u958B\u7BC4\u56F2\u306E\u65E2\u5B9A\u306F private\u3002" },
+  meta: { name: "create", description: "GitHub \u306E REST API \u3067 GitHub \u306E repo \u3092\u4F5C\u308B\u3002\u8A8D\u8A3C\u306F\u767B\u9332\u6E08\u307F\u306E GitHub \u306E\u8CC7\u683C\u60C5\u5831\uFF08stdin \u306E JSON\uFF09\u3060\u3051\u3092\u4F7F\u3046\u3002\u516C\u958B\u7BC4\u56F2\u306E\u65E2\u5B9A\u306F private\u3002" },
   args,
   async run({ args: parsed }) {
     const values = valuesOf(args, parsed);
@@ -786,7 +893,7 @@ var args2 = {
   tag: { type: "positional", required: true, description: "release \u306E tag\uFF08- \u3067\u59CB\u3081\u306A\u3044\uFF09" }
 };
 var create2 = defineCommand({
-  meta: { name: "create", description: "host \u306E gh \u306E CLI\uFF08gh release create\uFF09\u3067 GitHub \u306E release \u3092\u4F5C\u308B\uFF08tag\u30FB\u984C\u30FB\u672C\u6587\u306E file\u30FBtarget\u30FBdraft\u30FBprerelease\u30FBasset \u306E\u6DFB\u4ED8\uFF09\u3002\u8A8D\u8A3C\u306F host \u306E gh \u306E\u8A8D\u8A3C\u3092\u305D\u306E\u307E\u307E\u4F7F\u3046\u3002" },
+  meta: { name: "create", description: "GitHub \u306E REST API \u3067 GitHub \u306E release \u3092\u4F5C\u308B\uFF08tag\u30FB\u984C\u30FB\u672C\u6587\u306E file\u30FBtarget\u30FBdraft\u30FBprerelease\u30FBasset \u306E\u6DFB\u4ED8\uFF09\u3002\u8A8D\u8A3C\u306F\u767B\u9332\u6E08\u307F\u306E GitHub \u306E\u8CC7\u683C\u60C5\u5831\uFF08stdin \u306E JSON\uFF09\u3060\u3051\u3092\u4F7F\u3046\u3002" },
   args: args2,
   async run({ args: parsed }) {
     const values = valuesOf(args2, parsed);
@@ -805,14 +912,14 @@ var main = defineCommand({
   meta: {
     name: "github",
     version: "0.9.0",
-    description: "GitHub \u306E repo \u3068 release \u3092\u4F5C\u308B\uFF08\u5B9F\u969B\u306B\u4F5C\u3089\u308C\u308B\uFF09\u3002host \u306E gh \u306E\u8A8D\u8A3C\u3092\u4F7F\u3046\u3002"
+    description: "GitHub \u306E repo \u3068 release \u3092\u4F5C\u308B\uFF08\u5B9F\u969B\u306B\u4F5C\u3089\u308C\u308B\uFF09\u3002\u767B\u9332\u6E08\u307F\u306E GitHub \u306E\u8CC7\u683C\u60C5\u5831\uFF08stdin \u306E JSON\uFF09\u3092\u4F7F\u3046\u3002"
   },
   subCommands: { help, repo, release }
 });
 
 // src/github/module.ts
-var run2 = makeRun(main, "github");
+var run = makeRun(main, "github");
 export {
   main,
-  run2 as run
+  run
 };

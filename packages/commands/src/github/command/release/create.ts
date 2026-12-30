@@ -15,7 +15,7 @@ const args = {
 } as const;
 
 export const create = defineCommand({
-  meta: { name: "create", description: "host の gh の CLI（gh release create）で GitHub の release を作る（tag・題・本文の file・target・draft・prerelease・asset の添付）。認証は host の gh の認証をそのまま使う。" },
+  meta: { name: "create", description: "GitHub の REST API で GitHub の release を作る（tag・題・本文の file・target・draft・prerelease・asset の添付）。認証は登録済みの GitHub の資格情報（stdin の JSON）だけを使う。" },
   args,
   async run({ args: parsed }) {
     const values = valuesOf(args, parsed);

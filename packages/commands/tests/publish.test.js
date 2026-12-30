@@ -105,8 +105,11 @@ test('終了 code 4 の説明は、その葉が実際に要る物だけを挙げ
     assert.ok(!/\bgh\b/.test(four), `${name}: gh を挙げない: ${four}`);
     assert.ok(/git/.test(four), `${name}: git を挙げる: ${four}`);
   }
+  // github は外の道具を起動しない（REST API を fetch で呼ぶ）。終了 code 4 は stdin の資格情報の不足だけ。
   for (const name of ['github repo create', 'github release create']) {
-    assert.ok(/gh/.test(leaf(name).node.spec.out.exitCodes['4']), `${name}: gh を挙げる`);
+    const four = leaf(name).node.spec.out.exitCodes['4'];
+    assert.ok(!/\bgh\b/.test(four) && !/\bgit\b/.test(four), `${name}: gh・git を挙げない: ${four}`);
+    assert.ok(/資格情報/.test(four), `${name}: 資格情報の不足を挙げる: ${four}`);
   }
   assert.ok(/npm/.test(leaf('npm publish').node.spec.out.exitCodes['4']));
 });

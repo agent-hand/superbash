@@ -368,7 +368,7 @@
     },
     {
       "name": "github",
-      "description": "GitHub の repo と release を作る（実際に作られる）。host の gh の認証を使う。",
+      "description": "GitHub の repo と release を作る（実際に作られる）。登録済みの GitHub の資格情報（stdin の JSON）を使う。",
       "category": "publish",
       "tool": "github",
       "version": "0.9.0",
@@ -379,7 +379,7 @@
           "subcommands": [
             {
               "name": "create",
-              "description": "host の gh の CLI（gh repo create）で GitHub の repo を作る。認証は host の gh の認証をそのまま使う。公開範囲の既定は private。",
+              "description": "GitHub の REST API で GitHub の repo を作る。認証は登録済みの GitHub の資格情報（stdin の JSON）だけを使う。公開範囲の既定は private。",
               "spec": {
                 "usage": "github repo create [--visibility <public|private|internal>] [--description <text>] <repo>",
                 "in": {
@@ -406,14 +406,14 @@
                 "out": {
                   "stdout": {
                     "format": "json",
-                    "description": "成功: { ok: true, repo, visibility, url }（url は gh が返した物だけ。無ければ null）。失敗: { ok: false, repo, visibility, error }（error は秘密を伏せた message）。"
+                    "description": "成功: { ok: true, repo, visibility, url }（url は API の応答の html_url だけ。無ければ null）。失敗: { ok: false, repo, visibility, error }（error は秘密を伏せた message）。"
                   },
                   "stderr": "進捗と失敗の message（伏せてある）",
                   "exitCodes": {
                     "0": "repo を作れた",
                     "1": "repo の作成が失敗（認証・権限・重複など。message は伏せてある）",
                     "2": "使い方の誤り（repo・visibility・description の形が不正）",
-                    "4": "gh が PATH に無い"
+                    "4": "資格情報の不足（stdin の資格情報が無い・形が合わない・owner や features が合わない）"
                   }
                 }
               }
@@ -426,7 +426,7 @@
           "subcommands": [
             {
               "name": "create",
-              "description": "host の gh の CLI（gh release create）で GitHub の release を作る（tag・題・本文の file・target・draft・prerelease・asset の添付）。認証は host の gh の認証をそのまま使う。",
+              "description": "GitHub の REST API で GitHub の release を作る（tag・題・本文の file・target・draft・prerelease・asset の添付）。認証は登録済みの GitHub の資格情報（stdin の JSON）だけを使う。",
               "spec": {
                 "usage": "github release create [--title <title>] [--notes-file <file>] [--target <ref>] [--draft] [--prerelease] [--assets <file,...>] <repo> <tag>",
                 "in": {
@@ -478,14 +478,14 @@
                 "out": {
                   "stdout": {
                     "format": "json",
-                    "description": "成功: { ok: true, repo, tag, draft, prerelease, assets, url }（url は gh が返した物だけ。無ければ null）。失敗: { ok: false, repo, tag, draft, prerelease, assets, error }（error は秘密を伏せた message）。"
+                    "description": "成功: { ok: true, repo, tag, draft, prerelease, assets, url }（url は API の応答の html_url だけ。無ければ null）。失敗: { ok: false, repo, tag, draft, prerelease, assets, error }（error は秘密を伏せた message）。"
                   },
                   "stderr": "進捗と失敗の message（伏せてある）",
                   "exitCodes": {
                     "0": "release を作れた",
                     "1": "release の作成が失敗（認証・権限・重複など。message は伏せてある）",
                     "2": "使い方の誤り（repo・tag・path の形が不正、file が無い）",
-                    "4": "gh が PATH に無い"
+                    "4": "資格情報の不足（stdin の資格情報が無い・形が合わない・owner や features が合わない）"
                   }
                 }
               }

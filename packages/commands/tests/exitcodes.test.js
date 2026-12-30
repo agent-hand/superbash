@@ -1,6 +1,6 @@
 'use strict';
 // 終了 code の説明に挙がる道具の名前は、その葉が実際に起動する・探す道具と同じ（全部の葉）。
-// 実際の道具は src で決まる: github は gh だけ（git は使わない）、gitea は git（credential fill）だけ（gh は使わない）、
+// 実際の道具は src で決まる: github は外の道具を使わない（REST API を fetch で呼ぶ。資格情報は stdin）、gitea は git（credential fill）だけ（gh は使わない）、
 // npm は npm だけ、macbuild は葉ごとに下の表。
 
 const assert = require('node:assert/strict');
@@ -15,8 +15,8 @@ const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
 // 並びの名前 → 終了 code 4（道具・認証の不足）で名前を挙げてよい道具、かつ挙げるべき道具。
 const TOOLS_OF = {
   'npm publish': ['npm'],
-  'github repo create': ['gh'],
-  'github release create': ['gh'],
+  'github repo create': [],
+  'github release create': [],
   'gitea repo create': ['git'],
   'gitea release create': ['git'],
   'gitea credential register': [],
@@ -57,10 +57,11 @@ test('終了 code の説明に挙がる道具は、その葉が実際に使う�
   }
 });
 
-test('github の終了 code 4 は gh が PATH に無い時だけ（git・認証は挙げない。認証の失敗は終了 code 1）', () => {
+test('github の終了 code 4 は資格情報の不足だけ（道具の名前は挙げない。認証の失敗は終了 code 1）', () => {
   for (const name of ['github repo create', 'github release create']) {
     const codes = all.find((l) => l.name === name).node.spec.out.exitCodes;
-    assert.equal(codes['4'], 'gh が PATH に無い');
+    assert.deepEqual(named(codes['4']), [], `${name}: 終了 code 4 に道具の名前がある: ${codes['4']}`);
+    assert.ok(/資格情報/.test(codes['4']), `${name}: 終了 code 4 は資格情報の不足: ${codes['4']}`);
     assert.ok(/認証/.test(codes['1']), `${name}: 認証の失敗は code 1`);
   }
 });
