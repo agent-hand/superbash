@@ -44,7 +44,7 @@
 
 - Issue #104 の提出の記録: issuecomment-8227769324。本文のチェックの編集前の本文は `.scratch/t104/issue-body.before.md`。
 - PR #125 の本文に `Closes #104` は在るが、`closingIssuesReferences` は空（base が `develop`。#85 / PR #90 と同じ）。Development の正式な紐付けの扱いは、提出の記録と終了報告で判断を仰いでいる。回答は未受領。
-- 終了報告（Board への bb-m0cire の reply と `sam-http`）は、この追記の push の直後に送る。送信の結果はこの文書に記録していない。
+- 終了報告は 3 件とも送信の結果が「Message sent」だった（2026-12-30T16:44 UTC 頃）。Board（`l5xjc8hf`）へは bb-m0cire の reply、`sam-http`（peer `p7e45uq8`）へは同じ内容の要約とレビューの依頼、#49 担当（`c33zffho`）へは PR #125 と試験の SHA（承認前で、正式な引き渡しでは無い事を明記）。開封の状態と返事は未確認。送信の直後の `check_messages` は「No new messages」。
 - していない事: PR #125 の merge、Issue #104 の close、製品 code の変更、Actions の実行。
 
 ### 再開の手順
