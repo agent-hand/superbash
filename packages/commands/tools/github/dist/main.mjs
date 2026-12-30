@@ -847,7 +847,7 @@ async function releaseCreate(values, ctx, deps = {}) {
       return "\u4ECA\u56DE\u4F5C\u3063\u305F draft \u306F\u524A\u9664\u3057\u305F";
     } catch (e) {
       if (!(e instanceof GithubError)) throw e;
-      return `\u4ECA\u56DE\u4F5C\u3063\u305F draft \u306F\u524A\u9664\u3067\u304D\u306A\u304B\u3063\u305F\uFF08${e.brief}\uFF09`;
+      return "\u4ECA\u56DE\u4F5C\u3063\u305F draft \u306F\u524A\u9664\u3067\u304D\u306A\u304B\u3063\u305F";
     }
   };
   const upload = uploadBase(release2);
@@ -858,9 +858,8 @@ async function releaseCreate(values, ctx, deps = {}) {
       const u = new URL(upload.href);
       u.searchParams.set("name", name);
       await api("POST", u.href, { binary: fs3.readFileSync(abs), timeout: UPLOAD_TIMEOUT_MS });
-    } catch (e) {
-      const why = e instanceof GithubError ? e.brief : `file \u3092\u8AAD\u3081\u306A\u3044: ${e && e.code || "error"}`;
-      return fail(EXIT.FAIL, `asset \u306E\u6DFB\u4ED8\u304C\u5931\u6557\uFF08${name}\uFF09: ${why}\u3002${await cleanup()}`);
+    } catch {
+      return fail(EXIT.FAIL, `asset \u306E\u6DFB\u4ED8\u304C\u5931\u6557\u3002${await cleanup()}`);
     }
   }
   if (!draftWhileUploading) return { exitCode: EXIT.OK, result: { ok: true, ...base, url: webUrl(release2, ctx) } };
@@ -870,7 +869,7 @@ async function releaseCreate(values, ctx, deps = {}) {
     return { exitCode: EXIT.OK, result: { ok: true, ...base, url: webUrl(published, ctx) } };
   } catch (e) {
     if (!(e instanceof GithubError)) throw e;
-    return fail(EXIT.FAIL, `\u516C\u958B\u3078\u306E\u66F4\u65B0\u304C\u5931\u6557: ${e.brief}\u3002${await cleanup()}`);
+    return fail(EXIT.FAIL, `\u516C\u958B\u3078\u306E\u66F4\u65B0\u304C\u5931\u6557\u3002${await cleanup()}`);
   }
 }
 
