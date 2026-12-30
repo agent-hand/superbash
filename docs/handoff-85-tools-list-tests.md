@@ -1,6 +1,26 @@
 # 引継ぎ: #85 tools_list の独立テストコード
 
-## 2026-12-30 Q05 を提出し、Sam のレビュー待ち（最新）
+## 2026-12-30 Sam のレビュー指摘 1 件を修正して再提出し、Sam の承認待ち（最新）
+
+- 対象: Issue #85、PR #90、worktree `repo/test-85`、branch `test/85-tools-list`。現在 Q06（未完了）。
+- 受けた指示: Board の bb-3j7qpr（送り主 sam-http）。Sam のレビューは PR #90 の issuecomment-8224473630（対象 `2e69971`）。
+- 指摘（1 件）: `tests/apps.rs` の 03 が、02 の `tools_list` の全要素を `register_tool` へ渡すため、#83 が仕様どおり全要素を列挙すると register を宣言しない command に成功を求めてしまい、既存の異常試験（`plain`・`dummy` の拒否）と矛盾する。
+- 他の確認 4 点（S-13 の「登録」の検査、空白を無視した比較、T-14 の関数の直接呼び出し、痕跡 file）は、Sam のレビューで「承認方向」。承認そのものは未受領。
+- 修正: `tests/apps.rs` の `register_screens_over_http` だけ。
+  - 03 の成功の対象を `dummy-ready`・`dummy-blocked`・`dummy nested` の 3 件に固定し、各名前が 02 の一覧にある事を assert する。
+  - `register_tool` の異常試験に、register を宣言しない `receive` を加えた（`plain`・`dummy` は元からある）。
+  - `tests/tools_list.rs` と fixture、製品コード `packages/superbash/src` は変えていない。
+- 修正後の試験の固定 SHA: `a042192b7d4ae206333e787d81f8c4916d8fd3e4`（1 つ前の固定 SHA は `2e69971`。この間の `packages` 配下の差分は `tests/apps.rs` だけ）。これ以降の commit は引継ぎ文書だけ。
+- 検証（local、実施済み）:
+  - `cargo fmt --check`: 成功。
+  - `cargo test --no-fail-fast --test tools_list`: 15 件中 成功 9・失敗 6（T-02・T-04・T-05・T-11・T-12・S-13）。修正前と同じ。
+  - `cargo test --no-fail-fast --test apps`: 2 件中 成功 1・失敗 1（`register_screens_over_http`。02 の一覧の assert（103 行目）で失敗し、03 まで届かない）。
+  - 03 以降の確認: `/tmp` に展開した複製で、02 だけ基点 `f98faa2` の期待値へ戻し、03 以降を修正後にして `--test apps` を実行し、2 件とも成功（現行実装で、3 件の URI と `receive` の拒否が通る）。この複製は確認用で、commit していない。
+- 未実施: #83 の実装後の実行。全 target の再実行（修正は `tests/apps.rs` だけなので `tools_list`・`apps` だけ再実行した）。
+- 残作業: Sam の承認を待つ。承認後、承認済みのテスト SHA を #83 担当へ引き渡し、Issue #85 の Q06・E06 にチェックを入れる。PR #90 の close 連携（base が `develop` のため `closingIssuesReferences` が空）の扱いは回答待ち。
+- 再開の手順: (1) `check_messages` と `gh pr view 90 --repo agent-hand/superbash --json comments,reviews` で Sam の結果を読む。(2) 追加の指摘があれば `repo/test-85` で試験だけを直し、新しい SHA と合否を PR #90 と Issue #85 に記録する。(3) 承認されたら上の残作業を行う。
+
+## 2026-12-30 Q05 を提出し、Sam のレビュー待ち（旧い状態。以下は当時の記述）
 
 状態: Q01〜Q05 と E01〜E05 は完了（Issue #85 の本文にチェック済み）。Q06 / E06 は未完了で、Sam のテストコードレビュー待ち。テスト担当は自己レビューで承認しない。
 
