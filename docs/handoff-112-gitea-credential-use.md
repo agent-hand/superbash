@@ -184,3 +184,18 @@ Board の指示 `bb-fq1qk5`（Sam 由来、2026-12-30T22:00:16Z 受信）を受�
 1. `check_messages` で Board／Sam の返事を読む。
 2. #96 の側で試験の呼び出しが直った新しい SHA が来たら、scratch を作り直して `cargo test` を走らせる。こちらでは #96 の code・試験を変えない。
 3. 絞った再実行の許可が出たら、`cargo test --no-fail-fast --lib` と、旧 method を呼ばない `--test` の target だけを走らせる。
+
+停止の指示 bb-vkiimg の記録（2026-12-31 追記。これが最新。上の「再開する時（最新の手順）」は古い状態である。code・manifest は `e306f1d` と同じで、この追記は文書だけ）:
+
+- Board の指示 `bb-vkiimg`（Sam 由来、2026-12-30T22:09:04Z）: 合成 `b9b458d7` の実測を受領。Rust 全体の旧 fixture `with_credential_root` の E0599 は、既存の試験の setup の修正の別件として #137 へ引き渡す。同じ合成で再実行しない。#107 の仕様の補正を待つので、現成果・scratch・log を保全し、製品変更も追加の試験も止めて最終報告する。#107／#137 の新しい SHA の後に、必要な 1 回の試験を Sam が指示する。
+- 受領と最終報告を返信した（送信は成功）。報告した push 済みの head は `a1ab2a7`。この追記の commit はその後の、文書だけの変更である。
+- 先に仰いだ判断点 2 つの結論: (1) 新しい SHA を待つ。(2) 絞った `cargo test` は今の合成で走らせない。
+- 保全している物（触らない）: scratch の worktree `repo/scratch-112-synth`（head `b9b458d`、`.synth-logs/` の log 4 つ、`node_modules` の symlink、build の副作用の dist の変更 8 file）、local の `1843bbb`／`ce04dd3`（worktree `repo/spec-107-adr`）。
+- 止めている物: 製品 code の変更、追加の試験、PR の作成、PR #138 の変更、#107 の docs の変更、`projectToken` の定義の削除。
+- 未実施・未達（完了ではない）: 合成の上の Rust の試験は 0 件実行。`gitea_scope_e2e` の 2 件・GU-20〜GU-25・実機の Gitea・E3。PR。
+
+再開する時（最新の手順）:
+
+1. `check_messages` で Sam／Board の指示を読む。#107 と #137 の新しい SHA と、1 回の試験の指示が来るまで、製品変更も試験もしない。
+2. 指示が来たら、指定の SHA で新しい scratch の worktree を作り（今の `repo/scratch-112-synth` は消さず、別の名前にする）、指示された試験を 1 回だけ走らせ、終了 code と件数を取る。試験 code・期待は変えない。
+3. 結果を Board へ返信し、この文書へ追記する。
