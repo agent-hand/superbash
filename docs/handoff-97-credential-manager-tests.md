@@ -71,7 +71,7 @@
 3. `cargo test --test credential_manager` をローカルで実行し、Red の理由を条件ごとに記録する。
 4. この文書を更新し、commit、push、PR（`Closes #97`）、Board へ報告する。
 
-### 7. 最新状態（2026-12-31 JST。T2・T3 の試験 code を書いた後）
+### 7. T2・T3 の試験 code を書いた後の状態（旧: commit の前の記録。7.4 の残作業の最新は 8 節）
 
 対象: worktree `repo/test-97`、branch `test/97-credential-manager`、基点 `fcd3e4b`（develop）。
 
@@ -101,3 +101,28 @@
 2. 未実施なら、2 file を commit、push、PR（基点 develop、`Closes #97`）を作り、Issue #97 の T/E のチェックと Development の紐付けを確かめる。
 3. Board（`bb-i3dhm4`）へ結果を返信する。`sandbox_credential_scope.rs` が固定している現行の動作と仕様 7 章の食い違い（3 節）も併せて報告する。
 4. 製品の実装（別の担当）が入った後、`cargo test --test credential_manager` を実行し直し、7.3 の未検証の分を条件ごとに確かめる。
+
+### 8. 最新状態（2026-12-31 JST。PR の提出の後）
+
+対象: worktree `repo/test-97`、branch `test/97-credential-manager`、基点 `fcd3e4b`（develop）。
+
+#### 8.1 実施した事
+
+- 試験と対応表を commit `a437058` にし、origin へ push した。
+- PR #116（基点 develop、本文の先頭は `Closes #97`）を作った。https://github.com/agent-hand/superbash/pull/116
+- Issue #97 の本文で、T1・T2・T3・T4 と E1 をチェックした（読み戻しで確認）。E2・E3・E4 はチェックしていない。
+- この branch の GitHub Actions の run は、`gh run list` で 0 件だった（push の直後の確認）。
+
+#### 8.2 できていない事
+
+- Development の紐付け: 未成立。PR #116 の `closingIssuesReferences` は空。repo の既定 branch は main で、PR の基点は develop である。`gh issue develop 97 --name test/97-credential-manager --base develop` は `failed to create linked branch: API returned empty branch name`（終了コード 1）で失敗し、linked branch は空のまま。やり直していない。
+- 参考（読み取りの結果）: #83・#88・#89 の timeline の `connected` は、どれも Issue の close の後に記録されている。merge の後の手動の紐付けと見えるが、方法は確認していない。
+- E2・E3: 7.3 のとおり、assert が 1 度も実行されていないので、判定できる事は未検証。
+- E4: Sam の承認待ち。#96 への固定 SHA の引渡しは未実施。
+
+#### 8.3 次に再開する手順
+
+1. `gh pr view 116 --repo agent-hand/superbash --json state,headRefOid,reviews,closingIssuesReferences` で、レビューと紐付けの状態を確かめる。
+2. Development の紐付けは、Sam（権限のある人）が Issue #97 の Development 欄から PR #116 を選ぶ必要がある。Board への報告で依頼済みかを、履歴で確かめる。
+3. Sam のレビューの指摘があれば、この branch で直す。製品の code には触れない。
+4. 製品の実装（#96）が入った後、`cargo test --test credential_manager` を実行し直し、7.3 の未検証の分を条件ごとに確かめてから、E2・E3 をチェックする。
