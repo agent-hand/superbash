@@ -56,4 +56,8 @@
 
 ### 追記
 
-- （push・PR の作成の結果は、この下に足す）
+- 2026-12-31（push・PR の作成の後）: branch `test/108-npm-use` を push し、PR [#127](https://github.com/agent-hand/superbash/pull/127)（base `develop`）を作った。試験 file を含む commit は `20cd814b9cc871c0771e3867b28c57dcc4738b3a`。この追記は、その後の引継ぎ文書だけの commit である（PR の head はこの追記の commit になる）。
+- repository に `.github/workflows` は無く、PR #127 に check は付いていない（`gh pr checks` は no checks reported）。Actions は使っていない。
+- PR の本文に `Closes #108` を書いたが、作成の直後の `closingIssuesReferences` は空だった。Development の紐付けは、この追記の時点で未確認である。確かめ方: `gh pr view 127 --repo agent-hand/superbash --json closingIssuesReferences`。
+- #97 の PR #116 は head `550b5079fdec4584ccc0d74e0e9d30747ea5b562` のままで、変えていない。
+- `gbfvsgpu` の返信は、この追記の時点で受けていない。Board への終了の報告は、この追記の後に行う。
