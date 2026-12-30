@@ -1,0 +1,65 @@
+# 引継ぎ: #48 共通 MCP App の設定画面（共通 App）の実装
+
+- Issue: #48（[SB-CRED-C]。#80 の 4/11）。PR は `develop` 宛て、本文に `Closes #48`。
+- worktree: `repo/impl-48`、branch: `feat/48-registration-app`、基点: `0ab2d5d`（`origin/develop`）。
+- 指示: Board `bb-kth1ox`（送り主 sam-http）。
+- 正本の仕様: `docs/specs/credential-interface.md`（#89 第 12 版）5.2・5.10・8.3・10 章、`docs/specs/oauth-authorization-flow.md`（#88 第 8 版）P-HK-23・24・30・31・39・40。
+- 担当の範囲: 共通 App の DOM、初期・追加の入力（選択・password の欄）、UI 専用の `register_submit`・`register_status`・`register_cancel` の呼出し、`stepId` と `uri`、合成 Host での表示の要求・新しい action への切替・自動の復帰。server の状態機械・画面の HTML の生成は #47、callback・poll は #50、store は #96。
+
+## 状態（最新: 2026-12-31 01:45 JST ごろ）
+
+- 共通 App（`register.js`・`register.html`）の書き直し、独立レビューの指摘の反映、表示の要求の method の変更を終え、手元の検証は合格した（下の「検証」）。
+- この追記の時点では commit・push・PR は未実施。この追記の直後に行う。PR の番号と SHA は、作成の後にこの節へ追記する（追記が無ければ、未作成として扱う）。
+- Issue の終了条件は満たしていない: #98 の試験は Sam のレビュー前で、承認の後の全件完走が終了条件である。
+
+### 旧い状態（2026-12-31 01:30 JST ごろ。上が最新）
+
+- 独立レビューは未受領、指摘の反映は未実施、#98 の試験は UI-01〜UI-13 の 13 件、表示の要求は SDK の openLink だった。
+
+## 実施内容
+
+- `packages/superbash/mcp-app/register.js`: 結果の `structuredContent.status` で表示を切り替える。`waiting` は認可待ちの表示と `register_status({registrationId})` の繰返し（1 秒ごと。続けて 5 回失敗で止める）。`input_required` は結果の `uri` の画面を同じ App に出し、`register_submit({registrationId, stepId, values})` で返す。`completed`・`failed`・`cancelled`・`expired` は終りの表示。取消の button（`register_cancel({registrationId})`）。`select`（単一・複数）の欄を作る。
+- 表示の要求（`requestDisplay`）: 各 action につき 1 度。能力 `hostCapabilities.experimental["superbash/auth-webview"]` を示す Host にだけ、専用の要求 `superbash/auth-webview/open`（`params: {url}`）を SDK の `app.request` で送る。能力を示さない Host には何も送らない。`ui/open-link` は送らない。断られても代りの手段は取らない。この 2 つの名前は仮の物で、#98 の試験（未コミットの更新版）の合成 Host が待つ名前に合わせた。仕様 P-30 は未確定のままである。
+- `packages/superbash/mcp-app/register.html`: 取消の button と `select` の style を足した。
+- `docs/superbash-design.md` 6 章: 共通 App の JS の記述を現状に合わせた。
+
+### 独立レビュー（子。読取り専用）の指摘 7 件の扱い
+
+- 反映した（1・2・3・5）: 画面の切替えと状態の表示の時に結果の欄の文字を消す。応答の後に `values` の key を全て消す。次の画面を読む間は前の画面から送れなくする。成功の時は `select` の選択を外す（`selectedIndex = -1`）。進行中の登録がある間に新しい tool result が届いたら、`register_cancel` で取り消してから新しい画面へ替える（仕様に定めが無く、作成者の読みである）。
+- 変えていない（4・6・7）: 4 は、#47 の固定値では無効な入力が `isError=true` で返り、その時は password の欄だけが消える。6 は、未選択の単一 select に空文字を送ると P-HK-24 (3) に反するので、key を送らない形を保つ。7 は、URI を text から取る経路が #54 からの既存の動きである。
+
+## 変更ファイル
+
+`packages/superbash/mcp-app/register.js`、`packages/superbash/mcp-app/register.html`、`docs/superbash-design.md`、この文書。
+
+## 検証（手元の macOS。commit の前の作業ツリーに対する結果）
+
+実施:
+
+- #98 の独立試験（`repo/test-98/packages/superbash/tests/register-ui/register-ui.test.mjs`）: `SUPERBASH_TEST_APP_DIR=<impl-48 の mcp-app> node --test ...` で UI-01〜UI-14 の 14 件合格・失敗 0。試験コードは変えていない。試験は `test-98` の HEAD `b09b87f` に別の担当の未コミットの変更 3 ファイル（README・synthetic-host・test）が載った版で、Sam のレビュー前である。
+- `cargo +1.100.0 fmt --check` 通過。
+- `cargo +1.100.0 clippy --all-targets -- -D warnings` 通過（終了 code 0）。
+- `cargo +1.100.0 test`: 全ての組が `test result: ok`・失敗 0（lib 61 件、`tests/apps.rs` 2 件、`tests/static_checks.rs` 2 件を含む）。
+
+未実施・未確認:
+
+- `docs/verification.md` 2 節の `-- --nocapture` と `SKIP: claude` の行の確かめ（`cargo test` は出力を絞って流した）。
+- 独立レビューの反映の後の、2 度目の独立レビュー。
+- 反映した 6 か所の個別の確かめ（14 件の合格で回帰が無い事だけを見た。multiple の `select` の選択外し、遅れて届く tool result の取消は、専用の試験が無い）。
+- #47 の server（`register_status`・`register_cancel`・`select` の画面の HTML）との結合。App は合成の fixture でだけ確かめた。
+- 実 Bantou Host: 認可用 WebView の開閉・切替、自動の復帰。実 Host は仮の能力名を示さないので、今の App は実 Host へ表示の要求を送らない。
+- README の「登録画面」の節は直していない。
+- GitHub Actions は見ていない。
+
+## 残作業・阻害要因
+
+- P-30（Host の正規の I/F）の確定。確定の後、`register.js` の `requestDisplay` と 2 つの名前（`AUTH_WEBVIEW_CAPABILITY`・`AUTH_WEBVIEW_METHOD`）を替える。
+- #98 の Sam のレビューの完了と、承認された版での全件の流し直し。
+- #47 の merge の後の結合の確かめ。
+
+## 再開の手順
+
+1. `cd repo/impl-48 && git status -sb && git log --oneline -3` で commit と push の有無を確かめる。`gh pr list --repo agent-hand/superbash --head feat/48-registration-app` で PR の有無を確かめる。
+2. 無ければ: commit、`git push -u origin feat/48-registration-app`、`develop` 宛ての PR（`Closes #48`）。
+3. Board（`bb-kth1ox`）へ PR と SHA、仮の method 名の件を報告する。
+4. #98 の承認の後: `cd repo && SUPERBASH_TEST_APP_DIR="$PWD/impl-48/packages/superbash/mcp-app" node --test test-98/packages/superbash/tests/register-ui/register-ui.test.mjs` を承認された版で流し直し、結果を PR とこの文書に書く。
