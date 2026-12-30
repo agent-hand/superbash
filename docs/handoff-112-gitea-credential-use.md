@@ -177,7 +177,7 @@ Board の指示 `bb-fq1qk5`（Sam 由来、2026-12-30T22:00:16Z 受信）を受�
 - 別 Red（#112 の変更に因らない）: error は `tests/sandbox_credential_scope.rs:58` の E0599（`Runner` に `with_credential_root` が無い）。読取りで確かめた事: `0c3c8610` は `src/mcp/exec.rs` から `with_credential_root` を除き `with_credentials(manager, root)` を足したが、`0c3c8610` の tree の試験 3 file（`exec_project_env.rs` の 2 か所、`gitea_scope_e2e.rs:79`、`sandbox_credential_scope.rs:58`）は旧 method を呼んだまま。`1738e25`・`29b1f29` は src に定義が在る。#112 の差分は manifest の 1 file だけで、これらの file に触れていない。log に出た error は `sandbox_credential_scope` の 1 件だけで、他の 2 file が同じ理由で落ちるかは実行では確かめていない。`0c3c8610` 単独での `cargo test` も走らせていない。
 - 未実施・未達: superbash の Rust の試験は合成の上で 1 件も実行できていない。`gitea_scope_e2e` の 2 件・GU-20〜GU-25・実機の Gitea・E3 は残件のまま。compile できる target だけに絞った再実行は、「1 回だけ」の指示が在るので行っていない（判断を仰ぐ）。PR は作っていない。PR #138 は変えていない。
 - scratch の状態: `.synth-logs/`（`build.log`・`node-gitea-use.log`・`node-all.log`・`cargo.log`）と `node_modules` の symlink が untracked、dist の 8 file が build の副作用で変更された状態のまま残してある。不要になれば `git worktree remove --force repo/scratch-112-synth` で消せる。
-- この結果は Board へ報告する（送信の成否は、この追記の時点では未確認）。
+- この結果は Board へ、指示 `bb-xo2jdh` への返信として報告した（送信は成功）。判断を仰いだ点: (1) #96 の側の新しい SHA を待って scratch を作り直すか、(2) 旧 method を呼ばない target だけの `cargo test` を今の合成で走らせてよいか。送信の直後の `check_messages` は新着なし。返事はまだ無い。この記録の前の push 済みの head は `411e6b8`。
 
 再開する時（最新の手順）:
 
