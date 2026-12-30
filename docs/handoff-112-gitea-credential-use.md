@@ -54,6 +54,13 @@
 - `packages/commands` の `node --test`: 92 件、88 pass・3 fail・1 skipped。失敗は `tests/argv.test.js`・`tests/citty.test.js`・`tests/publish.test.js` の file 単位。この worktree では `npm run build` をしていない。原因は未確認（build の無い事が原因かは確かめていない）。`feat/112-gitea-use` の本体での実測（138 件、137 pass・1 skipped・0 fail、`af9c9b2`）とは別の条件の値で、置き換えない。
 - 他の束の `cargo test` はこの重ね合わせでは走らせていない。
 
+### 同じ重ね合わせの再実測（2026-12-31。build あり。上の節の未確認 2 点の答え。これが最新）
+
+- 対象: `ec0a2d0` に `origin/feat/96-target-binding`（`19c3188`）を detached の worktree `.scratch/t112-with-96tb` の中だけで merge した。`packages/commands/node_modules` は本体の物へ symlink を張った（worktree の中だけ）。`feat/112-gitea-use` と remote は変えていない。worktree は `git worktree remove --force` で消した。
+- `packages/commands` で `npm run build`（終了 0）の後の `node --test`: 138 件、137 pass・0 fail・1 skipped。上の節の「92 件・3 fail」は build をしていない条件の値で、build をした同じ重ね合わせでは失敗は出なかった。
+- `cargo test --test gitea_scope_e2e`: 2 件とも失敗のまま。`gitea_scope_e2e.rs:156` は Server が `not_registered` を返し、試験の待つ `scope_unbound` と合わない。`gitea_scope_e2e.rs:270` も Server の返す `資格情報が登録されていない（not_registered）` で失敗する。2 件とも葉が起きる前の Server の応答で止まっている。
+- 他の束の `cargo test` はこの重ね合わせでは走らせていない。
+
 ### 次に再開する手順
 
 1. `cd repo/impl-112 && git status -sb && git log --oneline -5` で状態を確かめる。
