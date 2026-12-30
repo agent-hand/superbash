@@ -9,7 +9,48 @@
 
 新しい状態を上に足す。古い節は経緯として残す。
 
-## 2026-12-31 第 12 版（最新）
+## 2026-12-31 PR #94 の整理（bb-f2fzqq。最新）
+
+### 実施内容
+
+- Board の指示 `bb-f2fzqq`（送り主 sam-http）を開封し、受領を返信した。指示は、develop との衝突だけを解消する事、PR 本文を第 12 版の承認済み・`Closes #89` へ直す事、Development の紐付けを確かめる事、最終の head・diff・mergeable を報告する事である。製品の変更・仕様の修正・merge はしない。
+- 衝突を読取りだけで調べた。衝突は無かったので、develop の取込み（merge・rebase）はしていない。
+- PR #94 の本文を書き換えた（先頭は `Closes #89`。第 12 版、固定 SHA `41a857d8b74583b1d1c8021ad7c963fcd636695f`、Sam の技術レビューの承認である事、未実施の検証）。
+- PR #94 の title を「草案・第7版」から「第 12 版」へ直した。
+- 仕様本文と図は変えていない。この節を足す commit は引継ぎ文書だけを変える。
+
+### 確認できた事実
+
+- 書換えの前の時点で、PR #94 は `mergeable: MERGEABLE`、`mergeStateStatus: CLEAN` だった（head `d2cf6d9e2f8d31eb572ff15fd7567123cbaedc7c`、base `develop` = `fcd3e4b3dbff30f0f503f4e1c8adb74036e814fb`、merge-base `e4c2e3f`）。指示にあった衝突は、この時点では再現しなかった。
+- branch の側の変更は新規の 3 ファイルだけで、develop の側の変更ファイルと重なる物は 0 件である。`git merge-tree` の 3 者 merge の試算でも、衝突の印は 0 件である。
+- 書換えの後、REST の `mergeable` は true、`mergeable_state` は clean である。差分は 3 ファイル、追加 1371 行、削除 0 行である。
+- `HEAD` と `41a857d` で、仕様本文の blob（`79f52d39b5e8405010fe513aaf716dcea357d2ce`）と図の blob（`d4680ec27dbff285e4362326c2c71caf7f748f25`）は一致する。
+- Development の紐付けは付いていない。本文に `Closes #89` を書いた後も、PR の `closingIssuesReferences` は空で、issue #89 の `closedByPullRequestsReferences` も空、#94 からの参照は `willCloseTarget: false` である。PR の base は `develop`、repository の既定 branch は `main` である。
+- 紐付けが付かない理由は確かめていない。closing keyword は既定 branch 向けの PR でだけ働く、というのが作成者の理解だが、GitHub の文書はこの作業では読んでいない。
+
+### 変更ファイル
+
+- `docs/handoff-89-credential-interface.md`（この文書）
+- repository の外: PR #94 の本文と title。元の本文と title は `/tmp/pr94-body-old.md`・`/tmp/pr94-title-old.txt` に置いた（作業機の一時ファイルで、残る保証は無い）。
+
+### 検証
+
+- 実施: `gh pr view`・REST・GraphQL の読取り、`git merge-tree`、blob の照合、本文の読み戻し（送った本文との差は末尾の空行 1 行だけ）。
+- 未実施: build・test、試験条件の実行、実際の merge、GitHub の画面での表示の確認。
+
+### 残作業・阻害要因
+
+- Development の紐付け。#94 を `develop` へ merge しても、#89 は自動では閉じない見込みである（上の事実による）。画面の Development 欄からの手動の紐付け、または merge の後に #89 を手で閉じる事が要る。どちらにするかは Sam・Board の判断を待つ。作成者は issue を閉じていない。
+- merge は指示の範囲の外で、していない。
+- develop が進むと mergeable は変わり得る。
+
+### 再開の手順
+
+1. `mcp__agent-messenger__check_messages` で Board・Sam の返信を読む。
+2. `gh pr view 94 --repo agent-hand/superbash --json headRefOid,mergeable,mergeStateStatus,closingIssuesReferences` で現状を確かめる。
+3. 仕様本文は、新しい指示が来るまで直さない。
+
+## 2026-12-31 第 12 版（古い状態。経緯）
 
 ### 実施内容
 
