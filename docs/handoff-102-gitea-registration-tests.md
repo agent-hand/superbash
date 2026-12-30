@@ -103,3 +103,42 @@
 3. Issue #102 の T1/E1 → T2/E2 → T3/E3 の順に、確かめてからチェックする。
 4. commit、push、試験専用の PR（`Closes #102`、Development の紐付け）。固定 SHA と現行の合否を Board へ報告し、#45 へ渡す（T4/E4。Sam の独立レビューの承認は未）。
 5. この文書に結果を追記する。
+
+## 2026-12-31 T4: commit・push・PR・Development の紐付け（最新の状態）
+
+対象: worktree `repo/test-102`、branch `test/102-gitea-registration`、PR #123（base `develop`）。
+
+### 実施した事
+
+- 試験 code と引継ぎの 4 file を 1 commit にした: `2427769597931e4f4745c580d6147e3cbe009095`（基点 `origin/develop` `0ab2d5d`、ahead 1）。これが試験 code の固定 SHA。
+- push して、試験専用の PR #123 を作った（2026-12-30T16:40:40Z、本文の先頭は `Closes #102`）。
+- Issue #102 のチェック: T1・T2・T3、E1・E2・E3 を付けた。T4・E4 は付けていない。
+- Development の紐付け（下の順に試した）:
+  1. 本文の `Closes #102` だけでは紐付かなかった（repo の既定 branch は `main`、PR の宛先は `develop`）。
+  2. `gh issue develop 102 --name test/102-gitea-registration --base develop` は、既に在る branch 名では `API returned empty branch name` で失敗した。状態は変わらなかった。
+  3. remote の branch を一度消し、GraphQL `createLinkedBranch` で同じ commit `2427769` の linked branch として作り直した。PR #123 は 2026-12-30T16:41:59Z に close になり、16:42:04Z に reopen した。この操作の後も PR の `closingIssuesReferences` は空だった。
+  4. GraphQL `addCloseIssueReferences`（`issueId` と `pullRequestIds`）で #102 と PR #123 を紐付けた。これで成立した。
+- この章の追記（引継ぎ文書だけを変える commit）を `2427769` の上に足して push した。試験 code の 3 file は `2427769` から変えていない。
+
+### 確かめた事（読み戻し）
+
+- PR #123: OPEN、base `develop`、変更 4 file、`closingIssuesReferences` は `[102]`。
+- Issue #102: OPEN、`closedByPullRequestsReferences` に #123（OPEN）、timeline に `connected`（2026-12-30T16:44:30Z、tamamushi）、linked branch に `test/102-gitea-registration`。
+- PR #123 の `statusCheckRollup` は空（check は 1 件も無い）。
+- 現行の製品での合否は T2 の章のとおり（flow 28 件・negative 41 件が全て不合格、合格 0）。T4 では流し直していない。
+
+### 確かめていない事・未実施
+
+- `addCloseIssueReferences` の取り消しの方法（この repo では試していない）。
+- 手順 3（branch の作り直し）は紐付けには要らなかった可能性がある。手順 4 だけで足りるかは確かめていない。
+- Board への PR・固定 SHA・合否の報告は、この追記の push の直後に送る。送信の結果はこの文書には記録していない。
+- Issue #102 の T4 のチェックは、Board への報告の後に付ける。この追記の時点では未チェック。
+- E4（Sam の独立レビューの承認、固定 SHA を #45 へ渡す）は未。
+- T2 の章の「確かめていない事」（試験の後段の assert、`node_modules` を入れた `npm test`、`JUNCTION` の仮置き）は変わらず未検証。
+
+### 次に再開する手順
+
+1. `gh pr view 123 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences,reviews,comments` で状態とレビューを読む。
+2. `gh issue view 102 --repo agent-hand/superbash --json body` で T4 のチェックを読む。未チェックで、Board への報告が済んでいれば付ける。
+3. Sam のレビューの指摘が来たら、この worktree で直し、`cd packages/commands && node --test tests/gitea-registration-*.test.js` で流し直して、新しい固定 SHA を Board へ報告する。
+4. #45 の実装が来たら、`tests/helpers/gitea-registration.js` の `JUNCTION` を実装に合わせ、後段の assert を初めて実行して確かめる。
