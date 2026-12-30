@@ -557,3 +557,22 @@
 - 変更した file: この引継ぎ文書だけ。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-204957-ed68b1（#109）。
+
+## 2026-12-31 保守補助 bb-16jhpy（#45 7pjvtqdl の /new。完了。最新の状態）
+
+この節が最新である。上の bb-e9w50z の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-16jhpy（from sam-http）。#45 7pjvtqdl について、最終停止 bb-4y4tva（06:05:49）と PR129 merge・#45 Close 後の既存の同じ cmux 枠を新しい会話にする。実終端・会話保存・全返信・空入力・子稼働なしを照合し、同じ surface へ /new と Enter を各 1 回（force なし）。repo/impl-45（postmerge docs head 0a0a151）、candidate e067dc6、.scratch/t45・その他の証跡を保全。git 操作・push・削除・新規起動・他枠変更なし。受領は Board へ返信した。
+- 発行前の照合（2026-12-30T21:19:03Z〜21:20:10Z）: JAI TUI は PID 29171（起動 12/31 01:03:35、ttys011）、peer は PID 29229（起動 12/31 01:03:36）、surface は A4F5B3BB-00CF-4CD0-8268-02B2A154EB8B（surface:1000060032、一致 1 行）。会話保存 20261230-205647-8d17b3.json は 58 turn・サイズ 410641・active=False・uncertain=False・pending 空・undelivered 無し。直接受けた instruction は bb-tc2d0c・bb-4y4tva で未返信は無い。最後の turn は 21:05:48Z の assistant。backgroundJobs は 0 件。入力欄は空、応答中の表示は無く、下端の表示は「完了」。CPU 時間（2:55.35〜2:55.36）と保存の mtime は不変（15 秒間と直前の 6 秒間）。子は messenger の MCP の鎖（29172→29227→29229）だけで、peer の子は無い。tty の process は 28586・28587・29171 だけ。impl-45・t45・cand-45 を名前に含む process は 0 件。
+- 実施: 21:20:10Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。他の入力、新規起動、他枠への操作は無い。
+- 発行後の確認（21:20:17Z）: 画面の下端は「新しい会話」で入力欄は空。JAI と peer の起動時刻、surface の UUID・tty は発行前と同じ。list_peers に 7pjvtqdl は PID 29229、名前 SB-45-gitea-registration で出ている。
+- 旧会話の保全: turn 列の sha256（c9fd74af…）、turn 数 58、サイズ 410641 は前後で同じ。file の updatedAt だけが 21:20:11Z に変わった。
+- 成果の保全（前後の控え snap1.txt・snap2.txt の 7 行が同一）: repo/impl-45（feat/45-gitea-registration、head 0a0a1515553dc36f6fc050dd8aea048f28f78704、upstream と remote の branch も同じ、作業 tree 変更無し・未追跡無し・stash 0）、repo/cand-45-cref（candidate/45-credential-ref、head e067dc6de7498ce1bab22a3c660872dc78c7bc7e、remote の branch も同じ、作業 tree 変更無し、upstream の設定は無い）、local の branch 2 本、worktree 52 件、.scratch/45（6 file。内容の hash 8b006843…、名前・サイズ・mtime の hash 9ddb2723…）、作業ディレクトリ直下の .issue-45-body.before.md（e8c381c4…、2311 byte）。git は読取りだけ（--no-optional-locks）。
+- 指示との差: 指示の .scratch/t45 は存在しない。在るのは .scratch/45 で、これを保全の対象として比較した。
+- 残っている一時物: /tmp/sb45-* が 12 件（a.txt、b.txt、base-manifest.json、before.md、body-now.md、cand-manifest.json、now-head.md、pylib、schema-old.json、schema96.json、val.py、venv）。#45 の旧会話の最後の報告は一時物の片付けを未確認としていた。.scratch の pylib-sb45・venv-sb45・sb45-validate.py は名前の一覧に出ていない。どれも触っていない。
+- target/tmp 配下で動いている物: .scratch/t82-synth の 30 件だけ。操作していない。
+- 未検証: PR129 の merge と #45 の Close の現状（remote の branch の値を見ただけ）。/tmp/sb45-* の中身と前後比較（名前の一覧だけ）。新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。
+- 作った物: 測定の控え .scratch/bb16jhpy/（new.log、snap1.txt、snap2.txt）。どの repo の追跡対象でもない。
+- 変更した file: この引継ぎ文書だけ。
+- 残作業: 無い。/tmp/sb45-* の片付けは指示に無いので行っていない（Board へ報告済み）。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-205647-8d17b3（#45）。
