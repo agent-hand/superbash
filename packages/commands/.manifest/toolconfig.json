@@ -380,6 +380,9 @@
             {
               "name": "create",
               "description": "GitHub の REST API で GitHub の repo を作る。認証は登録済みの GitHub の資格情報（stdin の JSON）だけを使う。公開範囲の既定は private。",
+              "targetBinding": {
+                "credentialRef": "github"
+              },
               "spec": {
                 "usage": "github repo create [--visibility <public|private|internal>] [--description <text>] <repo>",
                 "in": {
@@ -427,6 +430,9 @@
             {
               "name": "create",
               "description": "GitHub の REST API で GitHub の release を作る（tag・題・本文の file・target・draft・prerelease・asset の添付）。認証は登録済みの GitHub の資格情報（stdin の JSON）だけを使う。",
+              "targetBinding": {
+                "credentialRef": "github"
+              },
               "spec": {
                 "usage": "github release create [--title <title>] [--notes-file <file>] [--target <ref>] [--draft] [--prerelease] [--assets <file,...>] <repo> <tag>",
                 "in": {
