@@ -80,3 +80,22 @@ cargo test --workspace
 ```
 
 指摘を受けたら、同じ branch へ commit を足す（force はしない）。固定テスト 5 file は変えない。変更が要る時は Sam の承認を先に取る。
+
+## 追記 2026-12-31: 引継ぎ文書の commit 後の再検証（最新）
+
+上の「未実施」にある「この文書の commit の後の cargo の再実行」は、この追記で実施済みに変わった。それ以外の記述は変わらない。
+
+- 対象: `3bccc3696c6b0cf8c5d86c1627b8c977ff789b81`（この追記の前の HEAD。作業ツリーは clean、origin と一致）。
+
+| コマンド | 結果 |
+|---|---|
+| `cargo fmt --all -- --check` | 終了 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 終了 0 |
+| `cargo test -p superbash --test tools_list` | 15 passed / 0 failed |
+| `cargo test -p superbash --test apps` | 2 passed / 0 failed |
+| `cargo test --workspace` | 30 suite、184 passed / 0 failed / 0 ignored |
+
+- PR #93 はこの時点で OPEN、レビュー 0 件、コメント 0 件。agent-messenger の未読は無かった。
+- Board（instruction `bb-bo5hkz`）への提出報告は 2026-12-30 に送信済み。
+- 未実施: この追記の commit の後の cargo の再実行（差はこの文書だけ）。CI、実 Host での表示、実秘密・本番での確認は引き続き未実施。
+- 残作業と再開の手順は上の節のまま（Sam のレビュー待ち。統合と #83 の close は親）。
