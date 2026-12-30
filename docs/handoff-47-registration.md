@@ -796,3 +796,42 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 1. `check_messages` で Board の返事を読む。
 2. push の指示が来たら `git -C repo/impl-47 push origin feat/47-registration-with-96`。取り込みをやめる時は `git -C repo/impl-47 reset --hard 68a99e7`。
 3. #50 の実イベント接合: `repo/impl-50`（head `8b10c13`、PR #126）と `repo/impl-47` の `registration_events.rs`・`http.rs`・`server.rs` の差を読み、契約が決まっている state・相関の部分だけを実装して lib の試験を実行する。
+
+## 2026-12-31 追記 16: 取り込みの push（Board `bb-fcjwrt`。最新）
+
+対象: branch `feat/47-registration-with-96`（worktree `repo/impl-47`、PR #135 draft）。追記 15 の「push は未実施」はこの追記で古い状態になった。
+
+### 実施した事
+
+- Board `bb-fcjwrt`（compile できない head は push しない。候補の SHA を先に共有する）に従い、候補の head `293bf03ff84657f17991138f8f5c95ccb808d737` を Board へ共有してから push した。
+- push は fast-forward（`68a99e7..293bf03`、15 commit）。強制 push はしていない。
+
+### 確認できた事実
+
+- push の後、`git ls-remote` の head は `293bf03`、PR #135 の head も `293bf03`（draft、OPEN、mergeable は UNKNOWN）。
+- push の前に `repo/impl-47` そのもので `cargo test --no-run --lib` は成功（誤り 0 件、log は `/tmp/sb47-impl47-build.log`）。
+- crate 内試験の blob は #82 の未承認版 `d99ffdf8e81d3d056e5db16572f60cc04deaf9f9` の物と同一。
+- `68a99e7` との差のうち追跡中の `tests/` は `registration_callback_http.rs` の 1 file（239 行の追加、`f8799ec` の側から来た物）。
+
+### 未検証・未確認
+
+- `repo/impl-47` そのものでの試験の実行（lib の 119 通過・3 除外は、`src` が同一の使い捨ての worktree での結果）。
+- 外の試験の全 file、crate 内試験の `t23`・`t26`・`t59`。
+- `a32aa4e5` と `d99ffdf` の全体の merge、全件の受入（最終承認版の #82 を使う終了条件は維持）。
+- PR #135 の CI の結果と mergeable の確定。
+
+### 変更した file
+
+- この文書（この追記の commit は local だけで、push していない）。ソースの変更は無い。
+- 未追跡のまま: `packages/superbash/tests/` の `credential_manager.rs` と `register_v12_*.rs` 4 件。
+
+### 残作業・阻害要因
+
+- #50 PR #126 の実イベント接合を、既存の契約で決まっている範囲だけ固定する。実行済みの API・未合意の設定は追加しない。callback URL を `Events` へ供給する箇所は未決定のまま。
+- 使い捨ての worktree `.scratch/join-bb7afdox`・`.scratch/patch-only-f57` は残してある。
+
+### 再開の手順
+
+1. `check_messages` で Board の返事を読む。
+2. `git -C repo/impl-47 diff 8b10c13 HEAD -- packages/superbash/src/mcp/registration_events.rs` で #50 との差（20 行）を読み、契約に在る部分だけを扱う。
+3. この追記の commit の push は、Board の指示か次の push と一緒に行う。
