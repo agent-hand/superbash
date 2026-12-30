@@ -9,7 +9,55 @@
 
 新しい状態を上に足す。古い節は経緯として残す。
 
-## 2026-12-31 第 4 版の承認の反映と、PR #154 と #105 の close 参照の追加（bb-qqhmbl。最新）
+## 2026-12-31 PR #154 の merge と #105 の Close の後の状態（読取りだけの記録。最新）
+
+- branch: `docs/105-handoff-after-merge`（基点 `integration/80-12-1-github-use` の `b19606db9feb3764b26617937af8d625d71cf120`）
+- worktree: `/Users/koube/work/mcp-tools/superbash/repo/spec-105-t4`（`docs/105-github-use-t4-credential-key` から切り替えた）
+- PR: この節だけを足す PR を、base `integration/80-12-1-github-use` で出す。番号は `gh pr list --repo agent-hand/superbash --head docs/105-handoff-after-merge --state all` で引く。
+
+### 実施内容
+
+- `bb-qqhmbl` の最終報告の後に、PR #154 と Issue #105 の状態を読み直した。読取りだけで、PR・Issue の状態は変えていない。
+- merge と Close の後の状態を Board へ追加で報告し、この文書へ入れるかの判断を仰いだ。この節を書いた時点で返信は受け取っていない（`check_messages` は未読 0 件）。
+- 下の節の「PR #154 の merge と #105 の Close は Sam が行う」が古くなったので、この節を足した。変えたのはこの文書だけである。
+
+### 確認できた事実
+
+- PR #154: `state: MERGED`、`mergedAt: 2026-12-30T22:43:29Z`、`mergedBy.login: tamamushi`、merge commit `b19606db9feb3764b26617937af8d625d71cf120`、head `cfcae943c6ee61cf36219577e8486e95652182a6`。
+- Issue #105: `state: CLOSED`、`closedAt: 2026-12-30T22:43:36Z`。
+- merge と Close は、この session の操作では無い。
+- `origin/integration/80-12-1-github-use` の先頭は、読んだ時点で `b19606d` だった。`cfcae94` はその祖先である。`e6a7746` から `b19606d` までの変更ファイルは `docs/specs/github-credential-use.md` と、この文書の 2 件だけで、どちらも `cfcae94` の物と差分が無かった。
+- 仕様本文の固定 SHA は変わっていない。Sam が承認した本文は `80a9f38214485b897c0c6f7800b851c60e8a436b`、承認の反映の後は `a29227d7aaabcb148ae3f4b01be3fa478d0810f8`。
+- 下の節（`bb-qqhmbl`）は、push の後に読み戻して remote と一致する事を確かめた。
+
+### 変更ファイル
+
+- `docs/handoff-105-github-use-spec.md`（この節の追記と、下の節の見出し）
+- 仕様本文、製品コード、試験コードは変えていない。
+
+### 検証
+
+- 実施: PR #154 と Issue #105 の読取り、祖先関係、統合枝の 2 件の文書と `cfcae94` の差分の確認、`git diff --check`。
+- 未実施: build・test の実行、#137 の試験の実行、実物の `github` の葉と Server の結合試験、GitHub の画面での Markdown の表示の確認。
+- 行っていない事: PR #154 の merge、Issue #105 の Close、統合枝への直接の push、製品・試験コードの変更、試験の再走、Actions。
+
+### 残作業・阻害要因
+
+- この節を足す PR の merge は Sam の判断である。merge されるまで、統合枝のこの文書は下の節が先頭のままである。
+- 葉の宣言（`targetArg` を書かない `targetBinding`）の実装をどの Issue で行うかは決まっていない。
+- 実物の `github` の葉と Server の結合試験（GU-15・GU-16・GU-36〜GU-39）は行っていない。
+- 未確定: UQ-6、ADR 0001 D4 の 2 点、D1 が決めていない 2 点（仕様 10.2）。
+- PR #154 の本文は提出の時点のままで、「Sam のレビュー未実施」の表記と固定 SHA `80a9f38` が残っている。
+- 作業ディレクトリ直下（repository の外）に `.pr-105-t4-body.md` と `.handoff-105-t4-completion-note.md` が在る。
+
+### 次に再開する手順
+
+1. `gh pr list --repo agent-hand/superbash --head docs/105-handoff-after-merge --state all --json number,state,mergedAt` で、この節の PR の状態を読む。
+2. Board の未読があれば `check_messages` で読み、受領を返す。
+3. この PR が不要と判断された時は、PR を close して枝 `docs/105-handoff-after-merge` を消す。
+4. #105 は CLOSED なので、残作業（葉の宣言、結合試験、未確定の項目）は、指示された Issue の側で進める。
+
+## 2026-12-31 第 4 版の承認の反映と、PR #154 と #105 の close 参照の追加（bb-qqhmbl。古い状態。上の節が最新）
 
 - branch: `docs/105-github-use-t4-credential-key`
 - worktree: `/Users/koube/work/mcp-tools/superbash/repo/spec-105-t4`
