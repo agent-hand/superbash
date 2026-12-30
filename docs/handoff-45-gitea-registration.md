@@ -1,0 +1,59 @@
+# 引継ぎ: #45 Gitea 個別コマンドの資格情報登録フローの実装
+
+- Issue: [#45](https://github.com/agent-hand/superbash/issues/45)
+- worktree: `repo/impl-45`、branch: `feat/45-gitea-registration`（起点 `origin/develop` `0ab2d5d`）
+- 基準: 仕様 `docs/specs/gitea-credential-registration.md` 第 3 版（#99、`5858ee0`）、共通 I/F `docs/specs/credential-interface.md` 第 12 版（#89）、独立試験 #102 PR [#123](https://github.com/agent-hand/superbash/pull/123) の固定 SHA `2427769597931e4f4745c580d6147e3cbe009095`
+
+## 2026-12-31 02 時台 JST（最新。担当の引継ぎ後、commit の直前まで）
+
+### 受けた指示
+
+- Board `bb-c3hqhw`（送り主 sam-http）: #45 の再割当て。前担当（peer `r63aera6`）は撤収済み。保全されていた worktree の未 commit 12 件を引き継いで続行する。reset / stash / clean・新規の枝は禁止。固定 SHA の 69 件を実製品で完走し、PR と SHA を出す事が終了条件。実認可・実秘密・実公開・Actions は無し。JUNCTION の環境設定・CLI は合成 fixture だけ。公開 I/F を勝手に足さない。
+- 受領は Board へ返信済み（送信は成功）。agent-messenger の名前は `SB-45-gitea-registration`、summary は `#45 feat/45-gitea-registration repo/impl-45`。
+
+### 引き継いだ時の状態（前担当の作業。この担当は中身を変えていない）
+
+- 引継ぎ文書は無かった（#45 専用の文書はこの file が初めて）。前担当の意図は code と comment から読んだ。
+- 未 commit 12 件:
+  - 変更 5: `packages/commands/.manifest/toolconfig.json`、`packages/commands/src/gitea/command/credential/register.ts`、`packages/commands/tests/publish.test.js`、`packages/commands/tools/gitea/dist/cli.mjs`、`packages/commands/tools/gitea/dist/main.mjs`
+  - 削除 1（stage 済み）: `packages/commands/src/gitea/lib/register.ts`（旧い `{url, token}` の手入力の登録）
+  - 新規 6: `packages/commands/src/gitea/lib/registration.ts`、`packages/commands/src/gitea/lib/client-config.ts`、`packages/commands/tests/registration.test.js`、`packages/commands/tests/gitea-registration-flow.test.js`、`packages/commands/tests/gitea-registration-negative.test.js`、`packages/commands/tests/helpers/gitea-registration.js`
+
+### 実装の中身（code の読取りによる）
+
+- `gitea credential register --stdin-json`: stdin の 1 行の JSON（`RegistrationRequest`。`op` は `begin` か `resume`）を受け、stdout に 1 行の JSON（`RegistrationStep`）を返す。旧い `--url` と `{url, token}` の形は無くした（token の手入力を受けない）。
+- `registration.ts`: `begin`（input の key の検査 → URL の正規化 → client の設定と `callbackUrl` の照合 → `GET /api/v1/version` で 1.23.0 以上）→ `resume`（input: 選択値から scope を決め、PKCE S256 の認可 URL を返す）→ `resume`（callback: 設定を引き直す → code の交換 → 応答の scope の集合と包含による照合 → `GET /api/v1/user` → `completed`）。`failed` の `reason` は固定の 11 語。保存・配置はしない。file を書かない。
+- `client-config.ts`: client の設定の resolver。env `SUPERBASH_GITEA_OAUTH_CLIENTS_FILE` が指す JSON file（絶対 path）から読む。無い時に他の取得方法へ fallback しない。
+- manifest の `register` の画面は URL の 1 欄だけ（`token` の欄を無くした）。
+- `publish.test.js` から旧い登録の試験 2 件を除き、登録の試験は `tests/registration.test.js`（18 件）へ移してある。
+
+### この担当が実施した事と結果
+
+- 試験 3 file（`gitea-registration-flow.test.js`、`gitea-registration-negative.test.js`、`helpers/gitea-registration.js`）が固定 SHA `2427769` の file と同じ内容である事を `cmp` で確かめた（3 件とも同じ）。試験は変えていない。
+- 仕様書が `5858ee0` と、共通 I/F が `46ebb58` と、それぞれ worktree の HEAD で同じである事を `git diff --quiet` で確かめた。
+- 固定 SHA の独立試験 2 file を実製品（`tools/gitea/dist/cli.mjs`。step ごとに別 process）で実行: 69 件中 69 件が合格、不合格 0（flow 28 件・negative 41 件）。
+- `tests/registration.test.js` を加えた 3 file: 87 件中 87 件が合格。
+- `packages/commands` 全体の `node --test`: 222 件中、合格 221・skip 1・不合格 0。
+- `node scripts/build.mjs` をやり直し、`tools/gitea/dist/cli.mjs`・`main.mjs` が build の前と同じである事を `cmp` で確かめた（dist は src と合っている）。
+- `git diff --check` は指摘無し。削除した `lib/register.ts` への参照は、`packages` の下の src・試験・manifest に残っていない（grep）。
+- repo に `.github/workflows` は無い（push で Actions は動かない）。
+
+### 確かめていない事・未確定の事
+
+- 実機の Gitea での全ての動作（認可、token の発行、各 API、WebView の表示、callback の到達）。試験は全て 127.0.0.1 の合成の認可先と合成の値による。
+- client の設定の置き場（env `SUPERBASH_GITEA_OAUTH_CLIENTS_FILE` と file の形）は、仕様 5.5・Q1 で未確定で、#102 の helper の `JUNCTION` の仮置きに合わせた物である。確定した公開 I/F ではない。Sam の決定が要る。
+- 交換の要求の body は JSON、`GET /api/v1/user` の header は `Authorization: Bearer <値>` である（前担当の選択）。仕様 10 章は body の形式を「実装の T1 で公式ソースと照合」としているが、この担当は公式ソースを読み直していない（`registration.ts` の comment に、前担当が v1.23.0・v29.0.0 のソースを読んだとある。合成の認可先は両方の形を受ける）。
+- Server 側（#82・#95・#97・#98）との結合。登録の葉だけを試した。通常のコマンドの利用（#107・#112）は範囲外で、変えていない。
+- Linux での実行。
+- `docs/handoff-credentials.md` などの旧い記述（`gitea credential register --url`、`{url, token}`）は過去の記録として残してある。
+
+### 残作業と再開の手順
+
+1. `cd repo/impl-45 && git status -sb && git log --oneline -3` で、実装の commit があるかを確かめる。
+2. 下の「提出の記録」で、commit・push・PR（`Closes #45`、base `develop`）・#45 のチェック・Board への報告のうち済んだ物を確かめ、残りを行う。記録が無い項目は未実施として扱う。
+3. 試験をやり直す時: `cd packages/commands && node --test tests/gitea-registration-flow.test.js tests/gitea-registration-negative.test.js`（69 件）。
+4. `check_messages` で Sam・Board の返信を読む。PR の merge・Close・後片付けは Sam が行う（#45 の作業規約）。
+
+## 提出の記録
+
+- この節を書いた時点では、commit・push・PR・#45 のチェック・Board への完了の報告は未実施。結果はこの下に追記する。
