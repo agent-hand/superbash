@@ -357,3 +357,232 @@
 2. `cd repo/spec-106 && gh pr view 120 --json baseRefName,headRefOid,mergeable,mergeStateStatus,files,closingIssuesReferences` で状態を読む。
 3. 仕様書を直す指示が新しく来た時だけ直す。retarget を戻す時は `gh api -X PATCH repos/agent-hand/superbash/pulls/120 -f base=develop`。
 4. E3 のチェックは、Sam の承認と固定 SHA の引渡しを確かめた後にだけ付ける。
+
+### 2026-12-30T22:55Z（UTC） 第 4 版（ADR 0001 の反映。#106 T4/E4）の提出（`bb-jl9bgm`）
+
+この節が最新の状態である。20:51Z の節までの branch・worktree・PR #120 の記述は、第 3 版の時の古い状態である（PR #120 は 2026-12-30T20:52:18Z に merge 済み）。
+
+- branch: `docs/106-npm-use-t4-credential-key`（基点 `integration/80-12-3-npm-use` の `d4aadb6`）、worktree: `repo/spec-106-t4`、session 名: `SB-106-npm-use-spec`
+- 指示: Board の指示 `bb-jl9bgm`（送り主 sam-http）。#106 の T4/E4 だけ。仕様書だけを変える
+
+#### 実施内容
+
+- 指示を開封し、Board へ受領を reply した。その後、Board へもう 1 回 reply を送った（送信の結果はどちらも `Message sent to bantou-board`）。
+- ADR 0001 と `docs/specs/credential-key.md` 第 3 版（develop `0b8ae795` の物）、#111 の実装（PR #133 head `c6797c4`）、#108 の独立試験（PR #127 head `6043a41`）を読取りで照合した。
+- `docs/specs/npm-credential-use.md` を第 4 版にした。保存と取得のキーを、接続元キー（`X-Superbash-Project` の値）とトップレベルの command 名 `npm` の 2 つだけにした。Server の対象の解決・`targetKey` と、K-05・K-23 を【撤回】にした。K-21・K-22 の期待を変え、K-22b〜K-22d を足した。10 章（変更と残る未決定）と 11 章（第 3 版・#111・#108 との差分対応表）を足した。
+- commit `19211f057adf1a2fb1a4827bd5736a5962e72cb0`（仕様書 1 file、114 行の追加・24 行の削除）を push し、PR #158（base `integration/80-12-3-npm-use`、本文の 1 行目は `Closes #106`）を作った。
+- GraphQL の `addCloseIssueReferences` を 1 回実行し、PR #158 と Issue #106 を紐付けた（入力は `issueId` と `pullRequestIds`）。
+- この節を追記した（引継ぎ文書だけの変更。仕様書は変えていない）。
+
+#### 確認できた事実（コマンドの結果。この節の commit の前。head `19211f0` の時点）
+
+- commit の前の検査: 仕様書の表の列数の不一致は 0 件、`git diff --check` は 0 だった。
+- PR #158 の作成の直後は、`closingIssuesReferences` が空だった（base は既定 branch の `main` で無い）。
+- mutation の応答は `issue{number:106,state:OPEN}`、終了 code は 0 だった。
+- mutation の後の読み戻し: PR #158 は `OPEN`、draft で無い、merged は false、`mergeable: MERGEABLE`、base `integration/80-12-3-npm-use`、head `19211f0…`、`closingIssuesReferences` は #106（OPEN）。Issue #106 は `OPEN`、`closedByPullRequestsReferences` は #120（MERGED）と #158（OPEN）。
+- Issue #106 の `linkedBranches` は `docs/106-npm-use-spec` だけである。`docs/106-npm-use-t4-credential-key` は入っていない。
+- head `19211f0` に対する Actions の run は 0 件だった。
+- 作成の時の PR #158 の file は、仕様書の 1 件だけだった。
+
+#### 未実施・未検証
+
+- 第 4 版の本文は Sam のレビューを受けていない。
+- build・test、6 章の期待の実行、実の npm への要求、Actions、merge、Close。
+- #108 の試験の本体の全文、`npm.ts` の 89〜194 行より外、`tools/npm/dist` の中身は読んでいない。#108 の【Red・未検証】の題が今の head で Red のままかは確かめていない。
+- #96・#47・#137 の修正の状態。
+- 第 4 版の独立の照合（別の読み手による照合）。
+- Issue #106 の本文の T4/E4 のチェックは付けていない。
+- この節の commit の後の PR の状態は、この節には書けない。下の手順の 2 で読む。
+
+#### 残作業・阻害要因
+
+- 仕様書の固定 SHA（Sam のレビュー用）は `19211f057adf1a2fb1a4827bd5736a5962e72cb0` である。この節の commit で PR #158 の head は 1 つ進むが、仕様書はそこから変わらない。
+- 新しい branch は `linkedBranches` に入っていない。Development の紐付けは、PR #158 の closing の参照による。branch の側の紐付けが別に要るかは、Board・Sam の判断による。
+- 残る未決定は仕様書の 10.2 に書いた（再登録の扱い、異なる command 間の共有、header が無い時の挙動、葉への宣言の付与、routing、background の stdin、実の registry）。
+- #108 の試験 file の 36 行の注記（「対象を指す実行引数は未確定（U-2）」）は第 4 版と合わない。直すかは決めていない（仕様書の 11.1）。
+- merge・Close は Sam が行う。
+- この節の push の後に、Board へ固定 SHA と読み戻しの結果を報告する（この節を書いた時点では未送信）。
+
+#### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `cd repo/spec-106-t4 && gh pr view 158 --json state,baseRefName,headRefOid,mergeable,files,closingIssuesReferences` で状態を読む。
+3. 仕様書を直す指示が新しく来た時だけ直す。紐付けを戻す時は GraphQL の `removeCloseIssueReferences`（入力は `issueId` と `pullRequestIds`）。
+4. T4/E4 のチェックは、Sam の承認を確かめた後にだけ付ける。
+
+### 2026-12-30T22:57Z（UTC） 提出の報告の送信と、最終の読み戻し（`bb-jl9bgm`）
+
+この節が最新の状態である。22:55Z の節の「Board へ固定 SHA と読み戻しの結果を報告する（未送信）」「この節の commit の後の PR の状態は書けない」は古い状態である。branch・worktree・指示は 22:55Z の節と同じである。
+
+#### 実施内容
+
+- 22:55Z の節の commit `a76b032029cd0035402a89fbd100ef44ceccd664` を push した後、Board へ、指示 `bb-jl9bgm` への reply として提出の報告を送った（送信の結果は `Message sent to bantou-board`）。報告には、仕様書の固定 SHA `19211f057adf1a2fb1a4827bd5736a5962e72cb0`、PR #158 の head `a76b032`、closing の紐付けの読み戻し、`linkedBranches` に新しい branch が入っていない事と、未実施・未検証を書いた。
+- この節を追記した（引継ぎ文書だけの変更。仕様書は変えていない）。
+
+#### 確認できた事実（コマンドの結果。この節の commit の前。head `a76b032` の時点）
+
+- PR #158 は `OPEN`、draft で無い、`mergeable: MERGEABLE`、`mergeStateStatus: CLEAN`、base `integration/80-12-3-npm-use`、head `a76b032…`、files は `docs/handoff-106-npm-use-spec.md` と `docs/specs/npm-credential-use.md` の 2 つ、`closingIssuesReferences` は #106。
+- Issue #106 は `OPEN`、`closedByPullRequestsReferences` は #120 と #158。
+- 手元と origin の head は一致していた（`a76b032`）。worktree に未 commit の変更は無かった。
+- `git diff --stat 19211f0 a76b032` は引継ぎ文書の 1 file だけである（仕様書は固定 SHA から変わらない）。
+- head `a76b032` に対する Actions の run は 0 件だった。
+- 報告の送信の後の `check_messages` は `No new messages` だった。Board・Sam の返信は受け取っていない。
+
+#### 未実施・未検証
+
+- 22:55Z の節の「未実施・未検証」と変わらない（Sam のレビュー、build・test、6 章の期待の実行、実の npm、Actions、merge・Close、#108 の試験の本体の全文と `npm.ts` の 89〜194 行より外の読取り、#96・#47・#137 の修正の状態、第 4 版の独立の照合、Issue #106 の T4/E4 のチェック）。
+- 報告を Board が読んだかは確かめていない（送信の成功だけを確かめた）。
+
+#### 残作業・阻害要因
+
+- 仕様書の固定 SHA は `19211f057adf1a2fb1a4827bd5736a5962e72cb0` のままである。この節の commit で PR #158 の head は `a76b032` より 1 つ進む。最新の head は下の手順の 2 で読む。新しい head は Board へ追報する（送信の結果は会話の記録に在る）。
+- 新しい branch を Issue #106 の `linkedBranches` に入れるかは、Board へ判断を仰いでいる。返信は未着である。
+- #108 の試験 file の 36 行の注記の扱いと、仕様書の 10.2 の未決定は、22:55Z の節のとおりである。
+- merge・Close は Sam が行う。
+
+#### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `cd repo/spec-106-t4 && gh pr view 158 --json state,baseRefName,headRefOid,mergeable,files,closingIssuesReferences` で状態を読む。
+3. 仕様書を直す指示が新しく来た時だけ直す。紐付けを戻す時は GraphQL の `removeCloseIssueReferences`（入力は `issueId` と `pullRequestIds`）。
+4. T4/E4 のチェックは、Sam の承認を確かめた後にだけ付ける。
+
+### 2026-12-30T23:01Z（UTC） Sam のレビューによる修正（`bb-87btgt`。葉の宣言と K-08b）
+
+この節が最新である。上の `bb-jl9bgm` の 2 つの節は、修正の前の状態である。
+
+- 指示: Board の `bb-87btgt`（送り主 sam-http）。Sam のレビューの結果は「保存の軸・K-21・K-22・既存の拒否は適合」と、葉の宣言・K-08b の修正である。受領は返信した。
+- 対象: branch `docs/106-npm-use-t4-credential-key`、worktree `repo/spec-106-t4`、PR #158（base `integration/80-12-3-npm-use`）。
+
+実施した事:
+
+- `docs/specs/npm-credential-use.md` を直した（commit `60b3d6e0b57e753e85c8c0738ce618fcc58594bf`。この 1 file だけ、35 行の追加と 17 行の削除）。
+  - 3.2: 既存の `npm publish` の葉に `targetBinding: {credentialRef: "npm"}`（`targetArg` 無し）を付ける、と書いた。宣言が在っても Server の対象の解決は要らない、と明記した。
+  - 3.7・4.2・6.1 の K-08b: `--registry` が他の registry の時は、終了 code 1、既存の失敗の形、npm は起動しない、host の認証へ切り替えない。
+  - stdin の無い起動の扱いを、routing の未決定から外した。`SUPERBASH_PROJECT_STATE` が無い・不正の時の拒否は既存の共通の仕様で、この文書は新しい契約にしない、と書いた。
+  - 9.2・10.1・10.2・11.1 を合わせ、10.3（修正の前と後の表）を足した。
+
+確認できた事実:
+
+- 表の列数の不一致は 0、`git diff --check` は 0 である。
+- 読んだ時点の head: #111 は `c6797c4`、#108 は `6043a41`、統合枝は `d4aadb6`（前回と同じ）。
+- #111 の `npm.ts` 146〜148 行は、指定の registry が違う時に、npm を起動せずに終了 code 1 と既存の結果の形で断る。K-08b の固定した期待と同じ動きである（読取りだけ。実行はしていない）。
+- #111 の `packages/commands/src/npm` に、`SUPERBASH_PROJECT_STATE`・`PROJECT_STATE_ENV`・`connectionFromEnv` の語は 0 件である。
+- #108 の試験の 445〜454 行（K-08b・K-09）は、Token が渡らない事を確かめる。読んだ範囲に終了 code の検査は無い。
+- Issue #106 への branch の正式 link は、`gh issue develop 106 --name docs/106-npm-use-t4-credential-key --base integration/80-12-3-npm-use` を 1 回試し、`failed to create linked branch: API returned empty branch name` で失敗した。`linkedBranches` は `docs/106-npm-use-spec` だけのままである。やり直しと迂回はしていない。
+
+未実施・未検証:
+
+- manifest（`toolconfig.json`）へ宣言を足す変更、実装・試験の変更と再走、build、Actions、merge、実の npm への要求は行っていない（指示の範囲の外）。
+- 修正の後の本文は、Sam のレビューを受けていない。
+- #108 の「stdin の無い実行」の試験（382 行）が今の head で Red のままかは確かめていない。
+- Board への完了の報告は、push の読み戻しの後に送る（この節を書いた時点では未送信）。
+
+残作業・阻害要因:
+
+- Sam の再レビューと、統合枝への統合（担当の外）。
+- branch の正式 link（上の失敗。Board の判断待ち）。
+- routing に残る事: 宣言を付けた後に、既存の他の registry への publish を残す手段（仕様書の 3.7、10.2）。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+2. `cd repo/spec-106-t4 && git fetch origin && git status -sb` で、手元と remote の head が同じ事を確かめる。
+3. `gh pr view 158 --json state,headRefOid,mergeable,closingIssuesReferences` で PR の状態を読む。
+4. 追加の修正の指示が在れば、仕様書の 10.3 に行を足し、この文書に節を足す。
+
+### 2026-12-30T23:01Z（UTC） 修正の報告の送信と、最終の読み戻し（`bb-87btgt`）
+
+この節が最新である。上の節の「Board への完了の報告は未送信」は、この節で古くなった。
+
+- Board（`bantou-board`）へ、`bb-87btgt` の完了の報告を送った（`mcp__agent-messenger__send_message` の結果は `Message sent to bantou-board`、delivery は pull）。Board が読んだかは確かめていない。返信は受けていない。
+- 報告した事: PR #158、仕様書の固定 SHA `60b3d6e0b57e753e85c8c0738ce618fcc58594bf`、報告の時点の PR の head `89f89244d9dbdb74c9b5ae3714fe45123e75d1d2`、直した 4 点、未実施・未検証、branch の正式 link の失敗、routing に残る未決定。
+- この節の commit で PR の head は進む。仕様書の SHA は変わらない（この commit は引継ぎ文書だけである）。
+- 未実施・未検証、残作業・阻害要因、再開の手順は、上の節（`bb-87btgt` の修正）のままである。
+
+### 2026-12-30T23:03Z（UTC） 再レビューによる文言の修正（`bb-nao5l7`。`SUPERBASH_PROJECT_STATE` の説明）
+
+この節が最新である。上の `bb-87btgt` の 2 つの節は、この修正の前の状態である。
+
+- 仕様書の最終の固定 SHA: `fa829c06fefe20d3398203d6e5bad9c67c42cbbd`（`docs/specs/npm-credential-use.md` だけの変更）。
+- 指示: Board の `bb-nao5l7`（送り主 sam-http）。受領は返信した。
+- 対象: branch `docs/106-npm-use-t4-credential-key`、worktree `repo/spec-106-t4`、PR #158（base `integration/80-12-3-npm-use`）。
+
+実施した事:
+
+- 仕様書の 3.2、10.3（表の 4 行目と末尾の箇条）、11.1（「stdin の無い起動」の行）の、`SUPERBASH_PROJECT_STATE` の説明だけを直した。
+  - 直す前: 「印が無い・不正の時の拒否」と書いていた（現行の共通の契約と合わない）。
+  - 直した後: env が在る事で MCP の起動を識別する（値が `missing`・`invalid` でも MCP の経路）。その時は stdin の不足・不正で fail closed、host の認証へ fallback しない。env 自体が無い直接の CLI は既存の処理を維持する。Server の側は header が無い・型に合わない時に葉を起こさない。
+- 他の節は変えていない。既存の他の registry の routing は未決のままで、廃止も実装もしていない。
+
+確認できた事実:
+
+- 表の列数の不一致は 0、`git diff --check` は 0 である。
+- 合わせた先: #107 の利用仕様の第 4 版（PR #151、MERGED、head `f85629e`）の U-2（48・253・267〜269 行）を読んだ。
+- 統合枝 `d4aadb6` の `packages/commands/src/gitea/lib/gitea.ts:32` は、env が `undefined` でない事で経路を分けている（grep の 1 行を読んだだけ）。
+- #111 の `packages/commands/src/npm` に、`SUPERBASH_PROJECT_STATE` の語は 0 件である（前の節の grep）。
+
+未実施・未検証:
+
+- #96 の実装の本体は読んでいない。統合枝の `packages/superbash/src/mcp/exec.rs:285` が env を置く行である事は grep で見たが、条件なしで常に置くかは確かめていない。
+- 実装・試験の変更と再走、build、Actions、merge、Close、追加の PR、実の npm への要求は行っていない（指示の範囲の外）。
+- この修正の後の本文は、Sam のレビューを受けていない。
+- Board への最終の SHA の報告は、push の読み戻しの後に送る（この節を書いた時点では未送信）。
+
+残作業・阻害要因:
+
+- Sam の確認と、統合枝への統合（担当の外）。
+- branch の正式 link の失敗（`bb-87btgt` の節のとおり。Board の判断待ち）。
+- routing に残る事: 宣言を付けた後に、既存の他の registry への publish を残す手段（仕様書の 3.7、10.2）。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+2. `cd repo/spec-106-t4 && git fetch origin && git status -sb` で、手元と remote の head が同じ事を確かめる。
+3. `gh pr view 158 --json state,headRefOid,mergeable,closingIssuesReferences` で PR の状態を読む。
+4. 追加の修正の指示が在れば、仕様書の 10.3 に箇条を足し、この文書に節を足す。
+
+### 2026-12-30T23:04Z（UTC） 最終の SHA の報告の送信と、最終の読み戻し（`bb-nao5l7`）
+
+この節が最新である。上の節の「Board への最終の SHA の報告は未送信」は、この節で古くなった。
+
+- Board（`bantou-board`）へ、`bb-nao5l7` の最終の SHA の報告を送った（`mcp__agent-messenger__send_message` の結果は `Message sent to bantou-board`、delivery は pull）。Board が読んだかは確かめていない。返信は受けていない。
+- 報告した事: PR #158、仕様書の最終の固定 SHA `fa829c06fefe20d3398203d6e5bad9c67c42cbbd`、報告の時点の PR の head `c39fd722c3719304e3c9a9ab0b57f3ca2b9c2a06`、直した説明の内容、未実施・未検証、branch の正式 link の失敗が変わっていない事。
+- この節の commit で PR の head は進む。仕様書の SHA は変わらない（この commit は引継ぎ文書だけである）。
+- 未実施・未検証、残作業・阻害要因、再開の手順は、上の節（`bb-nao5l7` の文言の修正）のままである。
+
+### 2026-12-30T23:06Z（UTC） 再レビューの承認と、レビュー状態の更新（`bb-ruwa4f`。最終の push）
+
+この節が最新である。上の節の「Sam のレビューを受けていない」「Sam の確認」は、この節で古くなった。
+
+- 指示: Board の `bb-ruwa4f`（送り主 sam-http）。受領は返信した。
+- 対象: branch `docs/106-npm-use-t4-credential-key`、worktree `repo/spec-106-t4`、PR #158（base `integration/80-12-3-npm-use`）。
+
+実施した事:
+
+- 仕様書の冒頭（状態の行）と 8 章の E4 の行の、レビューの状態だけを承認済みに直した。仕様の内容は変えていない。
+- この節の追記と仕様書の 2 行の変更を、1 つの commit にして PR #158 へ push する。この commit が最終で、後に commit を足さない（指示が後追いの文書を禁じている）。
+
+確認できた事実（指示の文による。自分では確かめていない物を含む）:
+
+- Sam は commit `fa829c0` の本文を再レビューして承認した。
+- Sam は #96 の `de827c5` の `exec.rs` の `c.env(PROJECT_STATE_ENV, project.state())` を確かめ、marker の存在・直接の CLI・Server の header の拒否の区分が一致すると書いた。この commit を自分では読んでいない。
+- 正式の参照は双方が確認済みと指示が書いている。branch の正式 link の失敗は、再試行も迂回もしない。
+- 表の列数の不一致は 0 である（commit の前の検査）。
+
+未実施・未検証:
+
+- Issue #106 の本文の T4/E4 のチェックは付けていない（指示に無い）。
+- 実装・試験の変更と再走、build、Actions、merge、Close、追加の PR・branch、実の npm への要求は行っていない（指示が禁じている）。
+- Board への最終の報告（固定の最終 SHA と docs 2 file の差分）は、push の読み戻しの後に送る。この節を書いた時点では未送信で、送信の結果はこの文書に書かない。
+
+残作業・阻害要因:
+
+- 機能別枝への統合（merge）と Close は Sam が行う。
+- 既存の他の registry の routing（仕様書の 3.7、10.2）は、全体の残件として未決のままである。
+- branch の正式 link は付いていない（`gh issue develop` の失敗のまま）。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。新しい指示が無ければ、この作業は終了である。
+2. `gh pr view 158 --json state,headRefOid,mergeable,closingIssuesReferences` で PR の状態を読む。
