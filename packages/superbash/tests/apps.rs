@@ -123,7 +123,10 @@ async fn register_screens_over_http() {
     let r = call_named(&c, "tools_list", json!({ "x": 1 })).await;
     assert!(is_error(&r));
 
-    // 03: 02 で得た名前を渡すと URI だけが返る。command ごとに URI が変わる
+    // 03: 02 で得た名前のうち、register を宣言した要素の名前を渡すと URI だけが返る。
+    // command ごとに URI が変わる。tools_list は register を宣言しない要素も返す（仕様 S-03）ので、
+    // 成功の対象は register を宣言した 3 件に限る。宣言しない要素（plain・dummy・receive）は
+    // 下の異常の試験で拒否を確かめる
     let listed_names: Vec<String> = listed["tools"]
         .as_array()
         .unwrap()
@@ -131,7 +134,11 @@ async fn register_screens_over_http() {
         .map(|t| t["name"].as_str().unwrap().to_string())
         .collect();
     let mut uris = Vec::new();
-    for name in &listed_names {
+    for name in ["dummy-ready", "dummy-blocked", "dummy nested"] {
+        assert!(
+            listed_names.iter().any(|n| n == name),
+            "{name} が tools_list に無い: {listed_names:?}"
+        );
         uris.push(register_uri(&c, name).await);
     }
     assert_eq!(
@@ -150,6 +157,7 @@ async fn register_screens_over_http() {
         json!({ "command": "nope" }),
         json!({ "command": "plain" }),
         json!({ "command": "dummy" }),
+        json!({ "command": "receive" }),
         json!({ "command": "dummy-ready", "extra": 1 }),
     ] {
         let r = call_named(&c, "register_tool", bad.clone()).await;
