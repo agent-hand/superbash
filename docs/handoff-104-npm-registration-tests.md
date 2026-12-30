@@ -1,6 +1,30 @@
 # 引継ぎ: #104 npm の資格情報登録・発行フローの独立テストコード
 
-## 2026-12-31 T1〜T4 を提出し、Sam のレビュー待ち（最新）
+## 2026-12-31 承認を受領し、E4 まで完了。担当終了（最新）
+
+状態: Issue #104 の T1〜T4・E1〜E4 は全て本文にチェック済み。Issue #104 と PR #125 は OPEN のまま（merge・close はしていない）。下の「T1〜T4 を提出し、Sam のレビュー待ち」の節は、これより古い状態である。
+
+- 承認: Board 指示 `bb-rs5gz7`（送り主 sam-http）で、PR #125 の固定試験 `3a62f0a2eb02f5c069d824e4563f251fe2615b78` が、合成期待値の範囲として承認された。同じ指示により、N-2（発行の応答の仮の形）と CLI の実物の未検証は正式受入未達、参照実装は独立実証扱いしない。仕様の基準は `3d8500a` でよいとされた。追加の試験・文書の反復は不要とされた。受領の返信は送信済み。
+- Development: GraphQL の `addCloseIssueReferences`（`issueId`、`pullRequestIds`）で #104 と PR #125 を紐付け、両側を読み戻した（Issue 側 `closedByPullRequestsReferences`（`userLinkedOnly:true`）に #125 OPEN develop、PR 側 `closingIssuesReferences` に #104 OPEN）。
+- #49 への引継ぎ: 固定 SHA と 21 件完走の条件を、Issue #49 の comment（issuecomment-8227859361）と #49 担当（peer `c33zffho`）への message（結果は「Message sent」。開封と返事は未確認）で渡した。
+- Issue #104 の記録: issuecomment-8227860020。本文の E4 をチェックした（編集前の本文は `.scratch/t104/issue-body.before-e4.md`）。
+- 変更 file: この文書だけ。試験の固定 SHA `3a62f0a` より後の `packages` の差分は 0 行。
+- 検証: この節の作業で試験は実行していない（試験の変更が無い）。確かめたのは、GraphQL の両側の読み戻しと、Issue #104 の本文の読み戻しである。
+
+### 未実施・未確認（#104 の外へ残る物）
+
+- #49 の実装に対する 21 件の実行。「N-T18 CLI の葉」が実装に対して成功する事。
+- N-2: 発行の成功の応答の key。公式 source での実証に合わせて、fixture の 1 か所（`tests/helpers/npm-register.js` の `res.issueOk`）だけを将来調整する。期待値は独断で弱めない。
+- 別作者による独立の検証: `bb-rs5gz7` の受領前に、独立検証の子（`.scratch/t104/ref2-register.mjs` だけに書く。repo は読むだけ）を 1 件起動した。この追記の時点で結果は未受領。結果は試験へ反映しない（追加の試験は不要との指示のため）。1 回目の子は file を作らずに終わった。
+- 担当終了の報告（Board への `bb-rs5gz7` の reply）は、この追記の push の後に送る。送信の結果はこの文書に記録していない。
+
+### 再開の手順（必要になった時だけ）
+
+1. `check_messages` と `gh pr view 125 --repo agent-hand/superbash --json state,comments,reviews` で、新しい指示と `c33zffho` の返事を読む。
+2. N-2 の実証が出たら、`repo/test-104` で `res.issueOk` の 1 か所だけを直し、現行の Red と `.scratch/t104/` の参照実装＋`mutate.mjs` の確かめをやり直して、新しい固定 SHA を PR #125・Issue #104・Issue #49 に記録する。
+3. PR #125 の merge と Issue #104 の close は、指示を受けてから行う。
+
+## 2026-12-31 T1〜T4 を提出し、Sam のレビュー待ち（古い状態。上の節が最新）
 
 状態: Issue #104 の T1〜T4 と E1〜E3 は本文にチェック済み。E4（Sam の独立レビューの承認、固定 SHA を #49 へ渡す）は未完了。テスト担当は自己レビューで承認しない。
 
