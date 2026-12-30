@@ -1,0 +1,134 @@
+# 引継ぎ: #82 credential 登録の独立テストコード（v12）
+
+## 2026-12-31（JST）試験 file 4 つを書き、local で commit した（最新。push・PR は、この節を書いた時点では未実施）
+
+- 対象 Issue: #82。worktree `repo/test-82r`、branch `test/82-credential-register-v12`（Issue 82 の Development に紐付け済み。`gh issue develop 82 --list` で確認）。
+- 旧 PR #92（branch `test/82-credential-register`、OPEN）と旧 worktree `repo/test-82` は触っていない（読取りだけ）。
+
+### 指示の出所
+
+- Board 経由の Sam の指示 `bb-96q4z4`（2026-12-30T15:58Z）: 承認済みの固定仕様 #89 `41a857d8b74583b1d1c8021ad7c963fcd636695f` の `docs/specs/credential-interface.md` v12（9・10 章の【確定】を優先）に対する独立テストコード。製品の実装はしない。合格にするための製品の修正は禁止。Actions 禁止。実秘密・本番は使わない。#95（callback・poll の transport）、#97（store・通常実行）、#98（UI）の固有テストは別担当で、重複させない。PR は `Closes #82`。
+- `bb-y5q4r3`（Sam の技術判断。試験に入れた固定値）:
+  - 初期・step の検査の誤りと未知の ID（別の接続からの ID を含む）は、`isError=true` で `structuredContent` に固定の code（`invalid_input`・`not_found`）。
+  - 正規の登録の失敗終端は、`structuredContent` の `status` が `failed` で code を持つ。text に秘密を含めない。
+  - 登録 step の stdout の JSON 全体の上限は 65536 bytes（改行を含む）。`context` の UTF-8 JSON 直列化の上限は 32768 bytes。stderr は非露出で、65536 bytes を超えれば登録失敗。
+  - 登録 step の既定の timeout は 10 分。試験は実装の TEST 専用の内部注入で短くする。公開設定は足さない。10 分待つ試験は書かない。
+- `bb-scc0w4`（2026-12-30T16:11Z）: #47 の実装者は peer `ppciv1nu`。試験用の内部 timeout 注入の形だけ相互に照合してよい（新規 task・製品コードの依頼は禁止）。
+
+### 固定 SHA・場所
+
+- 仕様: `docs/specs/credential-interface.md`。固定 SHA `41a857d8b74583b1d1c8021ad7c963fcd636695f` の blob と、この branch の HEAD の blob は同じ（`79f52d39b5e8405010fe513aaf716dcea357d2ce`）。固定 SHA 自体は HEAD の祖先では無い（`git merge-base --is-ancestor` が no）。
+- 基点: `origin/develop` = `0ab2d5d92ca344707c5a59c65c941515d960fe63`。試験の commit はこの上に 1 つ。
+- remote の branch `origin/test/82-credential-register-v12` は `fcd3e4b`（基点より 5 commit 古い。push で fast-forward に成る見込み。未実施）。
+
+### 変更ファイル（全て新規。`src` の変更は無い）
+
+| file | 行数 | 試験条件（仕様 8.3 の番号） |
+|---|---|---|
+| `packages/superbash/tests/register_v12_manifest.rs` | 470 | T-01、T-04、T-07（ignored）、T-48、T-49（一部 ignored） |
+| `packages/superbash/tests/register_v12_input.rs` | 667 | T-05、T-06、T-08、T-43、T-44（再送の結果が待機中に成る所まで）、T-45、T-46、T-47 |
+| `packages/superbash/tests/register_v12_secret.rs` | 847 | T-28（T-05 の分）、T-29、T-53、T-54、T-55（一部 ignored）、T-56 |
+| `packages/superbash/tests/register_v12_state.rs` | 743 | T-23（取消の部分）、T-26（ignored）、T-30（時間切れは ignored）、T-39、T-58、T-59（callback を送る部分は無い） |
+| `docs/handoff-82-credential-register-v12.md` | — | この文書 |
+
+- この担当で書いていない番号: T-02、T-03、T-09〜T-12、T-14〜T-22、T-24、T-25、T-27、T-31〜T-38、T-40〜T-42、T-50〜T-52、T-57。callback・poll、保管と通常実行の受渡し、画面の表示に当たり、`bb-96q4z4` が別担当とした範囲と読んで書かなかった。番号ごとの担当の割当ては Board・Sam に確かめていない（未確認）。T-13 は T-23・T-59 の手順としてだけ使っている。
+- 合成の toolset・登録コマンド（Node の script）は各 file の中で作る。値は全て合成（`SYNTH-TOK-`・`SYNTH-PW-`・`SYNTH-CTX-`・`SYNTH-ERR-` で始まる）。
+
+### 検証の結果（現行の製品 `0ab2d5d` に対し local で実行。v12 は未実装）
+
+- `cargo test --no-fail-fast`（`packages/superbash`）:
+  - 既存の試験: 184 合格・0 失敗・0 ignored（変化無し）。
+  - 新規 4 file: 1 合格・24 失敗・6 ignored。内訳は manifest 1/3/2、input 0/7/0、secret 0/8/2、state 0/6/2（合格/失敗/ignored）。
+  - 合格した 1 件は `normal_entry_never_sends_registration_request_t48`。
+  - 失敗 24 件の panic の文は全て「toolset を準備できない（acme@consumer）: acme@tools の .manifest/toolconfig.json を読めない」。現行の製品が、v12 の manifest の宣言（`credentialRef` など）を持つ合成の toolset を読めないため。これは現行不合格の記録であり、試験の期待が v12 の実装に対して正しいかは、実装が無いので未検証。
+- `cargo fmt --check -- tests/register_v12_*.rs`: exit 0。
+- 4 file とも compile は通る。
+- `.github/workflows` は無い（push しても Actions は起動しない）。
+
+### ignored にした試験と理由（6 件）
+
+| test | 理由 |
+|---|---|
+| `server_process_does_not_load_package_code_t07` | 本体の process が読み込んだ file を試験から調べる方法が、仕様 565 行に無い |
+| `command_list_and_arguments_match_baseline_t49` | 基点の版の一覧を試験から得る方法が、仕様 607 行に無い |
+| `registration_record_drops_password_t55` | 試験用の検査口と、期限を過ぎさせる方法が、仕様 613 行に無い |
+| `server_log_has_no_secret_t28_t29_t53_t54` | server の log を試験から読む手段が、仕様 463・586・587・611・612 行に無い |
+| `callback_wait_without_callback_url_fails_t26` | `begin` に `callbackUrl` を渡さない登録処理を試験から作る方法が、仕様 344・584 行に無い |
+| `step_timeout_ends_failed_t30` | timeout を短くする TEST 専用の内部注入の入口が未決（実装側が決める） |
+
+### 未確定のまま補助関数に閉じ込めた点（`// 未確定:` の comment。実装が決まったらその 1 か所を直す）
+
+- `put` の呼出しの数え方（4 file の `assert_put_calls`。今は何も検査しない）。
+- `register` 宣言の無い command を指す URI の作り方と、「画面を返さない」の表し方（manifest。今は `resources/read` が error に成る事と読んでいる）。
+- 保存したレコードの読み方（secret。今は Sandbox の下の file に合成の値が無い事で確かめる）。
+- 通常の葉が使う資格情報の宣言の形（state。仕様 289 行が key の名前を P-12 としている）。
+- 時間切れの試験が結果を待つ上限（state）。
+
+### 子（サブエージェント）の結果
+
+- 読取りだけの子 2 件（旧試験の仕分け、否定ケースの設計）は成果物を出さずに終わった。旧試験の仕分けは親が旧 `register_submit.rs`（610 行）を読んで済ませた。
+- 試験 file を書く子は、input だけが file を書いた。manifest・secret・state は子が file を書かずに終わったため、親が書いた。
+
+### #47 の実装者との照合
+
+- `ppciv1nu` の返答（2026-12-30T16:12Z）: 試験用の内部 timeout 注入の形は未定。方針は、`tests/*.rs` の統合試験から届く形にする（`cfg(test)` だけにしない）、公開設定・CLI・env は足さない、HTTP の server を起こす経路で `register_submit` まで届く形を第一候補にする、時間切れの code は仕様 5.10 の名前から選ぶ。決めたら連絡が来る事に成っている。その後の連絡は、この節を書いた時点では届いていない。
+
+### 残作業・阻害要因
+
+1. push と PR の作成（`Closes #82`）、Board・Sam への提出の報告。この節を書いた時点では未実施。実施したら下に追記する。
+2. `ppciv1nu` から timeout 注入の入口の名前・型と時間切れの code が届いたら、`register_v12_state.rs` の補助関数と `step_timeout_ends_failed_t30` の ignore を直す。
+3. ignored の残り 5 件と `assert_put_calls` は、試験から調べる口（`put` の回数、log、検査口、期限、基点の一覧）が決まるまで進められない。決めるのは仕様・実装の側。
+4. v12 の実装（#47）が入った後に、24 件の失敗を走らせ直して、試験の期待と実装の食い違いを仕分ける。
+
+### 再開の手順
+
+1. `cd repo/test-82r && git status -sb && git log --oneline -3` で、commit と push の状態を確かめる。
+2. `gh pr list --head test/82-credential-register-v12` で PR の有無を確かめる。無ければ作る（base `develop`、本文に `Closes #82`）。
+3. `cd packages/superbash && cargo test --no-fail-fast 2>&1 | grep -E 'Running|^test result'` で合否を取り直す。
+4. agent-messenger の `check_messages` で、Board と `ppciv1nu` の連絡を読む。
+
+### Runner の既存の上限の実測（`.scratch/t82-limits.md` の写し。T1 の根拠）
+
+# #82 T1: 既存の Runner の上限の実測（2026-12-31、worktree repo/test-82r）
+
+固定仕様 v12 の P-20・P-21 は「時間・大きさは既存の Runner の上限による。実値は独立試験の初回のタスクで調べる」とする。
+
+## 実測した事
+
+| 対象 | 方法 | 結果 |
+|---|---|---|
+| Runner 直接の待ち時間 | `cargo test --test exec_runner`（4 件） | 合格。待ち 1.5 秒で打切り、group 停止 |
+| MCP 経由の待ち時間 | `cargo test --test mcp timeout_stops_and_returns_output_so_far`（`timeout: 3000`） | 合格、4.50 秒 |
+| 現行の `register_submit`（旧契約） | `cargo test --test apps`（2 件） | 合格 |
+| 同期実行の stdout の量 | 一時の試験（`Runner::run` で n byte を出す葉を起こす。測定後に削除、commit していない） | n = 65,536／65,537／1 MiB／8 MiB／64 MiB の全てで `stdout_len == n`、exit 0、`timed_out == false`。64 MiB まで上限に当たらない |
+
+## コードで読んだ事（実行はしていない）
+
+- `src/mcp/exec.rs:26` `DEFAULT_TIMEOUT` = 10 分。`resolve_timeout(None)` がこれを返す（`exec.rs:29-30`）。現行の `submit`（`server.rs:143`）は `resolve_timeout(None)` で `run_scoped_stdin` を 1 回呼ぶ。
+- `src/mcp/exec.rs:34` `DRAIN_WAIT` = 2 秒（終了後の pipe の読み切りの待ち）。
+- `src/mcp/exec.rs:55` `MAX_BACKGROUND_BYTES` = 65536。background の出力の読出し 1 回の上限で、同期実行には掛からない。
+- `pump`（`exec.rs`）は stdout・stderr を上限無しで `Vec` に溜める。
+- `src` に HTTP の body の上限の指定（`DefaultBodyLimit` など）は grep で見つからなかった。
+
+## 結論と未確定
+
+- 時間: 既存の上限として固定できる値は 10 分（`DEFAULT_TIMEOUT`）。
+- 出力の大きさ・`context` の大きさ: 同期実行に既存の上限が無い。P-20・P-21 の「既存の Runner の上限による」では値が決まらない。Sam の判断が要る（候補として 65536 が在るが、これは background の読出しの値で、同期実行の上限では無い）。
+- 64 MiB を超える量、stderr の量、stdin の量の上限は測っていない。
+
+## 追記（2026-12-31）: Sam 技術判断による固定値（Board 指示 bb-y5q4r3。本人 ADR 合意とは別）
+
+上の「結論と未確定」のうち、出力の大きさ・`context` の大きさ・時間切れの試験方法・誤りの返し方は、この追記で確定した。上の節は判断前の状態である。
+
+| 項目 | 固定値 |
+|---|---|
+| 登録 step の stdout の JSON 全体 | 65536 bytes（改行含む） |
+| opaque `context` の UTF-8 JSON 直列化 | 32768 bytes |
+| 登録 step の stderr | 非露出。65536 bytes を超えれば登録失敗 |
+| 通常実行・background | 変更なし |
+| 登録 step の既定 timeout | 10 分（既存の既定） |
+| 時間切れの試験 | 実装の TEST 専用の内部注入で Runner の timeout 引数を短い値（例 100ms）にする。公開設定は足さない。10 分待つ試験は禁止 |
+| 初期・step の検査の誤り、未知の ID | 既存の error result（`isError=true`）+ `structuredContent` の固定 code（既存の公開 error 形に最小追加） |
+| 正規の登録の失敗終端 | `structuredContent` の `status=failed` + code。text に secret を含めない |
+
+未決: TEST 専用の内部注入の入口の名前と形（実装側が決める）。固定 code の文字列は仕様 5.10 の名前による。
