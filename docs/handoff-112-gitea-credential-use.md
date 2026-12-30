@@ -38,7 +38,7 @@
 2. 葉の側の試験の不足 → `af9c9b2` で補った（GU-10 の全ての組、GU-11 の host・port・path 違い、GU-14 の 30 秒後は試験に無い）。
 3. manifest の gitea の説明文（`toolconfig.json` の `:499`・`:510`・`:566` 付近）が「token は git credential fill で引く」のまま。仕様の必須ではない為、変えていない。
 
-### 提出の後の状態（2026-12-31 04:20 JST 頃に再確認。これが最新）
+### 提出の後の状態（2026-12-31 04:20 JST 頃に再確認。古い状態。最新は「Board の判断 bb-70lx32 の後の状態」）
 
 - Board へ、指示 `bb-4jqor1` への返信として成果・未達・判断を仰ぐ 3 点を送った（送信は成功。その時の固定 SHA は `dbef04c`。この追記の commit はその後の、文書だけの変更）。
 - その後の `check_messages` は 2 回とも新着なし。PR #138 は draft・OPEN で、comment と review は 0 件。
@@ -54,14 +54,14 @@
 - `packages/commands` の `node --test`: 92 件、88 pass・3 fail・1 skipped。失敗は `tests/argv.test.js`・`tests/citty.test.js`・`tests/publish.test.js` の file 単位。この worktree では `npm run build` をしていない。原因は未確認（build の無い事が原因かは確かめていない）。`feat/112-gitea-use` の本体での実測（138 件、137 pass・1 skipped・0 fail、`af9c9b2`）とは別の条件の値で、置き換えない。
 - 他の束の `cargo test` はこの重ね合わせでは走らせていない。
 
-### 同じ重ね合わせの再実測（2026-12-31。build あり。上の節の未確認 2 点の答え。これが最新）
+### 同じ重ね合わせの再実測（2026-12-31。build あり。上の節の未確認 2 点の答え。古い状態。最新は「Board の判断 bb-70lx32 の後の状態」）
 
 - 対象: `ec0a2d0` に `origin/feat/96-target-binding`（`19c3188`）を detached の worktree `.scratch/t112-with-96tb` の中だけで merge した。`packages/commands/node_modules` は本体の物へ symlink を張った（worktree の中だけ）。`feat/112-gitea-use` と remote は変えていない。worktree は `git worktree remove --force` で消した。
 - `packages/commands` で `npm run build`（終了 0）の後の `node --test`: 138 件、137 pass・0 fail・1 skipped。上の節の「92 件・3 fail」は build をしていない条件の値で、build をした同じ重ね合わせでは失敗は出なかった。
 - `cargo test --test gitea_scope_e2e`: 2 件とも失敗のまま。`gitea_scope_e2e.rs:156` は Server が `not_registered` を返し、試験の待つ `scope_unbound` と合わない。`gitea_scope_e2e.rs:270` も Server の返す `資格情報が登録されていない（not_registered）` で失敗する。2 件とも葉が起きる前の Server の応答で止まっている。
 - 他の束の `cargo test` はこの重ね合わせでは走らせていない。
 
-### Board への補足の送信の記録（2026-12-31。これが最新）
+### Board への補足の送信の記録（2026-12-31。古い状態。最新は「Board の判断 bb-70lx32 の後の状態」）
 
 - 指示 `bb-4jqor1` への返信として、成果の報告（固定 SHA `dbef04c`）の後に補足を 3 通送った。送信は 3 通とも成功した。
   - 補足 1: head が `251d453` へ進んだ事（文書だけの差）と、#110 の試験・#96 が未投入である事。
@@ -70,7 +70,44 @@
 - 補足 3 の送信の直後の `check_messages` は新着なし。判断を仰ぐ 3 点の返事はまだ無い。
 - code・試験・manifest は `dbef04c` から変えていない。その後の commit は全てこの文書への追記。
 
-### 次に再開する手順
+### Board の判断 bb-70lx32 の後の状態（2026-12-31 04:40 JST 頃。これが最新）
+
+Board の指示 `bb-70lx32`（Sam 由来、2026-12-30T19:24:50Z 受信）を受領し、返信した。内容と対応は次の通り。
+
+- 追加の重ね合わせ・反復試験は止める → 止めた。`aa48c68` の後に重ね合わせはしていない。
+- (b) manifest の説明文の旧表記を、登録済みの経路の仕様と合う最小の変更で直す → commit `a9b2ef3` で実施し、push 済み。
+  - 変えた物: `packages/commands/.manifest/toolconfig.json` の gitea の説明文 3 か所、同じ文を持つ `src/gitea/main.ts`・`src/gitea/command/repo/create.ts`・`src/gitea/command/release/create.ts` の `meta.description`（`tests/citty.test.js` が manifest と照合する為）、build が生成する tracked の `tools/gitea/dist/cli.mjs`・`main.mjs`。6 file、12 行の置き換え。
+  - 文の中身: Server から呼ぶ時は登録済みの資格情報だけを使い、直接起動の時だけ `git credential fill` で引く。
+  - 動き・試験・終了 code の説明文は変えていない。
+  - 実測（変更の後、1 回ずつ）: `packages/commands` の `npm run build` は成功、`node --test` は 138 件・137 pass・0 fail・1 skipped。`packages/superbash` の `cargo test --no-fail-fast` は `gitea_scope_e2e` の 2 件が失敗、他の束は ok（変更の前と同じ）。
+- (a) 短い credential 値の露出。共通の redactor は #96 の共通責務で、#112 では変えない。#112 から露出する箇所の有無を code を読んで調べた（実行しての確認はしていない）。
+  - 前提: `src/lib/secrets.ts:33-35` の `add` は 4 文字未満の値を登録しない（`MIN_SECRET_LENGTH = 4`、同 6 行）。`use.ts:75-76` の `ctx.addSecret` は、3 文字以下の `access_token`・`refresh_token` では何も登録しない。`use.ts:17` の `TOKEN_RE` は 1 文字以上を通すので、短い token は形式の検査を通る。
+  - #112 の code が token の値を文字列へ入れる箇所は 1 つだけ: `gitea.ts` の `client` の `Authorization: token <値>` の header（Gitea への送信。出力では無い）。
+  - `use.ts` の error の文（`fail`、`use.ts:32-34`・56・97・102）に入るのは、code の名前・葉の名前・`cfg.baseUrl`・足りない scope の名前だけ。credentials の値と stdin の内容は入らない。stdout の結果・stderr の進捗の行（`gitea.ts:108`・`143`）にも入らない。
+  - 残る経路は、Gitea の応答の文をそのまま出す所: `gitea.ts:76-78`（HTTP 300 以上の時の `data.message` か本文の先頭 200 文字）と `gitea.ts:116`・`151`（`html_url`）。相手の応答が token の値をそのまま含む時、4 文字以上なら値の一致で伏せられ、3 文字以下なら伏せられない。`Authorization: token …` の形と URL の userinfo の形は、長さに依らず形で伏せられる（`secrets.ts:17-18`）。
+  - この経路は #112 より前からある（直接起動の `gitea.ts:39` の `addSecret` も同じ下限）。#112 が新しく足した露出の箇所は見つからなかった。
+  - `refresh_token` は使わず、どこへも送らない。
+- (c) `gitea_scope_e2e` の期待・fixture の変更は独立の試験の担当の側。#112 では変えない → 変えていない。2 件は Red のまま。
+- #110 は Board が別の担当へ割り当てた。E3（#110 の試験の全件完走）は #112 のこの担当では未実施のまま。
+
+残件（#112 のこの担当の外）:
+
+1. E3: #110 の承認済み試験の全件完走は未実施。
+2. `gitea_scope_e2e` の 2 件は Red。書き換えは独立の試験の担当。
+3. GU-20〜GU-25（Server の側）と実機の Gitea は未検証。
+4. 3 文字以下の値を伏せる事は、共通の redactor（#96 の共通責務）の側の未対応。
+5. PR 本文の `Closes #112` は自動 close の対象になっていない（base が統合 branch）。
+
+この追記の commit の後、Board へ最終報告を 1 回送って、この担当は終了する。送信の結果はこの文書には書けていない（PR #138 と Board の側で確かめる）。
+
+再開する時（最新の手順。下の古い手順より優先）:
+
+1. `cd repo/impl-112 && git fetch origin && git status -sb` で head を確かめる。
+2. `check_messages` で Board／Sam の指示を読む。指示が無ければ何もしない。
+3. `gitea_scope_e2e.rs` と #110 の試験は、この branch では変えない。
+4. 検証は `cd packages/commands && npm run build && node --test`、`cd packages/superbash && cargo test`。
+
+### 次に再開する手順（古い。上の最新の手順を優先）
 
 1. `cd repo/impl-112 && git status -sb && git log --oneline -5` で状態を確かめる。
 2. Board／Sam の返事（指摘 1・3 の扱い、`gitea_scope_e2e.rs` の書き換えの担当と時期）を `check_messages` で読む。
