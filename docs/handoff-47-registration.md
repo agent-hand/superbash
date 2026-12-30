@@ -797,7 +797,7 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 2. push の指示が来たら `git -C repo/impl-47 push origin feat/47-registration-with-96`。取り込みをやめる時は `git -C repo/impl-47 reset --hard 68a99e7`。
 3. #50 の実イベント接合: `repo/impl-50`（head `8b10c13`、PR #126）と `repo/impl-47` の `registration_events.rs`・`http.rs`・`server.rs` の差を読み、契約が決まっている state・相関の部分だけを実装して lib の試験を実行する。
 
-## 2026-12-31 追記 16: 取り込みの push（Board `bb-fcjwrt`。最新）
+## 2026-12-31 追記 16: 取り込みの push（Board `bb-fcjwrt`。追記 17 が最新）
 
 対象: branch `feat/47-registration-with-96`（worktree `repo/impl-47`、PR #135 draft）。追記 15 の「push は未実施」はこの追記で古い状態になった。
 
