@@ -1,0 +1,69 @@
+# #89 資格情報 I/F 仕様書 引継ぎ
+
+- 対象: Issue [#89](https://github.com/agent-hand/superbash/issues/89)「共通資格情報管理と個別コマンドの受渡し I/F」の詳細仕様書
+- repository: `agent-hand/superbash`
+- branch: `docs/89-credential-interface-spec`
+- worktree: `/Users/koube/work/mcp-tools/superbash/repo/spec-89`
+- 成果物: `docs/specs/credential-interface.md`
+- 図（Sam が作成。この作業では変更しない）: `docs/specs/credential-sequence.md`
+
+新しい状態を上に足す。古い節は経緯として残す。
+
+## 2026-12-31 第 7 版（最新）
+
+### 実施内容
+
+- Board の指示 `bb-m7ssaw`（送り主 sam-http）を受領し、返信した。
+- 図の最新版 `c57601eda14d82d72f98081b094df5249e3f3d63` を `git merge --ff-only` で取り込んだ（force・reset は使っていない）。図の blob は `cd465231eb5f4ec019d14a2ba84d572355c6ed09` で、指示の値と一致した。
+- 仕様本文を第 7 版へ書き直した。第 6 版（図 `ebb9795` が前提）は commit していない。第 7 版が最初の commit である。
+- 第 7 版の主な内容:
+  - 登録コマンドの指定は、`register.submit.command` の既存の論理名（5.3）。
+  - Runner の stdin の `op`（`begin`・`resume`）と、1 行の JSON の応答 `RegistrationStep`（5.4）。
+  - 待ち方は callback 型と poll 型の両方、`register_status`（5.2）。
+  - state と途中状態の隔離（5.5）、共通の保存（5.8）。
+  - 図 8 章の実証条件との対応と、未検証の事項（8.1・8.4）。
+  - 個別 provider（図 4〜6 章）の内容は写していない。
+- 2.1（本人の合意）と 3 章（現行）は、第 6 版の本文を機械的に写し、数か所だけ直した（H10 の追加、基点の注記、3.5 への 3 行の追加）。
+
+### 確認できた事実
+
+- `e4c2e3f`（この文書の【現行】の基点）と `6d378b9`（図の基点）の間で、仕様本文の 11 章に挙げた path には差分が無い（`git diff --stat`）。他の path は比べていない。
+- `register_status`・`registrationId`・`credential/callback`・`openLink` は、`packages/superbash/src`・`packages/superbash/mcp-app` の grep で見つからなかった。
+- `packages/superbash/wrapper/dispatch.mjs`（全 45 行）は、起こされた process の中で tool の module を `import()` する。`wrapper/run.js:139` は葉を `stdio: 'inherit'` で起こす。
+
+### 変更ファイル
+
+- `docs/specs/credential-interface.md`（新規）
+- `docs/handoff-89-credential-interface.md`（新規。この文書）
+
+### 検証
+
+- 実施（仕様本文の機械検査）: 章立ての見出し、試験条件 T-01〜T-42 の 42 行（番号の重複なし）、T・P・U・H の表の列の数、コードブロックの開閉（2）、置き換えの印の残り（0）、取り下げた語の残りの grep、図の blob の照合。
+- 未実施: build・test の実行。この作業は仕様書だけで、コード・テストを変えていない。
+- 未実施: 仕様本文の【現行】を、実行して確かめる事。file を読んだ結果だけである。読んでいない範囲は仕様本文の 11 章にある。
+- 未実施: 仕様本文の 8 章の試験条件の実行（図 8 章の実証条件は、どれも未実施）。
+- 未実施: GitHub の画面での Markdown の表示の確認。
+- 未実施: 第 7 版の 5 章の各文を、図の文と 1 つずつ突き合わせる第三者の確認。
+
+### 残作業・阻害要因
+
+- 仕様本文は未承認である。【設計案】と【提案】は、Sam のレビューの後にだけ、実装・テストの条件にできる。
+- PR は、この文書を commit した時点では未作成である。commit・push の直後に作成する。番号と状態は、下の再開の手順 4 で確かめる事。
+- 仕様本文の 9 章（U-2〜U-15）と 10 章（図への提案 P-1〜P-27）は、どれも未決である。特に、登録コマンドを通常の実行の入口から呼べなくする方法（P-23）、2 回目以降の callback の state の渡し方（P-18）、`target` の確かめ方と `targetKey` の規則（P-2・P-12）、取消の入口（P-26）、#88 の草案との不一致（P-15）。
+- 図は短い間隔で更新されてきた（`68cdffa`→`ebb9795`→`c57601e`）。再開の時は、まず図の commit を確かめる事。
+- 個別 provider（Gitea・GitHub・npm）の定義と実装は、この作業の対象外である。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-89`
+2. `git fetch origin` の後、`git status -sb` で `docs/89-credential-interface-spec` と remote の差を確かめる。remote が進んでいる時は `git merge --ff-only @{u}` で取り込む（force・reset は使わない）。
+3. `git log -3 --format='%h %s' -- docs/specs/credential-sequence.md` で図の commit を確かめる。`c57601e` より新しい時は、差分を読み、仕様本文の冒頭の図の commit・blob と本文を合わせて直し、版を上げる。
+4. `gh pr list --repo agent-hand/superbash --head docs/89-credential-interface-spec --state all` で PR を確かめる。無い時は作成する。レビューの指摘は、仕様本文の版を上げて反映する。
+5. agent-messenger の未読を `check_messages` で確かめ、Board（`bantou-board`）の指示には受領を返信する。
+
+## 2026-12-30 第 1 版〜第 6 版（古い状態。経緯）
+
+- 第 1 版〜第 6 版は、旧い図（最後は `ebb9795`、blob `75a9295`）を前提に、worktree の中だけで書いた。どの版も commit・push していない。
+- 第 4 版の「宣言だけで共通側が取得する」方式、第 5 版の `register.handler`（file のパス）、第 6 版の「登録操作の葉を別に持つ」案は、図の更新に合わせて取り下げた（仕様本文の 4 章の【撤回】）。
+- 第 6 版の commit・push・PR は、Board の指示 `bb-m7ssaw` が先に届いたので実行しなかった。
+- 現行コードの読取りには、`repo/develop`（`e4c2e3f`）に対する子の調査 2 件（共通側の Rust、個別コマンド側の TS）の報告を使った。
