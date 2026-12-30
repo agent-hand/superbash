@@ -486,7 +486,7 @@ command を実行する道具は 1 つ: `superbash-command`（登録画面の道
   - `ui://superbash/register?command=...` → URI だけから command を解き、その要素の `register.screen` から superbash が HTML を作る（`packages/superbash/src/mcp/apps.rs` の `screen_html`。全 command で共通の処理で、command ごとの HTML・分岐は無い）。直前の tool call は見ない。
   - それ以外の URI・解けない command は error。
 - 画面の HTML: 定義の文字列はすべて escape し、script を入れない。CSP（`default-src 'none'`・`form-action 'none'`）も付ける。
-- 共通 App の JS: 公式 SDK で tool result を受け、結果の URI をそのまま `readServerResource` に渡し、得た HTML を `sandbox=""` の iframe（`srcdoc`）に入れる。form の組み立て・送信・認証は JS に書かない。
+- 共通 App の JS: 公式 SDK で tool result を受け、結果の URI をそのまま `readServerResource` に渡し、得た HTML を `DOMParser` で読んで、title・説明・欄（`input`・`select`）だけを DOM API でこの文書へ作り直す（HTML の文字列の挿し込み・iframe は使わない）。送信を宣言した画面では、欄の値を app 専用の道具 `register_submit` へ渡す（初期画面は `{uri, values}`、追加の入力は `{registrationId, stepId, values}`）。結果の `structuredContent.status` だけで表示を切り替える（#48）: `waiting` は認可待ちの表示にし、`action`（`{type: "open", url}`）の表示を Host へ各 action につき 1 度求め、`register_status({registrationId})` を繰り返す。`input_required` は結果の `uri` の画面を同じ App に出す。`completed`・`failed`・`cancelled`・`expired` は終りの表示にする。取消は `register_cancel({registrationId})`。Host が表示を断っても、別の窓・link・埋込み・URL の表示で代りにしない。Host の認可用 WebView を開く正規の I/F は未確定で（`docs/specs/credential-interface.md` の P-30）、今は仮の名前で、能力 `hostCapabilities.experimental["superbash/auth-webview"]` を示す Host にだけ、専用の要求 `superbash/auth-webview/open`（`params: {url}`）を送る。能力を示さない Host には何も送らず、外の browser を開く一般の要求（`ui/open-link`）は送らない。command ごとの分岐・認証は JS に書かない。
 - 未確認: Host（client）での resource read の中継と実際の表示（#54 の対象外。別の統合受入で確かめる）。
 
 ---
