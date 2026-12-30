@@ -5,7 +5,7 @@
 - 指示: Board の instruction `bb-6nqrqw`（sam-http 由来）
 - 関連: 基点 Red は branch `test/137-credential-scope`（worktree `repo/test-137-scope`、`docs/handoff-137-credential-scope-test.md`）。旧 target 軸の試験は PR #140（`repo/test-137`、head `0e9754d`）。
 
-## 1. 状態（2026-12-31。最新）
+## 1. 状態（2026-12-31 の最初の時点。最新の状態は 7 章）
 
 - 作成した file: `packages/superbash/tests/credential_scope_137_seed.rs`（新規）。製品の code、既存の試験 file は変更していない。
 - 実行: `cd repo/test-137-seed/packages/superbash && cargo test --no-fail-fast --test credential_scope_137_seed -- --test-threads=1 --nocapture`
@@ -79,3 +79,57 @@
 1. Board（Sam）の判断を受ける: (a) `sandbox_credential_scope.rs`・`exec_project_env.rs` の案をどの branch へ当てるか、(b) `gitea_scope_e2e.rs` を載せる基点（#112 の葉 + 登録 I/F）。
 2. (a) が決まったら、上の表の通りに 2 file を直し、`cargo test --test sandbox_credential_scope --test exec_project_env -- --test-threads=1` で確かめる。
 3. (b) が決まるまで `gitea_scope_e2e.rs` は変更しない。
+
+## 7. 旧 fixture 2 file と T1/T2 の組み込み（2026-12-31 追記。Board の指示 bb-oyr0bc。最新）
+
+1〜6 章は古い時点の記録で、この章が最新の状態である。6 章の「file は変更していない」「T1/T2 は未実施」は、この章で置き換わる。
+
+### 実施した事
+
+- `5f457a8`: `exec_project_env.rs`・`sandbox_credential_scope.rs` を固定候補の I/F（`Runner::with_credentials`）へ移した。相対 path の根の拒否は、独立の試験 `relative_credential_root_is_refused_before_launch` として残した（消していない）。
+- `9bb6ce9`: T1/T2（`target_key_137.rs`・`gitea_stdin_137.rs`）を置いた。`target_key_137.rs` は fixture を同じ最上位 `p137` の下へ組み替えた（PR #140 の head `0e9754d` の版との差は 46 行の追加・33 行の削除）。`gitea_stdin_137.rs` は PR #140 の版と同一。
+- 製品の code は変更していない。`f1e2b48..9bb6ce9` で変わった file は `packages/superbash/tests/` の 5 file とこの文書だけ。PR #140（`test/137-target-key`）は変更していない。
+- `gitea_scope_e2e.rs` は変更していない（保留。既存の期待は弱めていない）。
+
+### 合否（固定 SHA `9bb6ce997cc7d4c84f2b2a92fdd5ae28e4d34bf1`、基点は固定候補 `f1e2b48`、macOS、`--test-threads=1`、各 1 回）
+
+| file | 結果 | ログ（`repo/test-137-seed/target/`、git の管理外） |
+|---|---|---|
+| `credential_scope_137_seed` | 4 passed / 0 failed | `t137-credential_scope_137_seed-head-9bb6ce9.log` |
+| `exec_project_env` | 1 passed / 1 failed | `t137-exec_project_env-head-9bb6ce9.log` |
+| `sandbox_credential_scope` | 1 passed / 0 failed | `t137-sandbox_credential_scope-head-9bb6ce9.log` |
+| `target_key_137` | 4 passed / 2 failed | `t137-target_key_137-head-9bb6ce9.log` |
+| `gitea_stdin_137` | 0 passed / 1 failed | `t137-gitea_stdin_137-head-9bb6ce9.log` |
+
+### Red 4 件の内容（どれも期待は弱めていない。製品は変更していない）
+
+1. `exec_project_env::relative_credential_root_is_refused_before_launch`: 相対 path の根を `CredentialManager::new` と `Runner::with_credentials` へ渡しても、`run_scoped` が Err にならない。
+   - 読み取りで確かめた事: 正規の起動（`src/main.rs:47`）は `credential_root_from` で根を決め、`src/mcp/exec.rs:84` が絶対 path だけを通す。
+   - 読み取りで確かめた事: `CredentialManager::new`（`src/credential.rs:76`）と `Runner::with_credentials`（`src/mcp/exec.rs:233`）には絶対 path の検査が無い。`src/credential.rs` に `is_absolute` の呼出しは無い。
+   - 結論: 絶対 path の保証は正規の起動の経路にだけ在り、Manager/Runner の境界には旧条件と同等の拒否が無い。差分として Red のまま報告する。
+2. `target_key_137::t1_background_not_registered_does_not_start_the_leaf`（`target_key_137.rs:526`）: 対象 `t2` だけを登録した後、対象 `t1` の background が `not_registered` にならず起動した。旧い「対象ごと」の期待と、固定候補の保存の軸（接続元キー + 最上位 command 名）との差。
+3. `target_key_137::t2_project_state_is_present_in_sync_and_background`（`target_key_137.rs:480`）: 登録が `scope_unbound` で返り、completed にならない。固定候補の `credential_scope`（`src/mcp/server.rs:406`）は header が無い時に `scope_unbound` を返す。失敗した接続が header 無しの接続である事は、この code からの推定で、行ごとの確認はしていない。
+4. `gitea_stdin_137::a_missing_or_invalid_stdin_is_refused_without_host_fallback`（`gitea_stdin_137.rs:224`）: 実物の gitea の葉が `invalid_input` でなく「`SUPERBASH_CREDENTIAL_ROOT` が無い」で終わる。固定候補の gitea の葉は stdin の経路（#112）を持たない。
+
+- `target_key_137` で合格した 4 件: `t1_background_scope_invalid_does_not_start_the_leaf`、`t1_background_scope_unbound_does_not_start_the_leaf`、`t2_root_is_not_in_env_for_plain_and_background_leaves`、`t2_sandbox_denies_writes_to_every_dir_under_the_root`。
+
+### 試験専用の branch（PR は未作成）
+
+- branch `test/137-credential-scope-testonly`（worktree `repo/test-137-testonly`）。base `integration/80-06-credential-manager` の `9cac5c6c71402272a4f04d931c6073bd35b1e6e8` の上に、試験 5 file とこの文書だけを置く。製品の code は含まない。head の SHA は `git ls-remote origin refs/heads/test/137-credential-scope-testonly` で確かめる。
+- base 単独では compile できない。`cargo test --no-run` の結果: `target_key_137` だけ成功、他の 4 file は失敗（`superbash::credential` が無い E0432・E0433、`Runner::with_credentials` が無い E0599）。ログは `target/t137-testonly-base-9cac5c6-*-build.log`。
+- そのため base の上での実行は未実施。PR は作っていない（統合の承認待ち）。
+- `test/137-credential-scope-seed` は base の子孫でなく、base との差に製品の code が入る。この branch をそのまま PR にすると試験専用にならない。
+
+### 未実施・未検証
+
+- base `9cac5c6` の上での試験の実行（compile できないため）。
+- Linux（bwrap）での実行。各 file の実行は macOS の 1 回だけ。
+- `gitea_scope_e2e.rs` の修正（#47 + #96 + #112 の候補に依存。保留）。
+- `packages/commands/tests/publish.test.js` の旧い期待は、実行も変更もしていない。
+- 新 T3/E3 全体は未完了。
+
+### 次に再開する手順
+
+1. Board（Sam）の判断を受ける: 試験専用 PR を開く時期（候補の API が base へ入った後か、今の base へ draft で開くか）、Red 4 件の扱い。
+2. 候補の API（`superbash::credential`、`Runner::with_credentials`）が base へ入ったら、`repo/test-137-testonly` を新しい base へ rebase し、5 file を `cargo test --no-fail-fast --test <名前> -- --test-threads=1` で実行してから PR を開く。
+3. 再実行は `cd repo/test-137-seed/packages/superbash` で同じ command。
