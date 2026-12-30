@@ -426,3 +426,332 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 3. SB-50 の候補 patch が届いたら、sha を照合して `with_events` へ寄せ替え、`with_callback_url` を削る。全件を 1 回実行する。
 4. 設定口が決まったら `cli.rs`・`main.rs` に足し、外の 5 件が `waiting` に入る事を全件の実行で確かめる。
 5. SB-82 の新しい版が届いたら、sha256 を照合して 5 file を同じ commit の物に揃える。
+
+## 2026-12-31 追記 7: Board `bb-of67hh` で設定口の案を撤回、callback URL の責務の照合、T-05・T-06 の修正（最新。追記 6 の案の訂正を含む）
+
+対象: 接合候補 `f57c6aa`。作業域は使い捨ての `repo/cand-47-50`（local の branch `fix/47-begin-state-on-join`、head `f57c6aa`、未 commit）。`repo/impl-47` は branch `feat/47-registration-with-96`、head `5ec2a22`。
+
+### 訂正（追記 6 に対して）
+
+- 追記 6 の「最小の設定口の案」（`--callback-url`）は、Board `bb-of67hh`（sam-http 由来、2026-12-30T18:45Z）で撤回された。追加の実装はしない。既定の URL と Host header からの推測も入れない。
+- 追記 6 の再開の手順 4（設定口を `cli.rs`・`main.rs` に足す）は無効。
+
+### 実施した事
+
+- `bb-of67hh` を受領して返信した。照合の報告も同じ instructionId で返信した（送信済み。Board の判断は未着）。
+- T-05・T-06 の修正を `repo/cand-47-50` に当てた（未 commit）。`begin` の context に state を必ず渡し、`callbackUrl` は在る時だけ渡す。
+  - `packages/superbash/src/mcp/registration_events.rs`: `issue_state` を追加。
+  - `packages/superbash/src/mcp/registration.rs`: `begin` の start の組み立て、`candidate_state: Some(state)`、注記 1 行。
+  - 差分の控え: 作業ディレクトリの `.scratch/cand-47-50-begin-state.diff`（`packages/superbash/src` の未 commit の差分の全体。今回の 4 か所以外の差分も含み、その由来はこの session では確かめていない）。
+- callback URL の責務を、仕様と実コードで読み取りだけで照合した。
+
+### 確認できた事実（`f57c6aa`）
+
+- 受け口は在る: `GET /credential/callback`（`http.rs` 294 行、`CALLBACK_PATH`）。
+- Server の `callbackUrl` は、試験以外では `Events::new(None)` だけ（`http.rs` 250、`registration.rs` 661、`server.rs` 1039）。`with_events` は定義だけで、`main.rs` からの呼び出しは無い。`cli.rs` の引数は `--sandbox`・`--host`・`--port` のみ。
+- 個別側: `packages/commands/src/gitea/command/credential/register.ts` は 18 行で token の保存だけ。`resolveClientConfig`・`client_id`・`redirect_uri` は `packages/commands/src` に 0 件。GitHub の登録コマンドは見当たらない。
+- 認可 WebView・Host header の接点は `packages/superbash/src` に 0 件。Bantou Host の側のコードはこのリポに無く、読んでいない。
+- 仕様: `credential-sequence.md` 91 行は戻り先を「対象 OAuth App へ事前登録した Superbash の HTTP callback endpoint」とする。Gitea の仕様 5.1 の手順 3・5 は `context.callbackUrl` と設定の `redirect_uri` の文字列一致を求め、5.5 の設定の置き場は未確定（Q1）。P-HK-14 は「既存の設定のどこを使うかは #50 の実装で照合する」のまま。
+- 読み（決定ではない）: 実値が定義されるのは個別側の client 設定の `redirect_uri` だけで、Server がその値を得る経路は仕様でも実装でも決まっていない。
+
+### 検証の結果（`repo/cand-47-50` の未 commit の作業 tree で実行）
+
+- 実行: `cargo test --no-fail-fast --lib --test register_v12_input --test registration_callback_http`（log は `/tmp/sb47-fix-test.log`）。
+- 通過: lib 121、crate 内試験 26、#50 の callback の試験 6、T-05・T-06。`cargo fmt --check` は rc 0。
+- 失敗: T-44・T-45・T-47（`registration_failed`）。#82 の偽コマンドは再送の後に `wait: callback` を返し（`register_v12_input.rs` 79 行）、試験の server は `start_server(&sb, &dir, None)` で callback URL 無しで起動する。`NoCallbackUrl`（`registration.rs` 833 行）で拒まれる読みに合うが、stderr での確定はしていない。`80fd7f9` 以後の log からこの形で落ちている。
+- 未実施: 全件の実行、`register_v12_state`（T-15・T-26）・`manifest`・`secret` の実行、`resume` の `start`（`registration.rs` 531 行）の扱いの変更。
+
+### 残作業・阻害要因
+
+1. Board の判断待ち（未着）: (1) Server が `callbackUrl` を得る経路。(2) 決まるまで T-44・T-45・T-47・T-15 を #47 の完了条件から外すか、#82 の側で前提を直すか。
+2. T-05・T-06 の修正は未 commit・未 push。接合の branch への反映は未実施。
+3. 追記 6 の残作業 2〜5 は変わらず残る。
+
+### 再開の手順
+
+1. `check_messages` で `bantou-board` の `bb-of67hh` への判断を読む。
+2. `cd repo/cand-47-50 && git status --short && git diff --stat` で未 commit の差分が残っている事を確かめる（無ければ `.scratch/cand-47-50-begin-state.diff` と照合する）。
+3. 全件を 1 回実行し、T-05・T-06 の通過と他の試験への影響を確かめてから、commit の可否を Board に確認する。
+4. `callbackUrl` の経路が決まるまで、設定口・既定 URL・Host 推測を足さない。#82 の試験 file は #47 の側で変えない。
+
+## 2026-12-31 追記 8: Board `bb-muqzic` への対応、最小差分の固定、PR #135 へのコメント（最新）
+
+対象: branch `feat/47-registration-with-96`（worktree `repo/impl-47`、head `5ec2a22`、PR #135 draft）。接合候補は `repo/cand-47-50`（local の branch `fix/47-begin-state-on-join`、head `f57c6aa`、未 commit の差分あり）。
+
+### 実施した事
+
+- PR #129（#45、head `7db2835`）と PR #128（#46、head `ee6d8ca`）の callback URL・client 設定の照合を Board へ報告した（送信済み）。指示の commit `25c1af28`・`d968441` と各 head の差は、引継ぎ文書だけ（各 2 commit）。
+- T-05・T-06 の最小差分を patch に固定した: `.scratch/cand-47-50-begin-state-minimal.patch`（作業ディレクトリの直下の `.scratch`。3 hunk・55 行、sha256 の先頭 `5669c178f2e1`）。中身は `registration.rs` の 697・723 行の hunk と、`registration_events.rs` の `issue_state` の追加。
+- PR #135 へコメント 1 件で記録した: https://github.com/agent-hand/superbash/pull/135#issuecomment-8231386372
+
+### 確認できた事実
+
+- `5ec2a22` は `begin` の context に `state` を必ず入れる（`registration.rs` 686 行）。`state` が欠けるのは接合候補 `f57c6aa` の側だけ。
+- patch は素の `f57c6aa` に `git apply --check` が通る（一時 index。作業 tree は変えていない）。
+- `repo/cand-47-50` の作業 tree（`f57c6aa` + patch + 整形だけの hunk 3 件 + crate 内試験の変更）で全件を 1 回実行: 270 通過・11 失敗。T-05・T-06 は通過。lib 121、`registration_callback_http` 6 は通過。
+- 失敗 11 件: `registration_failed` が 5 件（T-44・T-45・T-47・T-23・T-59）、試験の側の手段が未定の Red が 5 件（T-26・T-07・T-49・T-55・T-28/29/53/54）、時間切れが 1 件（T-30）。
+- `main.rs` は `Events` を繋がず、`cli.rs` に callback URL の引数は無い。外の試験は `start_server(&sb, &dir, None)` で起動する。
+
+### 未検証・未確認
+
+- patch だけを当てた tree での試験の実行。
+- `registration_failed` の 5 件の原因（`NoCallbackUrl` の読み。stderr での確定は未実施）。
+- T-15 の個別の結果（log の検索に出なかった）。
+- `mod.rs` と `registration.rs` 952・1006 行の整形の差の由来、`repo/cand-47-50` の `register_v12_internal_tests.rs` の差（`1f60046` と 40 行）の由来。
+
+### 変更した file
+
+- この文書（未 commit）。
+- 作業ディレクトリ直下の `.scratch/cand-47-50-begin-state-minimal.patch`、`.scratch/pr-135-comment-begin-state.md`（git の外）。
+- ソースの commit・push は無い。`repo/cand-47-50` の差分も未 commit のまま。
+
+### 残作業・阻害要因
+
+- callback URL をどこから `Events` へ供給するかは未決定（Board `bb-of67hh` で `--callback-url` の案は撤回。既定の URL と Host header からの推測は入れない）。決まるまで、callback 型に頼る 5 件は通らない読み。
+- patch を PR の head へ入れるか、接合の側で持つかは Board の判断待ち。
+
+### 再開の手順
+
+1. `check_messages` で Board の返事を読む。
+2. patch だけの検証: `f57c6aa` の使い捨て worktree を作り、`git apply` で patch を当て、#82 の試験 file 4 件を置いて `cargo test --no-fail-fast` を実行する。
+3. `registration_failed` の 5 件は、T-44 を 1 件だけ実行し、server の stderr で `NoCallbackUrl` かを確かめる。
+
+## 2026-12-31 追記 9: patch だけを当てた tree での試験（最新）
+
+対象: 使い捨ての worktree `.scratch/patch-only-f57`（作業ディレクトリ直下。`f57c6aa` の detached HEAD + `.scratch/cand-47-50-begin-state-minimal.patch` + #82 の試験 file 4 件。未 commit）。追記 8 の「未検証: patch だけを当てた tree での試験」の続き。
+
+### 実施した事と結果
+
+- `cargo test --no-fail-fast --test register_v12_input --test register_v12_state --test registration_callback_http` を 1 回実行（log は `/tmp/sb47-patch-only2.log`）。
+  - `register_v12_input`: 4 通過・3 失敗（T-44・T-45・T-47）。T-05・T-06（`begin_launches_once_with_begin_request_t05_t06`）は通過。
+  - `register_v12_state`: 4 通過・4 失敗（T-26・T-59・T-23・T-30）。
+  - `registration_callback_http`: 6 通過。
+- lib の試験は compile できない（`/tmp/sb47-patch-only.log`）。`E0061` が 2 件: `src/mcp/register_v12_internal_tests.rs` の 227・238 行が `submit` に引数を 4 個渡すが、method は 3 個。この file は patch が触っていない（`git status` で変更なし）ので、`f57c6aa` に元から在る不整合。`repo/cand-47-50` の作業 tree で lib が通ったのは、この file の未 commit の変更（`1f60046` と 40 行の差）が在るため。
+
+### 未検証・未確認
+
+- lib の試験の、patch だけの tree での結果（compile できないので 0 件）。
+- T-44 の `registration_failed` の原因（log に `NoCallbackUrl` の文字列は 0 件。server の stderr は未取得）。
+- `register_v12_manifest`・`register_v12_secret` と他の試験は、この tree では未実行。
+- T-15 の個別の結果（名前に `t15` を含む試験が見つからない）。
+
+### 変更した file
+
+- この文書（未 commit）。使い捨ての worktree `.scratch/patch-only-f57`（残してある）。ソースの commit・push は無い。
+
+### 残作業・阻害要因
+
+- 接合候補に要る物は patch の 3 hunk だけでは足りず、`register_v12_internal_tests.rs` の `submit` の呼び出しの修正（引数 3 個へ）も要る。どの差分を誰の branch で持つかは Board の判断待ち。
+- callback URL を `Events` へ供給する箇所は未決定のまま（追記 7・8 と同じ）。
+
+### 再開の手順
+
+1. `check_messages` で Board の返事を読む。
+2. 使い捨ての worktree を消す時: `git -C repo/cand-47-50 worktree remove --force ../../.scratch/patch-only-f57`。
+3. T-44 の原因の確定: 試験の server の stderr を取る口を `tests/common/mod.rs` で確かめ、T-44 を 1 件だけ実行する。
+
+## 2026-12-31 追記 10: T-44 の `registration_failed` の原因の確定（最新）
+
+対象: 使い捨ての worktree `.scratch/patch-only-f57`（追記 9 と同じ。`f57c6aa` + patch + #82 の試験 file 4 件。未 commit）。追記 9 の「未検証: T-44 の原因」の続き。
+
+### 実施した事と結果
+
+- T-44（`input_resubmit_resumes_and_waits_t44`）を 1 件だけ実行: `status: failed`・`code: registration_failed` で落ちる（`register_v12_input.rs` 502 行。log は `/tmp/sb47-t44.log`）。
+- 経路の読み:
+  - fixture は `perm=p1` の resume に `wait: { type: 'callback' }` の interaction を返す（`register_v12_input.rs` 77〜79 行）。
+  - `resume` は、`prepare_state()` が値を返し、かつ callback URL が在る時だけ `candidate_state` を入れる（`registration.rs` 531〜536 行）。`server.rs` 1039 行と `http.rs` 250 行は `Events::new(None)`。
+  - state が `None` の callback 型は、`registration.rs` 833 行で `NoCallbackUrl` に成る。
+- 実測での確定: 833 行の `NoCallbackUrl` を一時的に `Expired` へ替えて T-44 を実行すると、status が `failed` から `expired` に変わった（`/tmp/sb47-t44-probe.log`）。T-44 は 833 行を通っている。
+- 替えた file は元に戻した（sha256 の先頭 `267ab7b3f9954528` で前後一致）。
+
+### 未検証・未確認
+
+- T-45・T-47・T-23・T-59 の原因（個別には未確認。同じ 833 行かは読みだけ）。
+- T-26・T-30 の原因。
+- lib の試験の patch だけの tree での結果、`register_v12_manifest`・`register_v12_secret`、T-15（追記 9 と同じ）。
+
+### 変更した file
+
+- この文書（未 commit）。ソースの commit・push は無い。使い捨ての worktree は残してある。
+
+### 残作業・阻害要因
+
+- T-44 は、実 binary の `Events` に callback URL が供給されない限り通らない。供給する箇所は未決定のまま（Board の判断待ち。追記 7・8 と同じ）。
+- patch と crate 内試験の修正をどの branch で持つかも Board の判断待ち（追記 9 と同じ）。
+
+### 再開の手順
+
+1. `check_messages` で Board の返事を読む。
+2. 残り 4 件（T-45・T-47・T-23・T-59）を確かめる時: 同じ手順（833 行を一時的に `Expired` へ替え、該当の試験だけ実行し、file を戻して sha256 を照合）。
+3. 使い捨ての worktree を消す時: `git -C repo/cand-47-50 worktree remove --force ../../.scratch/patch-only-f57`。
+
+## 2026-12-31 追記 11: `registration_failed` の残り 4 件の原因の確定（最新）
+
+対象: 使い捨ての worktree `.scratch/patch-only-f57`（追記 9・10 と同じ。`f57c6aa` + patch + #82 の試験 file 4 件。未 commit）。追記 10 の「未検証: T-45・T-47・T-23・T-59 の原因」の続き。
+
+### 実施した事と結果
+
+- `registration.rs` 833 行の `NoCallbackUrl` を一時的に `Expired` へ替えて 4 件を実行（`/tmp/sb47-4probe.log`）。
+  - T-45・T-47: status が `failed` から `expired` に変わった。T-44 と同じ 833 行を通る（resume で state が無い callback 型）。
+  - T-23・T-59: `registration_failed` のまま。833 行は原因で無い。どちらも `register_v12_state.rs` 478 行（T-13 の手順「待機中で無い」）で落ちる。
+- `registration_events.rs` 273 行の `NoCallbackUrl` を一時的に `Expired` へ替えて T-23・T-59 を実行（`/tmp/sb47-273probe.log`）: 両方とも status が `failed` から `expired` に変わった。273 行（`phase_of` の `callback_url` が `None`）を通る。fixture の `probe-cb-reg` は begin に callback 型の interaction を返す（`register_v12_state.rs` 117〜118 行）。
+- 替えた file は 2 回とも元に戻した（sha256 の先頭: `registration.rs` は `267ab7b3f9954528`、`registration_events.rs` は `4ce87dc3656428c0`。前後一致）。
+
+### まとめ（実測で確定した範囲）
+
+- `registration_failed` の 5 件は、すべて `NoCallbackUrl` を通る: T-44・T-45・T-47 は `registration.rs` 833 行、T-23・T-59 は `registration_events.rs` 273 行。
+- 実 binary は `Events::new(None)`（`server.rs` 1039 行、`http.rs` 250 行）。
+
+### 未検証・未確認
+
+- callback URL を供給した時に、この 5 件が通るか（供給する箇所が未決定なので未実施）。
+- T-26・T-30 の原因。
+- lib の試験の patch だけの tree での結果（compile できない。追記 9）、`register_v12_manifest`・`register_v12_secret` のこの tree での結果、T-15。
+
+### 変更した file
+
+- この文書（未 commit）。ソースの commit・push は無い。使い捨ての worktree は残してある。
+
+### 残作業・阻害要因
+
+- callback URL を `Events` へ供給する箇所は未決定のまま（Board の判断待ち。追記 7・8 と同じ）。
+- patch と crate 内試験の修正（追記 9）をどの branch で持つかも Board の判断待ち。
+- PR #135 のコメントは追記 8 の時点の内容で、追記 9〜11 の実測は未反映。
+
+### 再開の手順
+
+1. `check_messages` で Board の返事を読む。
+2. T-26・T-30 を調べる時: `.scratch/patch-only-f57/packages/superbash` で `CARGO_TARGET_DIR=<repo/cand-47-50>/target cargo test --test register_v12_state -- t26 t30 --nocapture --test-threads=1`。
+3. 使い捨ての worktree を消す時: `git -C repo/cand-47-50 worktree remove --force ../../.scratch/patch-only-f57`。
+
+## 2026-12-31 追記 12: T-26・T-30（時間切れ）の落ち方の確認（最新）
+
+対象: 使い捨ての worktree `.scratch/patch-only-f57`（追記 9〜11 と同じ。`f57c6aa` + patch + #82 の試験 file 4 件。未 commit）。追記 11 の「未検証: T-26・T-30 の原因」の続き。
+
+### 実施した事と結果
+
+- `cargo test --test register_v12_state -- t26 t30 --nocapture --test-threads=1` を 1 回実行（`/tmp/sb47-t26-t30.log`）: 2 通過・2 失敗。
+  - 通過: `failed_step_ends_failed_without_reason_t30`、`invalid_step_responses_end_failed_t30`。
+  - 失敗: `callback_wait_without_callback_url_fails_t26`（531 行）、`step_timeout_ends_failed_t30`（596 行、`Elapsed`）。
+- T-26（読み取り）: `disable_callback_url` が常に `false` を返す（`register_v12_state.rs` 280〜282 行。注記は「方法が決まるまで false を返す」）。試験が 531 行の assert で自ら止まる。本体の動作までは進んでいない。
+- T-30 の時間切れ（読み取り）:
+  - 試験が待つ上限は 30 秒（`register_v12_state.rs` 45 行 `STEP_TIMEOUT_WAIT`）。fixture の `timeout` mode は終わらない（130〜132 行）。
+  - 本体の既定の step timeout は 10 分（`server.rs` 46 行 `DEFAULT_STEP_TIMEOUT`）。`run_step` は `self.inner.step_timeout` を渡す（280 行）。
+  - `with_step_timeout`（`server.rs` 75 行）の呼び出し元は `src` と `tests` に無い。`cli.rs`・`main.rs` に timeout の記述は無い。
+  - 試験の注記（42〜44 行）: 試験は TEST 専用の内部注入で短い値にする決まりだが、注入の入口の名前と形は未決で、この file はまだ注入していない。
+
+### まとめ（patch だけの tree の外の試験 3 file、失敗 7 件）
+
+- callback URL の未供給（実測で確定。追記 10・11）: T-44・T-45・T-47・T-23・T-59。
+- 試験の側の手段が未定（読み取り）: T-26（callback URL を渡さない登録処理を作る方法）、T-30 の時間切れ（短い step timeout を注入する入口）。
+
+### 未検証・未確認
+
+- 短い step timeout を注入した時に T-30 の時間切れが通るか（未実行）。
+- callback URL を供給した時に 5 件が通るか（未実行）。
+- lib の試験の patch だけの tree での結果（compile できない。追記 9）、`register_v12_manifest`・`register_v12_secret` のこの tree での結果、T-15。
+
+### 変更した file
+
+- この文書（未 commit）。ソースの commit・push は無い。使い捨ての worktree は残してある（ソースは patch の状態。sha256 の先頭は `registration.rs` が `267ab7b3f9954528`、`registration_events.rs` が `4ce87dc3656428c0`）。
+
+### 残作業・阻害要因（どれも Board の判断待ち）
+
+- callback URL を `Events` へ供給する箇所。
+- step timeout を試験から短くする入口の名前と形（実 binary への口。`with_step_timeout` は在るが呼び出し元が無い）。
+- callback URL を渡さない登録処理を試験から作る方法（T-26）。
+- patch と crate 内試験の修正（追記 9）を持つ branch。PR #135 のコメントへ追記 9〜12 の実測を足すか。
+
+### 再開の手順
+
+1. `check_messages` で Board の返事を読む。
+2. 判断が来たら、その箇所だけを `repo/cand-47-50` か指示の branch で実装し、該当の試験を実行する。
+3. 使い捨ての worktree を消す時: `git -C repo/cand-47-50 worktree remove --force ../../.scratch/patch-only-f57`。
+
+## 2026-12-31 追記 13: patch だけの tree での `register_v12_manifest`・`register_v12_secret`、T-15 の所在（最新）
+
+対象: 使い捨ての worktree `.scratch/patch-only-f57`（追記 9〜12 と同じ。`f57c6aa` + patch + #82 の試験 file 4 件。未 commit）。追記 12 の「未検証: `register_v12_manifest`・`register_v12_secret`、T-15」の続き。
+
+### 実施した事と結果
+
+- `cargo test --no-fail-fast --test register_v12_manifest --test register_v12_secret -- --test-threads=1` を 1 回実行（`/tmp/sb47-po-manifest-secret.log`）。
+  - `register_v12_manifest`: 4 通過・2 失敗。失敗は `command_list_and_arguments_match_baseline_t49`（461 行「T-49: 基点の版の一覧の得方が決まっていない」）、`server_process_does_not_load_package_code_t07`（351 行「T-07: 読み込んだ file を調べる方法が無い」）。
+  - `register_v12_secret`: 8 通過・2 失敗。失敗は `registration_record_drops_password_t55`（781 行「T-55: 期限を過ぎさせる方法が無い」）、`server_log_has_no_secret_t28_t29_t53_t54`（834 行「server の log を読む手段が無い」）。
+  - 4 件とも、試験の側の文で止まっている。compile の error は無い。
+- T-15: 名前に `t15` を含む試験は `tests` と `src` に無い。記述は `tests/registration_callback_http.rs` 131 行の注記（「T-15・T-20 の #50 の部分: 正しい state の callback は 1 回だけ受け、再開は 1 つの呼出しだけが得る」）だけ。`repo/cand-47-50` の `register_v12_internal_tests.rs` にも記述は無い。
+
+### まとめ（patch だけの tree、外の試験 5 file + `registration_callback_http`）
+
+- 失敗は 11 件: callback URL の未供給が 5 件（実測で確定。T-44・T-45・T-47・T-23・T-59）、試験の側の手段が未定が 6 件（T-26、T-30 の時間切れ、T-49、T-07、T-55、T-28/29/53/54）。
+- `registration_callback_http` は 6 通過（追記 9）。
+
+### 未検証・未確認
+
+- T-15 の全体（#50 の部分より外）を確かめる試験が在るか。
+- lib の試験の patch だけの tree での結果（compile できない。追記 9）。
+- callback URL を供給した時に 5 件が通るか、短い step timeout を注入した時に T-30 の時間切れが通るか（未実行）。
+- この tree で実行していない他の試験 file。
+
+### 変更した file
+
+- この文書（未 commit）。ソースの commit・push は無い。使い捨ての worktree は残してある。
+
+### 残作業・阻害要因（どれも Board の判断待ち。追記 12 と同じ）
+
+- callback URL を `Events` へ供給する箇所、step timeout を試験から短くする入口、T-26 の手段、patch と crate 内試験の修正を持つ branch、PR #135 のコメントへ追記 9〜13 の実測を足すか。
+
+### 再開の手順
+
+1. `check_messages` で Board の返事を読む。
+2. 判断が来たら、その箇所だけを `repo/cand-47-50` か指示の branch で実装し、該当の試験を実行する。
+3. 使い捨ての worktree を消す時: `git -C repo/cand-47-50 worktree remove --force ../../.scratch/patch-only-f57`。
+
+### T-15 の補足（command で読んだ値をそのまま記録）
+
+- `registration_callback_http.rs` 131 行の注記の下の試験の名前: `valid_callback_is_accepted_once`（空なら読めなかった）。
+- `/tmp/sb47-patch-only2.log` でのその試験の行: `test valid_callback_is_accepted_once ... ok`（空なら log に見つからない）。
+
+## 2026-12-31 追記 14: Board `bb-yfuyq9` への対応。3 hunk の commit・push、検証の停止（最新）
+
+対象: 接合候補の branch `fix/47-begin-state-on-join`（worktree `repo/cand-47-50`）と、この文書の branch `feat/47-registration-with-96`（worktree `repo/impl-47`、PR #135 draft）。追記 8〜13 は Board への続報 1〜7 の内容で、この追記でまとめて commit する。
+
+### Board の判断（`bb-yfuyq9`）
+
+- 旧 tree・patch だけの tree での再試験、poll、追加検証は止める。
+- T-05・T-06 の 3 hunk を `f57c6aa` 起点の `fix/47-begin-state-on-join` へ製品の最小差分として commit・push する。#50 の元 branch は変えない。
+- #82 の古い試験 file は更新しない。最新（`45c8871` 以降）の独立差分を最終統合の時に採る。
+- #95 の PR #119 は機能統合枝へ merge・close 済み（`a32aa4e`）、#97 の PR #116 も merge・close 済み（`8286268`）。どちらも Board の伝達で、この session では未確認。
+- T-30・T-26 の観測は #82 の既存の内部 `cfg(test)` fixture の対応とし、こちらで新しい公開口・試験口は足さない。
+- callback URL の新しい設定の案は撤回済みで、未決として残す。
+
+### 実施した事と確認できた事実
+
+- `fix/47-begin-state-on-join` へ commit `f8799ec46de4a87b2451980fcfbe7e77862fe59e`（親 `f57c6aa`）を作り、push した。remote の head は同じ SHA（`git ls-remote` で確認）。
+  - 中身は 2 file・3 hunk（`registration.rs` +6 −5、`registration_events.rs` +7）。staged の patch-id は `.scratch/cand-47-50-begin-state-minimal.patch` と一致（先頭 `47b11e9a7172`）。
+  - push の後も `feat/50-registration-events` は `e53cfa5`、`feat/47-registration-with-96` は `5ec2a22` のまま（`git ls-remote`）。
+- `f8799ec` と、追記 9〜13 で試験した tree（`.scratch/patch-only-f57`）の `packages/superbash/src` の差: 差の在る file は 0 件（`git diff --name-only`。0 なら、追記 9〜13 の実測は `f8799ec` のソース + #82 の古い試験 file 4 件での結果に当たる）。
+- 実測のまとめ（追記 9〜13。`f8799ec` の commit の後に試験は実行していない）: T-05・T-06 は通過。外の試験の失敗は 11 件（callback URL の未供給が 5 件: T-44・T-45・T-47・T-23・T-59。試験の側の手段が未定が 6 件: T-26、T-30 の時間切れ、T-49、T-07、T-55、T-28/29/53/54）。lib の試験は compile できない（`register_v12_internal_tests.rs` 227・238 行の `submit` の引数。`f57c6aa` に元から在る）。
+
+### 未検証・未確認
+
+- `f8799ec` の checkout そのものでの試験の実行（Board の指示で追加の検証は止めた）。
+- lib の試験の結果、callback URL を供給した時の 5 件、短い step timeout での T-30、T-15 の全体。
+- #82 の最新の独立差分（`45c8871` 以降）、#95・#97 の merge 後の統合枝との組み合わせ。
+
+### 変更した file
+
+- `fix/47-begin-state-on-join`: `packages/superbash/src/mcp/registration.rs`、`packages/superbash/src/mcp/registration_events.rs`（`f8799ec`、push 済み）。
+- `feat/47-registration-with-96`: この文書だけ（docs だけの commit。SHA は PR #135 のコメントと Board への最終報告に記す）。
+- `repo/cand-47-50` の作業 tree には未 commit の差分が残る（`mod.rs` と `registration.rs` の整形の hunk、`register_v12_internal_tests.rs`、#82 の試験 file 4 件）。`repo/impl-47` の未追跡の試験 file 5 件も残る。
+
+### 残条件
+
+- callback URL を `Events` へ供給する箇所（未決）。
+- #82 の最新の独立差分と #95 の独立差分を最終統合で採る事。crate 内試験の `submit` の呼び出しの不整合もそこで解ける見込みだが未確認。
+- T-26・T-30 の時間切れは #82 の内部 fixture の対応待ち。
+
+### 再開の手順
+
+1. `check_messages` で Board の指示を読む。
+2. 最終統合の指示が来たら、`f8799ec` を起点に指示の差分を採り、該当の試験を実行する。
+3. 使い捨ての worktree を消す時: `git -C repo/cand-47-50 worktree remove --force ../../.scratch/patch-only-f57`。
