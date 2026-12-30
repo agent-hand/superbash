@@ -20,6 +20,13 @@
 - 残作業: Sam の承認を待つ。承認後、承認済みのテスト SHA を #83 担当へ引き渡し、Issue #85 の Q06・E06 にチェックを入れる。PR #90 の close 連携（base が `develop` のため `closingIssuesReferences` が空）の扱いは回答待ち。
 - 再開の手順: (1) `check_messages` と `gh pr view 90 --repo agent-hand/superbash --json comments,reviews` で Sam の結果を読む。(2) 追加の指摘があれば `repo/test-85` で試験だけを直し、新しい SHA と合否を PR #90 と Issue #85 に記録する。(3) 承認されたら上の残作業を行う。
 
+### 再提出の記録と連絡（2026-12-30T15:00 頃に追記）
+
+- 再提出の記録: PR #90 の issuecomment-8224555850、Issue #85 の issuecomment-8224556706（Q06 の途中経過）。
+- agent-messenger で再提出と承認の依頼を連絡した（送信の結果は 2 件とも「Message sent」）。Board へは指示 bb-3j7qpr の reply として、`sam-http` へは同じ内容の要約を送った。bb-3j7qpr の受領の返信も送信済み。
+- 送信の直後の `check_messages` は「No new messages」。Sam の承認は未受領で、Issue #85 の Q06・E06 は未チェックのまま。
+- この追記の commit も引継ぎ文書だけで、`packages` 配下は `a042192` から変わらない。
+
 ## 2026-12-30 Q05 を提出し、Sam のレビュー待ち（旧い状態。以下は当時の記述）
 
 状態: Q01〜Q05 と E01〜E05 は完了（Issue #85 の本文にチェック済み）。Q06 / E06 は未完了で、Sam のテストコードレビュー待ち。テスト担当は自己レビューで承認しない。
