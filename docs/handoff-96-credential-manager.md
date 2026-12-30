@@ -548,3 +548,42 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 1. `check_messages` で Board・Sam の返信を読む。指示が無い間は何もしない。
 2. 反映の指示が来たら、`repo/impl-96-adr` で `git cherry-pick 387460f` を行い、PR #153 の試験を合成した tree で `cargo test -p superbash --test exec_project_env` を測り直す。
 3. scratch の削除は Sam の指示があった時だけ行う（`git worktree remove .scratch/t96-relroot-join`）。
+
+## 第 14 版（2026-12-31）: 相対 root 拒否の修正を PR #152 の枝へ反映（Board 指示 bb-f1bsks）
+
+この節が最新の状態である。第 13 版までは過去の経緯として残す。第 13 版の「PR152 への反映は Sam のレビュー後」は古く、この節で反映した。
+
+- worktree: `repo/impl-96-adr`。枝: `feat/96-adr-0001-credential-manager`。PR #152（base `integration/80-06-credential-manager`）。
+- 元の候補: worktree `repo/fix-96-relroot`、枝 `candidate/96-relative-root-reject`（`a51a877`）。残してある。
+
+### 実施内容
+
+- Sam のレビュー承認（指示 `bb-f1bsks`）を受け、修正 commit `387460f30e04f7082f1a06986099b7987b344048` だけをこの枝へ cherry-pick した。この枝での commit は `a061d722f0f9c920f29bc898224be3de357aedbb`。
+- 第 13 版の文書の commit `a51a877` もこの枝へ cherry-pick し、この第 14 版を追記した（文書だけ）。追加の PR は作っていない。
+
+### 確認できた事実
+
+- cherry-pick の前、この枝は origin・worktree とも `5c1ed06` で、未 commit の変更は無かった。元の候補 worktree は `a51a877` で、未 commit の変更は無かった。
+- `git diff 5c1ed06 387460f` と `git diff 5c1ed06 a061d72` は同じ内容だった（diff が空）。変更は `packages/superbash/src/credential.rs` と `packages/superbash/src/mcp/exec.rs` の 2 file、37 行の追加と 2 行の削除。
+- `a061d72` で `cargo fmt --all -- --check` は exit 0、`cargo test -p superbash --lib credential` は 6 passed・0 failed。
+- background の入口の拒否は、一時の試験で測った実測の証跡として残す（作業ディレクトリの `.scratch/t96-relroot-bg.log`、3 passed）。この一時の試験は commit していない。
+
+### 未実施・未検証
+
+- `a061d72` での試験は上の 2 つだけ。試験の全件、`credential_manager` の 15 件の Red の再実行、`clippy --all-targets` は実行していない（指示 `bb-f1bsks` で、いまは繰り返さないとされた）。
+- scratch で始めた `target_key_137` の修正前後の比較と試験 target への clippy は、指示 `bb-f1bsks` の受領で中止した。結果は無い。
+- `gitea_scope_e2e`・`gitea_stdin_137` は実行していない。
+- background の拒否を固定する正式の試験は、この枝に入れていない（独立試験の修正は別担当）。
+- merge・Close・draft の解除・Actions・実 API・本番の操作はしていない。
+- push の結果と push 後の origin の SHA は、Board への報告（`bb-f1bsks` の reply）に書く。この文書は push の前に commit するため、ここには結果を書いていない。
+
+### 残作業・阻害要因
+
+- 第 12 版の残作業（`credential_manager` の 15 件の Red は独立担当の fixture 補正へ回す）は変わらない。
+- scratch（作業ディレクトリの `.scratch/t96-relroot-*`）は残してある。削除は指示があった時だけ行う。
+
+### 次に再開する手順
+
+1. `git ls-remote --heads origin feat/96-adr-0001-credential-manager` で、origin がこの文書の commit を指している事を確かめる。
+2. 独立担当の fixture 補正と background の拒否の正式の試験が向け先へ入ったら、向け先を取り込み直して `credential_manager`・`exec_project_env`・`sandbox_credential_scope` を実行する。
+3. PR #152 の draft の解除と merge、PR #132 の扱いは指示を待つ。
