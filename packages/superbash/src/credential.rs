@@ -88,7 +88,12 @@ impl CredentialManager {
         credentials: &Value,
     ) -> Result<(), CredentialError> {
         let ScopeId::Project(name) = scope;
-        let root = self.root.as_deref().ok_or(CredentialError::StoreFailed)?;
+        // 相対 path の根には保存も読込もしない（server の作業 dir の下へ書かない）。
+        let root = self
+            .root
+            .as_deref()
+            .filter(|r| r.is_absolute())
+            .ok_or(CredentialError::StoreFailed)?;
         let _guard = self.lock.lock().map_err(|_| CredentialError::StoreFailed)?;
         store_project(root, name, command_name, credentials)
     }
@@ -96,7 +101,12 @@ impl CredentialManager {
     /// `command_name` は解決済みの最上位 command の名前。
     pub fn get(&self, scope: &ScopeId, command_name: &str) -> Result<Value, CredentialError> {
         let ScopeId::Project(name) = scope;
-        let root = self.root.as_deref().ok_or(CredentialError::StoreFailed)?;
+        // 相対 path の根には保存も読込もしない（server の作業 dir の下へ書かない）。
+        let root = self
+            .root
+            .as_deref()
+            .filter(|r| r.is_absolute())
+            .ok_or(CredentialError::StoreFailed)?;
         let _guard = self.lock.lock().map_err(|_| CredentialError::StoreFailed)?;
         load_project(root, name, command_name)
     }
@@ -385,6 +395,25 @@ mod tests {
         assert_eq!(err.code(), "store_failed");
         assert!(!format!("{err}").contains(&dir.display().to_string()));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn relative_root_is_store_failed_and_nothing_is_written() {
+        let rel = PathBuf::from(format!("sb-cred-relative-{}", std::process::id()));
+        assert!(!rel.is_absolute());
+        let _ = fs::remove_dir_all(&rel);
+        let m = CredentialManager::new(Some(rel.clone()));
+        let project = ScopeId::Project("proj-a".into());
+        let err = m
+            .put(&project, "probe", &json!({"v": "synthetic"}))
+            .unwrap_err();
+        assert_eq!(err.code(), "store_failed");
+        assert!(!err.to_string().contains("synthetic"));
+        assert_eq!(m.get(&project, "probe").unwrap_err().code(), "store_failed");
+        assert!(
+            fs::symlink_metadata(&rel).is_err(),
+            "相対 path の根が作られた"
+        );
     }
 
     #[test]

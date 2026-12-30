@@ -259,6 +259,12 @@ impl Runner {
     fn command(&self, name: &str, args_json: &str, project: &ProjectScope) -> Result<Command> {
         let p = &self.prepared;
         check_prepared(p)?;
+        // 相対 path の保存の根は、tool を起こす前に拒否する（同期・background とも、この道を通る）。
+        if let Some(root) = &self.credential_deny
+            && !root.is_absolute()
+        {
+            bail!("資格情報の保存の根が絶対 path でない");
+        }
         let mut c = Command::new(&p.node);
         if let Some(sb) = &self.sandbox {
             // 名前が引けない時は wrapper も引けず、tool を起こさずに使い方の誤りで終わる。
