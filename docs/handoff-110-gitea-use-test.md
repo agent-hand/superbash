@@ -306,3 +306,49 @@
 - 報告で判断を仰いだ点: Development の紐付け（`closingIssuesReferences` が空）を UI で手動で紐付けるか、このままにするか。返事が来るまで何もしない。
 - 未達・未検証の一覧は上の節のまま変わらない（branch 単体の実行、#96 最終版・#112 統合後の再実測、GU-25 (a) の葉の正規化、GU-21 の非露出、`cargo test` の全件、独立照合）。
 - 次の一手: `check_messages` で返事を読む。その後は上の「次に再開する手順」の 2 以降。
+
+## 追記（2026-12-31、Board の指示 `bb-db4i4f`。これが最新。上の節の「GU-25 (a) の既定の port」「GU-21 の秘密の非露出」「Development の紐付け」の未達は、この節で置き換える）
+
+対象: branch `test/110-gitea-use-adr-0001`（worktree `repo/test-110-adr`）、PR #160、Issue #110。
+
+### Board の指示 `bb-db4i4f`（sam-http 由来）
+
+PR #160 のレビューの残 2 点。(1) GU-25 (a) の既定の port を、特権 port を bind せず、既存の URL 正規化と `stdinCredential` の実関数を使う合成の単体の対照で足す。(2) GU-21 に、合成の host credential の値が tool 結果などに出ない assert を既存 fixture で足す。既存 16 件の他の条件は変えない。対象の試験だけ 1 回。`addCloseIssueReferences` を 1 度と双方の読み戻し。製品変更・追加 PR・merge・Close・Actions はしない。
+
+### 実施した事
+
+- `packages/commands/tests/gitea-use.test.js` に試験を 1 件追加（+74 行、削除 0 行。既存 16 件は変えていない）。`GU-25 (a) 既定の port`。
+  - (1) 実物の `normalizeUrl` と `stdinCredential` を直接呼ぶ。http の `:80`・https の `:443` の省略と明示（5 件）は token と scopes を返す。既定でない port・scheme 違い（4 件）は `target_not_allowed`。
+  - (2) 葉を起こす（実物の `giteaTarget` を通る）。期限切れの資格情報にして、対象の照合の後・network へ出る前で止める。対象が同じなら `expired`、違えば `target_not_allowed`。合成の Gitea への要求は 0。
+- `packages/superbash/tests/gitea_use_server.rs` の GU-21 に assert を追加（+25 行、削除 0 行）。合成の H を試験 process の env（`GITEA_TOKEN`・`GITEA_ACCESS_TOKEN`・`GIT_PASSWORD`）に置き、tool の結果・合成の Gitea・sandbox の下の全ての file に H が無い事を見る。
+- commit `762a5db7c8ad22aeca9e79fef99b5b3725360c31` を `origin/test/110-gitea-use-adr-0001` へ push した（`70ab770..762a5db`、fast-forward）。
+- `addCloseIssueReferences` を 1 度だけ実行した（成功）。
+
+### 実測（各 1 回）
+
+- 実行した木: 合成の木 `repo/scratch-110-adr-synth`（HEAD `9604d55dc04fcef303f030d2ca8fe77de42a7b64`）に、上の 2 file を copy した物。
+- 葉: `node --test tests/gitea-use.test.js` → tests 17・pass 17・fail 0（log `/tmp/t110-db4i4f-leaf.tap`）。
+- Server: `cargo test --test gitea_use_server` → 11 passed・0 failed（log `/tmp/t110-db4i4f-server.log`）。
+- 試験 file の sha256: 葉 `8402864d3a31bf7ad6af17ca80ca5c5de23aba6dd30cf9b0be36313ca0e3db41`、Server `245bfcc68fbe2fcc66503a1b9f4a9f04559e5d3b383ae0c4ac9e5c53d2b6660b`（branch の file と合成の木の file で同じ値）。
+
+### 確認できた事実
+
+- 読み戻し: PR #160 は OPEN、`closingIssuesReferences` は [110]。Issue #110 は OPEN、`closedByPullRequestsReferences` は [160]。
+- `.github/workflows` に workflow は無く、この branch の Actions の実行履歴は 0 件だった（push の前の確認）。
+- `git diff` で、2 file とも削除した行は 0。
+
+### 未達・未検証
+
+- この branch 単体では `gitea_use_server.rs` は build できない（`/tmp/t110-branch-server.log` に E0432・E0599。`superbash::credential` が無い）。実測は合成の木だけ。
+- 既定の port での、Gitea への要求までの成功（port 80・443 を bind しないので、検査を通る所までしか見ていない）。
+- `giteaTarget` は export が無い。直接呼ぶ部分は同じ式で baseUrl を作っている（実物の `giteaTarget` は葉を起こす部分が通る）。
+- GU-21 の H は試験 process の env に置くので、同じ binary の他の Server 試験の葉にも継がれる場合がある。その影響の切り分けはしていない（11 件は合格）。
+- #96 の最終版・#112 が統合 branch に入った後の再実測、`cargo test` の全件、独立照合。
+- PR #160 の本文は更新していない（本文の「葉の試験 16 件」は今 17 件）。
+
+### 次に再開する手順
+
+1. `check_messages` で Sam・Board の返事を読む。
+2. #96・#112 が `origin/integration/80-12-2-gitea-use` に入ったら、`git merge origin/integration/80-12-2-gitea-use` で追従し、`packages/superbash` で `cargo test --test gitea_use_server`、`packages/commands` で `node --test tests/gitea-use.test.js` を走らせる。
+3. 紐付けを外す時は `removeCloseIssueReferences`（指示がある時だけ）。
+4. merge・Close・製品変更・実 API・追加 PR はしない。
