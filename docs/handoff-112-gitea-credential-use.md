@@ -199,3 +199,27 @@ Board の指示 `bb-fq1qk5`（Sam 由来、2026-12-30T22:00:16Z 受信）を受�
 1. `check_messages` で Sam／Board の指示を読む。#107 と #137 の新しい SHA と、1 回の試験の指示が来るまで、製品変更も試験もしない。
 2. 指示が来たら、指定の SHA で新しい scratch の worktree を作り（今の `repo/scratch-112-synth` は消さず、別の名前にする）、指示された試験を 1 回だけ走らせ、終了 code と件数を取る。試験 code・期待は変えない。
 3. 結果を Board へ返信し、この文書へ追記する。
+
+再開の指示 bb-otrixv の記録（2026-12-31 追記。これが最新。上の「停止の指示 bb-vkiimg」の節の「再開する時（最新の手順）」は古い状態である。code・manifest は `e306f1d` と同じで、この追記は文書だけ）:
+
+- Board の指示 `bb-otrixv`（Sam 由来、2026-12-30T22:57:17Z 受信）: #112 の Gitea 利用実装だけを再開する。#107 v4 `f85629ee`／統合 `1eb6f492`、#112 固定 `2d7f2d7`（製品 `e306f1d`）、#96 PR #152 `de827c5`、#137 PR #153 `1d8befc` を専用の scratch で合成し、`gitea_stdin_137` を必要な 1 回で確かめる。`gitea_scope_e2e` は実行も変更もしない。試験の改変は禁止。PR #138 の旧候補は保全。Actions・実 API・秘密・新起動・merge・Close・自主的な追加 PR はしない。#110 の結果を待ち続けない。
+- 受領を返信した（送信は成功）。agent-messenger の name を `SB-112-gitea-use-adr` に、summary も同じ題で設定した。
+- scratch: worktree `repo/scratch-112-synth-v2`（detached、local だけ、push していない）。基点は統合 `1eb6f49247130561fc418b647f5b3ef7109bceb5`（`f85629ee` を祖先に含む事を `merge-base --is-ancestor` で確認）。その上へ `2d7f2d7b271d1eaea383de9450d8761790a3ad0f`、`de827c5c2ede8201d8f763ad3068134c00b5e929`、`1d8befcee18a0e20b712d795bbcb97d5ecc4f6a9` の順で `git merge --no-ff`。3 回とも終了 code 0、衝突なし。merge の commit は順に `a5cf5bf`、`fc1039d`、`3d7a2f2`。head は `3d7a2f21e21086615760c5e4da88410111059e6b`。
+- 合成の確認（`merge-base --is-ancestor`）: `f85629ee`・`1eb6f492`・`2d7f2d7`・`e306f1d`・`de827c5`・`1d8befc` は全て head の祖先。#110 の `29b1f29` は祖先でない（今回の合成に #110 は入っていない）。
+- 合成の tree で読んで確かめた事: `git grep -c targetArg -- packages/commands/.manifest` は 0 件。`with_credential_root` は `packages/superbash` の中で `tests/exec_project_env.rs` と `tests/gitea_scope_e2e.rs` に 1 か所ずつ残る（src には無い）。この 2 file は今回 compile も実行もしていない。
+- 実測（1 回だけ。試験 code は変えていない。2026-12-30T22:59:03Z 開始）: `packages/superbash` で `cargo test --test gitea_stdin_137 -- --nocapture`。cargo の終了 code 0。`test a_missing_or_invalid_stdin_is_refused_without_host_fallback ... ok`、`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.83s`。log は `repo/scratch-112-synth-v2/.synth-logs/cargo-gitea_stdin_137.log`、merge の log は同じ directory の `merge-<sha>.log`。
+  - 実行の条件: dist は合成の tree に commit 済みの物をそのまま使った（実行の前に `git diff --quiet HEAD -- packages/commands/tools` で差なしを確認。`npm run build` はしていない。`node_modules` は置いていない）。node は v24.16.0、cargo は 1.98.1。実行の後の `git status --short` は `.synth-logs/` の untracked だけ。
+  - この試験が見る事（試験 code の記述）: 実物の葉 `gitea repo create` を `Runner` から、stdin 無し・空・JSON でない・途中で切れた JSON・項目の足りない JSON の 5 通り × project の状態 missing／valid の 2 通り × 同期／background の計 20 回起こし、毎回、終了 code 4・`invalid_input`・合成の git（host の認証の代わり）の呼出し 0 回・合成の API への request 0 件・出力に合成の秘密なし。対照として、`SUPERBASH_PROJECT_STATE` 無しで葉の `cli.mjs` を直接起こすと合成の git の `credential fill` が呼ばれ、その password の request が API へ届く。値は全て合成で、実物の API・秘密は使っていない。
+- Red は出ていない。製品 code・manifest・試験は変えていない。
+- 未実施・未検証（完了ではない）:
+  - この合成での `npm run build`・`node --test`（`packages/commands`）、`gitea_stdin_137` 以外の `cargo test` の target、`cargo clippy`・`fmt`。
+  - `gitea_scope_e2e`（指示により実行も変更もしていない）。旧 method `with_credential_root` を呼ぶ行が残るので、この合成で `cargo test` を target の指定なしで走らせた時に compile できるかは確かめていない。
+  - #110 の独立試験（GU-20／22／25／26／27 は別の担当が修正中）との合成。実機の Gitea・E3。
+  - PR は作っていない。PR #138・`feat/112-gitea-use`（`d727c69`）・旧 scratch `repo/scratch-112-synth`（`b9b458d`）・local の `1843bbb`／`ce04dd3`（`repo/spec-107-adr`）は変えていない。merge・Close・draft の解除はしていない。
+- scratch の状態: `repo/scratch-112-synth-v2` に `.synth-logs/`（untracked）と `target/`（build の生成物）が在る。残してある。不要になれば `git worktree remove --force repo/scratch-112-synth-v2` で消せる（Sam の指示があった時だけ行う）。
+
+再開する時（最新の手順）:
+
+1. `check_messages` で Sam／Board の指示を読む。指示が無い間は製品変更も試験もしない。
+2. #110 の独立試験の新しい SHA と合成の指示が来たら、新しい名前の scratch の worktree を作り（`repo/scratch-112-synth`・`repo/scratch-112-synth-v2` は消さない）、指示された試験を 1 回だけ走らせ、終了 code と件数を取る。試験 code・期待は変えない。
+3. 結果を Board へ返信し、この文書へ追記する。PR の作成・#138 への反映は指示を受けてから行う。
