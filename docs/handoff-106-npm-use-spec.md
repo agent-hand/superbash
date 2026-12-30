@@ -138,3 +138,29 @@
 #### 再開の手順
 
 - 16:30Z の節の「再開の手順」1〜3 と同じ。E3 のチェックは、Sam の承認と固定 SHA の引渡しを確かめた後にだけ付ける。
+
+### 2026-12-30T16:33Z（UTC） Board への追報と、紐付かない原因の候補
+
+#### 実施内容
+
+- Board（`bantou-board`）へ、指示 `bb-jtlu4w` への reply の追報を送った（protocol `bantou-board`、delivery pull）。内容は、head `838491fbe8c03d68eb00456b1bbcca2c477d02e6`（その時点）、仕様書の本文が `419beaf` から変わらない事、#106 のチェックの状態、closing の紐付けが未了で手動の紐付けを依頼する事、仕様が未承認で E3 が未了である事。
+- 送信の後に `check_messages` を 1 回読んだ。
+- repository の既定 branch、PR #120 の base と本文の closing の語、統合済みの PR #114 の base と紐付け、#101 の接続の event を読んだ（読取りだけ）。
+
+#### 確認できた事実（読み戻し。2026-12-30T16:32:22Z）
+
+- `check_messages` の結果は `No new messages.` で、Board・Sam の返信は届いていない。
+- repository の既定 branch は `main` である。PR #120 の base は `develop` で、本文に `Closes #106` の行が在る。
+- PR #114 は MERGED、base `develop` で、`closingIssuesReferences` に #101 が入っている。
+- 原因の候補（確定していない）: closing の語による紐付けは、既定 branch へ向く PR でだけ働く、という GitHub の仕様の記憶に基づく。この作業で GitHub の文書の原文は読んでいない。#114 が #101 と紐付いた手段は、下の event の読取りの他は確かめていない。
+- #101 の `ConnectedEvent`・`DisconnectedEvent` の読取りの結果（原文）: `{"data":{"repository":{"issue":{"state":"CLOSED","timelineItems":{"nodes":[{"__typename":"ConnectedEvent","createdAt":"2026-12-30T16:15:47Z","actor":{"login":"tamamushi"},"subject":{"number":114}}]}}}}}`
+
+#### 残作業・阻害要因
+
+- closing の紐付けは未了のままである。PR の画面の Development からの手動の紐付けを Board へ依頼済みで、返信は未着である。
+- 仕様は未承認、E3 は未了、merge はしていない（変わらない）。
+- この追記の commit で PR の head は `838491f` より 1 つ進む。仕様書の本文は `419beaf` から変わらない。この commit の push の後に、最新の head を Board へ追報する予定である（この節を書いた時点では未送信。送ったかは会話の記録か Board の側で確かめる）。最新の head は `gh pr view 120 --json headRefOid` で読む。
+
+#### 再開の手順
+
+- 16:30Z の節の「再開の手順」1〜3 と同じ。
