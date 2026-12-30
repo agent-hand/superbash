@@ -311,7 +311,7 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 2. 案B の採否は Sam が決める。承認された時は第 7 版の「再開の手順」2 から行う。承認まで code は変更しない。
 3. 上の N-1〜N-5 は #97 の独立担当が試験にする。
 
-## 2026-12-31 第 9 版（最新の状態。担当 SB-96-target-binding、Board bb-bkbsgz・bb-xtypl7・bb-zszdf6 の後）
+## 2026-12-31 第 9 版（旧い状態。最新は第 10 版。担当 SB-96-target-binding、Board bb-bkbsgz・bb-xtypl7・bb-zszdf6 の後）
 
 第 8 版までは古い状態。この版が最新。
 
@@ -363,3 +363,272 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 2. agent-messenger の `check_messages` で Board・#137・#110 の返信を読む。
 3. 独立試験が届いたら、candidate の上で `cargo check --tests` と全試験を実行し、結果を Board へ報告する。合流の可否は Sam の判断を待つ。
 4. 取り消す時: `git switch feat/96-target-binding && git branch -D candidate/96-no-credential-root-env`。
+
+## 2026-12-31 第 10 版（最新の状態。Board bb-1lphw0 の後。ADR 0001 適合の候補）
+
+第 9 版までの `targetKey`・`targetArg`・Session scope を前提にした記述は旧い状態である。管理キーの正本は ADR 0001 と `docs/specs/credential-key.md`（PR #148、`3793313`、MERGED）。
+
+- worktree: `repo/impl-96-adr`。枝: `candidate/96-adr-0001-command-key`。基点: `e7f7c5d`（`candidate/96-no-credential-root-env`。marker `8999ca4` を含む）。
+- product の commit: `0c3c861`。PR #132 の枝 `feat/96-credential-manager`（`0a170c1`）と既存の candidate は変更していない。
+
+### 実施内容
+
+- `credential.rs`: `put(scope, command_name, credentials)`・`get(scope, command_name)` にした。保存の軸は接続元キー（project）と最上位 command 名だけ。`DEFAULT_TARGET_KEY`・`target_key`・`Scope::Session`（memory の保存）を除いた。symlink の境界・原子的な保存・mode の扱いは基点の処理を残した。
+- `config.rs`: `Resolved::Leaf` に `top`（解決で実際に通った最上位の要素）を足した。`targetBinding.targetArg` は宣言として読むだけで、保存先の決定には使わない。manifest の名前・schema は変更していない。
+- `mcp/server.rs`: `credential_scope` は project の header だけを見る。無ければ `scope_unbound`、不正なら `scope_invalid`。MCP の session ID への fallback を除いた。通常実行は `get(scope, top.name)`、登録は `put(scope, plan.top_command, credentials)`。stdin の形 `{credentialRef, credentials}` は変更していない。`completed.target` は形だけ確かめ、保存先には使わない。
+- `mcp/apps.rs`: `Submission.top_command` を足した（`submit.command` を `resolve` して得た最上位の名前）。`credentialRef` を宣言した登録で、宣言した要素の最上位と送信先の最上位が違う時は `plan_submit` が拒否する。`credentialRef` の無い登録は従来のまま。
+
+### 確認できた事実（実測。`0c3c861` の tree）
+
+- `cargo fmt -p superbash -- --check`: exit 0。`cargo clippy -p superbash --lib --bins -- -D warnings`: exit 0。
+- `cargo test -p superbash --lib`: 67 passed / 0 failed（足した unit test `submit_top_command_is_resolved_top_and_other_top_is_refused` を含む）。
+- 試験 target 24 件（compile できない 3 件を除く）: 全て exit 0・0 failed。最終の tree（`f1e2b48`、作業 tree の変更 0 件）で実行し直した結果である。同じ tree で `cargo test -p superbash --lib` は 67 passed / 0 failed。
+- `packages/superbash/tests` の変更: 0 件。
+- `packages/commands/.manifest/toolconfig.json` に `credentialRef`・`targetBinding`・`targetArg` の行は無い（grep 0 件）。`register` を持つのは `gitea` で、`submit.command` は `gitea credential register`。
+
+### 未実施・未検証
+
+- `exec_project_env`・`gitea_scope_e2e`・`sandbox_credential_scope` の 3 試験は compile できない（`Runner::with_credential_root` が基点 `e7f7c5d` の src に無い。今回の差分より前から在る）。実行していない。
+- 承認済みの固定試験 `credential_manager`（第 9 版で 16 passed と書いた未追跡の複写）は、この worktree に無く、実行していない。旧い I/F（`put` の 4 引数・Session scope）を呼ぶ試験が新しい I/F で compile できるかは未確認。
+- ADR 0001 の新契約の独立試験（#137 の担当の S1〜S7）は未接合で、未実行。
+- 実物の gitea の葉を Server 経由で通す確認は未実施。実秘密・本番・Actions・merge は使っていない。
+- clippy は `--lib --bins` だけ。`--all-targets` は上の 3 試験が compile できないので未確認。
+
+### #47 担当と重なる箇所
+
+- `mcp/server.rs` の `submit_credential`（登録の caller と `put` の呼出し）、`credential_scope`、`call` の中の `get` の呼出し。
+- `mcp/apps.rs` の `Submission`（`top_command` の追加）と `plan_submit`。
+- この枝では compile に要る最小の差分だけを入れた。登録の状態相関（`StoreJob`・owner の session ID）は `e7f7c5d` に無く、触っていない。#47 の枝（`feat/47-registration-with-96`、`17c8370`）へ合わせる時は、`put`・`get` の引数と `top_command` の出所を揃える。
+
+### 残作業・阻害要因
+
+- 旧契約の試験（`t36`〜`t38`・`t58`、`target_key_137.rs`、`gitea_target_137.rs`）の扱いは、#137 の担当と Sam 経由で調整する。この担当は試験 file を変更しない。
+- 合流の可否は Sam の判断を待つ。PR #132 の本枝へは入れない。
+
+### 変更 file（この版）
+
+- `packages/superbash/src/config.rs`・`credential.rs`・`mcp/apps.rs`・`mcp/server.rs`（`0c3c861`）
+- `docs/handoff-96-credential-manager.md`（この追記。別の commit）
+
+### 再開の手順
+
+1. `repo/impl-96-adr` で `git status --short --branch` と `git log --oneline -3` を見て、`0c3c861` を確かめる。
+2. agent-messenger の `check_messages` で Board・#47・#137 の返信を読む。
+3. 独立試験が届いたら、この枝の上で `cargo check -p superbash --all-targets` と全試験を実行し、結果を Board へ報告する。
+4. 取り消す時: `git push origin --delete candidate/96-adr-0001-command-key`（push 済みの時）、`git worktree remove repo/impl-96-adr`、`git branch -D candidate/96-adr-0001-command-key`。
+
+## 第 11 版（2026-12-31）: integration/80-06-credential-manager 向けの専用 PR の準備（Board 指示 bb-477ho8）
+
+この節が最新の状態である。第 10 版までは過去の経緯として残す。
+
+- worktree: `repo/impl-96-adr`。PR 用の枝: `feat/96-adr-0001-credential-manager`。確定済みの枝 `candidate/96-adr-0001-command-key`（`81a977e`）は動かしていない。
+- product の commit は `0c3c861` のまま。`81a977e` からこの枝の head までの `packages/superbash/src` と `toolconfig.schema.json` の差は 0 件。
+
+### 実施内容
+
+- 向け先 `integration/80-06-credential-manager`（`9cac5c6`）を merge した（`c265dde`）。旧形式の `git merge-tree` では `config.rs` に衝突の印が 2 か所出たが、`git merge -X ours` は衝突 0 件で通り、`config.rs` と schema は `81a977e` と同じ内容になった。向け先から入った物は `docs/handoff-96-register-credential-ref-schema.md`・`docs/handoff-97-credential-manager-tests.md`・`packages/superbash/tests/credential_manager.rs` の 3 file。
+- 未承認の旧提案 `docs/proposal-96-target-resolve.md`（targetKey の案 B）を、この枝からだけ外した。枝 `candidate/96-adr-0001-command-key` には残っている。
+- 試験 file は変更していない（向け先との `packages/superbash/tests` の差は 0 件）。
+
+### 検証の結果（merge 後の tree で実行）
+
+- `cargo fmt -p superbash -- --check`: exit 0。
+- `cargo clippy -p superbash --lib --bins -- -D warnings`: exit 0。
+- `cargo test -p superbash --lib`: 67 passed / 0 failed。
+- 試験 target 24 件: exit 0・0 failed。
+- `credential_manager`（#97 の固定試験）: 1 passed / 15 failed。通ったのは T-58。14 件は登録が「送信先の command が別の最上位 command に属する」で拒否された。fixture は `probe-direct`（`credentialRef: probe`）の送信先が別の最上位 `reg-direct` で、利用側の葉 `probe-use` も別の最上位である（`credential_manager.rs` 174-208 行）。T-41 は「登録コマンドは 1 回起きる」が 0 回で失敗した。同じ拒否が原因かは、出力からは確認していない。
+- `exec_project_env`・`gitea_scope_e2e`・`sandbox_credential_scope`: compile 不可（`Runner::with_credential_root` が src に無い）。未実行。
+
+### 未実施・未検証
+
+- `cargo clippy --all-targets`。
+- ADR 0001 の独立試験（#137）との接合と実行。
+- 実物の gitea の葉を Server 経由で通す確認（#47・#112 の接合の後）。
+- 旧提案を外した後の tree での試験の再実行（外したのは文書 1 file だけ）。
+
+### 残る具体差分（報告だけ。変更していない）
+
+- `toolconfig.schema.json` の `targetBinding` の description に「対象（targetKey）は targetArg の名前の実行引数から決める」が残り、`register.credentialRef` の description に「葉の targetBinding.credentialRef と同じ名前で結ぶ」が残る。実装は保存先の決定に `targetArg` を使わない（`config.rs` 82 行の comment）ので、説明文が実装と合っていない。
+
+### 次に再開する手順
+
+1. この枝の draft PR の番号と head の SHA を、この文書の次の追記で確かめる。
+2. 独立担当の fixture 修正（最上位の跨ぎ、#82）と旧 method の 2 file の修正が向け先へ入ったら、向け先を取り込み直して `credential_manager` と 3 試験を実行する。試験 file はこの枝で変更しない。
+3. schema の説明文の扱いは Sam の判断を待つ。
+4. PR #132（`feat/96-credential-manager`、旧候補）は merge・close・削除をしない。
+
+### 第 11 版の追記（2026-12-31）: draft PR の作成
+
+- draft PR #152 を作成した（https://github.com/agent-hand/superbash/pull/152）。base は `integration/80-06-credential-manager`、head は `feat/96-adr-0001-credential-manager`、作成時の head は `050946c`。この追記の commit で head は進む（`git log -1` で確かめる）。
+- 本文は `Refs #96` で、issue #96 は閉じない。作成の直後、issue #96 は OPEN、PR #132 は OPEN・head `0a170c1` のままだった。
+- 作成直後の mergeable は `UNKNOWN` だった。確かめ直した結果は Board への報告に書く。
+- 上の「次に再開する手順」の 1 はこの追記で済んだ。2〜4 は残っている。
+
+### 第 11 版の追記 2（2026-12-31）: PR 本文の修正と相互 link
+
+- 上の追記の「本文は `Refs #96` で、issue #96 は閉じない」は古い。指示 `bb-477ho8` の原文は「Closes #96 の正式 PR 相互 link」なので、PR #152 の本文の 1 行目を `Closes #96` に替え、PR #132 を旧候補として保持する旨を足した。
+- PR #132 に、#152 への link の comment を 1 件足した。PR #132 の merge・close・削除はしていない。
+- PR #152 の mergeable・issue #96・PR #132 の状態の確かめ直しの結果は、Board への報告（`bb-477ho8` の reply）に書く。この文書には結果を書いていない。
+- 残作業は上の「次に再開する手順」の 2〜4 のまま。
+
+## 第 12 版（2026-12-31）: schema の description の修正と Development 参照（Board 指示 bb-lj7gu4）
+
+この節が最新の状態である。第 11 版までは過去の経緯として残す。第 11 版の「残る具体差分」と「次に再開する手順」の 3（schema の説明文の扱いは Sam の判断を待つ）は、この節で済んだ。
+
+- worktree: `repo/impl-96-adr`。枝: `feat/96-adr-0001-credential-manager`。PR #152（draft、base `integration/80-06-credential-manager`）。
+
+### 実施内容
+
+- `toolconfig.schema.json` の description を 3 か所だけ直した（commit `3b1f374cfb26e1c6b036c5039d4d5c7361ee317d`、1 file、3 行の入替え）。`targetBinding` の description、`targetBinding.properties.targetArg` の description（新しく足した）、`register.properties.credentialRef` の description である。
+- 内容は ADR 0001 の D3 と `docs/specs/credential-key.md` 4.6 節（develop の `3793313`、PR #148 は MERGED）に合わせた。保存の軸は接続元キーと解決済みの最上位 command 名だけ、`credentialRef` は宣言で保存キーでは無い、`targetArg` は保存先の決定に使わない、と書いた。
+- 公式の mutation `addCloseIssueReferences` を 1 回だけ実行した（issue #96 と PR #152。exit 0）。実行前、PR #152 の closingIssuesReferences は空だった。
+
+### 確認できた事実
+
+- 3 つの description を除いた JSON の構造は `97b5811` と同じだった（python の比較で True）。schema の shape・validation は変えていない。
+- `97b5811..3b1f374` の変更 file は `toolconfig.schema.json` だけ。`81a977e` から `3b1f374` までの `packages/superbash/src` の差は 0 件。向け先との `packages/superbash/tests` の差は 0 件。
+- 読み戻し: PR #152 の closingIssuesReferences は 96。issue #96 の closedByPullRequestsReferences は 132（OPEN、develop 向け）と 152（OPEN、draft）。issue #96 は OPEN、PR #132 は OPEN・head `0a170c1` のまま。
+
+### 未実施・未検証
+
+- 試験の再実行（指示で不要とされた）。`static_checks.rs` は schema を JSON として読む試験で、この commit の後は実行していない。
+- draft の解除・merge・Close はしていない。
+- push の直後、PR #152 の mergeable は `UNKNOWN` だった。確かめ直した結果は Board への報告（`bb-lj7gu4` の reply）に書く。
+- 第 11 版の未実施の項目（`clippy --all-targets`、#137 の独立試験との接合、実物の gitea の葉の確認）は残っている。
+
+### 残作業・阻害要因
+
+- `credential_manager`（#97 の固定試験）の 15 件の Red は、独立担当の fixture 補正へ回す（指示 `bb-lj7gu4`）。この枝では試験 file を変更しない。
+- 3 試験（`exec_project_env`・`gitea_scope_e2e`・`sandbox_credential_scope`）は compile 不可のまま。
+
+### 次に再開する手順
+
+1. 独立担当の fixture 補正が向け先 `integration/80-06-credential-manager` へ入ったら、向け先を取り込み直して `credential_manager` と 3 試験を実行する。
+2. PR #132（旧候補）は merge・close・削除をしない。PR #152 の draft の解除と merge は指示を待つ。
+
+## 第 13 版（2026-12-31）: 相対 path の保存の根の拒否の回帰の修正候補（Board 指示 bb-hnrjv0、送り主 sam-http）
+
+この節が最新の状態である。第 12 版までは過去の経緯として残す。この節の内容は PR #152 の枝には入っていない（専用の候補枝だけ）。
+
+- worktree: `repo/fix-96-relroot`。枝: `candidate/96-relative-root-reject`（基点は PR #152 の head `5c1ed06d6c9c9730edf71bc15a333da41993c440`）。
+- 修正の commit: `387460f30e04f7082f1a06986099b7987b344048`。
+- `repo/impl-96-adr`（PR #152）と `repo/test-137-testonly`（PR #153）の worktree・枝は変更していない。
+
+### 実施内容
+
+- 原因: 旧 `Runner::with_credential_root` の時は `Runner::command()` の中で相対 path の根を拒否していた（`9cac5c6` の `src/mcp/exec.rs` 288-290 行）。`with_credentials` への置換で、この検査が無くなっていた。
+- `src/mcp/exec.rs`: `Runner::command()` の `check_prepared` の直後で、`credential_deny` が相対 path の時に `bail!` する（6 行）。同期（`run_scoped_stdin`）と background（`start_background_scoped_stdin`）は、どちらも `command()` を通る。
+- `src/credential.rs`: `CredentialManager::put`・`get` は、根が相対 path の時に `store_failed` を返す（根が None の時と同じ扱い）。単体試験 `relative_root_is_store_failed_and_nothing_is_written` を 1 件足した。
+- 公開の I/F・仕様・保存の構造は変えていない。変更 file は上の 2 つだけ（`5c1ed06..387460f` は 37 行の追加、2 行の削除）。
+
+### 確認できた事実（実測）
+
+- scratch の合成: `.scratch/t96-relroot-join`（`5c1ed06` へ PR #153 の head `1d8befcee18a0e20b712d795bbcb97d5ecc4f6a9` を merge した `2c91fa528b0ebbc9b7a1043764bcd811d0c87592`、その上へ `387460f` を cherry-pick した `1e1d7f76cf720ac7177d37a46d17b11a9bcde6be`）。target は `.scratch/t96-relroot-target`。
+- 修正なし（`2c91fa5`）: `--test exec_project_env` は 1 passed・1 failed。失敗は `relative_credential_root_is_refused_before_launch`（log: `.scratch/t96-relroot-before.log`）。
+- 修正あり（`1e1d7f7`）: `--test exec_project_env` は 2 passed・0 failed（log: `.scratch/t96-relroot-after.log`）。
+- 修正あり（`1e1d7f7`）の関連の短い試験（log: `.scratch/t96-relroot-related.log`）: `sandbox_credential_scope` 1 passed、`credential_root` 4 passed、`exec_runner` 4 passed、`credential_scope_137_seed` 4 passed、`--lib credential` 6 passed。
+- `credential_manager` は `1e1d7f7` で 1 passed・15 failed。修正なしの `2c91fa5` でも 1 passed・15 failed で、試験ごとの結果の一覧は同じだった（`.scratch/t96-relroot-cm-before.txt` と `.scratch/t96-relroot-cm-after.txt` の diff が空）。第 12 版に書いた fixture 側の Red で、この修正では変えていない。
+- background の入口: scratch の `tests/exec_project_env.rs` へ一時の試験を足して測った（commit していない。測った後に `git checkout` で戻した）。相対 path の根で `start_background_scoped`・`start_background`・`run` が Err、根が None の Runner は `run_scoped` が exit 0・`start_background_scoped` が Ok。3 passed（log: `.scratch/t96-relroot-bg.log`）。
+- 候補の worktree（`387460f` の編集の時点）: `cargo fmt --all -- --check` は exit 0、`cargo clippy -p superbash --lib --bins -- -D warnings` は警告なしで終わった、`cargo test -p superbash --lib credential` は 6 passed。
+
+### 未実施・未検証
+
+- `clippy --all-targets` と試験の全件の実行。基点 `5c1ed06` 単独では `sandbox_credential_scope`・`gitea_scope_e2e`（と `exec_project_env`）が、無くなった `with_credential_root` を呼ぶので compile できない（第 12 版に既出。この修正より前からの状態）。
+- `gitea_scope_e2e`・`gitea_stdin_137`（Gitea の未結合の Red）は指示により実行していない。`target_key_137` も実行していない。
+- background の拒否を固定する試験は、候補の枝に入れていない（一時の試験で測っただけ）。
+- Actions・実物の秘密・実物の API・本番での確認、PR #152 への反映、merge・Close はしていない。
+
+### 残作業・阻害要因
+
+- PR #152 への反映は Sam のレビューの後（指示 `bb-hnrjv0`）。
+- scratch（`.scratch/t96-relroot-join`・`.scratch/t96-relroot-target`・`.scratch/t96-relroot-*.log`・`*.txt`）は残してある。
+
+### 次に再開する手順
+
+1. `check_messages` で Board・Sam の返信を読む。指示が無い間は何もしない。
+2. 反映の指示が来たら、`repo/impl-96-adr` で `git cherry-pick 387460f` を行い、PR #153 の試験を合成した tree で `cargo test -p superbash --test exec_project_env` を測り直す。
+3. scratch の削除は Sam の指示があった時だけ行う（`git worktree remove .scratch/t96-relroot-join`）。
+
+## 第 14 版（2026-12-31）: 相対 root 拒否の修正を PR #152 の枝へ反映（Board 指示 bb-f1bsks）
+
+この節が最新の状態である。第 13 版までは過去の経緯として残す。第 13 版の「PR152 への反映は Sam のレビュー後」は古く、この節で反映した。
+
+- worktree: `repo/impl-96-adr`。枝: `feat/96-adr-0001-credential-manager`。PR #152（base `integration/80-06-credential-manager`）。
+- 元の候補: worktree `repo/fix-96-relroot`、枝 `candidate/96-relative-root-reject`（`a51a877`）。残してある。
+
+### 実施内容
+
+- Sam のレビュー承認（指示 `bb-f1bsks`）を受け、修正 commit `387460f30e04f7082f1a06986099b7987b344048` だけをこの枝へ cherry-pick した。この枝での commit は `a061d722f0f9c920f29bc898224be3de357aedbb`。
+- 第 13 版の文書の commit `a51a877` もこの枝へ cherry-pick し、この第 14 版を追記した（文書だけ）。追加の PR は作っていない。
+
+### 確認できた事実
+
+- cherry-pick の前、この枝は origin・worktree とも `5c1ed06` で、未 commit の変更は無かった。元の候補 worktree は `a51a877` で、未 commit の変更は無かった。
+- `git diff 5c1ed06 387460f` と `git diff 5c1ed06 a061d72` は同じ内容だった（diff が空）。変更は `packages/superbash/src/credential.rs` と `packages/superbash/src/mcp/exec.rs` の 2 file、37 行の追加と 2 行の削除。
+- `a061d72` で `cargo fmt --all -- --check` は exit 0、`cargo test -p superbash --lib credential` は 6 passed・0 failed。
+- background の入口の拒否は、一時の試験で測った実測の証跡として残す（作業ディレクトリの `.scratch/t96-relroot-bg.log`、3 passed）。この一時の試験は commit していない。
+
+### 未実施・未検証
+
+- `a061d72` での試験は上の 2 つだけ。試験の全件、`credential_manager` の 15 件の Red の再実行、`clippy --all-targets` は実行していない（指示 `bb-f1bsks` で、いまは繰り返さないとされた）。
+- scratch で始めた `target_key_137` の修正前後の比較と試験 target への clippy は、指示 `bb-f1bsks` の受領で中止した。結果は無い。
+- `gitea_scope_e2e`・`gitea_stdin_137` は実行していない。
+- background の拒否を固定する正式の試験は、この枝に入れていない（独立試験の修正は別担当）。
+- merge・Close・draft の解除・Actions・実 API・本番の操作はしていない。
+- push の結果と push 後の origin の SHA は、Board への報告（`bb-f1bsks` の reply）に書く。この文書は push の前に commit するため、ここには結果を書いていない。
+
+### 残作業・阻害要因
+
+- 第 12 版の残作業（`credential_manager` の 15 件の Red は独立担当の fixture 補正へ回す）は変わらない。
+- scratch（作業ディレクトリの `.scratch/t96-relroot-*`）は残してある。削除は指示があった時だけ行う。
+
+### 次に再開する手順
+
+1. `git ls-remote --heads origin feat/96-adr-0001-credential-manager` で、origin がこの文書の commit を指している事を確かめる。
+2. 独立担当の fixture 補正と background の拒否の正式の試験が向け先へ入ったら、向け先を取り込み直して `credential_manager`・`exec_project_env`・`sandbox_credential_scope` を実行する。
+3. PR #152 の draft の解除と merge、PR #132 の扱いは指示を待つ。
+
+## 第 15 版（2026-12-31）: PR #152 への push の結果と、#97・#137 の試験との合成の実測（Board 指示 bb-f1bsks・bb-hlenfw）
+
+この節が最新の状態である。第 14 版までは過去の経緯として残す。第 14 版の「push の結果はこの文書に書いていない」と「次に再開する手順」の 1 は、この節で済んだ。
+
+- worktree: `repo/impl-96-adr`。枝: `feat/96-adr-0001-credential-manager`。PR #152（base `integration/80-06-credential-manager`）。
+
+### 実施内容
+
+- 第 14 版までの 3 commit（`a061d72`・`6adf944`・`d1a90ef`）を origin のこの枝へ push した（force なしの fast-forward。`5c1ed06` から `d1a90ef11e55263c66e90fb30f4e810569060b95`）。
+- 別の scratch `.scratch/t96-final-join`（作業ディレクトリの下、detached）で、`d1a90ef` へ向け先の head `07163a33b3925a52a84ce54331f77d41c973380a`（#97 の独立試験 PR #155 の merge、試験 18 件）を merge し（`47bd59ddeb4c0275d77ffbfc41d1baae324e2cd4`）、その上へ PR #153 の head `1d8befcee18a0e20b712d795bbcb97d5ecc4f6a9`（#137 の試験）を merge した。固定合成 SHA は `8e7687bfc227801899ade9edd2d328d5eeb52abb`（tree `171db7b1acfd23f649b4111a71069adc3f8ba53a`）。合成は push していない。
+- 合成の上で、試験を 1 回だけ実行した（log: `.scratch/t96-final-run.log`）。
+
+### 確認できた事実（実測）
+
+- push の後、`git ls-remote` で origin のこの枝は `d1a90ef` だった。
+- 2 回の merge はどちらも衝突なし（exit 0）。手での編集はしていない。
+- 合成の `packages/superbash/src` は `d1a90ef` と同じ（diff が空）。合成の `tests/credential_manager.rs` は `07163a33` と同じ（diff が空）。
+- `cargo test -p superbash --no-fail-fast --test credential_manager --test credential_scope_137_seed --test target_key_137 --test exec_project_env --test sandbox_credential_scope` は exit 0。
+  - `credential_manager`（#97）: 18 passed・0 failed・0 ignored。
+  - `credential_scope_137_seed`: 4 passed・0 failed。
+  - `target_key_137`: 7 passed・0 failed。
+  - `exec_project_env`: 2 passed・0 failed。
+  - `sandbox_credential_scope`: 1 passed・0 failed。
+- 第 12 版・第 13 版に書いた `credential_manager` の 15 件の Red は、`07163a33` の試験 file との合成では出なかった（18 passed）。
+- 試験の後、PR #152 の worktree と origin は `d1a90ef`、PR #153 の worktree は `1d8befc` のままだった。
+
+### 未実施・未検証
+
+- `gitea_scope_e2e`・`gitea_stdin_137`（#137 の実物の Gitea。#47・#112 の結合の後）は実行していない。
+- 上の 5 target の他の試験、`clippy`、`cargo fmt` は、合成の上では実行していない。
+- この第 15 版の commit（文書だけ）の上では、試験を実行していない。
+- この枝へ試験コードは入れていない。background の拒否を固定する正式の試験は別担当。
+- push の後の PR #152 の mergeable・CI の状態は確かめていない。merge・Close・draft の解除・Actions・実 API・本番の操作はしていない。
+
+### 残作業・阻害要因
+
+- PR #152 の draft の解除と merge、PR #132・PR #153 の扱いは指示を待つ。
+- scratch（`.scratch/t96-relroot-*`・`.scratch/t96-final-join`・`.scratch/t96-final-*.log`）は残してある。削除は指示があった時だけ行う。
+
+### 次に再開する手順
+
+1. `check_messages` で Board・Sam の指示を読む。指示が無い間は何もしない。
+2. `git ls-remote --heads origin feat/96-adr-0001-credential-manager` で、origin がこの文書の commit を指している事を確かめる。
+3. 実物の Gitea の試験（`gitea_scope_e2e`・`gitea_stdin_137`）は、#47・#112 の結合の後に指示を受けてから実行する。
