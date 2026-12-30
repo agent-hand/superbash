@@ -550,3 +550,39 @@
 - 報告した事: PR #158、仕様書の最終の固定 SHA `fa829c06fefe20d3398203d6e5bad9c67c42cbbd`、報告の時点の PR の head `c39fd722c3719304e3c9a9ab0b57f3ca2b9c2a06`、直した説明の内容、未実施・未検証、branch の正式 link の失敗が変わっていない事。
 - この節の commit で PR の head は進む。仕様書の SHA は変わらない（この commit は引継ぎ文書だけである）。
 - 未実施・未検証、残作業・阻害要因、再開の手順は、上の節（`bb-nao5l7` の文言の修正）のままである。
+
+### 2026-12-30T23:06Z（UTC） 再レビューの承認と、レビュー状態の更新（`bb-ruwa4f`。最終の push）
+
+この節が最新である。上の節の「Sam のレビューを受けていない」「Sam の確認」は、この節で古くなった。
+
+- 指示: Board の `bb-ruwa4f`（送り主 sam-http）。受領は返信した。
+- 対象: branch `docs/106-npm-use-t4-credential-key`、worktree `repo/spec-106-t4`、PR #158（base `integration/80-12-3-npm-use`）。
+
+実施した事:
+
+- 仕様書の冒頭（状態の行）と 8 章の E4 の行の、レビューの状態だけを承認済みに直した。仕様の内容は変えていない。
+- この節の追記と仕様書の 2 行の変更を、1 つの commit にして PR #158 へ push する。この commit が最終で、後に commit を足さない（指示が後追いの文書を禁じている）。
+
+確認できた事実（指示の文による。自分では確かめていない物を含む）:
+
+- Sam は commit `fa829c0` の本文を再レビューして承認した。
+- Sam は #96 の `de827c5` の `exec.rs` の `c.env(PROJECT_STATE_ENV, project.state())` を確かめ、marker の存在・直接の CLI・Server の header の拒否の区分が一致すると書いた。この commit を自分では読んでいない。
+- 正式の参照は双方が確認済みと指示が書いている。branch の正式 link の失敗は、再試行も迂回もしない。
+- 表の列数の不一致は 0 である（commit の前の検査）。
+
+未実施・未検証:
+
+- Issue #106 の本文の T4/E4 のチェックは付けていない（指示に無い）。
+- 実装・試験の変更と再走、build、Actions、merge、Close、追加の PR・branch、実の npm への要求は行っていない（指示が禁じている）。
+- Board への最終の報告（固定の最終 SHA と docs 2 file の差分）は、push の読み戻しの後に送る。この節を書いた時点では未送信で、送信の結果はこの文書に書かない。
+
+残作業・阻害要因:
+
+- 機能別枝への統合（merge）と Close は Sam が行う。
+- 既存の他の registry の routing（仕様書の 3.7、10.2）は、全体の残件として未決のままである。
+- branch の正式 link は付いていない（`gh issue develop` の失敗のまま）。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。新しい指示が無ければ、この作業は終了である。
+2. `gh pr view 158 --json state,headRefOid,mergeable,closingIssuesReferences` で PR の状態を読む。
