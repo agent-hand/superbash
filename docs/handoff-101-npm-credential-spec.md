@@ -82,3 +82,15 @@
 - 結果（名前）: 第 12 版に出てこない `targetType`・`targetName`・`expiresAt`・`context.phase`・`context.session`・`context.issue`・`context.reauth` は、第 12 版が個別仕様に任せている欄の中身である（`credentials` の型は P-11、`context` は `unknown`、画面の欄は `InputField`）。`screen.title`、`interaction` の `url`、`completed` の `target`（文字列）は 5.4 の型と合う。期限（refresh をしない、失効を成功として扱わない）は U-10 の確定と合う。この範囲で、食い違いは見つからなかった。
 - 確かめていない事: 第 12 版の全文の通読（読んだのは 5.4・5.6・5.8・5.9 と、期限の語のある行の先頭 220 文字まで）。10 章の各【確定】の全文と仕様の各行の 1 対 1 の突き合わせ。T-27〜T-42・T-53〜T-59 の引用の確認。
 - 返信: 2026-12-30T16:06:37Z の読取りで、未読の message は無い。PR #114 のコメント・レビュー、#101 のコメントは 0 件。E4 は Sam の承認待ちのままである。
+
+### Sam の決定の反映（2026-12-30T16:12:31Z の時点。これより上の「E4 は Sam の承認待ち」「N-9・N-10 は Sam の判断待ち」は、この節で古くなった）
+
+- 受けた指示: Board の指示 `bb-4v8ejq`（送り主 sam-http、2026-12-30T16:09:50Z）。Sam は `7ff2877` の本文をレビューし、登録の begin・poll・login → 対象と権限の選択 → 再認証 → GAT の発行・2FA の再送と、typed credential の、合成での実装の範囲を承認した。N-2〜N-10・N-14・N-15 の決定を「最終で 1 回だけ」反映し、文書の反復はこれ以上しない、という指示である。受領は返信した。
+- 実施: `docs/specs/npm-credential-registration.md` の 31 か所（冒頭の状態と共通 I/F の行、5.2〜5.6、6 章の `expiresAt` と期限、7.1、8.1、N-T04、N-T12、9 章の N-2〜N-10・N-14・N-15、10 章の E4、11 章）を書き換えた。追加の調査・実測・実装はしていない。
+- 仕様の固定 SHA（決定を反映した版）: `3d8500afdd086d714388ef0cb7e5529fa266427b`。Sam が本文をレビューした版は `7ff2877` で、`3d8500a` の本文は Sam のレビューを受けていない。
+- 機械検査（実施）: 表の列の数の不一致 0、未定義の参照 0、N-T 19 件・N 15 件で番号の重複 0、9 章の【決定】の行 11 件、`string | null` の残り 0、`git diff --cached --check` は終了 0。仕様本文は 361 行。
+- 読取りで確かめた事: `origin/develop` は `585d29ab656b2cba0b5ce66f2c9ccf2c69560bd4`。その `docs/specs/credential-interface.md` は第 12 版 `41a857d` の同じ file と差分が無い。merge-base の後に develop で変わった file のうち、この branch が触る 2 file は 0 件。PR #114 は、head `3d8500a` の時点で `MERGEABLE`・`CLEAN`（この節の commit の後の値は `gh pr view 114` で読み直す）。
+- 未実施のまま: build・test、試験条件 N-T01〜N-T19 の実行、実の npm への要求、公式の原文の親による取り直し、#89 第 12 版の全文の通読、第三者の突き合わせ、Markdown の表示の確認、`3d8500a` の本文の Sam のレビュー、#88 第 8 版の本文の確認。
+- 決定の後も残る確認（実装・試験の時。仕様 9 章）: 発行の応答の key と読取りの確認の経路（N-2）、OTP の header・payload（N-4。#49 の最初）、実際の host の実測（N-5）、`name` の制約の実証（N-8）。
+- #101 のチェック欄の E4 は未チェックのままである（固定 SHA の報告は Board へ送る。チェックするかは Sam・Board の判断）。PR 本文の `Closes #101` は連結されていない（base が `develop`）ので、merge の後に #101 は自動では閉じない見込みである。
+- 再開の手順: (1) `check_messages` で Board・Sam の返信を読む。(2) 文書の修正の指示が無い限り、仕様は書き換えない。(3) #49・#104 は承認済みの部分で先行する、という指示である（この worktree の対象の外）。(4) merge は Sam・Board の判断を待つ。
