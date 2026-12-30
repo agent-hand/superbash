@@ -1,6 +1,6 @@
 # クレデンシャル登録・受渡し仕様案
 
-対象: [#89](https://github.com/agent-hand/superbash/issues/89) / [#88](https://github.com/agent-hand/superbash/issues/88)。2026-12-31 00:10、00:22、00:25 本人指示に基づき、現行実装と実際の3サービスの認可経路を照合して再設計した。以下は具体的な設計案であり、未実証の接合を完成済みまたはADR合意済みとはしない。公開・配備を含まない。
+対象: [#89](https://github.com/agent-hand/superbash/issues/89) / [#88](https://github.com/agent-hand/superbash/issues/88)。2026-12-31 00:10、00:22、00:25、00:31 本人指示に基づき、現行実装と実際の3サービスの認可経路を照合して再設計した。以下は具体的な設計案であり、未実証の接合を完成済みまたはADR合意済みとはしない。公開・配備を含まない。
 
 ## 1. 現行実装と設計の差
 
@@ -26,6 +26,7 @@ sequenceDiagram
     participant U as 利用者
     participant R as 既存Runner
     participant K as 個別コマンド
+    participant W as Bantou認可WebView
     participant P as 外部認可サービス
     participant CM as CredentialManager
 
@@ -51,8 +52,9 @@ sequenceDiagram
         else 新規外部認可アクション
             S-->>UI: 登録ID、認可URL、待機状態
             U->>UI: 認可画面を開く
-            UI->>P: HostのopenLinkで公式画面を開く（各action一度）
-            U->>P: ログイン・公式画面で承認
+            UI->>W: Hostに公式認可URLの表示を要求（各action一度）
+            W->>P: 公式認可画面を表示
+            U->>W: ログイン・公式画面で承認
             alt OAuth等のcallback型
                 P->>S: ブラウザ経由の登録済みcallback URL
                 S->>S: state照合、登録IDに結果を保存
@@ -66,6 +68,7 @@ sequenceDiagram
         S->>R: 条件成立時のみ再起動（stdin: resume, event, context）
         R->>K: completeRegistration(event,context)
         K-->>S: Runner経由の次のRegistrationStep
+        Note over UI,W: 認可完了を確認後、Hostが認可WebViewを閉じて共通Appを次画面へ進める
     end
     alt complete
         S->>CM: put(scopeId,credentialRef,targetKey,credentials)
@@ -82,9 +85,10 @@ sequenceDiagram
 - `register_command` は今回の設計上の名称、現行 `register_tool` は固定UI URI `ui://superbash/register` と動的画面URIを返す。その既存経路を維持し、名前変更は別途整合する。
 - `register_submit({uri,values})` は初期非秘密入力だけを受け、登録IDを作って開始。登録結果は `{registrationId,status,action?}`。actionには利用者に開かせるURLだけを入れる。秘密値・認可コード・内部contextは出さない。
 - 個別コマンドが追加選択入力を要求した場合、Serverは返却された項目定義を共通HTMLへ変換して画面URIを返す。UIは同じ共通App内で表示し、`register_submit({registrationId,stepId,values})` でその入力結果を返す。Serverは登録ID・stepId・入力候補の一致を検証し、個別コマンドに継続操作として渡す。個別コマンド固有の選択肢・権限判定をServerへ組み込まない。
-- 共通Appは `app.callServerTool()` の戻り値で画面表示を更新する。公式外部認可URLは、ユーザー操作により `app.openLink({url})` でHostに開かせる。iframe内への外部サイト埋込みや親DOMの操作を前提にしない。
+- 共通Appは `app.callServerTool()` の戻り値で画面表示を更新する。**Gitea・GitHub・npmともにBantou Hostの認可用WebViewで公式ページを開く前提**（本人00:31訂正）。認可完了をServer側のcallback／pollで確認したらHostの制御で認可WebViewを閉じ、共通Appを自動で次画面へ進める。他のWebサイトへの移動やTokenの手入力を利用者へ委ねない。
+- 認可用WebViewはMCP App自身のsandbox iframeとは別。MCP Apps標準の `app.openLink({url})` は一般的に外部ブラウザを開く要求で、WebViewを閉じるI/Fは保証しない。Bantouの [Host PR #212](https://github.com/unagents/bantou/pull/212/files) の docs/design/mcp-apps-host.md と mcp-app-host.ts は現時点で既定browserを開く契約（openExternal）であり、本人のWebView設計と食い違う。従ってBantou側の正規WebView開閉I/F、認可完了の連携、各providerのWebView対応を確認/実証してから確定する。現行openLinkで既にできるとは扱わず、既定ブラウザを勝手な代替にしない。
 - `register_status({registrationId})` は共通Appの待機中に登録状態を取得する。Server側でcallbackが到着、または個別コマンドが指定する照会時刻に達した時だけ、次の登録処理を起動する。UIが閉じた場合は有効期限で処理を終了。期限・照会頻度は #88 の実証で決め、無制限の待機は行わない。
-- 外部認可サービスがブラウザを戻す先は、実環境のブラウザから到達可能な、対象OAuth Appへ事前登録したSuperbashのHTTP callback endpointとする。候補ルート `GET /credential/callback` は現行未実装。Mac上のlocalhostやHostのiframeから直接戻るという仮定は禁止。callback応答は「元の登録画面に戻る」の共通HTMLのみ。UI側はstatusで完了を知る。
+- 外部認可サービスがブラウザを戻す先は、実環境の認可WebViewから到達可能な、対象OAuth Appへ事前登録したSuperbashのHTTP callback endpointとする。候補ルート `GET /credential/callback` は現行未実装。Mac上のlocalhostやHostのiframeから直接戻るという仮定は禁止。callback応答は秘密の無い共通応答に限り、App側はstatusで完了を知る。HostがWebViewの閉じる処理/共通画面への復帰を行う。利用者による手動復帰を成功条件にしない。
 - callback到達経路が用意できない対象でcallback型を成功扱いしない。npmのように外部callback不要の方式はそのまま進める。
 
 根拠: [MCP Apps App API](https://apps.extensions.modelcontextprotocol.io/api/classes/app.App.html)・[公式仕様](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx)。
@@ -285,26 +289,18 @@ sequenceDiagram
     participant N as npm個別コマンド
     participant P as registry.npmjs.org
     S->>N: beginRegistration({}, context)
-    N->>N: 対象機能はpublish、利用可能な取得方式・権限を判定
-    N-->>S: input(対象package/scope、登録方式の候補, context)
-    S->>N: resume(input, ユーザー選択)
-    N->>N: 選択方式と対象を検証
-    alt Webログインによる対話型
-        N->>P: POST /-/v1/login
-        P-->>N: loginUrl, doneUrl
-        N->>N: URLと接続先を検証
-        N-->>S: interaction(loginUrl, wait=poll, context)
-    else Granular Token
-        Note over N,S: Token発行の正規認証経路が実証されるまで未成立
-        N-->>S: failed(安全な発行経路未確認)
-    end
+    N->>P: POST /-/v1/login
+    P-->>N: loginUrl, doneUrl
+    N->>N: URLと接続先を検証
+    N-->>S: interaction(loginUrl, wait=poll, context)
+    Note over S,N: まずHostのWebViewで公式ログイン。認証完了後に個別scope処理へ
 ```
 
 npmの「scope」はパッケージ名前空間で、GiteaのOAuth権限カテゴリとは別の概念。個別コマンドはそれらの意味と候補を定義する。Superbashは入力項目・選択結果の受渡しだけを担当する。
 
 ### 6.3 Webログイン型（現実に利用できる認証経路）
 
-公式画面でログイン・2FAした後、共通Appの状態確認に応じ個別コマンドが `doneUrl` へGETする。202ならretry-afterを反映した `pending`、200ならTokenを安全に受領し、対象の照合結果・有効期限を共通へ渡す。callbackは不要。既存Webログイン実装は [npm-profile](https://github.com/npm/npm-profile/blob/main/lib/index.js#L55-L127)、[公式案内](https://docs.npmjs.com/accessing-npm-using-2fa/)。
+Bantouの認可WebView内の公式画面でログイン・2FAした後、共通Appの状態確認に応じ個別コマンドが `doneUrl` へGETする。202ならretry-afterを反映した `pending`、200ならTokenを安全に受領する。callbackは不要。ログイン完了をServerが検知後、Hostは認可WebViewを閉じ、共通Appが次の個別コマンド由来の入力画面へ自動で移行する。個別コマンドはここで対象package/scopeと必要権限の選択を要求し、選択後の正規取得方式を判定する。短命セッションTokenで足りる場合は対象照合結果・有効期限を共通へ渡し、Granular Tokenが必要なら6.4の前提に従う。既存Webログイン実装は [npm-profile](https://github.com/npm/npm-profile/blob/main/lib/index.js#L55-L127)、[公式案内](https://docs.npmjs.com/accessing-npm-using-2fa/)。
 
 2025年12月以降、`npm login` で発行されるのは2時間のセッションTokenであり、package単位に制限されたGranular Tokenではない（[公式発表](https://blog.github.com/changelog/2025-12-09-npm-classic-tokens-revoked-session-based-auth-and-cli-token-management-now-available/)）。対象package/scope選択はSuperbashでの使用範囲の制御にしかならず、Token自体がその範囲に狭まるとはみなさない。登録成功と2FAが必要な後続publish成功は別。後続publishの公式認証チャレンジとの接合は未実証、2FAの省略・迂回や永続自動publishを約束しない。
 
@@ -344,7 +340,7 @@ sequenceDiagram
 以下は既存#88/#89の仕様レビュー・後続テストの合否条件候補。現時点で外部認可の実動や個別実装完了を主張しない。
 
 - [ ] 現行Runnerで3種の合成登録コマンドを論理名から起動し、開始と継続をstdinで指定、stdoutの型付き応答をServer内へだけ保持。直接コード読込みなし。
-- [ ] MCP Appで初期画面→公式リンクを開く→認可待ち→完了/失敗の遷移。実Bantou HostのopenLink/Server tool/リソースI/Fと、実ブラウザからのcallback到達が成立する。
+- [ ] MCP Appで初期画面→公式リンクを開く→認可待ち→完了/失敗の遷移。実Bantou Hostの認可WebView開閉・Server tool/リソースI/F、実WebViewからのcallback到達・npm poll完了で自動復帰が成立する。現在のHost契約との違いも解消し、3providerの公式画面を実際に検証する。
 - [ ] URL入力後の個別コマンドからの追加入力定義を共通Appで表示・選択・再送し、個別側で選択肢の検証後に認可URLを発行する。Gitea型callback・GitHub型複数callback・npm型pollingを各合成サービスで通す。別接続/state不一致、重複、期限/取消、不正Token、callback未到達を試験。正しい結果だけ共通保管。
 - [ ] Token・code・途中状態・stderrなどを通常MCP応答、モデル、ログ、別接続へ露出させない。Appから送る初期入力はTokenなし。
 - [ ] 取得結果の保管・別接続分離・対象コマンドへの受渡しを検証。各provider実物の前提（Gitea client設定、GitHub App設定、npm Token実利用条件）も証拠として明記する。
