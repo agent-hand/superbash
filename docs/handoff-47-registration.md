@@ -323,3 +323,43 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。基点は `dd1
 2. SB-50 が `http.rs` を直した新しい SHA を知らせたら、`repo/trial-47-50` を作り直して同じ試し merge と `cargo test --lib --test registration_callback_http --test connection --test mcp` を実行する。
 3. 配備側の設定口が決まったら、その値を `with_callback_url` と `Events::new` の両方へ渡す繋ぎを足し、callback 型の登録を端から端まで確かめる。
 4. SB-82 の新しい SHA が来たら、crate 内試験を sha256 を照合して採り、全件を 1 回実行する。#47 は試験 file を変えない。未追跡の写しは commit しない。
+
+## 2026-12-31 追記 5: `80fd7f9` での全件の実測と、外の試験 5 件の失敗の位置の変化（最新。上の節の訂正を含む）
+
+branch `feat/47-registration-with-96`、worktree `repo/impl-47`、head `80fd7f9`（remote と同じ。PR #135 は draft のまま）。
+
+### 訂正
+
+- 上の節「Host からの callback URL の推測の解消」の「通過・失敗の一覧は `dd1ee9a` と同じ」は、試験名ごとの通過・失敗については正しいが、失敗の理由は同じで無い。外の試験 5 件は、失敗の位置が手前へ動いた（下記）。
+- 同じ節の「未実施: この commit の後の head での全件の再実行」は、下記のとおり実施した。
+
+### 検証の結果（`80fd7f9` で実行して確認した物）
+
+- 全件を 1 回（34 本）: `register_v12_*` 以外は失敗 0。lib 80 通過、`register_v12_internal_*` 7 件通過。外の 4 本は 7 通過・24 失敗（input 0/7、manifest 2/4、secret 3/7、state 2/6）。試験名ごとの通過・失敗の一覧は commit の前の作業 tree と同じ（250 行、diff なし）。
+- release の binary に対する `strings`: `put_calls`・`advance_registration_clock`・`with_registration_ttl`・`register_v12_internal` は 0 件（対照の `listening on` は 1 件）。
+- 失敗 24 件の理由の内訳: `dd1ee9a` は Red 18・他 6。`80fd7f9` は Red 13・他 11。
+- 理由が変わった 5 件: T-23・T-59（`tests/register_v12_state.rs` 488 行）、T-44・T-45・T-47（`tests/register_v12_input.rs` 510・556・658 行）。
+  - `dd1ee9a`: callback 待ち（`waiting`）に入った後、put の回数を観測する口が無い Red（state 281 行・input 218 行）で失敗。
+  - `80fd7f9`: 応答が `status: failed`・`code: registration_failed` で、`waiting` を期待する手前の assert で失敗。
+- 原因の見立て（log の突き合わせによる推定。個別には確かめていない）: 外の試験は binary を起動して `wait: callback` を返す登録コマンドを使う。`80fd7f9` で Host からの組み立てを外したので、製品の起動からは `begin` に `callbackUrl` が渡らず、callback 待ちの応答が失敗終端になる。callback URL を明示で渡す設定口は未決（Board `bb-mv8dx1`）。
+
+### 意味
+
+- `80fd7f9` は仕様 P-HK-14（推測しない）には沿うが、設定口が決まるまで、製品の起動では callback 型の登録が待ちに入らない。`dd1ee9a` までは Host からの推測で待ちに入っていた。
+- 戻すか保つかは Board の判断待ち。#47 の側では revert していない。試験 file は変えていない。
+
+### SB-50 からの返信（2026-12-30T18:28Z、受領済み）
+
+- `http_endpoint_origin_and_host_checks` の失敗は SB-50 の scratch でも再現。`req.uri().path() != CALLBACK_PATH` に替える修正は scratch の local commit だけで、`feat/50-registration-events` へは未反映（SB-50 の報告。こちらでは未検証）。
+- 接合の口は 2 案: #47 の `SuperbashServer::with_callback_url(Option<String>)` と、SB-50 の試作の `with_events`（`Events::callback_url()` から取る）。どちらに寄せるかは Board の判断待ち。
+
+### 残作業・阻害要因
+
+- Board の判断待ち: (a) callback URL の設定口（`bb-mv8dx1`）、(b) 接合の口をどちらに寄せるか、(c) 設定口が決まるまで `80fd7f9` を保つか戻すか。
+- 外の 4 本の 24 件（SB-82 が作業中）。上の 5 件は、設定口か試験の側の渡し方が決まるまで `waiting` に届かない。
+
+### 再開の手順
+
+1. `check_messages` で `bantou-board`・SB-50・SB-82 の返信を読む。
+2. (c) が「戻す」なら `git revert 80fd7f9` の `server.rs` の分だけを戻して push し、全件を 1 回実行して 5 件が Red へ戻る事を確かめる。「保つ」なら (a)(b) の決定に沿って繋ぎを足す。
+3. その後は上の節の再開の手順 2〜4 に同じ。
