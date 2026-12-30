@@ -1,6 +1,18 @@
 # 引継ぎ: #100 GitHub App 個別登録の詳細仕様
 
-## 2026-12-31 追記2（最新の状態。draft PR を提出し、Sam のレビュー待ち）
+## 2026-12-31 追記3（最新の状態。成果を報告済み、Sam のレビュー待ち）
+
+- worktree・branch・PR は追記2 と同じ。この追記の commit で PR #115 の head は `ac4ad56` から 1 つ進む。変更はこの文書だけで、仕様書 `docs/specs/github-credential-registration.md` の内容は `ac4ad56` の時点と同じ。
+- 実施内容:
+  - 成果の報告を送った。Board へは `bb-7u4nw5` への reply、Sam へは通常の message（どちらも agent-messenger、delivery は pull）。送信の結果は「Message sent」で、相手の開封は確かめていない。報告した固定 SHA は `ac4ad56efafec3b711cff51935bdabee5c074c81`。
+  - 仕様書の 3 章の参照を、基点 `fcd3e4b` と同じ内容の worktree の file で 1 つずつ確かめ直した。`file:行` の形の参照 15 件、`,` で続けた行（`lib/github.ts` の `50`・`61`・`41-43`・`64-66`）、manifest の記述（`github` の key は `category`・`description`・`name`・`subcommands`・`tool`・`version` で `register` は無い。`gitea` の `register` は `submit.command` が `gitea credential register`、欄は `url` と `password` 型の `token`）の全てが、仕様書の記述と合っていた。仕様書の修正は無い。
+  - PR #115 の本文の「3 章の行番号はサブエージェントの報告による」の行を、確かめ直した旨に直した。
+- 確かめた事実（追記2 の後）: PR #115 は draft・OPEN で、review と comment は 0 件。agent-messenger の未読は 0 件。
+- 未実施（追記2 から変わらない物）: GitHub の実際の挙動の実証、試験、公式資料と #89 v12 の全文の通読、第三者による仕様書のレビュー。PR の `closingIssuesReferences` が空である原因の確認。
+- 残作業・阻害要因: 追記2 と同じ（Sam のレビューと承認、GQ-1〜GQ-19、E4）。
+- 再開の手順: 追記2 の手順 1〜4 と同じ。手順 2 の報告は送信済みなので、返信の有無だけを確かめる。
+
+## 2026-12-31 追記2（古い状態。追記3 で一部が置き換わった。「未実施」の 3 章の行番号と、報告の送信は実施済み）
 
 - worktree: `repo/spec-100`、branch: `docs/100-github-credential-spec`（`origin` へ push 済み）。基点は `develop` の `fcd3e4b`。
 - PR: [#115](https://github.com/agent-hand/superbash/pull/115)（draft、base `develop`）。merge していない。
