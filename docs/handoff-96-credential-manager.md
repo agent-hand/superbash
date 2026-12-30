@@ -656,3 +656,42 @@ ADR 0001 との差:
 3. 判断が届いた後、13.5 の 1〜4 を `e7f7c5d` を基点にした新しい候補の枝で実装する。`beb2723` は基点にしない。
 4. 判断が届くまで、製品の実装・merge・再試験はしない。
 5. Board への終了報告（bb-fo5kn4 への reply）は、この版の commit の後に送る。送信の結果はこの版には書いていない。
+
+### 13.10 補記（2026-12-31。13.8 の未確認 3 点の読み取りの結果と、終了報告の送信の結果）
+
+13.8 と 13.9 の 5 はこの補記の前の状態。最新はこの補記。読み取りだけで、製品・試験は変えていない。
+
+終了報告:
+
+- Board（`bantou-board`、id `l5xjc8hf`）へ `bb-fo5kn4` の reply を送信した（delivery: pull。道具の結果は `Message sent to bantou-board`）。
+- その後の `check_messages` は `No new messages.`。返信は未受領。
+
+`e7f7c5d` の `packages/superbash/src/mcp/server.rs`（`git grep` と 322〜380 行の読み取り）:
+
+- 登録後: 252〜254 行で `target_key` を決め（無い時は `DEFAULT_TARGET_KEY`）、255 行の `manager.put(` へ 258 行で `&target_key` を渡す。
+- 実行時: 327〜338 行で `b.target_arg` から `target_key` を決める。`target_arg` が None、または引数が無い・Null の時は `DEFAULT_TARGET_KEY`。空でない string はその値。それ以外は `invalid_input`「対象の引数は空でない string」。
+- 342 行: `manager.get(&scope, &b.credential_ref, &target_key)`。成功の時、344〜347 行で stdin を `{"credentialRef", "credentials"}` と改行で組む。失敗の時は `e.code()` と「資格情報を読めない」。
+- 339〜341 行: `runner.credentials()` が無い時は `not_registered`。
+
+header の読取り（D1。`e7f7c5d`）:
+
+- `mcp/server.rs` 404 行: `PROJECT_HEADER = "x-superbash-project"`。408〜418 行: `fn project_scope` が `ProjectScope::from_header_values` を呼ぶ。
+- `mcp/exec.rs` 103 行: `enum ProjectScope`。120〜128 行: 値が 0 件は `Missing`、それ以外の一致しない形は `Invalid`、`Valid(String)`。
+- `mcp/server.rs` 432〜436 行: `Valid(v)` は `Scope::Project(v)`。`Missing` は `context` から続く式（436 行より後は読んでいない）。
+- ADR 0001 の D1 との適合の判定は、この読み取りではしていない（行の位置の確認だけ）。
+
+葉の側の保存の code の呼出し（`packages/commands/src`、`*.test.ts` を除く `git grep`）:
+
+- `e7f7c5d`: `gitea/lib/register.ts` 94 行が `registerProjectToken` を呼ぶ。`gitea/lib/gitea.ts` 32 行が、`PROJECT_STATE_ENV` が在る時に `projectToken` を呼ぶ。`gitea/lib/use.ts` は無い（`gitea/lib` は `credential.ts`・`gitea.ts`・`register.ts` の 3 件）。
+- `f822b62`: `gitea/lib/register.ts` 94 行が `registerProjectToken` を呼ぶ（登録の側の保存は呼ばれている）。`projectToken` は `credential.ts` 91 行の定義だけが出て、呼出しはこの grep では見つからなかった。`gitea/lib/use.ts` が在る（`gitea/lib` は 4 件）。
+- 両方: `credential.ts` 23 行 `CREDENTIAL_ROOT_ENV = 'SUPERBASH_CREDENTIAL_ROOT'`、33〜36 行 `credentialRoot`（無い時・絶対 path でない時は `EnvError`）、81〜82 行で `CredentialCore` を `root: credentialRoot(env)` で作る。
+
+`e7f7c5d` の `config.rs`: 78 行 `target_binding: Option<TargetBinding>`、85〜89 行 `TargetBinding { credential_ref, target_arg: Option<String> }`、107 行 `credential_ref: Option<String>`（register）、413〜421 行が空文字の検査。
+
+まだ未確認:
+
+- `mcp/server.rs` 436 行より後（`Missing` の時の scope の決め方の続き）。
+- `f822b62` の `projectToken` が test 以外・`packages/commands/src` の外から呼ばれるか。
+- 13.5 の差分を当てた時の compile と既存の試験の結果（指示により先行実装なし）。
+
+次に再開する手順は 13.9 の 1〜4 のまま。
