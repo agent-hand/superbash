@@ -148,11 +148,11 @@
 - branch `test/137-target-key` 単体では compile できない（src に `with_credentials`・`start_background_scoped_stdin`・`credential` module が無い。`cargo check --tests` で `exec_project_env`・`gitea_stdin_137`・`sandbox_credential_scope` の error を確認）。#96 候補 `e7f7c5d` 以降の src が前提。PR #140 の base に候補が入るまで、この PR の試験は base の上では通らない。
 - CI は設定されていない（`gh pr checks 140` は checks なし）。
 - T4/E4（Sam のレビュー、#96 の実装者による全件の完走）は未実施。PR #140 の reviews は 0 件。Issue #137 の T/E のチェックは付けていない。
-- この節を書いた時点で、`bb-76rn06` の結果報告（Board・Sam）は未送信である。
+- `bb-76rn06` の結果報告は、2026-12-31 JST に Board（`bb-76rn06` への reply）と Sam へ送信した（agent-messenger の送信の結果は 2 件とも sent）。返信はまだ受けていない。判断を仰いだ事は 2 件: gitea の登録が候補の上で成立しない件の扱い、PR #140 の base。
 
 ### 4.6 次に再開する手順
 
 1. `gh pr view 140 --repo agent-hand/superbash --json state,headRefOid,reviews` で PR の状態を確かめる。
-2. 結果報告が未送信なら、Board（instruction `bb-76rn06`）と Sam へ、固定 SHA `599ad8c2ab3c0f35feafc96b9fee95ea8876f8ae`・4.3 の実測・4.4 の区別・4.5 の注意を報告する。
+2. 結果報告は送信済み（4.5）。`check_messages` で Board・Sam の返信を確かめる。再送はしない。
 3. 再実測: scratch `.scratch/t137-join/packages/superbash` で `cargo test --no-fail-fast --test gitea_stdin_137 --test exec_project_env --test sandbox_credential_scope --test target_key_137 --test gitea_target_137`。scratch が無い時は、`e7f7c5d` を checkout し、`f822b62` と `test/137-target-key` を merge して作る。
 4. Sam の判断を待つ事: gitea の登録が候補の上で成立しない件の扱い（#112 と #96 の側）、PR #140 の base。返信が無い間は、追加の作業をしない。
