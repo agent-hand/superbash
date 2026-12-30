@@ -337,3 +337,20 @@ T-01〜T-12、T-24、T-30〜T-46、T-48〜T-50、T-53〜T-58。隣の担当: 登
 1. この節の commit を push し、PR #119 の base を develop から integration/80-05-oauth へ変更して読み戻す（この追記の時点では未実施。結果は次の節に記す）。draft の解除と merge は行わない。
 2. #47・#50 が base に入ったら、base を取り込み、上の mount 差分を server.rs に適用し、cargo test -p superbash --lib internal_tests -- --test-threads=1 を実行する。
 3. 実 binary の callback URL の供給の口が決まったら、外側の試験 tests/registration_events.rs を再実行する。
+
+## 2026-12-31 03:58 JST 追記: push と PR #119 の base 変更の結果
+
+この節が最新。直前の節（03:57）の「再開の手順 1」は、この節で実施済みになった。
+
+- push: test/95-registration-events へ 2c9194c を通常の push で足した（c52f399..2c9194c、exit 0）。git ls-remote で remote の head が 2c9194c である事を確認した。
+- PR #119 の base: gh pr edit 119 --base integration/80-05-oauth を実行し（exit 0）、gh pr view の読み戻しで baseRefName=integration/80-05-oauth、headRefOid=2c9194c、state=OPEN、mergeable=MERGEABLE、changedFiles=5、additions=2580、deletions=0 を確認した。変更前の base は develop。戻す時は gh pr edit 119 --base develop。
+- PR の 5 ファイル: docs/handoff-95-registration-events.md、packages/superbash/src/mcp/registration_events_internal_tests.rs、packages/superbash/src/mcp/registration_expiry_internal_tests.rs、packages/superbash/tests/registration_events.rs、packages/superbash/tests/registration_expiry.rs。
+- draft: PR #119 は base 変更の前の読み取りで既に isDraft=false だった。当枠は draft の状態を変えていない。merge はしていない。
+- checks: gh pr checks 119 は no checks reported。CI での確認は無い。
+- この節自体の commit と push、PR へのコメントの結果は、この文書には記していない（git log と PR で確認する）。
+
+### 残作業（03:57 の節の未達・未検証はそのまま残る）
+
+1. #47・#50 が integration/80-05-oauth に入ったら、base を取り込み、03:57 の節の mount 差分を server.rs に適用し、cargo test -p superbash --lib internal_tests -- --test-threads=1 を実行する。
+2. 実 binary の callback URL の供給の口が決まったら、外側の試験 tests/registration_events.rs を再実行する。
+3. events の補助関数（boot・connect・Stage・callback）の全文の読み比べは未実施。
