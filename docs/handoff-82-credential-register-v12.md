@@ -227,3 +227,25 @@
 1. agent-messenger の `check_messages` で Board・Sam・SB-47・SB-96 の返信を読む。
 2. `rsync -a --delete --exclude target --exclude .git --exclude node_modules repo/impl-47/ .scratch/t82-synth/` の後、`repo/test-82r/packages/superbash/tests/register_v12_*.rs` を写し、`.scratch/t82-synth/packages/superbash` で `cargo test --test register_v12_<名前> --no-fail-fast` を 4 本走らせる。
 3. 口が決まった項目だけ、該当の補助関数を実装する。未確定の項目は Red のまま残す。
+
+## 追記 2026-12-30T17:42Z: 提出の報告（最新の状態。Board 指示 bb-5cfuoj）
+
+上の追記（fixture の補正と #47 合成の結果）の後の状態である。試験 file の変更は無い。
+
+### 確認できた事実
+
+- `fbb0d56` を `origin/test/82-credential-register-v12` へ push した（`git ls-remote` で remote の head が `fbb0d56` である事を確認）。PR #124 は OPEN、base `develop`、head `fbb0d56`、commits 5、reviews 0。mergeable は確認の時点で UNKNOWN。この追記の commit で head はもう 1 件進む。
+- Board（`bantou-board`、ID `l5xjc8hf`）へ、指示 `bb-5cfuoj` への reply として提出の報告を送った（送信は成功。delivery: pull）。
+- Sam（`sam`、ID `wlkcok91`）へ、PR #124 のレビュー依頼を送った（送信は成功。delivery: pull）。
+- SB-47（`59tl31rx`）へ、試験の commit `2d7e4ab` と、T-55（credentials に pw）で製品が `status=completed` を返した診断の結果を知らせた（送信は成功。delivery: pull）。
+- 判断を仰いだ点は 3 つ: (1) put 回数を数える内部の口の持ち主と形。(2) timeout 注入の `ConnectionServer` 経由の入口・callbackUrl 無しの作り方・ttl・記録の検査口・log の読取りの持ち主。(3) T-19 を #82 で書くか。
+
+### 未確認・未実施
+
+- Board・Sam・SB-47 からの返信は、この追記の時点で届いていない（`check_messages` は No new messages）。
+- PR #124 のレビューは受けていない。merge 時に #82 が自動で閉じるかは未確認。
+- 上の追記の「未検証・未実施」と「残作業・阻害要因」は変わらず残っている。
+
+### 再開の手順
+
+- 上の追記の「再開の手順」1〜3 と同じ。PR は作り直さない。
