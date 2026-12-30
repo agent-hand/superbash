@@ -921,3 +921,22 @@ f0c0fb3f2ad2eae3f8f64b647b4d82492adbab5d0dfc979570a8ba075d54e3f2  superbash-darw
 - 報告: 上の内容を sam-http へ pull で送った。
 - 変更ファイル: この文書だけ。試験の実施なし。
 - 再開の手順: 追記26 の再開の手順 1〜4 のまま。指示が来るまで公開・tag・Release・切替は行わない。
+
+## 2026-12-30 追記28: #43 が閉じた経緯・4 項目・合成 fixture の照会への回答（調査のみ。最新の状態。追記26・27 の未実施項目は変わらず）
+
+- branch: `docs/handoff-070-pack`。code・設定・配布物の変更なし。build・試験・fixture の起動なし。
+- 受けた指示（sam-http `p7e45uq8`、2026-12-30）: #43 を close した経緯、4 項目、合成 fixture の経路・手順、最小残件を読み取りで報告する。
+- 確認できた事実（`gh` とこの文書の読み取り）:
+  - #43 は CLOSED、closedAt 2026-12-28T23:48:52Z、stateReason は COMPLETED。PR 78 の本文に `Closes #43` があり、PR 78 の mergedAt は 23:48:51Z（`4314431`）。時刻と本文から merge に伴う自動 close と見ている。close の操作者は確かめていない。
+  - #43 の本文の終了条件 1〜4 の checkbox は全て未チェック。条件 3 に「実運用相当Host受入」がある。終了条件を確かめて閉じた記録は無い。
+  - 4 項目（登録 UI の表示と submit、iframe 内の CSP の効き、Host の記録への非露出、app-only の道具が model 向け一覧に出ないこと）は、実 Host では 1 件も未実行。
+  - 合成 fixture の場所・endpoint・合成値は追記24 のとおり（`.scratch/sb-release/host-fixture/`、`http://127.0.0.1:17391/mcp`）。JAI280-TUI の最後の連絡は追記25（SHA 一致、起動と 4 点は未実施）で、その後の結果は未受領。
+- 未確認: 127.0.0.1:17391 で動いている wt43 の debug build（追記27）を誰が起動したか、Host が接続したか。
+- 報告: 上の内容と最小残件を sam-http へ pull で 1 通送った（送信結果は作業記録の `Message sent` で確かめる。この文書には結果を書いていない）。#43 を reopen するか、Host 受入を別 Issue で追うかの判断を仰いだ。
+- 最小残件: (a) Host 側 2 点修正の commit SHA と実行可能の連絡（未受領） (b) 画面表示に desktop build が要る場合の Mac dev build の可否 (c) ダミー値だけで 4 点を実行し、項目ごとに 合格・不合格・未確認 を報告。
+- 未実施・未検証: 追記26・27 と同じ（npm 公開、registry 照合、tag・Release、203 の切替、実 Host の 4 点、Developer ID 署名・公証の要否）。#43 の reopen もしていない。
+- 変更ファイル: この文書だけ。
+- 再開の手順:
+  1. `check_messages` で sam-http と JAI280-TUI の返信を確かめる（peer id は `list_peers` で確かめる）。この報告は送り直さない。
+  2. #43 の扱い（reopen か別 Issue か）は指示が来てから行う。
+  3. 公開の指示が来たら追記26 の再開の手順 2〜4 のとおり。4 点の実行の指示が来たら追記24 の再開の手順のとおり。
