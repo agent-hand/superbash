@@ -48,7 +48,7 @@
 ### 残作業・阻害要因
 
 - 仕様本文は未承認である。【設計案】と【提案】は、Sam のレビューの後にだけ、実装・テストの条件にできる。
-- PR は、この文書を commit した時点では未作成である。commit・push の直後に作成する。番号と状態は、下の再開の手順 4 で確かめる事。
+- PR は [#94](https://github.com/agent-hand/superbash/pull/94) として作成した（base `develop`、draft では無い、作成の時点で OPEN、head は第 7 版の commit `18c3ae9`）。レビューは未着手で、指摘はまだ無い。PR の file 一覧には図 `docs/specs/credential-sequence.md` も出る。branch に既にある Sam の commit が `develop` に無いためで、この作業では図を変えていない。
 - 仕様本文の 9 章（U-2〜U-15）と 10 章（図への提案 P-1〜P-27）は、どれも未決である。特に、登録コマンドを通常の実行の入口から呼べなくする方法（P-23）、2 回目以降の callback の state の渡し方（P-18）、`target` の確かめ方と `targetKey` の規則（P-2・P-12）、取消の入口（P-26）、#88 の草案との不一致（P-15）。
 - 図は短い間隔で更新されてきた（`68cdffa`→`ebb9795`→`c57601e`）。再開の時は、まず図の commit を確かめる事。
 - 個別 provider（Gitea・GitHub・npm）の定義と実装は、この作業の対象外である。
