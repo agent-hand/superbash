@@ -17,6 +17,10 @@ use serde_json::{Map, Value, json};
 
 use super::apps;
 use super::exec::{MAX_BACKGROUND_BYTES, Outcome, ProjectScope, Runner, resolve_timeout};
+use super::registration::{
+    Applied, Job, NewRegistration, Polled, Registry as Registrations, STEP_STDERR_LIMIT,
+    STEP_STDOUT_LIMIT, StepError, StoreJob, View, code, parse_step,
+};
 use crate::config::{Command, PositionalDef, Resolved, resolve, split_seq};
 
 pub const TOOL_NAME: &str = "superbash-command";
@@ -30,13 +34,55 @@ struct Inner {
     /// 実行できる command（toolconfig.json の並び順）
     commands: Vec<Command>,
     runner: Runner,
+    /// 登録処理の記録（memory だけ）
+    registry: Registrations,
+    /// 登録 step 1 回の実行の上限
+    step_timeout: std::time::Duration,
+    /// `completed` の資格情報の保存。無い時は `store_failed` で終える。
+    put: Option<CredentialPut>,
+}
+
+/// `completed` の資格情報を保存する関数（保存の実体は #96）。誤りは固定 code で返す。
+pub type CredentialPut = Arc<dyn Fn(&StoreJob) -> Result<(), &'static str> + Send + Sync>;
+
+/// 登録 step 1 回の実行の上限の既定（10 分）。
+pub const DEFAULT_STEP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+/// callback を受ける path（route は #50）。
+const CALLBACK_PATH: &str = "/credential/callback";
+
+/// 登録の道具を呼んだ側。owner は接続、scope_id は資格情報の scope。
+struct Caller {
+    owner: String,
+    scope_id: String,
 }
 
 impl SuperbashServer {
     pub fn new(commands: Vec<Command>, runner: Runner) -> Self {
         SuperbashServer {
-            inner: Arc::new(Inner { commands, runner }),
+            inner: Arc::new(Inner {
+                commands,
+                runner,
+                registry: Registrations::default(),
+                step_timeout: DEFAULT_STEP_TIMEOUT,
+                put: None,
+            }),
         }
+    }
+
+    /// 登録 step の実行の上限を変える（試験用の内部の入口。公開設定では無い）。共有の前にだけ効く。
+    pub fn with_step_timeout(mut self, timeout: std::time::Duration) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.step_timeout = timeout;
+        }
+        self
+    }
+
+    /// 資格情報の保存の関数を渡す。共有の前にだけ効く。
+    pub fn with_credential_put(mut self, put: CredentialPut) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.put = Some(put);
+        }
+        self
     }
 
     fn tool(&self) -> Tool {
@@ -139,12 +185,59 @@ impl SuperbashServer {
         }
     }
 
-    /// 登録画面の送信（app-only の道具）。入力値は stdin だけで command へ渡し、command の出力は返さない。
-    async fn submit(&self, args: &Map<String, Value>, project: &ProjectScope) -> CallToolResult {
+    /// 登録画面の送信（app-only の道具）。初期の送信（uri・values）と追加入力（registrationId・stepId・values）を受ける。
+    /// 入力値は stdin だけで登録コマンドへ渡し、登録コマンドの出力は返さない。
+    async fn submit(
+        &self,
+        args: &Map<String, Value>,
+        project: &ProjectScope,
+        caller: &Caller,
+        callback_url: Option<String>,
+    ) -> CallToolResult {
+        let registry = &self.inner.registry;
+        if args.contains_key("registrationId") {
+            if args
+                .keys()
+                .any(|k| !matches!(k.as_str(), "registrationId" | "stepId" | "values"))
+            {
+                return code_result(code::INVALID_INPUT);
+            }
+            let (Some(id), Some(step_id), Some(Value::Object(values))) = (
+                args.get("registrationId").and_then(Value::as_str),
+                args.get("stepId").and_then(Value::as_str),
+                args.get("values"),
+            ) else {
+                return code_result(code::INVALID_INPUT);
+            };
+            return match registry.resume_input(id, &caller.owner, step_id, values) {
+                Ok(job) => self.run_step(job, project).await,
+                Err(code) => code_result(code),
+            };
+        }
         let plan = match apps::plan_submit(&self.inner.commands, args) {
             Ok(plan) => plan,
-            Err(message) => return error_result(&message),
+            // 仮: credentialRef を宣言した command の無い toolset では、従来の形（文だけ。structuredContent 無し）で断る
+            // （既存の試験 tests/apps.rs と #82 の assert_refused の両立。仕様の確認が要る）。
+            Err(message) if !apps::has_credential_ref(&self.inner.commands) => {
+                return error_result(&message);
+            }
+            Err(message) => return rejected(code::INVALID_INPUT, &message),
         };
+        if let Some(credential_ref) = plan.credential_ref.clone() {
+            let new = NewRegistration {
+                owner: caller.owner.clone(),
+                scope_id: caller.scope_id.clone(),
+                command: plan.command,
+                credential_ref,
+                input: plan.input,
+                callback_url,
+            };
+            return match registry.create(new) {
+                Ok(job) => self.run_step(job, project).await,
+                Err(_) => code_result(code::REGISTRATION_FAILED),
+            };
+        }
+        // credentialRef の宣言が無い画面は、従来の送信（成否だけを返す）のまま。
         let run = self
             .inner
             .runner
@@ -162,6 +255,85 @@ impl SuperbashServer {
                 apps::submit_result(ok, json!(o.exit_code), o.timed_out)
             }
             Err(_) => error_result("登録の command を起動できない"),
+        }
+    }
+
+    /// 登録コマンドを 1 回起こし、結果を記録へ反映する。出力は返さない。
+    async fn run_step(&self, job: Job, project: &ProjectScope) -> CallToolResult {
+        let registry = &self.inner.registry;
+        let args_json = apps::submit_args_json(&self.inner.commands, &job.command);
+        let run = self
+            .inner
+            .runner
+            .run_registration_bounded(
+                &job.command,
+                &args_json,
+                self.inner.step_timeout,
+                project,
+                &job.stdin(),
+                STEP_STDOUT_LIMIT,
+                STEP_STDERR_LIMIT,
+            )
+            .await;
+        let step = match run {
+            Ok(outcome) => parse_step(&outcome),
+            Err(_) => Err(StepError::ExitCode),
+        };
+        match registry.apply(&job.registration_id, step) {
+            Applied::View(view) => view_result(&view),
+            Applied::Gone => code_result(code::NOT_FOUND),
+            Applied::Store(store) => {
+                let failure = self.store(&store).err();
+                match registry.finish_store(&store.registration_id, failure) {
+                    Some(view) => view_result(&view),
+                    None => code_result(code::NOT_FOUND),
+                }
+            }
+        }
+    }
+
+    /// `completed` の target を確かめて保存する。保存は 1 回だけ、ここからだけ呼ぶ。
+    fn store(&self, job: &StoreJob) -> Result<(), &'static str> {
+        // 仮: 初期入力の `target` と応答の target が違えば登録失敗（照合する欄の決め方は仕様の確認が要る）。
+        let mismatch = job
+            .input
+            .get("target")
+            .and_then(Value::as_str)
+            .is_some_and(|want| want != job.target);
+        if mismatch {
+            return Err(code::REGISTRATION_FAILED);
+        }
+        match &self.inner.put {
+            Some(put) => put(job),
+            None => Err(code::STORE_FAILED),
+        }
+    }
+
+    /// `register_status`。poll の時刻に達していれば登録コマンドを起こす。
+    async fn status(
+        &self,
+        args: &Map<String, Value>,
+        project: &ProjectScope,
+        caller: &Caller,
+    ) -> CallToolResult {
+        let Some(id) = only_registration_id(args) else {
+            return code_result(code::INVALID_INPUT);
+        };
+        match self.inner.registry.poll(id, &caller.owner) {
+            Ok(Polled::View(view)) => view_result(&view),
+            Ok(Polled::Job(job)) => self.run_step(job, project).await,
+            Err(code) => code_result(code),
+        }
+    }
+
+    /// `register_cancel`。
+    fn cancel(&self, args: &Map<String, Value>, caller: &Caller) -> CallToolResult {
+        let Some(id) = only_registration_id(args) else {
+            return code_result(code::INVALID_INPUT);
+        };
+        match self.inner.registry.cancel(id, &caller.owner) {
+            Ok(view) => view_result(&view),
+            Err(code) => code_result(code),
         }
     }
 
@@ -275,6 +447,75 @@ fn project_scope(context: &RequestContext<RoleServer>) -> ProjectScope {
 
 fn error_result(msg: &str) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(msg)])
+}
+
+/// 登録の道具を呼んだ側を決める。header が型に合わなければ `scope_invalid`、
+/// header も MCP セッションも無ければ `scope_unbound`。
+fn caller(
+    context: &RequestContext<RoleServer>,
+    project: &ProjectScope,
+) -> Result<Caller, &'static str> {
+    let session = context
+        .extensions
+        .get::<Parts>()
+        .and_then(|parts| parts.headers.get("mcp-session-id"))
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let scope_id = match project {
+        ProjectScope::Invalid => return Err(code::SCOPE_INVALID),
+        ProjectScope::Valid(name) => format!("project:{name}"),
+        ProjectScope::Missing => match &session {
+            Some(id) => format!("session:{id}"),
+            None => return Err(code::SCOPE_UNBOUND),
+        },
+    };
+    let owner = session.unwrap_or_else(|| scope_id.clone());
+    Ok(Caller { owner, scope_id })
+}
+
+/// 仮: `begin` へ渡す callback URL を request の Host から作る（route と正式な決め方は #50）。
+fn callback_url(context: &RequestContext<RoleServer>) -> Option<String> {
+    let host = context
+        .extensions
+        .get::<Parts>()?
+        .headers
+        .get("host")?
+        .to_str()
+        .ok()?;
+    (!host.is_empty()).then(|| format!("http://{host}{CALLBACK_PATH}"))
+}
+
+fn only_registration_id(args: &Map<String, Value>) -> Option<&str> {
+    if args.len() != 1 {
+        return None;
+    }
+    args.get("registrationId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+}
+
+/// 登録処理の状態の結果。秘密を持たない `View` だけから作る。
+fn view_result(view: &View) -> CallToolResult {
+    let mut result = CallToolResult::success(vec![ContentBlock::text(view.status.as_str())]);
+    result.structured_content = Some(view.to_json());
+    result
+}
+
+/// 断る時の結果。固定 code だけを返す。
+fn code_result(code: &'static str) -> CallToolResult {
+    rejected(code, "")
+}
+
+fn rejected(code: &'static str, detail: &str) -> CallToolResult {
+    let text = if detail.is_empty() {
+        code.to_string()
+    } else {
+        format!("{code}: {detail}")
+    };
+    let mut result = CallToolResult::error(vec![ContentBlock::text(text)]);
+    result.structured_content = Some(json!({ "code": code }));
+    result
 }
 
 fn outcome_result(o: Outcome) -> CallToolResult {
@@ -490,12 +731,19 @@ impl ServerHandler for SuperbashServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        Ok(ListToolsResult::with_all_items(vec![
+        let mut tools = vec![
             self.tool(),
             apps::tools_list_tool(),
             apps::register_tool(),
             apps::register_submit_tool(),
-        ]))
+        ];
+        // 仮: 登録処理の道具は、credentialRef を宣言した command がある toolset の時だけ出す
+        // （基点の 4 つだけを見る既存の試験と T-49 の両立。仕様の確認が要る）。
+        if apps::has_credential_ref(&self.inner.commands) {
+            tools.push(apps::register_status_tool());
+            tools.push(apps::register_cancel_tool());
+        }
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     async fn call_tool(
@@ -505,9 +753,24 @@ impl ServerHandler for SuperbashServer {
     ) -> Result<CallToolResponse, McpError> {
         let args = request.arguments.unwrap_or_default();
         let name: &str = &request.name;
-        if name == apps::REGISTER_SUBMIT {
+        if matches!(
+            name,
+            apps::REGISTER_SUBMIT | apps::REGISTER_STATUS | apps::REGISTER_CANCEL
+        ) {
             let project = project_scope(&context);
-            return Ok(self.submit(&args, &project).await.into());
+            let caller = match caller(&context, &project) {
+                Ok(caller) => caller,
+                Err(code) => return Ok(code_result(code).into()),
+            };
+            let result = match name {
+                apps::REGISTER_SUBMIT => {
+                    let url = callback_url(&context);
+                    self.submit(&args, &project, &caller, url).await
+                }
+                apps::REGISTER_STATUS => self.status(&args, &project, &caller).await,
+                _ => self.cancel(&args, &caller),
+            };
+            return Ok(result.into());
         }
         match name {
             TOOL_NAME => {

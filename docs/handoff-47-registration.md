@@ -1,0 +1,117 @@
+# 引継ぎ: #47 共通 credential 登録 MCP ツールの製品実装
+
+- Issue: #47（[SB-CRED-B]）。PR は `develop` 宛て、本文に `Closes #47`、Development に正式リンクする（PR は未作成）。
+- worktree: `repo/impl-47`、branch: `feat/47-registration-state`、基点: `585d29a`（develop `585d29ab656b2cba0b5ce66f2c9ccf2c69560bd4`）。
+- 指示: Board `bb-92tob7`（送り主 sam-http）。
+- 正本の仕様: `docs/specs/credential-interface.md`（#89 第 12 版。5〜8 章と 9・10 章の【確定】が衝突する時は後者）、`docs/specs/oauth-authorization-flow.md`（#88 第 8 版。6.10 系だけが正本）。
+
+## 状態（最新: 2026-12-31 01:20 JST ごろ）
+
+- 製品コードは未作成。build・試験は未実施。commit は無い。
+- 実施した事: 指示の受領と続報を Board へ送信。worktree・branch・HEAD の確認（未コミット変更なし）。`apps.rs`・`server.rs`・`exec.rs`・`config.rs`・仕様 2 本の読取り。
+- 分担（子は別の推論セッション。成果は未確認）:
+  - 子 A: `packages/superbash/src/mcp/registration.rs`（新規。登録 ID・begin/resume/state/step・status/cancel・typed 内部応答・上限）。メモは `.scratch/impl47-A-notes.md`（作業ディレクトリ直下）。
+  - 子 B: `packages/superbash/src/config.rs` の manifest 検証・論理登録葉、schema、製品側 fixture。メモは `.scratch/impl47-B-notes.md`。
+  - 親: `server.rs`・`apps.rs`・`mod.rs` の最小接合（`register_submit` の新契約、`register_status`、`register_cancel`）と統合。
+
+## 固定値（Board `bb-92tob7`・`bb-y5q4r3`。Sam の技術判断）
+
+| 項目 | 値 |
+|---|---|
+| 登録専用の同期 step の stdout | 65536 bytes（改行含む）。超えれば失敗 |
+| opaque context の UTF-8 JSON | 32768 bytes |
+| step の stderr | 非露出。65536 bytes を超えれば失敗 |
+| 既定 timeout | 10 分 |
+| 時間切れの試験 | 試験用の内部注入で 100ms。公開設定は足さない |
+| invalid な入力・未知の ID | `isError=true` + `structuredContent` の固定 code |
+| 正規の失敗終端 | `structuredContent` の `status=failed` + code |
+| 通常実行・background | 変更なし |
+
+## 範囲外（実装しない）
+
+- #50: callback・poll の transport、event、期限の相関。
+- #96: common store、通常実行の stdin。
+- #48: UI。
+- 実認可、秘密、GitHub Actions、公開、本番。
+- 既存の試験コード（`tests/*.rs`、#82 の試験）は変えない。
+
+## 未決
+
+- 試験用 timeout 注入の入口の名前と形（#82 担当 cau56lhj から照合の依頼あり。未回答）。
+
+- #50 との接点: 2026-12-31 01:30 JST ごろ、j68013rz（#50 担当を名乗る。`repo/impl-50`、`feat/50-registration-events`）から案が届いた（`registration_events.rs` の `Events::open`・`take_due`・`finish_resume`・`cancel`、callback の route は #50 が `http.rs` に足す、待ちの期限は #50 が持つ）。正式な経路では無いので合意はしていない。事実だけ返信し、Board へ判断（担当の確認、期限の分け方、登録 ID・owner の型をどちらが定義するか）を依頼した。回答は下の項のとおり届いた。
+- Board の判断回答（`bb-ko3d3n`、送り主 sam-http、2026-12-31 01:32 JST ごろ。受領を返信済み）: (a) j68013rz は正式な #50 担当。既存の担当 Issue 内の型・接点だけを直接調整してよい。別タスクの発注は禁止。(b) 待ちの期限・相関・排他は #50。#47 の既定 10 分は同期 step の実行 timeout。期限を二重に管理しない。(c) #47 の `registration.rs` の登録 ID・owner の型を共用する。試験用の内部注入口は #95・#50 と合わせ、公開設定は足さない。仕様から外れる点だけ Sam に戻す。
+- #50 の編集範囲の通知（2026-12-31 01:32 JST ごろ、j68013rz。合意では無い）: #50 が触る既存 file は `src/mcp/mod.rs`（`pub mod registration_events;` の 1 行）と `src/mcp/http.rs`（`Bound` に `events` の field と `with_events`、`GET /credential/callback` の route、`repo` query の検査を `/mcp` だけにする）。`server.rs`・`apps.rs`・`exec.rs`・`config.rs` は #50 では編集しないとの事。#47 からは「`http.rs` を触る予定は今は無い。`mod.rs` は統合時に衝突し得る」と返信した。`Events` の接合（`server.rs` 側）は未決。
+- #50 の現状と注入口の案（2026-12-31 01:36 JST ごろ、j68013rz の申告。こちらでは未確認）: `repo/impl-50` に `src/mcp/registration_events.rs` を作成し、同 file の単体試験 19 件が成功したとの事。clippy・`http.rs` の route・#95 の試験は未実施、commit は無いとの事。登録 ID・owner は今は仮に `&str` で受けており、#47 の型が届いたら合わせるとの事。注入口の案は `Events::new(callback_url: Option<String>).with_deadline(Duration)`（既定 600 秒、試験 100ms）、`Bound::with_events(Events)`、Runner 側に `with_events(Events)`。公開している口は open / prepare_state / deliver_callback / take_due / finish_resume / cancel / parse_callback_query、定数 DEFAULT_DEADLINE・POLL_MIN_MS(1000)・POLL_MAX_MS(30000)・CALLBACK_PATH(/credential/callback)。#47 からは「`Events` を受ける場所（Runner か、登録の状態を持つ側か）は型と接合の形が出てから決める。合意はしていない」と返信した。
+- #50 からの依頼（2026-12-31 01:44 JST ごろ、j68013rz の申告。こちらでは未確認）: `repo/impl-50` に local commit 3 件（3e729ef・efa3d02・40ca7f8。push・PR は未実施との事）。`http.rs` に `Bound::with_events(Events)` と `GET /credential/callback` を足したとの事。依頼は (1) 登録 ID・owner の型の名前と module、(2) `Events` を受ける場所の希望、(3) `mod.rs` の衝突に備えた merge の順（#50 は #47 の後に rebase で構わないとの事）。#47 からは「(1) 未確定。確定したら path と署名を送る。(2) 未決定。Runner の `with_events` 案は候補として預かるが合意はしていない。(3) #47 が先という順に支障は無いが、merge の順と時期は Sam のレビューと Board の判断で決まるので希望として扱う」と返信した。
+- worktree の実状態（2026-12-31 01:45 JST ごろに `git status` で確認）: 未 commit の変更は `packages/superbash/src/mcp/exec.rs`（+164 行）と `mod.rs`（+1 行）。`registration.rs` はまだ無い。子 A・B は作業中で、成果の中身は未確認。build・試験は未実施。
+- #82 からの依頼（2026-12-31 01:45 JST ごろ、cau56lhj の申告。こちらでは未確認）: #82（独立試験、PR #124）の担当との事。Sam のレビュー指示 `bb-bd6lnv` により、空関数 `assert_put_calls` と ignored 6 件を無くし全件 Green を終了条件にするとの事。求められた内部の入口は (1) put の呼出し回数を試験から観測する口、(2) 登録 step の timeout と登録処理の期限を短くする入口と時間切れの code 名、(3) callbackUrl が None の登録処理を作る入口。正式な経路では無いので合意はしていない。#47 からは「いずれも未定。branch と予定 path、Runner の builder という候補、待ちの期限は #50 の担当である事」だけ返信した。時間切れの code 名は仕様 5.10 を読んでから送ると伝え、2026-12-31 01:50 JST ごろに送った（step の時間切れは 5.4 P-21 により登録失敗で、5.10 の表では `failed`・`registration_failed`。専用の code 名は表に無い。登録処理の期限切れは `expired` で #50 の担当）。Board へ判断（#82 と直接調整してよいか、put の観測口を #47 と #96 のどちらが持つか）を `bb-ko3d3n` への返信として依頼した。回答は未着。
+- 試験用 timeout 注入の入口の候補: `Runner` の builder（`with_credential_root` と同じ形）。試験は `ConnectionServer::new(prepare, factory)` を in-process で組めるので、公開設定を足さずに届く。未決定。
+
+## 残作業と再開の手順
+
+1. 子 A・B の成果（上のメモ 2 つと `git -C repo/impl-47 status --short`）を確認する。
+2. `server.rs`・`apps.rs`・`mod.rs` を接合する。
+3. `packages/superbash` で `cargo check` を 1 本ずつ実行する（Mac の負荷を見る）。
+4. 注入の入口を決め、cau56lhj と Board へ伝える。
+5. #47 の T01〜T16 を順に、E の証跡を付けて進める。T15 は #82 の承認済み SHA で全件完走する。
+6. 中断・終了の都度、この文書を更新する。
+
+## 統合の既知差分と統合条件（Board 指示 bb-j1px3x、送り主 sam-http、2026-12-30T17:10Z 受領）
+
+以下は Board の指示の記載で、この担当は自分で確かめていない。
+
+- #45 は PR129 で固定 `25c1af2`。独立 69/69、修正対象 97/97。#45 の旧担当は終了。
+- 現行 Server の `gitea_scope_e2e` は旧画面の `{url, token}` を送るため 1 件 Red。#89 の新仕様は `url` のみで、Token の手入力は禁止。旧 e2e は戻さない。
+
+統合条件（未達）:
+
+1. #47/#96 共通の新登録 I/F・schema を完成させる。
+2. 完成の後、独立試験担当の新契約テスト（#82・#95・#97）と整合させる。
+3. 試験を弱めない（旧 `{url, token}` へ合わせる変更・試験の削除や緩和で Red を消さない）。
+
+## 最新の状態（2026-12-31 02:35 JST ごろ。これより上の「残作業と再開の手順」「未決」の記述は古い）
+
+対象: worktree `repo/impl-47`、branch `feat/47-registration-state`、HEAD `585d29a`。変更は全て未 commit。
+
+### 実施した事
+
+- `src/config.rs`（`validate_registration`）、`src/mcp/registration.rs`（新規）、`src/mcp/server.rs`・`apps.rs`・`exec.rs`・`mod.rs` の接合（`register_submit` の新しい形、`register_status`、`register_cancel`）。
+- `server.rs` に `with_step_timeout`・`with_credential_put`（型 `CredentialPut = Arc<dyn Fn(&StoreJob) -> Result<(), &'static str> + Send + Sync>`）を置いた。`main.rs` はどちらも呼んでいない。
+- 仮の判断（仕様の確認が要る。未承認）: `credentialRef` を宣言した command の無い toolset では、`plan_submit` の誤りを従来の形（文だけ、`structuredContent` 無し）で返す。在る toolset では固定 code（`invalid_input`）を返す。既存の `tests/apps.rs` と #82 の `assert_refused` を両立させる為。
+- #82 の枝 `test/82-credential-register-v12`（`f632268`）の試験 4 本を `git show` で `packages/superbash/tests/register_v12_{state,input,manifest,secret}.rs` へ書き出した（未追跡。commit・stage はしていない。内容は変えていない。取り消しは 4 file の削除）。
+
+### 検証の結果（実行して確認した物）
+
+- 既存の試験: #82 の 4 本を置く前の `cargo test` は全 `test result` が ok。置いた後の `cargo test` は passed=158・failed=1 で、失敗は `register_v12_input` の 1 件（cargo は失敗した試験 binary で止まるので、それより後の binary はこの実行では走っていない）。
+- #82 の 4 本を個別に実行した結果:
+  - `register_v12_manifest`: 4 passed / 0 failed / 2 ignored
+  - `register_v12_input`: 6 passed / 1 failed
+  - `register_v12_state`: 0 passed / 6 failed / 2 ignored
+  - `register_v12_secret`: 2 passed / 6 failed / 2 ignored
+
+### 失敗 13 件の原因（確定。どれも未修正）
+
+1. `store_failed`（5 件: input の T-05/T-06、secret の T-28・T-29・T-53・T-56）。`completed` の保存（put）が未接合。保存の実体（#96 の `CredentialManager`、`repo/impl-96` の `src/credential.rs`）はこの worktree に無い。#96 の `put` の署名は `put(&ScopeId, credential_ref, target_key, &Value)`。
+2. `missing field flag`（state の 6 件全て）。`tests/register_v12_state.rs` 194 行の option `target` に `flag` が無い。`toolconfig.schema.json` と `config.rs` の `OptionDef` はどちらも `flag` を必須にしている。
+3. `registration_failed`（secret の T-55・T-54）。fixture の `pending`（107 行）に `retryAfterMs` が無く、`probe-input-reg` の欄（111〜130 行）に `type` が無い。仕様 `docs/specs/credential-interface.md` 298〜310 行の型はどちらも必須で、343 行（P-21）は必須の key の欠けを登録失敗とする。`parse_step`・`parse_screen` は仕様どおり拒否している。
+
+### 未実施
+
+- clippy、fmt の確認、commit、push、PR。
+- step の時間切れの試験（#82 側は ignored）。
+- #50 の `Events` との接合。
+- ignored 6 件（state 2・manifest 2・secret 2）は実行していない。
+
+### 阻害要因（判断待ち）
+
+- 2026-12-31 02:30 JST ごろ、`sam` へ判断を依頼した（送信済み、回答は未着）: (a) 上の 2・3 は #82 の fixture を直すか、仕様・schema を緩めるか。(b) 上の 1 は #47 を #96 の枝に載せ直すか、#96 の merge を待つか、仮の保存を置くか。put の観測口の持ち主（`bb-ko3d3n` への返信で依頼済み）も未回答。
+- #47 は試験 file を変えない。仕様を緩める実装は指示が無い限り行わない。
+
+### 再開の手順
+
+1. `check_messages` で `sam`・`bantou-board` の回答を読む。
+2. (b) の回答に沿って保存を接合する（`main.rs` で `with_credential_put` を呼ぶ）。その後 `cargo test --test register_v12_input --test register_v12_secret` で 1 の 5 件を確かめる。
+3. (a) の回答が「fixture を直す」なら、#82 の新しい SHA の 4 本を書き出し直して 4 本を再実行する。「仕様を緩める」なら、仕様の改版を確認してから `OptionDef.flag`・`parse_screen`・`parse_step` を直す。
+4. 仮の判断（`plan_submit` の誤りの形の分岐）の確認を Sam へ依頼する。
+5. `cargo test` 全体、clippy を通してから commit する。

@@ -1,0 +1,1015 @@
+//! 登録処理の記録と、登録 step の応答の検査（資格情報 I/F 5.2・5.4・5.5）。
+//!
+//! - 記録は memory だけに置く（file へ書かない）。server の再起動で消える。
+//! - `context`・state・`credentials` は、ここから UI・log へ出さない。`View` は秘密を持たない。
+//! - 登録コマンドの起動と `put` は呼び出し側（server）が行う。ここは状態と検査だけを持つ。
+
+use std::collections::HashMap;
+use std::io;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use serde_json::{Map, Value, json};
+
+use crate::mcp::exec::BoundedOutcome;
+
+/// 登録 step の stdout の JSON 全体の上限（改行を含む）。
+pub const STEP_STDOUT_LIMIT: usize = 65536;
+/// 登録 step の stderr の上限。超えたら登録失敗。本文は露出しない。
+pub const STEP_STDERR_LIMIT: usize = 65536;
+/// `context` の UTF-8 の JSON 直列化の上限。
+pub const CONTEXT_LIMIT: usize = 32768;
+/// 登録処理の期限の既定。
+pub const DEFAULT_TTL: Duration = Duration::from_secs(10 * 60);
+/// `retryAfterMs` の範囲。仕様（P-21）に値が無いので、実装の仮の値である。
+pub const RETRY_AFTER_MIN_MS: u64 = 1;
+pub const RETRY_AFTER_MAX_MS: u64 = 10 * 60 * 1000;
+/// 画面の欄の数の上限（実装の仮の値）。
+const MAX_FIELDS: usize = 64;
+const MAX_URL_LEN: usize = 8192;
+
+/// 結果の固定 code（仕様 5.10 の名前）。
+pub mod code {
+    pub const INVALID_INPUT: &str = "invalid_input";
+    pub const NOT_FOUND: &str = "not_found";
+    pub const REGISTRATION_FAILED: &str = "registration_failed";
+    pub const SCOPE_INVALID: &str = "scope_invalid";
+    pub const SCOPE_UNBOUND: &str = "scope_unbound";
+    pub const NOT_REGISTERED: &str = "not_registered";
+    pub const STORE_FAILED: &str = "store_failed";
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Waiting,
+    InputRequired,
+    Completed,
+    Failed,
+    Cancelled,
+    Expired,
+}
+
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Waiting => "waiting",
+            Status::InputRequired => "input_required",
+            Status::Completed => "completed",
+            Status::Failed => "failed",
+            Status::Cancelled => "cancelled",
+            Status::Expired => "expired",
+        }
+    }
+
+    pub fn is_terminal(self) -> bool {
+        !matches!(self, Status::Waiting | Status::InputRequired)
+    }
+}
+
+// ---- 画面定義 ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    Text,
+    Select,
+    Multiselect,
+    Password,
+}
+
+impl FieldKind {
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "text" => Some(FieldKind::Text),
+            "select" => Some(FieldKind::Select),
+            "multiselect" => Some(FieldKind::Multiselect),
+            "password" => Some(FieldKind::Password),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FieldKind::Text => "text",
+            FieldKind::Select => "select",
+            FieldKind::Multiselect => "multiselect",
+            FieldKind::Password => "password",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputField {
+    pub name: String,
+    pub label: String,
+    pub kind: FieldKind,
+    pub required: bool,
+    /// (value, label)。`select`・`multiselect` だけが持つ。
+    pub options: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Screen {
+    pub title: String,
+    pub fields: Vec<InputField>,
+}
+
+impl Screen {
+    pub fn to_json(&self) -> Value {
+        let fields: Vec<Value> = self
+            .fields
+            .iter()
+            .map(|f| {
+                let mut m = Map::new();
+                m.insert("name".into(), json!(f.name));
+                m.insert("label".into(), json!(f.label));
+                m.insert("type".into(), json!(f.kind.as_str()));
+                m.insert("required".into(), json!(f.required));
+                if matches!(f.kind, FieldKind::Select | FieldKind::Multiselect) {
+                    let options: Vec<Value> = f
+                        .options
+                        .iter()
+                        .map(|(value, label)| json!({ "value": value, "label": label }))
+                        .collect();
+                    m.insert("options".into(), Value::Array(options));
+                }
+                Value::Object(m)
+            })
+            .collect();
+        json!({ "title": self.title, "fields": fields })
+    }
+}
+
+fn parse_screen(v: &Value) -> Option<Screen> {
+    let o = v.as_object()?;
+    let title = o.get("title")?.as_str()?.to_string();
+    let list = o.get("fields")?.as_array()?;
+    if list.len() > MAX_FIELDS {
+        return None;
+    }
+    let mut fields: Vec<InputField> = Vec::with_capacity(list.len());
+    for item in list {
+        let f = item.as_object()?;
+        let name = f.get("name")?.as_str()?.to_string();
+        if name.is_empty() || fields.iter().any(|x| x.name == name) {
+            return None;
+        }
+        let label = f.get("label")?.as_str()?.to_string();
+        let kind = FieldKind::parse(f.get("type")?.as_str()?)?;
+        let required = match f.get("required") {
+            None => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return None,
+        };
+        let mut options = Vec::new();
+        match f.get("options") {
+            None => {}
+            Some(Value::Array(items)) => {
+                for opt in items {
+                    let opt = opt.as_object()?;
+                    let value = opt.get("value")?.as_str()?.to_string();
+                    let label = opt.get("label")?.as_str()?.to_string();
+                    if options.iter().any(|(v, _): &(String, String)| *v == value) {
+                        return None;
+                    }
+                    options.push((value, label));
+                }
+            }
+            Some(_) => return None,
+        }
+        let choice = matches!(kind, FieldKind::Select | FieldKind::Multiselect);
+        if choice == options.is_empty() {
+            // 選択の欄は候補が要る。選択で無い欄は候補を持てない。
+            return None;
+        }
+        fields.push(InputField {
+            name,
+            label,
+            kind,
+            required,
+            options,
+        });
+    }
+    Some(Screen { title, fields })
+}
+
+/// 追加入力の値を画面定義で検査する。欄に無い key、型の違い、候補に無い値、必須の欠けは拒否。
+pub fn validate_values(screen: &Screen, values: &Map<String, Value>) -> Option<Map<String, Value>> {
+    if values
+        .keys()
+        .any(|k| !screen.fields.iter().any(|f| f.name == *k))
+    {
+        return None;
+    }
+    let mut out = Map::new();
+    for f in &screen.fields {
+        let Some(v) = values.get(&f.name) else {
+            if f.required {
+                return None;
+            }
+            continue;
+        };
+        match f.kind {
+            FieldKind::Text | FieldKind::Password => {
+                let s = v.as_str()?;
+                if f.required && s.is_empty() {
+                    return None;
+                }
+            }
+            FieldKind::Select => {
+                let s = v.as_str()?;
+                if s.is_empty() && !f.required {
+                    continue;
+                }
+                if !f.options.iter().any(|(value, _)| value == s) {
+                    return None;
+                }
+            }
+            FieldKind::Multiselect => {
+                let items = v.as_array()?;
+                let mut seen: Vec<&str> = Vec::new();
+                for item in items {
+                    let s = item.as_str()?;
+                    if seen.contains(&s) || !f.options.iter().any(|(value, _)| value == s) {
+                        return None;
+                    }
+                    seen.push(s);
+                }
+                if f.required && seen.is_empty() {
+                    return None;
+                }
+            }
+        }
+        out.insert(f.name.clone(), v.clone());
+    }
+    Some(out)
+}
+
+// ---- step の応答 ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepWait {
+    Callback,
+    Poll { retry_after_ms: u64 },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Input {
+        screen: Screen,
+        context: Value,
+    },
+    Interaction {
+        url: String,
+        wait: StepWait,
+        context: Value,
+    },
+    Pending {
+        retry_after_ms: u64,
+        context: Value,
+    },
+    Completed {
+        target: String,
+        credentials: Map<String, Value>,
+    },
+    /// 個別コマンドの `reason` は持たない（画面・model・log へ出さない）。
+    Failed,
+}
+
+/// 応答の検査の誤り。秘密を含まない分類だけ。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepError {
+    TimedOut,
+    StdoutExceeded,
+    StderrExceeded,
+    ExitCode,
+    NotOneLineJson,
+    Kind,
+    Shape,
+    Screen,
+    Url,
+    Credentials,
+    RetryAfter,
+    ContextTooLarge,
+}
+
+fn valid_url(u: &str) -> bool {
+    if u.len() > MAX_URL_LEN || u.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    let Some(rest) = u
+        .strip_prefix("https://")
+        .or_else(|| u.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !authority.is_empty() && !authority.contains('@')
+}
+
+fn take_context(o: &Map<String, Value>) -> Result<Value, StepError> {
+    let context = o.get("context").ok_or(StepError::Shape)?;
+    let size = serde_json::to_vec(context)
+        .map_err(|_| StepError::Shape)?
+        .len();
+    if size > CONTEXT_LIMIT {
+        return Err(StepError::ContextTooLarge);
+    }
+    Ok(context.clone())
+}
+
+fn take_retry(v: Option<&Value>) -> Result<u64, StepError> {
+    let ms = v.and_then(Value::as_u64).ok_or(StepError::RetryAfter)?;
+    if !(RETRY_AFTER_MIN_MS..=RETRY_AFTER_MAX_MS).contains(&ms) {
+        return Err(StepError::RetryAfter);
+    }
+    Ok(ms)
+}
+
+/// 登録 step の結果を検査して `Step` にする（P-21）。誤りは全て登録失敗として扱う。
+pub fn parse_step(o: &BoundedOutcome) -> Result<Step, StepError> {
+    if o.timed_out {
+        return Err(StepError::TimedOut);
+    }
+    if o.stdout_exceeded || o.stdout.len() > STEP_STDOUT_LIMIT {
+        return Err(StepError::StdoutExceeded);
+    }
+    if o.stderr_exceeded || o.stderr_bytes > STEP_STDERR_LIMIT {
+        return Err(StepError::StderrExceeded);
+    }
+    if o.exit_code != Some(0) {
+        return Err(StepError::ExitCode);
+    }
+    let text = std::str::from_utf8(&o.stdout).map_err(|_| StepError::NotOneLineJson)?;
+    let line = text.strip_suffix('\n').unwrap_or(text);
+    if line.is_empty() || line.contains('\n') {
+        return Err(StepError::NotOneLineJson);
+    }
+    let value: Value = serde_json::from_str(line).map_err(|_| StepError::NotOneLineJson)?;
+    let obj = value.as_object().ok_or(StepError::NotOneLineJson)?;
+    let kind = obj
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or(StepError::Kind)?;
+    match kind {
+        "input" => {
+            let screen = obj
+                .get("screen")
+                .and_then(parse_screen)
+                .ok_or(StepError::Screen)?;
+            Ok(Step::Input {
+                screen,
+                context: take_context(obj)?,
+            })
+        }
+        "interaction" => {
+            let url = obj
+                .get("url")
+                .and_then(Value::as_str)
+                .ok_or(StepError::Url)?;
+            if !valid_url(url) {
+                return Err(StepError::Url);
+            }
+            let wait = obj
+                .get("wait")
+                .and_then(Value::as_object)
+                .ok_or(StepError::Shape)?;
+            let wait = match wait.get("type").and_then(Value::as_str) {
+                Some("callback") => StepWait::Callback,
+                Some("poll") => StepWait::Poll {
+                    retry_after_ms: take_retry(wait.get("retryAfterMs"))?,
+                },
+                _ => return Err(StepError::Shape),
+            };
+            Ok(Step::Interaction {
+                url: url.to_string(),
+                wait,
+                context: take_context(obj)?,
+            })
+        }
+        "pending" => Ok(Step::Pending {
+            retry_after_ms: take_retry(obj.get("retryAfterMs"))?,
+            context: take_context(obj)?,
+        }),
+        "completed" => {
+            let target = obj
+                .get("target")
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty())
+                .ok_or(StepError::Shape)?;
+            let credentials = obj
+                .get("credentials")
+                .and_then(Value::as_object)
+                .filter(|c| !c.is_empty())
+                .ok_or(StepError::Credentials)?;
+            Ok(Step::Completed {
+                target: target.to_string(),
+                credentials: credentials.clone(),
+            })
+        }
+        "failed" => {
+            if !obj.get("reason").is_some_and(Value::is_string) {
+                return Err(StepError::Shape);
+            }
+            Ok(Step::Failed)
+        }
+        _ => Err(StepError::Kind),
+    }
+}
+
+// ---- 登録処理の記録 ----
+
+/// 推測の難しい値（256 bit の hex）。
+fn random_hex() -> io::Result<String> {
+    use std::io::Read;
+    let mut buf = [0u8; 32];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut buf)?;
+    Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Waiting {
+    /// 登録コマンドを起こしている（二重実行の防止）
+    Running,
+    Input,
+    Callback,
+    /// `interaction` の poll と `pending`
+    Poll,
+    /// 終端
+    None,
+}
+
+struct Record {
+    owner: String,
+    scope_id: String,
+    command: String,
+    credential_ref: String,
+    input: Map<String, Value>,
+    callback_url: Option<String>,
+    /// 起こした登録コマンドへ渡した state。応答が callback 待ちの時だけ有効にする。
+    candidate_state: Option<String>,
+    /// 有効な state（1 つ以下。使い捨て）
+    active_state: Option<String>,
+    step_id: Option<String>,
+    screen: Option<Screen>,
+    action_url: Option<String>,
+    retry_after_ms: Option<u64>,
+    context: Value,
+    waiting: Waiting,
+    next_at: Option<Instant>,
+    expires_at: Instant,
+    status: Status,
+    code: Option<&'static str>,
+}
+
+impl Record {
+    fn terminate(&mut self, status: Status, code: Option<&'static str>) {
+        self.status = status;
+        self.code = code;
+        self.waiting = Waiting::None;
+        self.candidate_state = None;
+        self.active_state = None;
+        self.step_id = None;
+        self.screen = None;
+        self.action_url = None;
+        self.retry_after_ms = None;
+        self.next_at = None;
+        self.context = Value::Null;
+        self.input = Map::new();
+    }
+
+    fn touch(&mut self, now: Instant) {
+        if !self.status.is_terminal() && now >= self.expires_at {
+            self.terminate(Status::Expired, None);
+        }
+    }
+
+    fn view(&self, id: &str) -> View {
+        View {
+            registration_id: id.to_string(),
+            status: self.status,
+            code: self.code,
+            step_id: self.step_id.clone(),
+            screen: self.screen.clone(),
+            action_url: self.action_url.clone(),
+            retry_after_ms: self.retry_after_ms,
+        }
+    }
+
+    /// `resume` の要求を作り、起動中にする。
+    fn resume(&mut self, id: &str, event: Value) -> io::Result<Job> {
+        let mut request = Map::new();
+        request.insert("op".into(), json!("resume"));
+        request.insert("event".into(), event);
+        request.insert("context".into(), self.context.clone());
+        self.candidate_state = None;
+        if let Some(callback_url) = self.callback_url.clone() {
+            let state = random_hex()?;
+            request.insert(
+                "start".into(),
+                json!({ "registrationId": id, "state": state, "callbackUrl": callback_url }),
+            );
+            self.candidate_state = Some(state);
+        }
+        self.waiting = Waiting::Running;
+        self.status = Status::Waiting;
+        self.step_id = None;
+        self.screen = None;
+        self.next_at = None;
+        self.retry_after_ms = None;
+        Ok(Job {
+            registration_id: id.to_string(),
+            command: self.command.clone(),
+            request: Value::Object(request),
+        })
+    }
+}
+
+/// UI へ返せる状態。秘密（`context`・state・`credentials`・`reason`）を持たない。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct View {
+    pub registration_id: String,
+    pub status: Status,
+    pub code: Option<&'static str>,
+    pub step_id: Option<String>,
+    pub screen: Option<Screen>,
+    pub action_url: Option<String>,
+    pub retry_after_ms: Option<u64>,
+}
+
+impl View {
+    pub fn to_json(&self) -> Value {
+        let mut m = Map::new();
+        m.insert("registrationId".into(), json!(self.registration_id));
+        m.insert("status".into(), json!(self.status.as_str()));
+        if let Some(code) = self.code {
+            m.insert("code".into(), json!(code));
+        }
+        if let Some(step_id) = &self.step_id {
+            m.insert("stepId".into(), json!(step_id));
+        }
+        if let Some(screen) = &self.screen {
+            m.insert("screen".into(), screen.to_json());
+        }
+        if let Some(url) = &self.action_url {
+            m.insert("action".into(), json!({ "url": url }));
+        }
+        if let Some(ms) = self.retry_after_ms {
+            m.insert("retryAfterMs".into(), json!(ms));
+        }
+        Value::Object(m)
+    }
+}
+
+/// 登録コマンドの 1 回の起動。`request` は stdin へだけ渡す。
+#[derive(Debug, Clone)]
+pub struct Job {
+    pub registration_id: String,
+    pub command: String,
+    request: Value,
+}
+
+impl Job {
+    /// stdin の内容（1 行の JSON と改行 1 つ）。
+    pub fn stdin(&self) -> Vec<u8> {
+        let mut bytes = serde_json::to_vec(&self.request).unwrap_or_default();
+        bytes.push(b'\n');
+        bytes
+    }
+}
+
+/// 新しい登録処理の材料。`input` は検査済みの初期入力。
+pub struct NewRegistration {
+    pub owner: String,
+    pub scope_id: String,
+    pub command: String,
+    pub credential_ref: String,
+    pub input: Map<String, Value>,
+    pub callback_url: Option<String>,
+}
+
+/// `completed` の後に呼び出し側が行う保存の材料。
+pub struct StoreJob {
+    pub registration_id: String,
+    pub scope_id: String,
+    pub credential_ref: String,
+    pub command: String,
+    pub input: Map<String, Value>,
+    pub target: String,
+    pub credentials: Map<String, Value>,
+}
+
+pub enum Applied {
+    /// 状態が決まった（step の結果を捨てた時も含む）
+    View(View),
+    /// `completed`。呼び出し側が target を確かめて保存し、`finish_store` を呼ぶ。
+    Store(Box<StoreJob>),
+    /// 記録が無い
+    Gone,
+}
+
+pub enum Polled {
+    /// 起こし直す条件が成立した
+    Job(Job),
+    /// まだ起こさない（現在の状態）
+    View(View),
+}
+
+pub struct Registry {
+    ttl: Duration,
+    records: Mutex<HashMap<String, Record>>,
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Registry::new(DEFAULT_TTL)
+    }
+}
+
+impl Registry {
+    pub fn new(ttl: Duration) -> Self {
+        Registry {
+            ttl,
+            records: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Record>> {
+        self.records.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// 登録処理を作り、`begin` の起動を返す。
+    pub fn create(&self, new: NewRegistration) -> io::Result<Job> {
+        let id = random_hex()?;
+        let state = random_hex()?;
+        let now = Instant::now();
+        let mut start = Map::new();
+        start.insert("registrationId".into(), json!(id));
+        start.insert("state".into(), json!(state));
+        if let Some(url) = &new.callback_url {
+            start.insert("callbackUrl".into(), json!(url));
+        }
+        let request = json!({ "op": "begin", "input": new.input, "context": start });
+        let job = Job {
+            registration_id: id.clone(),
+            command: new.command.clone(),
+            request,
+        };
+        let record = Record {
+            owner: new.owner,
+            scope_id: new.scope_id,
+            command: new.command,
+            credential_ref: new.credential_ref,
+            input: new.input,
+            callback_url: new.callback_url,
+            candidate_state: Some(state),
+            active_state: None,
+            step_id: None,
+            screen: None,
+            action_url: None,
+            retry_after_ms: None,
+            context: Value::Null,
+            waiting: Waiting::Running,
+            next_at: None,
+            expires_at: now + self.ttl,
+            status: Status::Waiting,
+            code: None,
+        };
+        let mut records = self.lock();
+        // 終端に成って期限をさらに 1 回分過ぎた記録を捨てる。
+        let ttl = self.ttl;
+        records.retain(|_, r| !(r.status.is_terminal() && now >= r.expires_at + ttl));
+        records.insert(id, record);
+        Ok(job)
+    }
+
+    /// 起こした登録コマンドの結果を記録へ反映する。
+    pub fn apply(&self, id: &str, result: Result<Step, StepError>) -> Applied {
+        let now = Instant::now();
+        let mut records = self.lock();
+        let Some(rec) = records.get_mut(id) else {
+            return Applied::Gone;
+        };
+        rec.touch(now);
+        if rec.waiting != Waiting::Running {
+            // 取消・期限の後に届いた結果は捨てる。
+            return Applied::View(rec.view(id));
+        }
+        let fail = |rec: &mut Record| {
+            rec.terminate(Status::Failed, Some(code::REGISTRATION_FAILED));
+        };
+        match result {
+            Err(_) | Ok(Step::Failed) => fail(rec),
+            Ok(Step::Input { screen, context }) => match random_hex() {
+                Ok(step_id) => {
+                    rec.context = context;
+                    rec.candidate_state = None;
+                    rec.step_id = Some(step_id);
+                    rec.screen = Some(screen);
+                    rec.action_url = None;
+                    rec.waiting = Waiting::Input;
+                    rec.status = Status::InputRequired;
+                }
+                Err(_) => fail(rec),
+            },
+            Ok(Step::Interaction { url, wait, context }) => {
+                rec.context = context;
+                rec.status = Status::Waiting;
+                match wait {
+                    StepWait::Callback => {
+                        let state = rec.candidate_state.take();
+                        if rec.callback_url.is_none() || state.is_none() {
+                            fail(rec);
+                        } else {
+                            rec.active_state = state;
+                            rec.action_url = Some(url);
+                            rec.waiting = Waiting::Callback;
+                        }
+                    }
+                    StepWait::Poll { retry_after_ms } => {
+                        rec.candidate_state = None;
+                        rec.action_url = Some(url);
+                        rec.retry_after_ms = Some(retry_after_ms);
+                        rec.next_at = Some(now + Duration::from_millis(retry_after_ms));
+                        rec.waiting = Waiting::Poll;
+                    }
+                }
+            }
+            Ok(Step::Pending {
+                retry_after_ms,
+                context,
+            }) => {
+                rec.context = context;
+                rec.candidate_state = None;
+                rec.action_url = None;
+                rec.retry_after_ms = Some(retry_after_ms);
+                rec.next_at = Some(now + Duration::from_millis(retry_after_ms));
+                rec.waiting = Waiting::Poll;
+                rec.status = Status::Waiting;
+            }
+            Ok(Step::Completed {
+                target,
+                credentials,
+            }) => {
+                rec.candidate_state = None;
+                rec.context = Value::Null;
+                return Applied::Store(Box::new(StoreJob {
+                    registration_id: id.to_string(),
+                    scope_id: rec.scope_id.clone(),
+                    credential_ref: rec.credential_ref.clone(),
+                    command: rec.command.clone(),
+                    input: rec.input.clone(),
+                    target,
+                    credentials,
+                }));
+            }
+        }
+        Applied::View(rec.view(id))
+    }
+
+    /// 保存の結果で登録処理を終える。`failure` が None なら `completed`。
+    pub fn finish_store(&self, id: &str, failure: Option<&'static str>) -> Option<View> {
+        let mut records = self.lock();
+        let rec = records.get_mut(id)?;
+        if rec.waiting == Waiting::Running {
+            match failure {
+                None => rec.terminate(Status::Completed, None),
+                Some(code) => rec.terminate(Status::Failed, Some(code)),
+            }
+        }
+        Some(rec.view(id))
+    }
+
+    fn owned<'a>(
+        records: &'a mut HashMap<String, Record>,
+        id: &str,
+        owner: &str,
+    ) -> Result<&'a mut Record, &'static str> {
+        // 無い ID と他の接続の ID は区別しない。
+        match records.get_mut(id) {
+            Some(rec) if rec.owner == owner => {
+                rec.touch(Instant::now());
+                Ok(rec)
+            }
+            _ => Err(code::NOT_FOUND),
+        }
+    }
+
+    pub fn view(&self, id: &str, owner: &str) -> Result<View, &'static str> {
+        let mut records = self.lock();
+        Ok(Self::owned(&mut records, id, owner)?.view(id))
+    }
+
+    /// 取消。終端の記録は変えずに現在の状態を返す。
+    pub fn cancel(&self, id: &str, owner: &str) -> Result<View, &'static str> {
+        let mut records = self.lock();
+        let rec = Self::owned(&mut records, id, owner)?;
+        if !rec.status.is_terminal() {
+            rec.terminate(Status::Cancelled, None);
+        }
+        Ok(rec.view(id))
+    }
+
+    /// 追加入力。登録 ID・`stepId`・値の検査に通った時だけ `resume` を返す。合わない時は記録を変えない。
+    pub fn resume_input(
+        &self,
+        id: &str,
+        owner: &str,
+        step_id: &str,
+        values: &Map<String, Value>,
+    ) -> Result<Job, &'static str> {
+        let mut records = self.lock();
+        let rec = Self::owned(&mut records, id, owner)?;
+        if rec.waiting != Waiting::Input || rec.step_id.as_deref() != Some(step_id) {
+            return Err(code::INVALID_INPUT);
+        }
+        let checked = rec
+            .screen
+            .as_ref()
+            .and_then(|screen| validate_values(screen, values))
+            .ok_or(code::INVALID_INPUT)?;
+        match rec.resume(id, json!({ "type": "input", "values": checked })) {
+            Ok(job) => Ok(job),
+            Err(_) => {
+                rec.terminate(Status::Failed, Some(code::REGISTRATION_FAILED));
+                Err(code::REGISTRATION_FAILED)
+            }
+        }
+    }
+
+    /// `register_status`。poll の時刻に達していれば `resume` を返し、他は現在の状態を返す。
+    pub fn poll(&self, id: &str, owner: &str) -> Result<Polled, &'static str> {
+        let mut records = self.lock();
+        let rec = Self::owned(&mut records, id, owner)?;
+        let due = rec.waiting == Waiting::Poll && rec.next_at.is_none_or(|at| Instant::now() >= at);
+        if !due {
+            return Ok(Polled::View(rec.view(id)));
+        }
+        match rec.resume(id, json!({ "type": "poll" })) {
+            Ok(job) => Ok(Polled::Job(job)),
+            Err(_) => {
+                rec.terminate(Status::Failed, Some(code::REGISTRATION_FAILED));
+                Ok(Polled::View(rec.view(id)))
+            }
+        }
+    }
+
+    /// callback の受領。有効な state・期限の内・callback 待ちの時だけ `resume` を返す。
+    /// 合わない時は登録コマンドを起こさず、記録を変えない。state は使い捨て。
+    pub fn callback(&self, state: &str, mut params: Map<String, Value>) -> Option<Job> {
+        let now = Instant::now();
+        let mut records = self.lock();
+        let (id, rec) = records.iter_mut().find(|(_, r)| {
+            r.waiting == Waiting::Callback
+                && now < r.expires_at
+                && r.active_state.as_deref() == Some(state)
+        })?;
+        let id = id.clone();
+        rec.active_state = None;
+        params.remove("state");
+        match rec.resume(&id, json!({ "type": "callback", "params": params })) {
+            Ok(job) => Some(job),
+            Err(_) => {
+                rec.terminate(Status::Failed, Some(code::REGISTRATION_FAILED));
+                None
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outcome(stdout: &str) -> BoundedOutcome {
+        BoundedOutcome {
+            stdout: stdout.as_bytes().to_vec(),
+            stderr_bytes: 0,
+            stdout_exceeded: false,
+            stderr_exceeded: false,
+            exit_code: Some(0),
+            timed_out: false,
+        }
+    }
+
+    fn new_reg(callback: bool) -> NewRegistration {
+        let mut input = Map::new();
+        input.insert("target".into(), json!("t1"));
+        NewRegistration {
+            owner: "conn-a".into(),
+            scope_id: "project:p".into(),
+            command: "probe reg".into(),
+            credential_ref: "probe".into(),
+            input,
+            callback_url: callback.then(|| "http://127.0.0.1:1/credential/callback".to_string()),
+        }
+    }
+
+    #[test]
+    fn parse_rejects_bad_outputs() {
+        let ok = r#"{"kind":"completed","target":"t1","credentials":{"secret":"x"}}"#;
+        assert!(matches!(
+            parse_step(&outcome(&format!("{ok}\n"))),
+            Ok(Step::Completed { .. })
+        ));
+        assert_eq!(
+            parse_step(&outcome(&format!("{ok}\n{ok}\n"))),
+            Err(StepError::NotOneLineJson)
+        );
+        assert_eq!(
+            parse_step(&outcome("this line is not json\n")),
+            Err(StepError::NotOneLineJson)
+        );
+        assert_eq!(
+            parse_step(&outcome("{\"kind\":\"mystery\"}\n")),
+            Err(StepError::Kind)
+        );
+        assert_eq!(
+            parse_step(&outcome("{\"kind\":\"completed\",\"target\":\"t1\"}\n")),
+            Err(StepError::Credentials)
+        );
+        assert_eq!(
+            parse_step(&outcome(
+                r#"{"kind":"input","screen":{"title":42,"fields":"x"},"context":{}}"#
+            )),
+            Err(StepError::Screen)
+        );
+        assert_eq!(
+            parse_step(&outcome(
+                r#"{"kind":"interaction","url":"ftp://h/x","wait":{"type":"callback"},"context":{}}"#
+            )),
+            Err(StepError::Url)
+        );
+        let mut bad = outcome(&format!("{ok}\n"));
+        bad.exit_code = Some(3);
+        assert_eq!(parse_step(&bad), Err(StepError::ExitCode));
+        let mut bad = outcome("");
+        bad.timed_out = true;
+        assert_eq!(parse_step(&bad), Err(StepError::TimedOut));
+    }
+
+    #[test]
+    fn callback_wait_needs_callback_url() {
+        let step = || {
+            parse_step(&outcome(
+                r#"{"kind":"interaction","url":"http://127.0.0.1:9/a","wait":{"type":"callback"},"context":{"m":1}}"#,
+            ))
+        };
+        let reg = Registry::default();
+        let job = reg.create(new_reg(false)).unwrap();
+        let Applied::View(v) = reg.apply(&job.registration_id, step()) else {
+            panic!("view で無い");
+        };
+        assert_eq!(v.status, Status::Failed);
+        assert_eq!(v.code, Some(code::REGISTRATION_FAILED));
+
+        let job = reg.create(new_reg(true)).unwrap();
+        let id = job.registration_id.clone();
+        let Applied::View(v) = reg.apply(&id, step()) else {
+            panic!("view で無い");
+        };
+        assert_eq!(v.status, Status::Waiting);
+        assert!(v.action_url.is_some());
+        assert!(!v.to_json().to_string().contains("\"m\""));
+        // 他の接続からは見えない。
+        assert_eq!(reg.view(&id, "conn-b"), Err(code::NOT_FOUND));
+        // 取消の後の callback は起こさない。
+        let state = job.request["context"]["state"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(reg.cancel(&id, "conn-a").unwrap().status, Status::Cancelled);
+        assert!(reg.callback(&state, Map::new()).is_none());
+    }
+
+    #[test]
+    fn input_step_checks_step_id_and_values() {
+        let reg = Registry::default();
+        let job = reg.create(new_reg(false)).unwrap();
+        let id = job.registration_id.clone();
+        let step = parse_step(&outcome(
+            r#"{"kind":"input","screen":{"title":"t","fields":[{"name":"perm","label":"p","type":"select","required":true,"options":[{"value":"ro","label":"RO"}]}]},"context":{}}"#,
+        ));
+        let Applied::View(v) = reg.apply(&id, step) else {
+            panic!("view で無い");
+        };
+        assert_eq!(v.status, Status::InputRequired);
+        let step_id = v.step_id.unwrap();
+        let mut values = Map::new();
+        values.insert("perm".into(), json!("rw"));
+        assert_eq!(
+            reg.resume_input(&id, "conn-a", &step_id, &values).err(),
+            Some(code::INVALID_INPUT)
+        );
+        values.insert("perm".into(), json!("ro"));
+        assert_eq!(
+            reg.resume_input(&id, "conn-a", "other", &values).err(),
+            Some(code::INVALID_INPUT)
+        );
+        let job = reg.resume_input(&id, "conn-a", &step_id, &values).unwrap();
+        assert_eq!(job.request["op"], "resume");
+        assert_eq!(job.request["event"]["values"]["perm"], "ro");
+        assert!(job.request.get("start").is_none());
+        // 起動中の二重の送信は通らない。
+        assert!(reg.resume_input(&id, "conn-a", &step_id, &values).is_err());
+    }
+}
