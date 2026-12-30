@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 
 use crate::mcp::exec::BoundedOutcome;
+use crate::mcp::registration_events::{Due, Event, EventError, Events, Next, Wait};
 
 /// 登録 step の stdout の JSON 全体の上限（改行を含む）。
 pub const STEP_STDOUT_LIMIT: usize = 65536;
@@ -457,18 +458,17 @@ struct Record {
     command: String,
     credential_ref: String,
     input: Map<String, Value>,
-    callback_url: Option<String>,
-    /// 起こした登録コマンドへ渡した state。応答が callback 待ちの時だけ有効にする。
+    /// 起こした登録コマンドへ渡した state（`Events::prepare_state` の値）。
+    /// 応答が callback 待ちの時だけ `Events` へ渡して有効にする。有効な state は `Events` だけが持つ。
     candidate_state: Option<String>,
-    /// 有効な state（1 つ以下。使い捨て）
-    active_state: Option<String>,
+    /// 走行中の step が `Events::take_due` の再開か（終わりに `finish_resume` を呼ぶ）
+    resumed: bool,
     step_id: Option<String>,
     screen: Option<Screen>,
     action_url: Option<String>,
     retry_after_ms: Option<u64>,
     context: Value,
     waiting: Waiting,
-    next_at: Option<Instant>,
     expires_at: Instant,
     status: Status,
     code: Option<&'static str>,
@@ -482,19 +482,20 @@ impl Record {
         self.code = code;
         self.waiting = Waiting::None;
         self.candidate_state = None;
-        self.active_state = None;
+        self.resumed = false;
         self.step_id = None;
         self.screen = None;
         self.action_url = None;
         self.retry_after_ms = None;
-        self.next_at = None;
         self.context = Value::Null;
         self.input = Map::new();
         self.secrets = Vec::new();
     }
 
+    /// 外部の event を待つ間（callback・poll）の期限は `Events` が決める。ここは他の間だけを見る。
     fn touch(&mut self, now: Instant) {
-        if !self.status.is_terminal() && now >= self.expires_at {
+        let waits_event = matches!(self.waiting, Waiting::Callback | Waiting::Poll);
+        if !self.status.is_terminal() && !waits_event && now >= self.expires_at {
             self.terminate(Status::Expired, None);
         }
     }
@@ -511,18 +512,26 @@ impl Record {
         }
     }
 
-    /// `resume` の要求を作り、起動中にする。
-    fn resume(&mut self, id: &str, event: Value) -> io::Result<Job> {
+    /// `Events` の誤りで終える（取消・期限はその状態、他は登録失敗）。
+    fn end_for(&mut self, e: EventError) {
+        match e {
+            EventError::Cancelled => self.terminate(Status::Cancelled, None),
+            EventError::Expired => self.terminate(Status::Expired, None),
+            _ => self.terminate(Status::Failed, Some(code::REGISTRATION_FAILED)),
+        }
+    }
+
+    /// `resume` の要求を作り、起動中にする。state と callback URL は `Events` だけから取る。
+    fn resume(&mut self, id: &str, event: Value, events: &Events) -> Result<Job, EventError> {
         let mut request = Map::new();
         request.insert("op".into(), json!("resume"));
         request.insert("event".into(), event);
         request.insert("context".into(), self.context.clone());
         self.candidate_state = None;
-        if let Some(callback_url) = self.callback_url.clone() {
-            let state = random_hex()?;
+        if let (Some(state), Some(url)) = (events.prepare_state()?, events.callback_url()) {
             request.insert(
                 "start".into(),
-                json!({ "registrationId": id, "state": state, "callbackUrl": callback_url }),
+                json!({ "registrationId": id, "state": state, "callbackUrl": url }),
             );
             self.candidate_state = Some(state);
         }
@@ -530,7 +539,6 @@ impl Record {
         self.status = Status::Waiting;
         self.step_id = None;
         self.screen = None;
-        self.next_at = None;
         self.retry_after_ms = None;
         Ok(Job {
             registration_id: id.to_string(),
@@ -600,7 +608,6 @@ pub struct NewRegistration {
     pub command: String,
     pub credential_ref: String,
     pub input: Map<String, Value>,
-    pub callback_url: Option<String>,
 }
 
 /// `completed` の後に呼び出し側が行う保存の材料。
@@ -633,6 +640,8 @@ pub enum Polled {
 pub struct Registry {
     ttl: Duration,
     records: Mutex<HashMap<String, Record>>,
+    /// state・callback / poll の相関・待ちの期限の正本（#50）。callback の route と同じ物を持つ。
+    events: Events,
     /// 試験用の clock のずれ（`advance` で進める）。通常 build には無い。
     #[cfg(test)]
     skew: Mutex<Duration>,
@@ -649,9 +658,20 @@ impl Registry {
         Registry {
             ttl,
             records: Mutex::new(HashMap::new()),
+            events: Events::new(None).with_deadline(ttl),
             #[cfg(test)]
             skew: Mutex::new(Duration::ZERO),
         }
+    }
+
+    /// callback の route と共有する `Events` を渡す（無ければ callback URL 無しの空の物）。
+    pub fn with_events(mut self, events: Events) -> Self {
+        self.events = events;
+        self
+    }
+
+    pub fn events(&self) -> &Events {
+        &self.events
     }
 
     /// 記録が使う現在の時刻。通常 build は実時刻そのまま。
@@ -676,15 +696,19 @@ impl Registry {
         self.records.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// 登録処理を作り、`begin` の起動を返す。
+    /// 登録処理を作り、`begin` の起動を返す。state と callback URL は `Events` だけから取る
+    /// （callback URL が無設定なら、どちらも渡さない）。
     pub fn create(&self, new: NewRegistration) -> io::Result<Job> {
         let id = random_hex()?;
-        let state = random_hex()?;
+        let state = self
+            .events
+            .prepare_state()
+            .map_err(|e| io::Error::other(e.code()))?;
         let now = self.now();
         let mut start = Map::new();
         start.insert("registrationId".into(), json!(id));
-        start.insert("state".into(), json!(state));
-        if let Some(url) = &new.callback_url {
+        if let (Some(state), Some(url)) = (&state, self.events.callback_url()) {
+            start.insert("state".into(), json!(state));
             start.insert("callbackUrl".into(), json!(url));
         }
         let request = json!({ "op": "begin", "input": new.input, "context": start });
@@ -699,16 +723,14 @@ impl Registry {
             command: new.command,
             credential_ref: new.credential_ref,
             input: new.input,
-            callback_url: new.callback_url,
-            candidate_state: Some(state),
-            active_state: None,
+            candidate_state: state,
+            resumed: false,
             step_id: None,
             screen: None,
             action_url: None,
             retry_after_ms: None,
             context: Value::Null,
             waiting: Waiting::Running,
-            next_at: None,
             expires_at: now + self.ttl,
             status: Status::Waiting,
             code: None,
@@ -720,6 +742,39 @@ impl Registry {
         records.retain(|_, r| !(r.status.is_terminal() && now >= r.expires_at + ttl));
         records.insert(id, record);
         Ok(job)
+    }
+
+    /// step が待ちを返した時。`take_due` の再開なら `finish_resume`、他は `open`。
+    fn enter_wait(
+        &self,
+        id: &str,
+        owner: &str,
+        resumed: bool,
+        wait: Wait,
+        now: Instant,
+    ) -> Result<(), EventError> {
+        if resumed {
+            self.events.finish_resume(id, Next::Wait(wait), now)
+        } else {
+            self.events.open(id, owner, wait, now)
+        }
+    }
+
+    /// step が終端を返した時。走行中に取消・期限切れに成っていれば、その誤りを返す。
+    fn close_events(
+        &self,
+        id: &str,
+        owner: &str,
+        resumed: bool,
+        now: Instant,
+    ) -> Result<(), EventError> {
+        if resumed {
+            self.events.finish_resume(id, Next::Terminal, now)
+        } else {
+            // 入力待ちから起こした step。残っている相関が在れば閉じる（無ければ何もしない）。
+            let _ = self.events.cancel(id, owner, now);
+            Ok(())
+        }
     }
 
     /// 起こした登録コマンドの結果を記録へ反映する。
@@ -734,43 +789,53 @@ impl Registry {
             // 取消・期限の後に届いた結果は捨てる。
             return Applied::View(rec.view(id));
         }
-        let fail = |rec: &mut Record| {
-            rec.terminate(Status::Failed, Some(code::REGISTRATION_FAILED));
-        };
-        match result {
-            Err(_) | Ok(Step::Failed) => fail(rec),
+        let resumed = std::mem::take(&mut rec.resumed);
+        // この起動に渡した state。callback 待ちの時だけ `Events` へ渡し、他は捨てる。
+        let state = rec.candidate_state.take();
+        let owner = rec.owner.clone();
+        let outcome: Result<(), EventError> = match result {
+            Err(_) | Ok(Step::Failed) => self
+                .close_events(id, &owner, resumed, now)
+                .and(Err(EventError::Internal)),
             Ok(Step::Input { screen, context }) => match random_hex() {
                 Ok(step_id) => {
                     rec.context = context;
-                    rec.candidate_state = None;
                     rec.step_id = Some(step_id);
                     rec.screen = Some(screen);
                     rec.action_url = None;
                     rec.waiting = Waiting::Input;
                     rec.status = Status::InputRequired;
+                    if resumed {
+                        self.events.finish_resume(id, Next::Idle, now)
+                    } else {
+                        Ok(())
+                    }
                 }
-                Err(_) => fail(rec),
+                Err(_) => self
+                    .close_events(id, &owner, resumed, now)
+                    .and(Err(EventError::Internal)),
             },
             Ok(Step::Interaction { url, wait, context }) => {
                 rec.context = context;
                 rec.status = Status::Waiting;
+                rec.action_url = Some(url);
                 match wait {
                     StepWait::Callback => {
-                        let state = rec.candidate_state.take();
-                        if rec.callback_url.is_none() || state.is_none() {
-                            fail(rec);
-                        } else {
-                            rec.active_state = state;
-                            rec.action_url = Some(url);
-                            rec.waiting = Waiting::Callback;
+                        rec.waiting = Waiting::Callback;
+                        match state {
+                            Some(state) => {
+                                self.enter_wait(id, &owner, resumed, Wait::Callback { state }, now)
+                            }
+                            // callback URL が無設定（state を渡していない）。callback 型は登録失敗。
+                            None => self
+                                .close_events(id, &owner, resumed, now)
+                                .and(Err(EventError::NoCallbackUrl)),
                         }
                     }
                     StepWait::Poll { retry_after_ms } => {
-                        rec.candidate_state = None;
-                        rec.action_url = Some(url);
                         rec.retry_after_ms = Some(retry_after_ms);
-                        rec.next_at = Some(now + Duration::from_millis(retry_after_ms));
                         rec.waiting = Waiting::Poll;
+                        self.enter_wait(id, &owner, resumed, Wait::Poll { retry_after_ms }, now)
                     }
                 }
             }
@@ -779,34 +844,39 @@ impl Registry {
                 context,
             }) => {
                 rec.context = context;
-                rec.candidate_state = None;
                 rec.action_url = None;
                 rec.retry_after_ms = Some(retry_after_ms);
-                rec.next_at = Some(now + Duration::from_millis(retry_after_ms));
                 rec.waiting = Waiting::Poll;
                 rec.status = Status::Waiting;
+                self.enter_wait(id, &owner, resumed, Wait::Poll { retry_after_ms }, now)
             }
             Ok(Step::Completed {
                 target,
                 credentials,
             }) => {
                 // `password` 型で受けた値をそのまま `credentials` に入れた応答は登録失敗（保存しない）。
+                let closed = self.close_events(id, &owner, resumed, now);
                 if holds_secret(&credentials, &rec.secrets) {
-                    fail(rec);
-                    return Applied::View(rec.view(id));
+                    closed.and(Err(EventError::Internal))
+                } else if let Err(e) = closed {
+                    // 走行中に取消・期限切れ。保存しない。
+                    Err(e)
+                } else {
+                    rec.context = Value::Null;
+                    return Applied::Store(Box::new(StoreJob {
+                        registration_id: id.to_string(),
+                        scope_id: rec.scope_id.clone(),
+                        credential_ref: rec.credential_ref.clone(),
+                        command: rec.command.clone(),
+                        input: rec.input.clone(),
+                        target,
+                        credentials,
+                    }));
                 }
-                rec.candidate_state = None;
-                rec.context = Value::Null;
-                return Applied::Store(Box::new(StoreJob {
-                    registration_id: id.to_string(),
-                    scope_id: rec.scope_id.clone(),
-                    credential_ref: rec.credential_ref.clone(),
-                    command: rec.command.clone(),
-                    input: rec.input.clone(),
-                    target,
-                    credentials,
-                }));
             }
+        };
+        if let Err(e) = outcome {
+            rec.end_for(e);
         }
         Applied::View(rec.view(id))
     }
@@ -845,11 +915,13 @@ impl Registry {
         Ok(Self::owned(&mut records, id, owner, self.now())?.view(id))
     }
 
-    /// 取消。終端の記録は変えずに現在の状態を返す。
+    /// 取消。終端の記録は変えずに現在の状態を返す。`Events` の待ちも取消す（state は無効になる）。
     pub fn cancel(&self, id: &str, owner: &str) -> Result<View, &'static str> {
+        let now = self.now();
         let mut records = self.lock();
-        let rec = Self::owned(&mut records, id, owner, self.now())?;
+        let rec = Self::owned(&mut records, id, owner, now)?;
         if !rec.status.is_terminal() {
+            let _ = self.events.cancel(id, owner, now);
             rec.terminate(Status::Cancelled, None);
         }
         Ok(rec.view(id))
@@ -863,8 +935,9 @@ impl Registry {
         step_id: &str,
         values: &Map<String, Value>,
     ) -> Result<Job, &'static str> {
+        let now = self.now();
         let mut records = self.lock();
-        let rec = Self::owned(&mut records, id, owner, self.now())?;
+        let rec = Self::owned(&mut records, id, owner, now)?;
         if rec.waiting != Waiting::Input || rec.step_id.as_deref() != Some(step_id) {
             return Err(code::INVALID_INPUT);
         }
@@ -879,53 +952,61 @@ impl Registry {
             .map(str::to_string)
             .collect();
         rec.secrets.extend(secrets);
-        match rec.resume(id, json!({ "type": "input", "values": checked })) {
+        match rec.resume(id, json!({ "type": "input", "values": checked }), &self.events) {
             Ok(job) => Ok(job),
             Err(_) => {
+                let _ = self.events.cancel(id, owner, now);
                 rec.terminate(Status::Failed, Some(code::REGISTRATION_FAILED));
                 Err(code::REGISTRATION_FAILED)
             }
         }
     }
 
-    /// `register_status`。poll の時刻に達していれば `resume` を返し、他は現在の状態を返す。
+    /// `register_status`。外部の event を待つ間は、先頭で `Events::take_due` を呼ぶ。
+    /// callback が届いている、または照会の時刻を過ぎていれば `resume` を返し、他は現在の状態を返す。
+    /// 再開を得るのは 1 つの呼出しだけ（同時の呼出しは現在の状態を得る）。
     pub fn poll(&self, id: &str, owner: &str) -> Result<Polled, &'static str> {
+        let now = self.now();
         let mut records = self.lock();
-        let rec = Self::owned(&mut records, id, owner, self.now())?;
-        let due = rec.waiting == Waiting::Poll && rec.next_at.is_none_or(|at| self.now() >= at);
-        if !due {
+        let rec = Self::owned(&mut records, id, owner, now)?;
+        if !matches!(rec.waiting, Waiting::Callback | Waiting::Poll) {
             return Ok(Polled::View(rec.view(id)));
         }
-        match rec.resume(id, json!({ "type": "poll" })) {
-            Ok(job) => Ok(Polled::Job(job)),
+        let event = match self.events.take_due(id, owner, now) {
+            Due::Resume(Event::Poll) => json!({ "type": "poll" }),
+            Due::Resume(Event::Callback { params }) => {
+                let params: Map<String, Value> =
+                    params.into_iter().map(|(k, v)| (k, json!(v))).collect();
+                json!({ "type": "callback", "params": params })
+            }
+            Due::Waiting => return Ok(Polled::View(rec.view(id))),
+            Due::Expired => {
+                rec.terminate(Status::Expired, None);
+                return Ok(Polled::View(rec.view(id)));
+            }
+            Due::Cancelled => {
+                rec.terminate(Status::Cancelled, None);
+                return Ok(Polled::View(rec.view(id)));
+            }
+            // 待っている記録に相関が無い（起きない筈の食い違い）。登録失敗で閉じる。
+            Due::NotFound | Due::Finished => {
+                rec.terminate(Status::Failed, Some(code::REGISTRATION_FAILED));
+                return Ok(Polled::View(rec.view(id)));
+            }
+        };
+        match rec.resume(id, event, &self.events) {
+            Ok(job) => {
+                rec.resumed = true;
+                Ok(Polled::Job(job))
+            }
             Err(_) => {
+                let _ = self.events.finish_resume(id, Next::Terminal, now);
                 rec.terminate(Status::Failed, Some(code::REGISTRATION_FAILED));
                 Ok(Polled::View(rec.view(id)))
             }
         }
     }
 
-    /// callback の受領。有効な state・期限の内・callback 待ちの時だけ `resume` を返す。
-    /// 合わない時は登録コマンドを起こさず、記録を変えない。state は使い捨て。
-    pub fn callback(&self, state: &str, mut params: Map<String, Value>) -> Option<Job> {
-        let now = self.now();
-        let mut records = self.lock();
-        let (id, rec) = records.iter_mut().find(|(_, r)| {
-            r.waiting == Waiting::Callback
-                && now < r.expires_at
-                && r.active_state.as_deref() == Some(state)
-        })?;
-        let id = id.clone();
-        rec.active_state = None;
-        params.remove("state");
-        match rec.resume(&id, json!({ "type": "callback", "params": params })) {
-            Ok(job) => Some(job),
-            Err(_) => {
-                rec.terminate(Status::Failed, Some(code::REGISTRATION_FAILED));
-                None
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -935,7 +1016,7 @@ mod tests {
     #[test]
     fn test_clock_expires_a_waiting_registration() {
         let reg = Registry::new(Duration::from_secs(60));
-        let job = reg.create(new_reg(false)).unwrap();
+        let job = reg.create(new_reg()).unwrap();
         let id = job.registration_id.clone();
         assert_eq!(reg.view(&id, "conn-a").unwrap().status, Status::Waiting);
         reg.advance(Duration::from_secs(59));
@@ -984,7 +1065,7 @@ mod tests {
         }
     }
 
-    fn new_reg(callback: bool) -> NewRegistration {
+    fn new_reg() -> NewRegistration {
         let mut input = Map::new();
         input.insert("target".into(), json!("t1"));
         NewRegistration {
@@ -993,7 +1074,6 @@ mod tests {
             command: "probe reg".into(),
             credential_ref: "probe".into(),
             input,
-            callback_url: callback.then(|| "http://127.0.0.1:1/credential/callback".to_string()),
         }
     }
 
@@ -1048,14 +1128,17 @@ mod tests {
             ))
         };
         let reg = Registry::default();
-        let job = reg.create(new_reg(false)).unwrap();
+        let job = reg.create(new_reg()).unwrap();
         let Applied::View(v) = reg.apply(&job.registration_id, step()) else {
             panic!("view で無い");
         };
         assert_eq!(v.status, Status::Failed);
         assert_eq!(v.code, Some(code::REGISTRATION_FAILED));
 
-        let job = reg.create(new_reg(true)).unwrap();
+        // callback URL は `Events` の明示の値だけ（内部 fixture で設定する）。
+        let events = Events::new(Some("http://127.0.0.1:1/credential/callback".to_string()));
+        let reg = Registry::default().with_events(events.clone());
+        let job = reg.create(new_reg()).unwrap();
         let id = job.registration_id.clone();
         let Applied::View(v) = reg.apply(&id, step()) else {
             panic!("view で無い");
@@ -1071,13 +1154,16 @@ mod tests {
             .unwrap()
             .to_string();
         assert_eq!(reg.cancel(&id, "conn-a").unwrap().status, Status::Cancelled);
-        assert!(reg.callback(&state, Map::new()).is_none());
+        assert_eq!(
+            events.deliver_callback(&state, Vec::new(), Instant::now()),
+            crate::mcp::registration_events::Delivered::Ignored
+        );
     }
 
     #[test]
     fn input_step_checks_step_id_and_values() {
         let reg = Registry::default();
-        let job = reg.create(new_reg(false)).unwrap();
+        let job = reg.create(new_reg()).unwrap();
         let id = job.registration_id.clone();
         let step = parse_step(&outcome(
             r#"{"kind":"input","screen":{"title":"t","fields":[{"name":"perm","label":"p","type":"select","required":true,"options":[{"value":"ro","label":"RO"}]}]},"context":{}}"#,
