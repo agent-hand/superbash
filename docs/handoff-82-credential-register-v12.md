@@ -249,3 +249,51 @@
 ### 再開の手順
 
 - 上の追記の「再開の手順」1〜3 と同じ。PR は作り直さない。
+
+## 追記 2026-12-30T18:12Z: crate 内試験の本体（最新の状態。Board 指示 bb-qrthzz）
+
+上の追記（17:42Z 提出の報告）の後の状態である。worktree `repo/test-82r`、branch `test/82-credential-register-v12`。
+
+### 実施内容
+
+- `packages/superbash/src/mcp/register_v12_internal_tests.rs` を足した。置き場は #47 が指定した path（impl-47 の同名 file の冒頭、Board 指示 `bb-jxr481` の記載）。中身は試験の本体だけで、製品の code・公開 API・feature・env・CLI は足していない。
+- 使った接点は #47 が `#[cfg(test)]` で用意した物だけ: `CredentialManager::put_calls`、`SuperbashServer::with_step_timeout` / `with_registration_ttl` / `advance_registration_clock`、`submit` の `callback_url: None`。
+- 外の試験 4 本（`tests/register_v12_*.rs`）と `src` の他の file は変えていない。impl-47 の worktree には書いていない。
+
+### 確認できた事実
+
+- 実行した場所は `.scratch/t82-synth`（impl-47 `feat/47-registration-with-96` head `e61c04c` の写しに、impl-47 の未 commit の `registration.rs` を取り込んだ物。`src` の差は内部試験の file 1 件だけ）。
+  - `cargo test --lib register_v12_internal`: 7 passed / 0 failed。
+  - `cargo test --lib`: 80 passed / 0 failed。
+  - `cargo fmt --check`: 差分なし。`cargo clippy --all-targets`: 内部試験の file への指摘は 0 件。
+- 試験は 7 件:
+  - `register_v12_internal_completed_puts_once`
+  - `register_v12_internal_callback_wait_without_callback_url_fails_t26`
+  - `register_v12_internal_callback_wait_with_callback_url_waits`
+  - `register_v12_internal_failed_never_puts`
+  - `register_v12_internal_input_then_completed_puts_once`
+  - `register_v12_internal_cancel_never_puts`
+  - `register_v12_internal_expiry_never_puts`
+- file の sha256: `7f31a98a959cb70d0f341c604c2b6a033af1c535c98a044c5be51b925e7807f8`（`.scratch` の本体と同一）。
+- この branch では `server.rs` がこの file を mount していない（`grep` で該当なし）。この branch 単体では compile も実行もされない。この branch での `cargo test --test static_checks` は 2 passed、`cargo fmt --check` は差分なし。
+- `begin` の request で `callbackUrl` は `context` の下に入る（仕様 `credential-interface.md` 563 行、P-HK-4。実装 `registration.rs` も同じ）。`start` は `resume` だけ。
+
+### 未検証・未実施
+
+- 外の試験 4 本の `assert_put_calls`（input 8・manifest 3・secret 6・state 7 か所）は panic の Red のまま。子 process の結合試験からは put の回数に届かない（SB-47 回答 17:47Z）。内部試験が put の回数を確かめたのは上の 7 件の場面だけで、外の全か所の代わりにはなっていない。
+- 外の `register_v12_state.rs` の T-26 は `disable_callback_url` が false のままで Red。その中の `startHasCallbackUrl == false` は `start` を見ており、`begin` では常に false になる（何も確かめていない）。直していない。
+- T-30 の時間切れ（`with_step_timeout`）は内部試験に書いていない。T-07、T-49、log の検査（T-28・T-29・T-53・T-54）は未検証のまま。T-19 は #95 の担当（`bb-qrthzz`）。
+- #47 の commit 済みの head だけ（未 commit の `registration.rs` 無し）での実行結果は、この追記には記録していない。
+- GitHub Actions・実秘密・本番は使っていない。
+
+### 残作業・阻害要因
+
+1. #47 の branch と合わせる時、同じ path の file が両方に在る（impl-47 側は 14 行の置き場）。本体を採る事を SB-47 と合意する。
+2. 外の試験の `assert_put_calls` と T-26 の扱い（内部試験へ寄せて外から外すか、Red で残すか）は Board/Sam の判断待ち。期待は弱めない。
+3. PR #124 のレビュー（Sam）。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam・SB-47 の返信を読む。
+2. 再実行は `rsync -a --delete --exclude target --exclude .git --exclude node_modules repo/impl-47/ .scratch/t82-synth/` の後、この branch の `register_v12_internal_tests.rs` を同じ path へ写し、`.scratch/t82-synth/packages/superbash` で `cargo test --lib register_v12_internal`。
+3. 判断が出た項目だけ外の試験を直す。未確定の項目は Red のまま残す。
