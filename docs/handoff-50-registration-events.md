@@ -1,0 +1,70 @@
+# 引継ぎ: #50 共通外部認可イベント（callback / poll）の製品実装
+
+- Issue: #50。PR は `develop` 宛て、本文に `Closes #50`、Development に正式リンクする（PR は未作成）。
+- worktree: `repo/impl-50`、branch: `feat/50-registration-events`、基点: `0ab2d5d`。
+- 指示: Board `bb-37em84`・`bb-7t859y`（送り主 sam-http）。どちらも受領を Board へ送信済み。
+- 正本の仕様: `docs/specs/credential-interface.md`（#89 第 12 版。5.2・5.4・5.5・5.10・8.3、9・10 章の【確定】が優先）、`docs/specs/oauth-authorization-flow.md`（#88 第 8 版。6.10.4 だけが正本）。
+- 独立試験: #95（`repo/test-95`、branch `test/95-registration-events`、`packages/superbash/tests/registration_events.rs`）。
+
+## 状態（最新: 2026-12-31 未明。下の「旧い状態」より後）
+
+- #50 の独立部分（相関の module と callback の route）は実装済みで、単体試験まで確認した。#47 との接合は未実施。#95 の独立試験は未実行。push・PR は未実施。
+- 変更した file:
+  - `packages/superbash/src/mcp/registration_events.rs`（新規。`Events` と単体試験 19 件）
+  - `packages/superbash/src/mcp/mod.rs`（`pub mod registration_events;` の 1 行）
+  - `packages/superbash/src/mcp/http.rs`（`Bound` に `events` の field と `with_events(Events)`。`GET /credential/callback` の route。middleware の `repo` の検査を path が `/mcp` の時だけにした。単体試験 `callback_tests` 3 件）
+  - `docs/handoff-50-registration-events.md`（この文書）
+- 検証の結果（`repo/impl-50/packages/superbash` で、`cargo fmt` の後に実行）:
+  - 成功: `cargo test --lib -- --test-threads=1` は 83 件成功・失敗 0。
+  - 成功: `cargo test --test connection -- --test-threads=1` は 8 件成功・失敗 0（`/mcp` の middleware の変更の退行の確かめ）。
+  - 成功: `cargo clippy --all-targets -- -D warnings` は警告なし。`cargo fmt --check` は終了コード 0。
+  - 未実施: #95 の `tests/registration_events.rs`、`tests/gitea_scope_e2e.rs`、他の統合試験、実際の HTTP 経由の callback の確かめ（`callback_response` の関数単位の試験だけ）。
+- 依存の追加は無い（state の乱数は `/dev/urandom` の 32 bytes を hex にする）。
+
+## 公開の口（実装した形。初めの案と違う所を含む）
+
+- `Events::new(callback_url: Option<String>)`、`with_deadline(Duration)`（内部注入）、`callback_url()`。
+- `prepare_state() -> Result<Option<String>, EventError>`: step の起動に渡す state を先に作る（P-HK-17）。callback URL が無ければ `None`。この時点では有効でない。
+- `open(id, owner, Wait, now) -> Result<(), EventError>`、`finish_resume(id, Next, now) -> Result<(), EventError>`: `Wait::Callback { state }` で渡した時だけ、その state が有効になる（初めの案は `open` が state を返す形だった。step の起動より前に state が要るので変えた）。
+- `take_due(id, owner, now) -> Due`（`NotFound`・`Waiting`・`Resume(Event)`・`Expired`・`Cancelled`・`Finished`）。`Resume` は 1 つの呼出しだけが得る。
+- `deliver_callback(state, params, now) -> Delivered`、`cancel(id, owner, now) -> Cancel`、`parse_callback_query(query)`。
+- `EventError`: `NoCallbackUrl`・`InvalidRetryAfter`・`NotFound`・`Cancelled`・`Expired`・`OutOfOrder`・`Internal`。`code()` の文字列（`registration_not_found`・`cancelled`・`expired`・`registration_failed`）は仮の物で、仕様の固定 code との照合は未実施。
+- 定数: `DEFAULT_DEADLINE`（600 秒）、`POLL_MIN_MS`（1000）、`POLL_MAX_MS`（30000）、`CALLBACK_PATH`、`CALLBACK_HTML_OK`、`CALLBACK_HTML_REJECTED`、`MAX_CALLBACK_QUERY`（8192）。
+- HTTP: state が有効なら 200、他は全て同じ 400。応答は固定の HTML だけ（`Cache-Control: no-store`、`Referrer-Policy: no-referrer`）。callback の処理では登録コマンドを起こさない。`Bound` の既定は `Events::new(None)` で、どの callback も受けない。
+
+## 固定値（Board `bb-37em84`・`bb-7t859y`。Sam の技術判断）
+
+| 項目 | 値 |
+|---|---|
+| 登録 step の既定の期限 | 10 分（待ちの期限の相関は #50。同期 step の timeout は #47） |
+| 時間切れの試験 | 内部注入で 100ms。公開設定は足さない（#95 と同じ） |
+| stdout / context / stderr の上限 | 65536 B / 32768 B / 65536 B |
+| provider の poll | 1〜30 秒。範囲外は既存仕様の失敗の固定 code |
+| 未知・invalid | error + 固定 code |
+| 終端の失敗 | `failed` + code |
+| 取消の後 | put 禁止 |
+| 通常実行 | 変更なし |
+| 登録 ID・owner の型 | #47（`ppciv1nu`）が定義し、#50 が利用する（今は `&str`） |
+
+## 阻害要因・未決
+
+- #47 の `registration.rs` が未着（`repo/impl-47` の HEAD は `585d29a`、`src/mcp/` は `apps.rs exec.rs http.rs mod.rs server.rs` のまま）。`register_status`・`register_cancel` が製品に無いので、#95 の試験は完走できない。
+- `Events` を #47 のどこで受けるか（Runner か、server.rs の接合か、registration.rs か）は `ppciv1nu` と未合意。型と署名が出てから決める。`ppciv1nu` は http.rs を触る予定が今は無いと返答している。
+- 明示の callback URL を起動のどこから渡すか（現行の option は `--host`・`--port`・`--sandbox`）。この記録の時点で未決。`main.rs` は `with_events` を呼んでいないので、製品の起動では callback は全て 400 になる。
+- `EventError::code()` の文字列を、仕様 5.10 の固定 code と照合する事。
+
+## 再開の手順
+
+1. `git -C repo/impl-50 status --short` と `git -C repo/impl-50 log --oneline -3` で、commit の有無と未 commit の変更を確かめる。
+2. agent-messenger の `check_messages` で、Board と `ppciv1nu` の返答を読む。#47 の登録 ID・owner の型と `Events` の受け口が出ていれば、`registration_events.rs` の引数の型を合わせる。
+3. callback URL の渡し方が決まったら、`main.rs`（または #47 の接合）で `Events::new(Some(url))` を作り、`Bound::with_events` と登録の側へ同じ物を渡す。
+4. `EventError::code()` を仕様 5.10 の固定 code に合わせる。
+5. #47 の接合の後、`repo/test-95` の試験を取り込み、`cargo test --test registration_events -- --test-threads=1` を全件実行する（並列に build しない）。
+6. push と `develop` 宛ての PR（本文に `Closes #50`、Development の紐付け）は、Board の指示を確かめてから行う。
+7. 中断・終了の都度、この文書を更新する。
+
+## 旧い状態（2026-12-31 01:30 JST ごろ。上の記録で置き換わった）
+
+- 製品コードは作成中で、build・試験は未実施、commit は無かった。`registration_events.rs` は子の推論セッションが作成中で、親は成果を未確認だった。
+- 設計の初めの案は、`open` が新しい state を返す形だった。
+- Board へ照会していた 2 点（`retryAfterMs` の範囲外の扱い、内部注入の口）は、`bb-7t859y` で判断が出た（上の固定値の表）。
