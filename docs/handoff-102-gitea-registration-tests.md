@@ -142,3 +142,10 @@
 2. `gh issue view 102 --repo agent-hand/superbash --json body` で T4 のチェックを読む。未チェックで、Board への報告が済んでいれば付ける。
 3. Sam のレビューの指摘が来たら、この worktree で直し、`cd packages/commands && node --test tests/gitea-registration-*.test.js` で流し直して、新しい固定 SHA を Board へ報告する。
 4. #45 の実装が来たら、`tests/helpers/gitea-registration.js` の `JUNCTION` を実装に合わせ、後段の assert を初めて実行して確かめる。
+
+## 2026-12-31 T4 の続き: Board への報告と Issue のチェック（最新の状態。上の T4 の章の「未実施」のうち下の 2 点を更新）
+
+- Board（bantou-board、instructionId `bb-c8w874`）へ、PR #123・試験 code の固定 SHA `2427769`・現行の合否・紐付け・未検証の点を報告した。送信は成功の応答を得た。Board と Sam からの返答は未着。
+- Issue #102 の T4 にチェックを付け、読み戻しで確かめた。E4 は未チェックのまま（Sam の独立レビューの承認と、固定 SHA の #45 への引渡しが未）。
+- PR #123 の head は、この追記の commit で進む。試験 code の 3 file は `2427769` から変えていない。最新の head は `gh pr view 123 --json headRefOid` で読む。
+- 残作業と再開の手順は、上の T4 の章の「次に再開する手順」のとおり（手順 2 の T4 のチェックは済み）。
