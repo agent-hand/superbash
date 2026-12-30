@@ -18,7 +18,10 @@
   - 成功: `cargo test --lib -- --test-threads=1` は 83 件成功・失敗 0。
   - 成功: `cargo test --test connection -- --test-threads=1` は 8 件成功・失敗 0（`/mcp` の middleware の変更の退行の確かめ）。
   - 成功: `cargo clippy --all-targets -- -D warnings` は警告なし。`cargo fmt --check` は終了コード 0。
-  - 未実施: #95 の `tests/registration_events.rs`、`tests/gitea_scope_e2e.rs`、他の統合試験、実際の HTTP 経由の callback の確かめ（`callback_response` の関数単位の試験だけ）。
+  - 未実施: #95 の `tests/registration_events.rs`、`tests/gitea_scope_e2e.rs`、他の統合試験。（実際の HTTP 経由の callback の確かめは、下の「追加」の行のとおり実施済み）
+- 追加（2026-12-31 01:45 JST ごろ）: `tests/registration_callback_http.rs`（新規。実際の HTTP で `GET /credential/callback` を叩く合成試験 6 件: 正しい callback は 1 回だけ受理、合わない・欠けた・重複した・不正な encoding の state は 400 で記録不変、期限の後は 400 で照会は Expired、取消の後は 400 で照会は Cancelled、callback URL 無しの起動は全て 400 で state も出ない、`repo` の検査は `/mcp` だけ）。`cargo test --test registration_callback_http -- --test-threads=1` は 6 件成功、`cargo test --test connection` は 8 件成功、`cargo clippy --all-targets -- -D warnings` は警告なし、`cargo fmt --check` は終了コード 0（この file の追加の後に実行）。この試験は `Events` を直接操作しており、#47 の登録の tool（`register_submit`・`register_status`・`register_cancel`）を通した経路は未検証。
+- Board `bb-owpuxb`（受領を返信済み）: callback URL は #89 StartContext の明示値。未設定なら callback 型は failed（T-26）で、既存 route の 400 を成功扱いしない。新規の公開 CLI / env は足さず、Host header・0.0.0.0 から推測しない。内部 RegistrationTestConfig 注入と HTTP callback の合成試験を先に進め、#47 担当（`ppciv1nu`）と接点を直接調整する。配備での callback URL の供給口は未決（現行の起動設定に根拠が無ければ 1 案を Board へ提示する。未提示）。
+- #47 の側の観測（2026-12-31 01:45 JST ごろ、`repo/impl-47`）: HEAD は `585d29a` のまま commit 無し。未 commit の変更は `exec.rs`（`BoundedOutcome`・`run_registration_bounded` など +164 行）と `mod.rs`（`pub mod registration;` の 1 行）。`registration.rs` の file は作業ツリーに見えていない。統合の時に `mod.rs` は衝突し得る。
 - commit: local に `3e729ef`（module・route・この文書）と、その次の code の名前の修正の commit（`git log --oneline -3` で確かめる）。push・PR は未実施。code の修正の後も、`cargo test --lib` 83 件成功・clippy 警告なし・fmt check 終了コード 0 を確認した（`--test connection` は修正の後には再実行していない）。
 - 依存の追加は無い（state の乱数は `/dev/urandom` の 32 bytes を hex にする）。
 
