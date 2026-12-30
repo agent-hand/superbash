@@ -7,6 +7,7 @@
 ## 最新の状態（2026-12-31、PR を作った後）
 
 - commit `8b6f295` を `docs/144-callback-supply-spec` へ push し、`develop` 向けの docs-only PR [#146](https://github.com/agent-hand/superbash/pull/146)（本文に `Closes #144`）を作った。レビュー・merge はまだである。
+- PR を作った直後の `gh pr view 146` では `closingIssuesReferences` が空だった（本文に `Closes #144` は在る）。原因は確かめていない。Issue #144 の Development には、`gh issue develop` で branch `docs/144-callback-supply-spec` が付いている。merge の時に #144 が自動で閉じるかは未確認である。
 - この追記より下は、PR を作る前に書いた記録である。
 
 ## 実施内容
