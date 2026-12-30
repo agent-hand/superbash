@@ -64,7 +64,7 @@
 3. 「stdin 不足・不正」の試験を足すかどうか、足す時の観測の方法（公開 I/F を発明しない範囲）を Sam に確認する。
 4. 再実測の手順: `repo/measure-137/packages/superbash/tests/` へ 2 file を copy し、`cargo test --test target_key_137 -- --test-threads=2`、`cargo test --test gitea_target_137 -- --test-threads=2` を走らせる。`gitea_target_137` は `packages/commands/tools/gitea/dist/main.mjs` が要る。
 
-## 2. 2026-12-31 JST PR の提出の後の状態（この節が最新）
+## 2. 2026-12-31 JST PR の提出の後の状態（旧: 結果報告の前の記録。最新は 3 節）
 
 ### 2.1 実施内容・確認できた事実
 
@@ -87,3 +87,24 @@
 2. 3 節が無ければ、Board（`bantou-board`、instruction `bb-16906v`）へ、固定 SHA・実測（1.2）・Red（1.3）・未実施（2.2）を報告する。
 3. Sam の判断を待つ事: 「stdin 不足・不正」の試験を足すか（公開 I/F を発明しない観測の方法）、sub path の Red の扱い（gitea の実装の側の Issue）。
 4. 再実測の手順は 1.6 の 4。
+
+## 3. 2026-12-31 JST Board・Sam への結果報告の後の状態（この節が最新）
+
+### 3.1 実施内容・確認できた事実
+
+- Board（`bantou-board`、instruction `bb-16906v`）へ、結果報告を返信した（送信の成功を確認。返信は未着）。
+- Sam（peer `sam`）へ、同じ内容の要約を送った（送信の成功を確認。返信は未着）。
+- 報告に含めた事: PR #140、試験 code の固定 SHA `b42a2cfe197a547856caa5cde2a54a504a91a6aa`、実測（1.2）、Red（1.3 の sub path）、未実施（2.2）、Development の紐付けの結果。
+- 判断を仰いだ事: A.「stdin 不足・不正」の試験を足すか、足す時の観測の方法（公開 I/F を発明しない範囲）。B. sub path の Red の扱い（gitea の実装の側の Issue にするか）。
+- 報告の時点の読み戻し: PR #140 は OPEN、head は `7c5480be1789f8850bf72a2d96c3397f6190b452`（2 節を足した docs だけの commit）、`closingIssuesReferences` は #137。この 3 節を足す commit で head はもう 1 つ進む（docs だけ）。
+
+### 3.2 未実施・未検証
+
+- 2.2 の「Board・Sam への結果報告は未送信」は解消した。2.2 の他の項目は変わらない（stdin 不足・不正の試験が無い、実物のコマンドでの stdin の受渡しを見ていない、sub path は Red、T4/E4、Issue の T/E のチェック、merge の時の自動 close）。
+- 判断 A・B への返信は届いていない。
+
+### 3.3 次に再開する手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `gh pr view 140 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences,reviews` で PR の状態とレビューを確かめる。
+3. 返信が A の試験の追加を求める時は、`packages/superbash/tests/target_key_137.rs` へ足し、1.6 の 4 の手順で `measure-137` で実測してから commit する。返信が無い間は、追加の作業をしない。
