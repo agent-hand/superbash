@@ -512,40 +512,92 @@ async fn command_list_and_arguments_match_baseline_t49() {
             "T-49: {name} の定義が基点と違う"
         );
     }
-    // register_submit: 引数（inputSchema）の他は基点と同じ。引数の名前は、基点の物に registrationId・stepId を足した物だけ。
+    // register_submit: 引数（inputSchema）の他は基点と同じ。
     let mut now = find(&tools, "register_submit");
     let mut was = find(&base["tools"], "register_submit");
     let now_schema = now.as_object_mut().unwrap().remove("inputSchema").unwrap();
     let was_schema = was.as_object_mut().unwrap().remove("inputSchema").unwrap();
     assert_eq!(now, was, "T-49: register_submit の引数の他が基点と違う");
-    let keys = |schema: &Value| -> Vec<String> {
-        let mut k: Vec<String> = schema["properties"]
-            .as_object()
-            .expect("T-49: properties が無い")
-            .keys()
-            .cloned()
-            .collect();
-        k.sort();
-        k
-    };
-    let mut want = keys(&was_schema);
-    want.extend(["registrationId".to_string(), "stepId".to_string()]);
-    want.sort();
+    // 基点の引数（実測）。ここが変わったら fixture の取り直しで、下の許容済み差も見直す。
     assert_eq!(
-        keys(&now_schema),
-        want,
-        "T-49: register_submit の引数の名前が、基点の物と registrationId・stepId だけで無い"
+        was_schema,
+        json!({
+            "type": "object",
+            "properties": {
+                "uri": { "type": "string" },
+                "values": { "type": "object", "additionalProperties": { "type": "string" } }
+            },
+            "required": ["uri", "values"],
+            "additionalProperties": false
+        }),
+        "T-49: 基点の register_submit の引数が実測の控えと違う"
     );
+    // 許容済み差は次の 3 つだけで、他は基点と同じ（値の型と required まで固定する）。
+    // (1) registrationId・stepId（string）が増える: Issue #89 の `register_submit({registrationId,stepId,values})`、仕様 5.2（238 行）。
+    // (2) required が ["values"] だけになる: 仕様 5.2（261 行。開始は uri、追加入力は registrationId・stepId のどちらかだけ）。
+    // (3) values の値が文字列に限られなくなる: 仕様 259・298 行（multiselect の値は文字列 1 つにならない）。
+    //     (3) は #89 の文面に直接の記述が無く、仕様からの読み取りである。
     assert_eq!(
-        now_schema["additionalProperties"],
-        json!(false),
-        "T-49: register_submit が宣言の無い引数を受ける"
+        now_schema,
+        json!({
+            "type": "object",
+            "properties": {
+                "uri": { "type": "string" },
+                "registrationId": { "type": "string" },
+                "stepId": { "type": "string" },
+                "values": { "type": "object", "additionalProperties": true }
+            },
+            "required": ["values"],
+            "additionalProperties": false
+        }),
+        "T-49: register_submit の引数が、基点の物と許容済み差（registrationId・stepId・required・values の値の型）だけで無い"
     );
+    // tools_list: 説明文は Issue #83 の合意（manifest の全 command を返す）で変わる許容済み差。基点と同じである事は求めない。
+    // 説明文の他（名前・引数・_meta）は基点と同じ。
+    let mut now = find(&tools, "tools_list");
+    let mut was = find(&base["tools"], "tools_list");
+    let now_desc = now.as_object_mut().unwrap().remove("description");
+    was.as_object_mut().unwrap().remove("description");
+    assert_eq!(now, was, "T-49: tools_list の説明文の他が基点と違う");
+    assert!(
+        now_desc
+            .as_ref()
+            .and_then(Value::as_str)
+            .is_some_and(|d| !d.is_empty()),
+        "T-49: tools_list の説明文が無い"
+    );
+    // tools_list の結果: 基点は register を宣言した command だけを返した。Issue #83 の合意で manifest の全 command を
+    // 各 1 回返す（許容済み差）。register を宣言しない command の available は null。基点と同じである事は求めない。
+    let listed = sc(&call_named(&env.a1, "tools_list", json!({})).await);
+    let mut got: Vec<(String, Value)> = listed["tools"]
+        .as_array()
+        .expect("T-49: tools_list の結果に tools の配列が無い")
+        .iter()
+        .map(|t| {
+            (
+                t["name"]
+                    .as_str()
+                    .expect("T-49: name が文字列で無い")
+                    .to_string(),
+                t["available"].clone(),
+            )
+        })
+        .collect();
+    got.sort_by(|a, b| a.0.cmp(&b.0));
+    let want: Vec<(String, Value)> = [
+        ("plain", Value::Null),
+        ("probe-cb", json!(true)),
+        ("probe-cb-reg", Value::Null),
+        ("probe-direct", json!(true)),
+        ("probe-direct-reg", Value::Null),
+    ]
+    .into_iter()
+    .map(|(n, v)| (n.to_string(), v))
+    .collect();
     assert_eq!(
-        now_schema["properties"]["uri"], was_schema["properties"]["uri"],
-        "T-49: register_submit の uri の型が基点と違う"
+        got, want,
+        "T-49: tools_list の結果が、manifest の全 command（各 1 回）と宣言どおりの available で無い"
     );
-    // 未判断: 道具 tools_list の説明文と結果は基点と違う（Issue #83）。ここでは比べない。
     assert_eq!(launches(&env.record), 0, "T-49: 葉が起きた");
     env.close().await;
 }
