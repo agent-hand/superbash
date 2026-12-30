@@ -176,3 +176,18 @@
 1. draft PR の番号と状態は `gh pr list --head test/137-credential-scope-testonly --state all` で確かめる（merge・Close はしない）。
 2. #112/#47/#96 が合流したら、`repo/test-137-testonly` を新しい base へ rebase し、5 file を `cd packages/superbash && cargo test --no-fail-fast --test <名前> -- --test-threads=1` で実行する。その後に (4) と `gitea_scope_e2e` に着手する。
 3. (1) は、相対の根の拒否を製品のどこで行うかの仕様が決まるまで Red のまま置く（Board の判断待ち）。
+
+### draft PR #153 と issue #137 の連結（2026-12-31 追記。最新）
+
+- draft PR #153 を作成した: https://github.com/agent-hand/superbash/pull/153 （base `integration/80-06-credential-manager`、head `test/137-credential-scope-testonly`、OPEN、draft。merge・Close はしていない）。
+- 作成時の head は `c52495d`。この追記の commit で head は進む（文書だけ）。試験 5 file は固定 SHA `7afd001` と差分 0 行。
+- **未達**: issue #137 との正式な連結（Development）は付いていない。
+  - 本文の先頭に `Closes #137` を書いたが、PR #153 の `closingIssuesReferences` は空（base が既定 branch `main` でない）。
+  - API の `createLinkedBranch`（既存の branch `test/137-credential-scope-testonly` を指定）を 1 回実行し、`linkedBranch: null` が返った。`gh issue develop --list 137` は空のまま。再試行はしていない。
+  - issue #137 の `closedByPullRequestsReferences` は PR #140 だけ（PR #140 の連結は ConnectedEvent で付いている）。
+- PR #140（head `0e9754d`、OPEN）は変更していない。
+
+### 次に再開する手順（連結）
+
+1. issue #137 または PR #153 の画面の Development 欄から、PR #153 を issue #137 へ手で連結する（権限のある人の操作。Board へ依頼済みかは Board への報告で確かめる）。
+2. 連結の確認: `gh pr view 153 --json closingIssuesReferences` に 137 が出る事。
