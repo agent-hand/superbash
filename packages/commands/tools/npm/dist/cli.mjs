@@ -661,6 +661,9 @@ function firstLines(text, n = 5) {
   return String(text || "").split("\n").map((s) => s.trim()).filter((s) => s !== "").slice(0, n).join("\n").slice(0, 1e3);
 }
 
+// src/lib/credentials.ts
+var PROJECT_STATE_ENV = "SUPERBASH_PROJECT_STATE";
+
 // src/npm/lib/credential.ts
 import fs3 from "node:fs";
 import os from "node:os";
@@ -858,9 +861,11 @@ async function publishInner(values, ctx, session) {
   const { env, redact: redact2 } = ctx;
   const credIn = ctx.credentialInput;
   if (credIn !== void 0) registerTokenSecret(credIn, ctx.addSecret);
+  const bound = env[PROJECT_STATE_ENV] !== void 0;
+  const useCred = credIn !== void 0 || bound;
   checkOptions(values);
   const asked = values.registry === void 0 ? null : normalizeUrl(values.registry, "--registry").href;
-  const registry = credIn !== void 0 ? NPMJS_REGISTRY : asked;
+  const registry = useCred ? NPMJS_REGISTRY : asked;
   const t = resolveTarget(values.target, ctx.cwd || process.cwd());
   const npm = which("npm", env);
   if (!npm) throw new EnvError("npm \u304C PATH \u306B\u7121\u3044");
@@ -896,8 +901,11 @@ async function publishInner(values, ctx, session) {
     access: values.access ?? null,
     dryRun: values.dryRun
   };
-  if (credIn !== void 0) {
+  if (useCred) {
     const refuse = (error) => ({ exitCode: 1, result: { ok: false, ...base, error } });
+    if (credIn === void 0) {
+      return refuse("Superbash \u306E server \u304B\u3089\u306E\u8D77\u52D5\u3060\u304C\u3001stdin \u306B\u8CC7\u683C\u60C5\u5831\u304C\u6E21\u3055\u308C\u3066\u3044\u306A\u3044\u3002host \u306E\u8A8D\u8A3C\u306F\u4F7F\u308F\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09");
+    }
     if (asked !== null && !sameRegistry(asked, NPMJS_REGISTRY)) {
       return refuse(`\u767B\u9332\u6E08\u307F\u306E\u8CC7\u683C\u60C5\u5831\u306F ${NPMJS_REGISTRY} \u3060\u3051\u306B\u4F7F\u3046\u3002\u6307\u5B9A\u306E registry \u3078\u306F\u9001\u3089\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09`);
     }

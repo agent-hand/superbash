@@ -8,6 +8,7 @@ import path from 'node:path';
 import { normalizeUrl } from '../../lib/common.ts';
 import { EnvError, FailError, UsageError } from '../../lib/errors.ts';
 import { which, run, firstLines } from '../../lib/proc.ts';
+import { PROJECT_STATE_ENV } from '../../lib/credentials.ts';
 // 内部の口（ctx.credentialInput）がある時だけ使う。無い時の動きは上の説明のまま（host の npm の設定）。
 import { NPMJS_REGISTRY, checkCredential, makeIsolation, readCredentialInput, registerTokenSecret } from './credential.ts';
 
@@ -96,11 +97,16 @@ async function publishInner(values, ctx, session) {
   // 内部の口: 共通側が stdin で渡した資格情報の文字列（公開の引数では無い。無ければ現行の動き）。
   const credIn = ctx.credentialInput;
   if (credIn !== undefined) registerTokenSecret(credIn, ctx.addSecret); // 他の出力より先に伏せる対象へ足す
+  // Superbash の server からの起動の印。値（valid・missing・invalid）は見ず、在る事だけで判別する。
+  // 印が在る時は、stdin に資格情報が無くても登録済みの経路として扱い、下で断る（host の npm の設定へ切り替えない）。
+  // 印が無い直接の起動は現行のまま。
+  const bound = env[PROJECT_STATE_ENV] !== undefined;
+  const useCred = credIn !== undefined || bound;
   checkOptions(values);
   // --registry が無ければ null（npm 自身の設定のまま。--registry も scope の registry も渡さない）。
   const asked = values.registry === undefined ? null : normalizeUrl(values.registry, '--registry').href;
   // 登録済みの資格情報を使う実行は npmjs に固定する（他の registry へ Token を送らない）。
-  const registry = credIn !== undefined ? NPMJS_REGISTRY : asked;
+  const registry = useCred ? NPMJS_REGISTRY : asked;
   const t = resolveTarget(values.target, ctx.cwd || process.cwd());
   const npm = which('npm', env);
   if (!npm) throw new EnvError('npm が PATH に無い');
@@ -140,10 +146,13 @@ async function publishInner(values, ctx, session) {
     access: values.access ?? null,
     dryRun: values.dryRun,
   };
-  if (credIn !== undefined) {
+  if (useCred) {
     // どれかに通らない時は npm ping も npm publish も起動しない。host の認証へは切り替えない。
     // 結果の形は既存のまま（U-8: 新しい key・識別子を公開の結果へ足さない）。
     const refuse = (error) => ({ exitCode: 1, result: { ok: false, ...base, error } });
+    if (credIn === undefined) {
+      return refuse('Superbash の server からの起動だが、stdin に資格情報が渡されていない。host の認証は使わない（npm は起動していない）');
+    }
     if (asked !== null && !sameRegistry(asked, NPMJS_REGISTRY)) {
       return refuse(`登録済みの資格情報は ${NPMJS_REGISTRY} だけに使う。指定の registry へは送らない（npm は起動していない）`);
     }
