@@ -1,6 +1,6 @@
 # クレデンシャル登録・受渡し仕様案
 
-対象: [#89](https://github.com/agent-hand/superbash/issues/89) / [#88](https://github.com/agent-hand/superbash/issues/88)。2026-12-31 00:10、00:22、00:25、00:31 本人指示に基づき、現行実装と実際の3サービスの認可経路を照合して再設計した。以下は具体的な設計案であり、未実証の接合を完成済みまたはADR合意済みとはしない。公開・配備を含まない。
+対象: [#89](https://github.com/agent-hand/superbash/issues/89) / [#88](https://github.com/agent-hand/superbash/issues/88)。2026-12-31 00:10、00:22、00:25、00:31、00:38 本人指示に基づき、現行実装と実際の3サービスの認可経路を照合して再設計した。以下は具体的な設計案であり、未実証の接合を完成済みまたはADR合意済みとはしない。公開・配備を含まない。
 
 ## 1. 現行実装と設計の差
 
@@ -84,7 +84,7 @@ sequenceDiagram
 
 - `register_command` は今回の設計上の名称、現行 `register_tool` は固定UI URI `ui://superbash/register` と動的画面URIを返す。その既存経路を維持し、名前変更は別途整合する。
 - `register_submit({uri,values})` は初期非秘密入力だけを受け、登録IDを作って開始。登録結果は `{registrationId,status,action?}`。actionには利用者に開かせるURLだけを入れる。秘密値・認可コード・内部contextは出さない。
-- 個別コマンドが追加選択入力を要求した場合、Serverは返却された項目定義を共通HTMLへ変換して画面URIを返す。UIは同じ共通App内で表示し、`register_submit({registrationId,stepId,values})` でその入力結果を返す。Serverは登録ID・stepId・入力候補の一致を検証し、個別コマンドに継続操作として渡す。個別コマンド固有の選択肢・権限判定をServerへ組み込まない。
+- 個別コマンドが追加選択入力を要求した場合、Serverは返却された項目定義を共通HTMLへ変換して画面URIを返す。UIは同じ共通App内で表示し、`register_submit({registrationId,stepId,values})` でその入力結果を返す。Serverは登録ID・stepId・入力候補の一致を検証し、個別コマンドに継続操作として渡す。再認証が必要な場合のみ個別コマンドはpassword型を要求できる。初回ログインID/passやTokenの入力定義は作らない。Host/Centerの既存登録専用経路でだけその値を転送し、表示・履歴・ログ・モデルへ出さない（6.4）。個別コマンド固有の選択肢・権限判定をServerへ組み込まない。
 - 共通Appは `app.callServerTool()` の戻り値で画面表示を更新する。**Gitea・GitHub・npmともにBantou Hostの認可用WebViewで公式ページを開く前提**（本人00:31訂正）。認可完了をServer側のcallback／pollで確認したらHostの制御で認可WebViewを閉じ、共通Appを自動で次画面へ進める。他のWebサイトへの移動やTokenの手入力を利用者へ委ねない。
 - 認可用WebViewはMCP App自身のsandbox iframeとは別。MCP Apps標準の `app.openLink({url})` は一般的に外部ブラウザを開く要求で、WebViewを閉じるI/Fは保証しない。Bantouの [Host PR #212](https://github.com/unagents/bantou/pull/212/files) の docs/design/mcp-apps-host.md と mcp-app-host.ts は現時点で既定browserを開く契約（openExternal）であり、本人のWebView設計と食い違う。従ってBantou側の正規WebView開閉I/F、認可完了の連携、各providerのWebView対応を確認/実証してから確定する。現行openLinkで既にできるとは扱わず、既定ブラウザを勝手な代替にしない。
 - `register_status({registrationId})` は共通Appの待機中に登録状態を取得する。Server側でcallbackが到着、または個別コマンドが指定する照会時刻に達した時だけ、次の登録処理を起動する。UIが閉じた場合は有効期限で処理を終了。期限・照会頻度は #88 の実証で決め、無制限の待機は行わない。
@@ -100,7 +100,7 @@ Superbashは既存manifestの `register.submit.command` が指す登録専用コ
 各登録用コマンドの実行プロセスが、stdinの操作から内部の `beginRegistration`／`completeRegistration` を呼び分ける。これは個別コマンド内部のメソッドであり、SuperbashがJSコードを直接importするI/Fではない。
 
 ```ts
-type InputField = { name: string; label: string; type: "text" | "select" | "multiselect";
+type InputField = { name: string; label: string; type: "text" | "select" | "multiselect" | "password";
   required: boolean; options?: { value: string; label: string }[] };
 
 type RegistrationRequest =
@@ -312,7 +312,7 @@ npmの個別コマンドが、必要なpackageまたは`@scope`、読み書き�
 
 - 公式Webログインで受け取るのは短命のsession token（第1段階）。これを一時状態として保持する。Granular Tokenを取得したという扱いにはしない。
 - Granular Token発行は公式CLIの `npm token create` と同じ発行APIを使う（第2段階）。[公式CLI実装 token.js](https://github.com/npm/cli/blob/latest/lib/commands/token.js#L146-L231) が示す通り、選択された権限情報に加え **パスワードの再入力が必要**。2FAチャレンジが返る場合は公式の認証フローを実行する。
-- パスワード再入力を公式ログイン画面と同じものとして黙って省略しない。現行の通常MCPツールの値送信は秘密入力経路として未実証。以下の **保護された再認証用入力経路** は具体設計案であり、Host／Server側で非記録・非露出・一時保持を実証してから採用する。そこがなければGranular Tokenの自動発行は未成立と明示する。ユーザーに生成済みTokenをコピーして貼り付けさせる代替は行わない。
+- パスワード再入力を公式ログイン画面と同じものとして黙って省略しない。**00:38 Sam技術判断：既存の共通登録画面のpassword欄と登録専用 `register_submit` を採用し、別の秘密入力サービスを新設しない。** npm個別コマンドが再認証input stepのpassword欄を返し、共通側はそれを表示する。既存のregister_submit（App→Host/Center→Superbash）にregistrationId/stepIdを付けて送る。通常のモデル呼出し経路からは受け付けない。現行経路で履歴・ログ・非露出が成立することは未実証のため、下記実証条件に合格するまで本番のパスワード受付を許可しない。Tokenの手入力、passwordの永続保存、新規認証サーバーは採用しない。
 
 ```mermaid
 sequenceDiagram
@@ -328,11 +328,11 @@ sequenceDiagram
     UI->>S: register_submit(registrationId,stepId,values)
     S->>N: resume(input,context)
     N->>N: 選択範囲を検証しToken発行パラメータを組み立て
-    N-->>S: 再認証の要求（password）
-    alt 保護された秘密入力経路が実証済み
-        S-->>UI: Hostの再認証入力を要求
+    N-->>S: input(password型の再認証画面定義, context)
+    alt 登録専用経路の秘密非露出試験に合格
+        S-->>UI: 共通HTMLのpassword欄を表示
         U->>UI: npmパスワード再入力
-        UI->>S: 保護された一時入力経路で渡す
+        UI->>S: register_submit(registrationId,stepId,values)
         S->>N: 同一登録処理で個別コマンドに引渡し
         N->>P: POST /-/npm/v1/tokens（session認証＋選択内容＋password）
         alt EOTP + authUrl/doneUrl
@@ -355,8 +355,8 @@ sequenceDiagram
             N-->>S: failed（秘密のない理由）
             S-->>UI: 未登録
         end
-    else 保護入力経路未成立
-        S-->>UI: 未登録（再認証の接合未成立）
+    else 登録専用経路の非露出未実証
+        S-->>UI: 未登録（秘密非露出の実証未成立）
     end
 ```
 
@@ -377,7 +377,7 @@ sequenceDiagram
 - API: `POST https://registry.npmjs.org/-/npm/v1/tokens`。個別npmコマンドが一時session認証を利用し、`packages`/ `scopes`、`packages_and_scopes_permission`、`expires` 等の選択結果をリクエストに設定する。不要な `packages_all`・`orgs`・`bypass_2fa` は勝手に追加しない。Tokenを実際に発行するのはnpm registry。
 - [公式CLIの2FA処理](https://github.com/npm/cli/blob/latest/lib/utils/auth.js#L5-L29) は `EOTP` にproviderの `authUrl` と `doneUrl` があればWeb認証結果を取得してOTP付きで同じ要求を実行する。Serverはこの間のpassword等を当該登録に紐付く一時状態で扱い、成功・中断・期限切れのいずれでも破棄する。classic OTPのみ要求する場合は別の承認済み経路が確立しない限り未登録。OTP・password・Tokenはログ・モデル・通常MCPツール結果に出さない。
 - 発行結果で選択対象・権限と照合できることを実証する。発行したGranular Tokenだけを共通側のCredentialManagerへ引き渡し、登録完了通知は値を含まない。
-- 表示・保護入力・WebView制御・一時状態の管理は共通側、どの入力が必要か、権限候補と発行APIの要求・2FA応答・結果検証はnpm個別コマンドの責務。パスワードを通常入力の `register_submit` に追加するのは安全性実証前には行わない。具体的な秘密入力I/FはHostとの契約確定が必要。
+- 表示・登録専用入力・WebView制御・一時状態の管理は共通側、どの入力が必要か、権限候補と発行APIの要求・2FA応答・結果検証はnpm個別コマンドの責務。Host/Centerはpassword型の値を画面確認・ツール履歴・通信ログ・モデルへ展開せず登録専用経路で転送する。Serverは登録ID/stepIdの一致、再認証の要求有無を検証し、指定の登録コマンドへstdinで引き渡す。送信後UI入力値を消去し、Serverは再送に必要な期間だけ登録状態内のメモリに保持し、成功・取消・期限切れ・失敗で破棄する。パスワードはCredentialManagerの永続データに含めない。
 
 **公開運用の制約:** npmは2027年2月28日を目標に2FA-bypass Granular Tokenによる直接publishを終了すると[2026年12月14日付で公式発表](https://blog.github.com/changelog/2026-12-14-npm-ending-bypass-2fa-direct-publishing-feb-28-2027-whats-next-ga/)。2FA付き直接publishは継続可能とされる。stage-only Tokenは直接publish不可、staged publish後の2FA承認が必要で、今回の現行publishとは別。Trusted Publishingやstage-onlyへの切替は本Issueの登録仕様を越えるため追加しない。
 
@@ -411,7 +411,7 @@ sequenceDiagram
 - [ ] 現行Runnerで3種の合成登録コマンドを論理名から起動し、開始と継続をstdinで指定、stdoutの型付き応答をServer内へだけ保持。直接コード読込みなし。
 - [ ] MCP Appで初期画面→公式リンクを開く→認可待ち→完了/失敗の遷移。実Bantou Hostの認可WebView開閉・Server tool/リソースI/F、実WebViewからのcallback到達・npm poll完了で自動復帰が成立する。現在のHost契約との違いも解消し、3providerの公式画面を実際に検証する。
 - [ ] URL入力後の個別コマンドからの追加入力定義を共通Appで表示・選択・再送し、個別側で選択肢の検証後に認可URLを発行する。Gitea型callback・GitHub型複数callback・npm型pollingを各合成サービスで通す。別接続/state不一致、重複、期限/取消、不正Token、callback未到達を試験。正しい結果だけ共通保管。
-- [ ] Token・code・途中状態・stderrなどを通常MCP応答、モデル、ログ、別接続へ露出させない。Appから送る初期入力はTokenなし。
+- [ ] 合成passwordで、登録専用register_submitの送信時にHost/Center/Serverの履歴・確認表示・ログ・通常MCP応答・モデルへ混入しないこと、他のstep・接続から使えないこと、終了/取消/期限時の一時状態破棄、永続保存への混入なしを実証。Token・code・途中状態・stderrも通常MCP応答、モデル、ログ、別接続へ露出させない。Appから送る初期入力はTokenなし。
 - [ ] 取得結果の保管・別接続分離・対象コマンドへの受渡しを検証。各provider実物の前提（Gitea client設定、GitHub App設定、npm Token実利用条件）も証拠として明記する。
 
 この文書の目的は包括的な登録I/F・画面遷移の仕様を確立すること。provider固有の実装、実認可、公開・本番配備は別途。
