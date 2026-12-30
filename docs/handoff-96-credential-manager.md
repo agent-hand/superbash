@@ -121,7 +121,7 @@
 
 - 第 2 版の「残作業」「再開の手順」のまま。PR #132 のレビューの指摘が来たら、この branch で対応する。
 
-## 2026-12-31 第 4 版（最新の状態。SB-97 の fixture 修正の連絡の後）
+## 2026-12-31 第 4 版（古い状態。最新は下の第 5 版）
 
 ### 確認できた事実
 
@@ -141,3 +141,44 @@
 1. `check_messages` で SB-97 の結果と固定 SHA を読む。
 2. 結果が通過なら、Board `bb-ecuc30` の「1 件だけ再実行」を #96 側で重ねるかを結果を見て決め、Board と `sam` へ報告する。失敗なら panic の行と記録の行数を SB-97 から受け取り、製品側の sandbox 許可を緩めない範囲で原因を切り分ける。
 3. 結果をこの文書へ足す。
+
+## 2026-12-31 第 5 版（最新の状態。Board bb-l1tj22 の credential.rs 修正の後）
+
+対象: branch `feat/96-credential-manager`、worktree `repo/impl-96`、PR #132。
+
+### 実施内容
+
+- Board 指示 `bb-l1tj22` を受領し、`packages/superbash/src/credential.rs` だけを直した（commit `689544f`、push 済み）。
+  - `stays_inside`（canonicalize の比較）と `tighten_below_root` を外し、`walk_below_root` に替えた。root の下を 1 段ずつ `symlink_metadata` で確かめ、symlink と directory でない物は `store_failed`。作成（0700）と chmod は、その段を確かめた後にだけ行う。root 自身は設定された path として信頼し、権限は変えない。
+  - 既に在る record が symlink・通常 file でない物なら、保存・読取りとも `store_failed`。
+  - rename の後の path 経由の chmod を外した（一時 file を 0600 で作って rename する）。
+  - 読取りで途中の段が無い時は `not_registered`。
+  - 内部の試験を 2 件足した: `project_symlink_below_root_is_refused_and_outside_dir_is_untouched`、`project_symlink_to_another_scope_or_target_is_refused`。
+- SB-97 から T40 fixture の修正の結果を受け取った（試験 code `07f156d`、当時の PR #116 head `b4f915e`、t40_ 2 件が通過）。
+- SB-97 が Board `bb-j5e0an` で T40 の記録 dir を一意の temp dir へ替える再修正を行う。全体の試験の間は上書きを待ってもらい、終了後に「上書き可」を送った。
+
+### 確認できた事実（commit の前の worktree で実測。commit の内容は同じ）
+
+- `cargo test --no-fail-fast`: 全 suite が通過、失敗 0（lib 66 件、`credential_manager` 16 件、`sandbox` 7 件、`sandbox_credential_scope` 1 件、`gitea_scope_e2e` 2 件を含む）。macOS の sandbox-exec。
+- その時の未追跡の `packages/superbash/tests/credential_manager.rs` は blob `ec2a924b` で、`07f156d` の版と同一。
+- `cargo fmt --all -- --check` 終了 0、`cargo clippy -p superbash --all-targets -- -D warnings` 終了 0。
+- local・origin・PR #132 の head が `689544f` で一致。PR #132 は OPEN、MERGEABLE、CLEAN。
+
+### 未実施・未検証
+
+- Linux（bwrap）での試験。
+- SB-97 の再修正版（一意の temp dir）での `credential_manager` 16 件。新しい固定 SHA は未受領。
+- commit `689544f` の後の全体の試験の取り直し（内容は試験した worktree と同じ）。
+- #47 との統合（`config.rs`・`exec.rs` の重なり。合意済みの方針は第 3 版）。
+- `walk_below_root` は確認と操作が別の system call で、その間に段を差し替える競合は防いでいない（fd を基準にした openat 系の実装ではない）。Board へ報告済みの残る限界。
+
+### 変更 file（この版）
+
+- `packages/superbash/src/credential.rs`（`689544f`）
+- この文書
+
+### 再開の手順
+
+1. `check_messages` で SB-97 の新しい固定 SHA と Board の返答を読む。SB-97 の連絡が届くまで `repo/impl-96` で cargo を走らせない。
+2. 届いたら、未追跡の試験 file の blob を固定 SHA と比べ、`cargo test -p superbash --test credential_manager` を 1 回走らせる。
+3. 結果を Board と `sam` へ報告し、この文書へ足す。
