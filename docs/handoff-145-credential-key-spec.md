@@ -4,7 +4,7 @@
 - worktree: `repo/spec-145`
 - 指示の経路: bantou-board の中継（送り主 sam-http）。`bb-b4zl10`・`bb-8ry20n`・`bb-usno9e`・`bb-wy42vu`・`bb-z2r4xu`・`bb-ftw6wm`
 
-## 2026-12-31 の状態（最新）
+## 2026-12-31 の状態（初稿の提出の時点。最新は末尾の「追記 2」）
 
 ### 実施した内容
 
@@ -43,3 +43,43 @@
 2. 「件数だけ」の file の行を `git show <branch>:<file> | grep -n` で読み、一覧の行番号を埋める。
 3. Q-1〜Q-5 の決定が届いたら、ADR へ追記し（本人の発言の時刻と引用を付ける）、`credential-key.md` の 1.3 と 4 章を更新する。
 4. その後に、4.1 の仕様書の修正へ進む（指示が出てから）。
+
+## 2026-12-31 追記 2（最新。上の節の「未確認」と「次に再開する手順」の 2 を置き換える）
+
+### 実施した内容
+
+- 初稿（`d182d02`）で「件数だけ」と書いた file の該当行を `git grep -n` で読み、`docs/specs/credential-key.md` の 4 章の 7 行を行番号と内容で埋めた。6 章の「読んでいない物」も合わせて直した。
+- `oauth-authorization-flow.md` 111 行（`origin/develop`）を読み、4.1 の行を埋めた。
+- 初稿の提出は Board へ報告済み（`bb-8ry20n` への reply）。その後の `check_messages` は「No new messages」だった。
+
+### 確認できた事実
+
+- `origin/feat/96-credential-manager`（0a170c1）と `origin/feat/96-target-binding`（19c3188）は、grep の出力（1 行 170 文字まで）が行番号・内容とも同じだった（`config.rs` 12 件・`credential.rs` 25 件・`mcp/server.rs` 10 件）。`credential.rs` の `record_path` は `targetKey` の sha256 を file 名に使う。
+- `origin/candidate/96-target-key-normalize`（1257e70）は、上に加えて `normalize_target_key` と試験 `target_key_tests` を持つ（12・29・12 件）。
+- `origin/test/108-npm-use`（6043a41）の 20 件のうち 19 件は試験の中の関数 `targetArgs` で、宣言の `targetArg` では無い。残りの 378 行は注記である。
+- `origin/test/104-npm-registration`（c1bd772）の 2 件は npm の値の名前 `session` で、該当しない。
+- `origin/test/110-gitea-use`（29b1f29）の `gitea-credential-use.md` の 17 件は、`targetBinding` の宣言、管理キー `(scopeId, credentialRef, targetKey)`、U-1 の箇所である。
+- `oauth-authorization-flow.md` 111 行は表の S8 の行で、`put(scopeId, credentialRef, targetKey, credentialValues)` を書く。
+
+### 変更した file
+
+- `docs/specs/credential-key.md`（9 行の置換）
+- `docs/handoff-145-credential-key-spec.md`（この追記）
+
+### 検証
+
+- 実施: 置換の前に各行の先頭を照合した。件数は grep の出力の行を数えて合わせた。
+- 未実施: build・試験（docs だけの変更のため）。初稿のレビュー（Sam・本人）。
+- 未確認（残り）: `origin/feat/96-credential-manager` の docs の 6 file の該当行。grep の出力で切れた 140〜170 文字より後ろ。`feat/96-credential-manager` と `feat/96-target-binding` の 3 file の全体が同じか。`target_key_137.rs` の t1・t2 の期待が変わるか。Issue #145・#96 の最新の本文との照合。本人の会話の原文。
+
+### 残作業・阻害要因
+
+- 本人の決定待ち（Q-1〜Q-5）は変わらない。Board の返信はまだ無い。
+- 旧い仕様書の本文の修正は未着手（指示待ち）。PR は作っていない。
+
+### 次に再開する手順
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+2. Q-1〜Q-5 の決定が届いたら、ADR へ追記し（本人の発言の時刻と引用を付ける）、`credential-key.md` の 1.3 と 4 章を更新する。
+3. 指示が出たら、4.1 の仕様書の修正へ進む。
+4. 余力が在れば、上の「未確認（残り）」を読み取りで埋める。

@@ -73,7 +73,7 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 
 - 探した語: `targetKey`・`targetArg`・`targetBinding`・`target_key`・`target_arg`・`target_binding`・`TargetBinding`・`DEFAULT_TARGET`・`completed.target`・`複数候補`・`正規化`・`session:`・`セッション単位`。
 - 行番号は、各 commit の file を grep した結果である。grep の出力は 1 行を 140〜150 文字で切って読んだ。
-- 【未確認】行の全文を読んでいない箇所が在る。4 章で「件数だけ」と書いた file は、該当行を読んでいない。
+- 【未確認】行の全文を読んでいない箇所が在る。grep の出力は 1 行 140〜170 文字で切って読んだ。4 章で「件数だけ」と書いた箇所は、該当行を読んでいない。
 - `packages/superbash/src/mcp/http.rs` の 1 件は `session::local::LocalSessionManager` の import で、該当しない。一覧から除いた。
 - `docs/handoff-*.md` の該当行は、経緯の記録なので一覧に入れていない。
 - どの branch も `origin/develop` に merge されていない（4.2〜4.4 の全 branch。`git merge-base --is-ancestor` で確かめた）。
@@ -92,7 +92,7 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 | 同 | 392 | 同じ `credentialRef` を使う葉どうしの共有 | D4（未決定。決定を待つ） |
 | `docs/specs/credential-sequence.md` | 74・133・395・405 | `put`・`get` の `targetKey`、キーの決定、「指定なしは MCP セッション単位を案とする」 | D2・D3 |
 | `docs/specs/oauth-authorization-flow.md` | 84・431・594・596・675・981 | 引渡し点 `put(scopeId, credentialRef, targetKey, values)` と、`targetKey` の決め方への参照 | D3 |
-| 同 | 111 | 探した語に当たった。行の内容は【未確認】 | — |
+| 同 | 111 | 表の S8 の行（Sam の設計案の記述）。「成功した時だけ、共通側が `CredentialManager` の `put(scopeId, credentialRef, targetKey, credentialValues)` を呼ぶ」と書く | D3 |
 | `docs/specs/npm-credential-registration.md` | 46・242〜249・274・275・339 | 7.1 節 `target` と `targetKey`、`targetBinding`、`targetArg` から `targetKey` を作る記述 | D3 |
 | `docs/specs/github-credential-registration.md` | 245・268・273・274・278・279・357・398・399 | `put` の `targetKey`、login の小文字への正規化をキーにする記述、`targetBinding`、GQ-11・GQ-12 | D3 |
 | `docs/specs/gitea-credential-registration.md` | 120・328・337・473 | `targetBinding` の宣言、`scopeId`・`targetKey` の決定、`(scopeId, "gitea", targetKey)` の `get` | D3 |
@@ -112,7 +112,7 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 | `origin/docs/106-npm-use-spec`（4aafdaf） | `docs/specs/npm-credential-use.md` | 99・101・107・111・117・179・308 | `targetArg` を足さない決定（U-2）、Server が `targetKey` を作るための対象の解決、`targetBinding` を付けた時の影響 |
 | `origin/docs/107-gitea-use-spec`（b04e7c4） | `docs/specs/gitea-credential-use.md` | 28・60・164・169・172・177・193〜198・208 | `targetBinding`（`credentialRef` が `gitea`、`targetArg` が `url`）、`targetKey` の決定と正規化の担当（U-1） |
 | 同 | 同 | 226・231 | セッション単位の scope の記述（D2） |
-| `origin/test/110-gitea-use`（29b1f29） | `docs/specs/gitea-credential-use.md` | 件数だけ（17 件） | 【未確認】行は読んでいない |
+| `origin/test/110-gitea-use`（29b1f29） | `docs/specs/gitea-credential-use.md` | 28・60・143・164・169・172・177・193・195・197・198・208・234・235・359・442・452（17 件） | 葉の宣言 `targetBinding`（`credentialRef` が `gitea`、`targetArg` が `url`。28・164・169・172 行）、管理キー `(scopeId, credentialRef, targetKey)`（177 行）、Server の `targetKey` の決め方と正規化の U-1（193〜208・452 行）、manifest の 2 つの葉へ `targetBinding` を足す項（359 行）。`packages` には探した語は `http.rs` の 1 件（該当しない）だけだった |
 
 `npm-credential-use.md` の 61・75 行は、基点に宣言が無い事を書いた【事実】の行で、対象に入れていない。
 
@@ -126,9 +126,9 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 | 同 | 同 | 58・119・135・147・156・168・179・192〜208・281〜283 | `put`・`get`・`record_path` の `target_key` の引数と、保存 path への使用 |
 | 同 | `packages/superbash/src/mcp/server.rs` | 326〜335・390・421〜448 | 登録の後の `target_key` の決定、`targetBinding` のある葉の `targetArg` からの `target_key` の決定と `get` |
 | 同 | 同 | 321・322・548・612 | `session:` の scopeId（D2） |
-| `origin/feat/96-credential-manager`（0a170c1、#132） | `config.rs`・`credential.rs`・`mcp/server.rs` | 件数だけ（12・25・10 件） | 【未確認】行は読んでいない。docs の 6 file にも該当が在る（件数だけ） |
-| `origin/feat/96-target-binding`（19c3188） | 同じ 3 file | 件数だけ（12・19・9 件） | 【未確認】行は読んでいない |
-| `origin/candidate/96-target-key-normalize`（1257e70） | 同じ 3 file | 件数だけ（12・23・11 件） | 【未確認】行は読んでいない |
+| `origin/feat/96-credential-manager`（0a170c1、#132） | `packages/superbash/src` の `config.rs`・`credential.rs`・`mcp/server.rs` | `config.rs` 74〜89・409〜425、`credential.rs` 17〜25・58・62・97〜192・265・267・388・389・430、`mcp/server.rs` 252〜258・287・318〜342・442（12・25・10 件） | `TargetBinding` の型と宣言の検査（`config.rs`）。`DEFAULT_TARGET_KEY`、`ScopeId::Session`、保存と読出しの引数 `target_key`、`record_path` が `targetKey` の sha256 を file 名に使う事（`credential.rs` 177〜180 行）。登録の `target` と実行引数からの `target_key` の決定、`manager.get(&scope, &b.credential_ref, &target_key)`、`Scope::Session`（`mcp/server.rs`）。docs の 6 file の該当は件数だけで、行は【未確認】 |
+| `origin/feat/96-target-binding`（19c3188） | 同じ 3 file | `config.rs` 74〜89・409〜425、`credential.rs` 17〜25・58・62・97〜192・265・267・388・389・430、`mcp/server.rs` 252〜258・287・318〜342・442（12・25・10 件） | grep の出力（1 行 170 文字まで）は、行番号・内容とも `origin/feat/96-credential-manager` と同じだった。file の全体が同じかは【未確認】 |
+| `origin/candidate/96-target-key-normalize`（1257e70） | 同じ 3 file | `config.rs` 74〜89・409〜425、`credential.rs` 17〜25・50・55・88・92・127〜222・295・297・418・419・460・697・698、`mcp/server.rs` 252〜259・288・319〜345・445（12・29・12 件） | 上の 2 つの branch と同じ種類の箇所に加えて、`normalize_target_key`（`credential.rs` 25 行の定義、`mcp/server.rs` 254・335 行の呼出し）と、その試験 `target_key_tests`（`credential.rs` 697 行）が在る |
 | `origin/feat/112-gitea-use`（d727c69、#138） | `packages/commands/.manifest/toolconfig.json` | 511〜513・567〜569 | 葉 2 つの `targetBinding`（`targetArg` は `url`） |
 
 `origin/feat/111-npm-use`（c6797c4）・`origin/feat/52-github-api`（ae85fd7）・`origin/feat/46-github-registration`（ee6d8ca）の `packages` には、探した語は `http.rs` の 1 件（該当しない）だけだった。
@@ -141,8 +141,8 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 | 同 | `packages/superbash/tests/gitea_target_137.rs` | 11・15・199、試験 275・339・378 行 | `targetKey` を正規化した URL とする前提。`t3_real_gitea_uses_only_the_token_registered_for_the_same_target`・`t3_real_gitea_trailing_slash_is_the_same_target_in_register_and_use`・`t3_real_gitea_sub_path_is_a_separate_target` |
 | `origin/test/97-credential-manager`（32acb13） | `packages/superbash/tests/credential_manager.rs` | 170・195・891 | 合成の葉の `targetBinding`、`t57_target_key_comes_from_the_returned_target`。同じ file は `origin/integration/80-06-credential-manager`（9cac5c6）と `origin/test/137-target-key` にも在る（どちらも 3 件） |
 | `origin/feat/47-registration-with-96`（17c8370、#135） | `packages/superbash/tests/register_v12_state.rs` | 145・147・191 | 合成の葉の `targetBinding` |
-| `origin/test/108-npm-use`（6043a41、#127） | `packages/commands/tests/npm-credential-use.test.js` | 件数だけ（20 件） | 【未確認】行は読んでいない |
-| `origin/test/104-npm-registration`（c1bd772） | `packages/commands/tests/helpers/npm-register.js`・`packages/commands/tests/npm-register.test.js` | 件数だけ（各 1 件） | 【未確認】行は読んでいない |
+| `origin/test/108-npm-use`（6043a41、#127） | `packages/commands/tests/npm-credential-use.test.js` | 378（残りの 19 件は 37・262〜533） | 378 行は「#111 の code では葉に `targetBinding` が付いていない」と書く注記である。残りの 19 件は、試験の中の関数 `targetArgs`（37 行。空の配列を返す）とその呼出しで、宣言の `targetArg` では無い |
+| `origin/test/104-npm-registration`（c1bd772） | `packages/commands/tests/helpers/npm-register.js`・`packages/commands/tests/npm-register.test.js` | 41・454（各 1 件） | 該当しない。当たった語は npm の値の名前 `session` で、管理キーの語では無い |
 
 `target_key_137.rs` の t1・t2 の試験（580〜807 行。未登録・`scope_invalid`・`scope_unbound` の時に葉を起こさない事、env と sandbox）は、名前の上では target に依らない。試験の本体が `targetBinding` の葉を使うので、宣言の形が変われば合成の構成の修正が要る。試験の期待が変わるかは【未確認】。
 
@@ -158,5 +158,5 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 ## 6. 確認の範囲
 
 - 読んだ物: `origin/develop` 0ab2d5d の `docs/specs` の 7 file、4.2〜4.4 に行番号を書いた file の該当行（grep の出力）、ADR 0001。
-- 読んでいない物: 4 章で「件数だけ」と書いた file の行、本人の会話の原文、Issue #145・#96 の最新の本文（この文書の作成の時点では照合していない）。
+- 読んでいない物: `origin/feat/96-credential-manager` の docs の 6 file の該当行、grep の出力で切れた 140〜170 文字より後ろ、本人の会話の原文、Issue #145・#96 の最新の本文（この文書の作成の時点では照合していない）。
 - 実行していない物: build、試験。この文書は docs だけの追加である。
