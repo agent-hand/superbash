@@ -181,7 +181,7 @@ T-01〜T-12、T-24、T-30〜T-46、T-48〜T-50、T-53〜T-58。隣の担当: 登
 2. Board の返答（期限と callback 設定を試験から入れる口）が届いたら、T-22・T-25・T-26 を足し、`cargo test -p superbash --test registration_events -- --test-threads=1` で実行して、同じ branch へ push する。
 3. T-52 を #95 と #98 のどちらで作るかは Sam の判断を待つ。
 
-## 11. 追記（2026-12-31、Issue #95 との紐付けの確認と報告。この章が最新）
+## 11. 追記（2026-12-31、Issue #95 との紐付けの確認と報告。最新は 12 章）
 
 ### 実施した事
 
@@ -215,3 +215,36 @@ T-01〜T-12、T-24、T-30〜T-46、T-48〜T-50、T-53〜T-58。隣の担当: 登
 2. `gh pr view 119 --json state,reviews,comments,closingIssuesReferences` で PR の状態を見る。
 3. 紐付けの指示が届いたら、指示の方法で付け、`gh issue view 95 --json closedByPullRequestsReferences` で確かめる。
 4. 期限と callback 設定を試験から入れる口が決まったら、T-22・T-25・T-26 を足し、`cargo test -p superbash --test registration_events -- --test-threads=1` で実行して同じ branch へ push する。
+
+## 12. 追記（2026-12-31、指示 bb-crfs2l の実施。この章が最新）
+
+対象: branch `test/95-registration-events`、worktree `repo/test-95`、PR #119。
+
+### 実施した事
+
+- Board 経由の Sam の指示 `bb-crfs2l` を受領し、返信した。
+- GraphQL `addCloseIssueReferences`（`issueId` と `pullRequestIds`）で PR #119 と #95 を紐付けた。
+- T-22・T-25・T-26 を、新しい file `packages/superbash/tests/registration_expiry.rs` に、fixture 契約と期待条件として書いた（commit `0ce05d8`）。
+- `registration_events.rs` の先頭の注記を 1 行直した（T-22・T-25・T-26 の場所、T-52 は #98 だけが扱う事、実 Host は未検証である事）。
+- #47・#50 との連携として、#50 に comment を 1 件書いた: https://github.com/agent-hand/superbash/issues/50#issuecomment-8227450836
+
+### 確認できた事実
+
+- 紐付けの読み戻し: PR #119 の `closingIssuesReferences` に 95、#95 の `closedByPullRequestsReferences` に 119。
+- `cargo test -p superbash --test registration_expiry -- --test-threads=1` は 0 passed / 3 failed（Red）。3 件とも接続点 `fixture()` の panic で止まる。理由: 試験専用の時計・期限・callback 設定を受ける内部 constructor が製品に無い。
+- `cargo fmt -p superbash --check` は 0。
+- `impl-47`（`feat/47-registration-state`）と `impl-50`（`feat/50-registration-events`）は develop から 0 commit で、src に `RegistrationTestConfig` などの型は無い（2026-12-31 の読み取り）。
+- 追加の依存は無い（std と serde_json だけ）。
+
+### 未検証・未実施
+
+- T-22・T-25・T-26 の期待条件は、製品の上では 1 度も実行していない。fixture の形（`RegistrationTestConfig { ttl, callback_url }` と `begin`・`status`・`callback`・`advance`・`puts`）は試験の側の案で、#47・#50 の返答は未着。
+- `registration_events.rs` の 6 件は、この回では再実行していない（前回の結果は 0 passed / 6 failed）。
+- T-52 は #95 では作らない（#98 だけ）。実 Host が WebView を閉じる・切り替える事は未検証。
+- Sam のレビューは未取得。Actions の run は未確認。`node --test` と他の Rust 試験は未実施。
+
+### 再開の手順
+
+1. `check_messages` と #50 の comment で、#47・#50 の型の名前と形を確かめる。
+2. 製品の constructor が出来たら、`registration_expiry.rs` の `fixture()` の中だけを繋ぐ。
+3. `cargo test -p superbash --test registration_expiry --test registration_events -- --test-threads=1` で完走させ、同じ branch へ push する。
