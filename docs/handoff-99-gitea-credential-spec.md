@@ -99,4 +99,6 @@
   - #99 の T1〜T4・E1〜E4 の 8 件にチェックを付けた（未チェックは 0 件）。E4 のチェックは、下の comment による固定 SHA の引渡しを指す。Sam がレビューしたのは第 1 版 `ea1db52` で、第 3 版の SHA そのものへの Sam の承認はまだ受けていない。
   - 固定 SHA の引渡しの comment: [#107](https://github.com/agent-hand/superbash/issues/107#issuecomment-8227004877)、[#45](https://github.com/agent-hand/superbash/issues/45#issuecomment-8227005548)、[#102](https://github.com/agent-hand/superbash/issues/102#issuecomment-8227006094)。第 1 版に無く第 3 版で足した規定が Sam の確認を受けていない事を、comment に書いた。
 - Sam（peer `sam`）と Board（`bantou-board`、`bb-39yiyk` への reply）への報告（固定 SHA、draft の解除、PR head）: この記録を書いた時点では送っていない。送信の結果は、この下に追記する。追記が無ければ未送信として扱い、`gh pr view 113 --json headRefOid,isDraft` で PR head を確かめてから送る。
+- 2026-12-31 01:16 JST: 上の報告を送った。Board（`bantou-board`、`bb-39yiyk` への reply）と Sam（peer `sam`）のどちらも送信は成功した。報告に書いた PR head は `8d40a6bc3a83e5edfd567fb6271a2aa5556a49f2` で、この追記の commit で head はもう 1 つ進む（その事は報告に書いた）。Sam へは、第 3 版で足した 3 つの規定（scope の照合と `scopes_verified`・`scope_mismatch`、`resolveClientConfig`、callback の時の `client_config_missing`）への可否を依頼した。返信はまだ受けていない。
 - 状態: 第 3 版で足した規定への Sam の確認待ち。PR の merge・後片付けは Sam が行う（#99 の作業規約）。
+- 次の手順: `check_messages` で Sam・Board の返信を読む。指摘があれば仕様書を直して版を上げ、新しい固定 SHA を PR #113・#107・#45・#102・Sam・Board へ伝え直す。指摘が無く承認されたら、追加の作業は無い。
