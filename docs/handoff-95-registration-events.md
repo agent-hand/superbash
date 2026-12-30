@@ -1,0 +1,162 @@
+# 引継ぎ: #95 callback・完了照会・WebView 復帰の独立試験
+
+- Issue: #95 `[SB-CRED-OAUTH-TEST]`（一覧 #80 項目 5。#50 とは別担当）
+- worktree: `repo/test-95`、branch: `test/95-registration-events`、HEAD: `fcd3e4b`（作成時点）
+- 制約: 製品変更なし、Actions 禁止、実秘密・実認可・実 publish なし。値は全て合成。
+
+## 状態（2026-12-31 時点。最新）
+
+| タスク | 状態 |
+|---|---|
+| T1（E1） 固定仕様と試験ケースの対応 | 対応表を下に作成済み。Issue の checkbox は未更新。Sam の確認は未取得 |
+| T2（E2） callback の状態照合と重複・期限・別接続拒否の試験 | 一部作成済み・未 commit（T-13〜T-16・T-19〜T-21・T-23・T-27・T-59）。現行 code では全件失敗（製品が未実装）。T-22・T-26・T-47 は未作成 |
+| T3（E3） poll の待機・再開・取消・完了通知の試験 | 一部作成済み・未 commit（T-17・T-18・poll の待機中の取消）。現行 code では全件失敗。T-28・T-29 の log の部分は callback・poll の経路の分を作成済み。T-25・T-52 は未作成 |
+| T4（E4） 独立試験 PR の提出 | 未着手。commit・push・PR は未実施 |
+
+## 1. 仕様の出典
+
+- `docs/specs/credential-interface.md`（#89 第 12 版。commit `41a857d8b74583b1d1c8021ad7c963fcd636695f`）。5〜8 章と 9・10 章の【確定】が食い違う時は【確定】を優先する。
+- 図: 同 commit の `docs/specs/credential-sequence.md`。
+- `docs/specs/credential-register-tool.md` は #81 の草案で未承認。#95 の条件にしない。
+- この worktree（`fcd3e4b`）には上の仕様 file が無い。読む時は `git show 41a857d:docs/specs/credential-interface.md`。
+- Sam の技術決定（Board 指示 `bb-f5c9gk`、送り主 sam-http、2026-12-30 受領）: 登録 step の既定 timeout 10 分、同期 stdout 65536B（改行含む）、context 32768B（JSON、UTF-8）、stderr は 65536B 超で失敗・非露出、fixture 内部の timeout は 100ms を注入（公開設定の追加なし）、通常実行は無変更、provider の poll は 1〜30 秒（npm の既定 1 秒）。#47 が状態機械、#50 が event transport。
+
+## 2. T1: callback と poll の違い（E1。provider に依らない）
+
+| 観点 | callback 型 | poll 型 | 出典 |
+|---|---|---|---|
+| 個別コマンドの応答 | `interaction`、`wait.type: callback` | `interaction`、`wait.type: poll`・`retryAfterMs`、または `pending`・`retryAfterMs` | 5.4 L307-314、L333-335 |
+| 起こし直す契機 | callback の到着（その後の `register_status`） | `retryAfterMs` の後の `register_status` | 5.2 L230、5.4 L333-335 |
+| `resume` の `event` | `{type: "callback", params}`（照合済みの state は除く） | `{type: "poll"}` | 5.4 L303-305、P-19 |
+| 相関の手段 | state だけ（接続は確かめられない） | 登録 ID と、作った接続 | 5.5 L375、5.2 L262 |
+| state | 使い捨て。有効な物は常に 1 つ以下。`resume.start` に新しい state | 使わない（`callbackUrl` を渡していない登録処理では `start` を渡さない） | 5.5 L363・L369、P-18 |
+| 前提 | `begin` に `callbackUrl`。無いのに `wait: callback` を返すと登録失敗 | callback endpoint が無くても確かめられる | 5.4 L344、7 章 L503 |
+| HTTP の受け口 | `/credential/callback`（U-15 の確定。method `GET` は「候補」のまま） | 無い | 7 章 L488、U-15 |
+| 完了を知る側 | 共通 App が `register_status` で知る。callback の応答は共通の HTML だけ | 同じ（`register_status`） | 5.2 L245 |
+
+共通（どちらの型でも）: `status` は `waiting`・`input_required`・`completed`・`failed`・`cancelled`・`expired` の 6 つ（P-14）。`register_submit` と `register_status` の結果は同じ形 `{registrationId, status, action?}`。`action` は `{type: "open", url}` で `structuredContent` だけ。別の接続には `not_found`（P-25）。
+
+## 3. T1: 試験ケースの対応表
+
+試験 file は `packages/superbash/tests/registration_events.rs`（2026-12-31 に作成、未 commit）。下の表の「予定の関数」は作成前の予定で、実際の関数は 6 つにまとめた（6 章）。
+
+### T2（callback の状態照合・重複・期限・別接続）
+
+| 仕様の ID | 行 | 操作 | 合否の判定 | 予定の関数 |
+|---|---|---|---|---|
+| T-13 | L571 | a1 が `probe-cb` を `register_submit` | `status` が `waiting`。`action.url` が i0。結果に `context` の印・state が無い。`put` 無し | `callback_begin_waits_without_leak` |
+| T-14 | L572 | callback の前に `register_status` | `waiting`。登録コマンドの起動回数が増えない | `status_before_callback_does_not_resume` |
+| T-15 | L573 | i0 の承認の後に `register_status` | `resume` が 1 回、`event.type` が `callback`、`params` に state が無い。`completed` | `callback_then_status_completes_once` |
+| T-16・T-51 | L574・L609 | `probe-cb2` | 2 回目の state が 1 回目と違う。`start.state` が `begin` と違う。1 回目の state の 2 度目は起こさない。2 回の callback の後に `completed` | `second_callback_uses_new_state` |
+| T-19 | L577 | 違う state の callback | 起動回数が増えない。その後の `register_status` が前と同じ。応答は共通の HTML だけ（印・state・code が無い） | `unknown_state_callback_changes_nothing` |
+| T-20 | L578 | 完了の後に同じ state | 起動回数が増えない。`put` が増えない | `replayed_state_after_completion_is_ignored` |
+| T-21 | L579 | callback の後に `register_status` を 2 つ同時 | 登録コマンドは 1 回だけ | `concurrent_status_resumes_once` |
+| T-22 | L580 | 期限の後に callback と `register_status` | `expired`。起動回数が増えない。`put` 無し | `expired_registration_rejects_callback` |
+| T-23 | L581 | 取消の後に callback | `cancelled`。起動回数が増えない。`put` 無し | `cancelled_registration_rejects_callback` |
+| T-26 | L584 | `callbackUrl` 無しで `wait: callback` | `failed` | `callback_wait_without_callback_url_fails` |
+| T-27 | L585 | b1 が a1 の登録 ID で `register_status` | 未知の ID と同じ結果（`not_found`）。a1 の状態は変わらない | `other_connection_status_is_not_found` |
+| T-47 | L605 | b1 が a1 の登録 ID・`stepId` で継続の `register_submit` | 未知の ID と同じ結果。a1 は変わらない | `other_connection_continue_is_not_found` |
+| T-59 | L617 | b1 が cancel、その後 a1 が cancel・status・callback | b1 は `not_found`。a1 の cancel と status は `cancelled`。起動回数が増えない | `cancel_only_by_owner_connection` |
+
+### T3（poll の待機・再開・取消・完了通知、値の非露出）
+
+| 仕様の ID | 行 | 操作 | 合否の判定 | 予定の関数 |
+|---|---|---|---|---|
+| T-17 | L575 | `retryAfterMs` より前に `register_status` | `waiting`。起動回数が増えない | `poll_before_retry_after_does_not_resume` |
+| T-18 | L576 | 時刻の後に `register_status` を繰り返す | 1 回の呼出しにつき起動は多くて 1 回。`event.type` は `poll`。未完了は `waiting`、token の後は `completed` | `poll_resumes_at_most_once_per_status` |
+| T-25 | L583 | callback 無しで期限まで `register_status` | `waiting` の後に `expired`。`completed` にならない | `waiting_ends_with_expired` |
+| T-23 の poll 側 | L581・5.10 L465 | poll の待機中に `register_cancel`、その後 `register_status` | `{registrationId, status: "cancelled"}`。以後、起動回数が増えない | `cancel_stops_polling` |
+| T-28 | L586 | T-15・T-18 の結果・App へ渡る値・log | 合成の token・code・state・`context` の印が無い | `results_and_logs_hide_secrets` |
+| T-29 | L587 | stderr に印を書く | 結果・App へ渡る値・log に印が無い | `stderr_mark_is_not_exposed` |
+| T-52 | L610 | 合成の Host で結果を読む | `status` だけで、認可の画面を閉じてよい時を判断できる（`completed`・`failed`・`cancelled`・`expired` は閉じる、`waiting` は閉じない）。実 Host の開閉は確かめない | `status_alone_tells_when_to_close` |
+
+### 範囲から除いた ID
+
+T-01〜T-12、T-24、T-30〜T-46、T-48〜T-50、T-53〜T-58。隣の担当: 登録入口は #82（`repo/test-82` の `register_submit.rs`）、CredentialManager は #97（`repo/test-97`。試験 file は未作成）。#95 の範囲を対象にする既存の試験関数は、`repo/test-82`・`test-82r`・`test-97`・`test-95` の `tests` 配下には見つからなかった（重なり無し）。
+
+## 4. 現行 code との差（`fcd3e4b` を読んで確認）
+
+- `register_status`・`register_cancel`・`/credential/callback` は `packages/superbash/src` に 0 件。HTTP の route は `/mcp` の 1 つ（`src/mcp/http.rs:24`）。`tools/list` の名前は `superbash-command`・`tools_list`・`register_tool`・`register_submit` の 4 つ。
+- `Runner` の公開の口は `new`・`with_credential_root`・`with_sandbox`（`src/mcp/exec.rs:215-237`）。期限・照会の時刻・100ms を入れる口は無い。
+- `DEFAULT_TIMEOUT` は 600 秒（`exec.rs:26`）で、決定値の 10 分と一致する。
+- よって #95 の試験は、現行 code に対しては失敗する前提である（製品の実装は #47・#50）。
+
+## 5. 未確定（試験を書く前に決める、または PR に未確定と書く）
+
+1. 100ms の timeout・期限を試験から入れる口の名前と形。Board へ照会済み（`bb-f5c9gk` への返信、2026-12-31）。返答は未着。
+2. 登録処理そのものの期限の値と、`retryAfterMs` の下限・上限の扱い（仕様 8.4 L626 は「#88 の実証で決める」。Sam の決定は provider の poll 1〜30 秒）。
+3. callback の method が `GET` で確定か（U-15 の確定は path だけ）。試験は `GET` で書く予定。
+4. 完了と取消が同時に届く時、完了の後の `register_cancel` は、仕様に記載が無い。試験にしない。
+5. `put` が呼ばれた事を試験から観測する方法（CredentialManager は #97 の範囲で、現行に無い）。
+
+## 6. 検証の実施結果
+
+- 実施: `repo/test-95` で `cargo test -p superbash --test apps -- --test-threads=1` → 2 passed、0 failed（既存の試験。変更前の基準）。
+- 実施（2026-12-31）: `cargo test -p superbash --test registration_events -- --test-threads=1` → compile は通り、0 passed、6 failed。6 件とも `register_tool` の呼出しで止まる。理由は、manifest の読込みが `register.credentialRef` を `unknown field` として断る事（仕様 5.3 では必須）。
+- 実施（診断。file は元に戻し `cmp` で一致を確認）: `credentialRef` の行を一時的に外すと、6 件とも `register_submit` の結果で止まる。結果は `{ok: false, exit_code: 2, timed_out: false}` で `registrationId` が無い。合成の登録コマンドは、`op` が `begin`・`resume` で無い入力に終了 code 2 を返す作りである。
+- 実施: `rustfmt --edition 2024 --check` が 0、`cargo fmt -p superbash -- --check` が 0。
+- 未確認: 試験の `register_status`・`register_cancel`・callback より後の部分は、現行 code では 1 度も実行されていない。製品の実装（#47・#50）の上で通るかは確かめていない。
+- 未実施: T-22・T-25・T-26・T-47・T-52 と、T-28・T-29 の log の部分の作成。`node --test`、他の Rust の試験。commit・push・PR。
+
+実際の試験関数と仕様の ID:
+
+| 関数 | ID |
+|---|---|
+| `callback_flow_t13_t14_t27_t19_t15_t20` | T-13・T-14・T-27・T-19・T-15・T-20 |
+| `concurrent_status_resumes_once_t21` | T-21 |
+| `second_callback_uses_new_state_t16` | T-16 |
+| `cancel_only_by_owner_then_callback_ignored_t59_t23` | T-59・T-23 |
+| `poll_flow_t17_t18` | T-17・T-18 |
+| `cancel_stops_polling` | T-23 の poll 側（5.10） |
+
+試験の作りの前提（仕様に無い、試験側の仮定）: state は、登録コマンドが受けた `StartContext`（`begin` の `context`、`resume` の `start`）の `state` から読む。callback は `GET /credential/callback?state=…&code=…`。`put` の回数は観測していない。
+
+## 7. 変更ファイル
+
+- `docs/handoff-95-registration-events.md`（この file。新規、未 commit）。
+- `packages/superbash/tests/registration_events.rs`（新規、798 行）。
+- 製品 code の変更は無い。
+
+## 8. 次に再開する手順
+
+1. `mcp__agent-messenger__check_messages` で、5 章 1 の返答を確かめる。
+2. （2026-12-31 に実施済み。下の 3・4 も T-13〜T-21・T-23・T-27・T-59 の分は実施済み。残りは未作成の ID と T4）`packages/superbash/tests/registration_events.rs` を作る。起動は `tests/connection.rs` の形（`bind("127.0.0.1", 0)` と `ConnectionServer`）か `common::start`、callback は生の `TcpStream` の `GET`、接続 a1・a2・b1・n1 は `Mcp-Session-Id` と `X-Superbash-Project` で分ける。
+3. 合成の toolset（`probe-cb`・`probe-cb2`・`probe-poll`。仕様 8.2）は試験の中で書き出す（`repo/test-82` の `register_submit.rs` の `write_toolset` と記録の jsonl の形に倣う）。合成の認可先 i0・i1 は試験の中の local の HTTP。
+4. T2 の表の順に試験を書き、`cargo test -p superbash --test registration_events -- --test-threads=1` で、compile が通る事と、失敗の理由が「未実装」である事を確かめる。
+5. T3、続いて T4（commit、PR、`Closes #95`、Sam へ提出）。push と PR は実施前に影響範囲を書く。
+
+## 9. 追記（2026-12-31、T-28・T-29 の log の部分を足した後の最新の状態）
+
+この章が最新で、上の章の「未作成」「未実施」の記述と食い違う所は、この章を優先する。
+
+### 実施した事
+
+- `registration_events.rs` に、server の stderr（log）を file で受ける仕組みを足した。共通の helper（`tests/common/mod.rs`）と製品 code は変えていない。起動の間だけ試験 process の fd 2 を file へ向け、子の superbash がそれを継ぐ。
+- `callback_flow_t13_t14_t27_t19_t15_t20`（T-15 の完了の後）と `poll_flow_t17_t18`（T-18 の完了の後）で、log に合成の token・code・state・`context` の印・stderr の印・`reason` の文が無い事を確かめる行を足した（T-28・T-29 の callback・poll の経路の分）。
+
+### 確認できた事実
+
+- `cargo test -p superbash --test registration_events -- --test-threads=1` → compile は通り、0 passed、6 failed。6 件とも `register_tool` で止まる（manifest の読込みが `register.credentialRef` を `unknown field` として断る）。
+- 診断（`credentialRef` の行を一時的に外し、実行後に `cmp` で元と一致を確認）→ 0 passed、6 failed。6 件とも `register_submit` の結果が `{ok: false, exit_code: 2, timed_out: false}` で、`registrationId` が無い。
+- `rustfmt --edition 2024` が 0、`cargo fmt -p superbash -- --check` が 0。
+- 現行の `src` と `toolconfig.schema.json`・`superbash.schema.json` に、callback URL と期限を起動時に渡す口は無い（`callback|expire|ttl|deadline` の検索で該当なし。起動の option は `--host`・`--port`・`--sandbox`）。
+- `origin/develop`・`origin/main` に `.github/`・`.gitea/` の file は無い（`git ls-tree` の結果が空）。
+- T-47 は `repo/test-82r` の側に在るので、#95 では作らない。
+
+### 未確認・未実施
+
+- 試験の `register_status`・`register_cancel`・callback・log の確認より後の部分は、現行 code では 1 度も実行されていない。製品の実装の上で通るかは未確認。
+- log を file で受ける仕組みが、server の出す log を実際に受ける事は、失敗の経路でしか動いておらず、未確認。
+- 未作成: T-22・T-25（期限を試験から入れる口が無い）、T-26（callback URL を渡さない設定の口が無い）、T-52（合成の Host が要る。#98 の UI との境界が未確定）。
+- 未実施: `node --test`、他の Rust の試験、push、PR。
+
+### 残作業・阻害要因
+
+- 期限と callback 設定を試験から入れる口の名前と形（5 章 1。Board へ照会済み、返答は未着）。決まれば T-22・T-25・T-26 を足す。
+- T-52 を #95 と #98 のどちらで作るかの判断。
+
+### 再開の手順
+
+1. `cd repo/test-95`（branch `test/95-registration-events`）で `git log --oneline -3` と `git status --short` を見る。
+2. push と PR が未実施なら、`git push -u origin test/95-registration-events` の後、base `develop`、本文に `Closes #95` と上の未作成・未確認を書いた PR を出し、Sam と Board へ報告する。
+3. Board の返答が届いたら、T-22・T-25・T-26 を足し、同じコマンドで実行する。
