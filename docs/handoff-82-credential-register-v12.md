@@ -439,3 +439,37 @@
 2. 再実行は `.scratch/t82-synth-join2/packages/superbash` で `CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target cargo test --test register_v12_manifest`（先に、この branch の `tests/register_v12_*.rs` と `tests/fixtures/register_v12_baseline_e4c2e3f.json` を同じ path へ写す）。
 3. fixture の取り直しは `.scratch/t82-gen-dump.py`（`nocred`）で基点の写しに dump 試験を作り、`T82_DUMP_OUT` を付けて実行する。
 4. 判断が出た項目だけ試験を直す。未確定の項目は Red のまま残す。PR は作り直さない。
+
+## 2026-12-30T19:07Z の追記（bb-ic4b26: T-55 期限・T-30 時間切れを内部試験へ）
+
+この節が最新。上の「残る未確定の stub」のうち `registration_record_dump`・期限を過ぎさせる方法・state の時間切れの上限は、この節で外の試験から除いた。
+
+### 実施内容
+
+- crate 内試験に `register_v12_internal_t55_pending_then_expiry_shows_no_password` を足した（`with_registration_ttl` と `advance_registration_clock`）。見る物: clock を進める前は expired で無い、進めた後の `status` が expired、期限の後の再送が completed に成らない、`status`・再送の結果に合成の password と context が無い、期限の後に登録コマンドが起きない、`put` 0 回。
+- 外の `register_v12_secret.rs` から `registration_record_drops_password_t55` と stub の `force_expire`・`registration_record_dump` を除き、内部試験を指す注記に置換した。
+- 外の `register_v12_state.rs` から `step_timeout_ends_failed_t30` と `STEP_TIMEOUT_WAIT`（30 秒）を除き、既存の内部試験 `register_v12_internal_t30_step_timeout_never_puts` を指す注記に置換した。
+
+### 検証の結果（隔離の写し `.scratch/t82-synth-join2`、接合 branch の src + この branch の試験）
+
+- `cargo test --lib register_v12_internal`: 27 passed / 0 failed。
+- `cargo test --test register_v12_secret`: 9 passed / 0 failed。
+- `cargo test --test register_v12_state`: 4 passed / 3 failed（T-26 = `callbackUrl` を渡さない登録処理を作る stub、T-23・T-59 = callback URL が無く `registration_failed`）。置換前の file でも同じ 3 件が失敗し、加えて T-30 時間切れが 30 秒待って失敗していた（4 passed / 4 failed）。
+- rustfmt は自分の 3 file だけに掛けた（exit 0）。
+
+### 未検証・未実施
+
+- 登録処理の記録の中身そのもの（`Record.secrets`）は確かめていない。`registration.rs` の非公開 field で、crate 内試験からも読めない。「terminate が secrets を空にする」は code の読みで、実測では無い。検査口を足すのは製品側の変更に成るので行っていない。
+- この試験 branch 単体では内部試験は走らない（`mod` の配線は接合 branch 側に在る）。
+- lib 全体・input・manifest・clippy は、この変更の後に取り直していない。
+
+### 残作業・阻害要因
+
+1. 記録の中身を見る検査口を作るかの判断（Board・Sam、実装は #47 側）。
+2. callback URL の設定口（`bb-mv8dx1`）と T-23・T-59・T-26 の扱い（変わらず）。
+3. log の検査、`tools_list` の差の扱いは上の節のまま。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. 再実行は、この branch の `src/mcp/register_v12_internal_tests.rs` と `tests/register_v12_*.rs` を `.scratch/t82-synth-join2` の同じ path へ写し、`packages/superbash` で `CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target cargo test --lib register_v12_internal` と `cargo test --test register_v12_secret --test register_v12_state`。

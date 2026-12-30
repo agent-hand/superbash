@@ -39,11 +39,6 @@ const SCOPE_CODES: [&str; 3] = ["scope_unbound", "scope_invalid", "not_registere
 /// 登録 step の stdout の JSON 全体の上限（改行を含む）。Sam の技術判断（`.scratch/t82-limits.md` の追記）による。
 const STEP_STDOUT_LIMIT: usize = 65536;
 
-/// 未確定: 「時間切れ」の試験が結果を待つ上限。登録 step の既定の timeout は 10 分で、試験は実装の TEST 専用の
-/// 内部注入で短い値（例 100ms）にする決まり（`.scratch/t82-limits.md` の追記。10 分待つ試験は禁止）。
-/// 注入の入口の名前と形は未決（実装側が決める）ので、この file はまだ注入していない（仕様 588 行）。
-const STEP_TIMEOUT_WAIT: Duration = Duration::from_secs(30);
-
 /// `probe-bad` の設定のうち、すぐ終わる物（8.2 の 9 つから「時間切れ」を除いた 8 つ）。
 const BAD_MODES: [&str; 8] = [
     "unknown-kind",
@@ -586,18 +581,9 @@ async fn invalid_step_responses_end_failed_t30() {
     env.close().await;
 }
 
-/// T-30（probe-bad 時間切れ）: 登録コマンドが終わらないと `failed`。
-#[tokio::test]
-async fn step_timeout_ends_failed_t30() {
-    let env = Env::new("v12-state-t30-timeout").await;
-    env.set_mode("timeout");
-    let r = tokio::time::timeout(STEP_TIMEOUT_WAIT, begin(&env, "probe-bad"))
-        .await
-        .expect("T-30（時間切れ）: 待ち時間の内に結果が返らない");
-    assert_failed("T-30（probe-bad timeout）", &r);
-    // `put` の呼出し回数（期待 0 回・T-30（probe-bad timeout））は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
-    env.close().await;
-}
+// T-30（probe-bad 時間切れ）: 登録コマンドが終わらない時の failed / registration_failed と `put` 0 回は、crate 内試験
+// （src/mcp/register_v12_internal_tests.rs の `register_v12_internal_t30_step_timeout_never_puts`）が短い step timeout で確かめる。
+// 外からは step timeout（既定 10 分）を縮める入口が無い。
 
 /// T-39: x1（型に合わない header）で `register_submit` と `probe-use`。どちらも `scope_invalid`。登録コマンドも葉も起きない。
 #[tokio::test]

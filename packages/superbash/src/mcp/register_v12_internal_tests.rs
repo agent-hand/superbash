@@ -1070,3 +1070,75 @@ async fn register_v12_internal_t30_failed_step_never_puts() {
     assert_eq!(env.launches(), 1, "T-30（probe-fail）");
     assert_eq!(env.put_calls(), 0, "T-30（probe-fail）");
 }
+
+/// T-55（期限）: `pending` を返す設定で T-53 の 2 回目まで行い、試験用の clock を期限の先へ進める。
+/// 状態は `expired`。以後の `register_status`・再送の結果に合成の password は無く、登録コマンドは起きず、`put` は呼ばれない。
+/// 記録の中身そのもの（`Record.secrets`）は crate 内試験からも読めないので、ここでは確かめていない。
+#[tokio::test]
+async fn register_v12_internal_t55_pending_then_expiry_shows_no_password() {
+    let env = Env::build("t55-expire", |s| {
+        s.with_registration_ttl(Duration::from_secs(60))
+    });
+    env.set_mode("pending");
+    let first = env.begin("probe-pw", None).await;
+    step_of(&first);
+    let before = env.launches();
+    let second = env.resume(&first, json!({ "pw": SYNTH_PW })).await;
+    assert_eq!(
+        env.launches(),
+        before + 1,
+        "T-55（期限）: 2 回目で登録コマンドが 1 回起きない: {}",
+        sc(&second)
+    );
+    assert!(
+        !Status::Expired.as_str().eq(&status_of(&second)),
+        "T-55（期限）: clock を進める前に expired: {}",
+        sc(&second)
+    );
+    assert_absent("T-55（期限・2 回目）", &second, &[SYNTH_PW, SYNTH_CTX]);
+
+    env.server
+        .advance_registration_clock(Duration::from_secs(61));
+    let after = env.launches();
+    let s = env
+        .server
+        .status(&Env::id_args(&first), &env.project(), &env.caller())
+        .await;
+    assert_eq!(
+        status_of(&s),
+        Status::Expired.as_str(),
+        "T-55（期限）: expired で無い: {}",
+        sc(&s)
+    );
+    assert_absent("T-55（期限の後の status）", &s, &[SYNTH_PW, SYNTH_CTX]);
+
+    let again = env.resume(&first, json!({ "pw": SYNTH_PW })).await;
+    assert_ne!(
+        status_of(&again),
+        "completed",
+        "T-55（期限の後の再送）: {}",
+        sc(&again)
+    );
+    assert_absent("T-55（期限の後の再送）", &again, &[SYNTH_PW, SYNTH_CTX]);
+    let s2 = env
+        .server
+        .status(&Env::id_args(&first), &env.project(), &env.caller())
+        .await;
+    assert_eq!(
+        status_of(&s2),
+        Status::Expired.as_str(),
+        "T-55（期限の後の再送の後）: expired で無い: {}",
+        sc(&s2)
+    );
+    assert_absent(
+        "T-55（期限の後の再送の後の status）",
+        &s2,
+        &[SYNTH_PW, SYNTH_CTX],
+    );
+    assert_eq!(
+        env.launches(),
+        after,
+        "T-55（期限）: 期限の後に登録コマンドが起きた"
+    );
+    assert_eq!(env.put_calls(), 0, "T-55（期限）");
+}

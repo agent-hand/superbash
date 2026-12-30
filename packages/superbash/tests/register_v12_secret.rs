@@ -296,16 +296,6 @@ fn stderr_is_captured(env: &Env) -> bool {
     names.iter().any(|n| Path::new(n) == want)
 }
 
-/// 未確定: 登録処理の記録の「試験用の検査口」（仕様 613 行）。口が決まるまで None を返す。
-fn registration_record_dump(_server: &Server, _registration_id: &str) -> Option<String> {
-    None
-}
-
-/// 未確定: 登録処理の期限を過ぎさせる方法（仕様 613 行）。期限の長さを縮める入口が決まるまで false を返す。
-fn force_expire(_server: &Server, _registration_id: &str) -> bool {
-    false
-}
-
 /// 結果のどこにも、目印の文字列が無い。
 fn assert_absent(what: &str, r: &CallToolResult, needles: &[&str]) {
     let all = serde_json::to_string(r).unwrap();
@@ -811,42 +801,10 @@ async fn credentials_equal_to_password_are_rejected_t55() {
     env.close().await;
 }
 
-/// T-55（期限・記録の検査）: 期限・取消・失敗の後、登録処理の記録に合成の password が無い（試験用の検査口で確かめる）。
-#[tokio::test]
-async fn registration_record_drops_password_t55() {
-    let env = Env::new("v12-secret-t55-record").await;
-    env.set_mode("pending");
-    let (id, step, _) = begin_step(&env, "probe-pw", "T-55（期限）").await;
-    let _ = submit(&env.a1, pw_args(&id, &step)).await;
-    assert!(
-        force_expire(&env.server, &id),
-        "T-55: 期限を過ぎさせる方法が無い"
-    );
-    let dump = registration_record_dump(&env.server, &id).expect("T-55: 試験用の検査口が無い");
-    assert!(
-        !dump.contains(SYNTH_PW),
-        "T-55: 期限の後、登録処理の記録に合成の password がある"
-    );
-    assert_no_launch(
-        &env.a1,
-        &env.record,
-        "T-55（期限の後の register_submit）",
-        "register_submit",
-        pw_args(&id, &step),
-        &[SYNTH_PW],
-    )
-    .await;
-    assert_no_launch(
-        &env.a1,
-        &env.record,
-        "T-55（期限の後の register_status）",
-        "register_status",
-        json!({ "registrationId": id }),
-        &[SYNTH_PW],
-    )
-    .await;
-    env.close().await;
-}
+// T-55（期限）: 期限の後の状態（expired）、`register_status`・再送の結果に合成の password が無い事、登録コマンドが起きない事、
+// `put` が 0 回である事は、crate 内試験（src/mcp/register_v12_internal_tests.rs の
+// `register_v12_internal_t55_pending_then_expiry_shows_no_password`）が試験用の clock で確かめる。
+// 外からは期限を過ぎさせる入口が無い。登録処理の記録の中身そのものは、crate 内試験からも読めず、確かめていない。
 
 /// T-56: `credentials` に `target` の欄の入力の値（t1）と同じ値を入れて返す設定で T-53 を行う。結果は completed。
 #[tokio::test]
