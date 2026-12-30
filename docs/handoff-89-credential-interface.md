@@ -35,6 +35,7 @@
 ### 残作業・阻害要因
 
 - この節は commit の前に書いた。commit・push と、Board への固定 SHA の報告（`bb-dhnj0g` への返信）は、この節を書いた後に行う。済んだかは、`git ls-remote origin refs/heads/docs/89-credential-interface-spec` と `git log -1 --format=%H -- docs/specs/credential-interface.md` の一致、および Board への確認で確かめる。
+- 【追記。第 12 版の push の後の状態】第 12 版は commit `41a857d8b74583b1d1c8021ad7c963fcd636695f` として push した（通常の push。基点は `20dcab4`。`git ls-remote` と PR #94 の head で一致を確かめた）。固定 SHA `41a857d` を、`bb-dhnj0g` への返信として Board へ報告した（送信済み）。報告の後も branch の先頭は `41a857d` だった。この追記の commit は引継ぎ文書だけを変えるので、branch の先頭はこの追記の commit へ進むが、仕様本文の固定 SHA は `41a857d` のままである（`git log -1 --format=%H -- docs/specs/credential-interface.md` で確かめる。上の行の「`git ls-remote` との一致」は、この追記の commit の後は成り立たない）。報告への Board・Sam の返信は、この追記の時点では届いていない。
 - 契約の承認は Sam の技術レビューの承認である。本人の ADR 合意は別で、この作業では得ていない。
 - 指示は「これ以上の文書の反復なし」である。新しい指示が無い限り、仕様本文を直さない。
 
