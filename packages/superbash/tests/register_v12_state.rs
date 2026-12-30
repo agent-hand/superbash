@@ -275,14 +275,6 @@ fn status(r: &CallToolResult) -> String {
     sc(r)["status"].as_str().unwrap_or("").to_string()
 }
 
-/// 未確定: `put` の呼出しの数え方。仕様 8.3（581・588・617 行）は「put は呼ばれない」と書くが、
-/// 試験から数える口を決めていない。今は何も検査しない。口が決まったら、この関数だけを実装する。
-fn assert_put_calls(_sb: &Sandbox, want: usize, what: &str) {
-    panic!(
-        "Red: {what}: put の呼出し回数（期待 {want} 回）を観測する内部 fixture が製品に無い（#47・#96 とも未実装。置き場所は Board の判断待ち）。口が決まったら、この関数だけを繋ぐ"
-    );
-}
-
 /// 未確定: `begin` に `callbackUrl` を渡さない登録処理を、試験から作る方法（仕様 344・584 行）。
 /// 方法が決まるまで false を返す。
 fn disable_callback_url(_env: &Env) -> bool {
@@ -419,7 +411,6 @@ async fn raw_call(addr: SocketAddr, name: &str, args: Value) -> String {
 
 /// 8.2 の接続 a1（proj-a）・b1（proj-b）・x1（型に合わない header）を持つ環境。
 struct Env {
-    sb: Sandbox,
     record: PathBuf,
     config: PathBuf,
     server: Server,
@@ -442,7 +433,6 @@ impl Env {
         let b1 = connect(&server, Some("proj-b")).await;
         let x1 = connect(&server, Some(BAD_HEADER)).await;
         Env {
-            sb,
             record,
             config,
             server,
@@ -530,7 +520,7 @@ async fn cancel_after_callback_wait_is_cancelled_t23() {
         before,
         "T-23: 取消で登録コマンドが起きた"
     );
-    assert_put_calls(&env.sb, 0, "T-23");
+    // `put` の呼出し回数（期待 0 回・T-23）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 
@@ -556,7 +546,7 @@ async fn callback_wait_without_callback_url_fails_t26() {
         "T-26: action が在る: {}",
         sc(&r)
     );
-    assert_put_calls(&env.sb, 0, "T-26");
+    // `put` の呼出し回数（期待 0 回・T-26）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 
@@ -566,7 +556,7 @@ async fn failed_step_ends_failed_without_reason_t30() {
     let env = Env::new("v12-state-t30-fail").await;
     let r = begin(&env, "probe-fail").await;
     assert_failed("T-30（probe-fail）", &r);
-    assert_put_calls(&env.sb, 0, "T-30（probe-fail）");
+    // `put` の呼出し回数（期待 0 回・T-30（probe-fail））は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 
@@ -591,7 +581,7 @@ async fn invalid_step_responses_end_failed_t30() {
             "{what}: 登録コマンドの設定が違う"
         );
         assert_failed(&what, &r);
-        assert_put_calls(&env.sb, 0, &what);
+        // `put` の呼出し回数（期待 0 回・この試験の各設定）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     }
     env.close().await;
 }
@@ -605,7 +595,7 @@ async fn step_timeout_ends_failed_t30() {
         .await
         .expect("T-30（時間切れ）: 待ち時間の内に結果が返らない");
     assert_failed("T-30（probe-bad timeout）", &r);
-    assert_put_calls(&env.sb, 0, "T-30（probe-bad timeout）");
+    // `put` の呼出し回数（期待 0 回・T-30（probe-bad timeout））は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 
@@ -740,6 +730,6 @@ async fn cancel_from_other_connection_is_same_as_unknown_id_t59() {
     );
     assert_absent("T-59（a1）", &r, &[SYNTH_CTX, SYNTH_TOKEN]);
     assert_eq!(launches(&env.record), before, "T-59: 登録コマンドが起きた");
-    assert_put_calls(&env.sb, 0, "T-59");
+    // `put` の呼出し回数（期待 0 回・T-59）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }

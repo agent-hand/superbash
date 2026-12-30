@@ -250,14 +250,6 @@ fn status(r: &CallToolResult) -> String {
     sc(r)["status"].as_str().unwrap_or("").to_string()
 }
 
-/// 未確定: `put` の呼出しの数え方。仕様 8.3（613・614 行）は「put は呼ばれない」「put は 1 回呼ばれる」と書くが、
-/// 試験から数える口を決めていない（実装者からの連絡待ち）。今は何も検査しない。口が決まったら、この関数だけを実装する。
-fn assert_put_calls(_sb: &Sandbox, want: usize, what: &str) {
-    panic!(
-        "Red: {what}: put の呼出し回数（期待 {want} 回）を観測する内部 fixture が製品に無い（#47・#96 とも未実装。置き場所は Board の判断待ち）。口が決まったら、この関数だけを繋ぐ"
-    );
-}
-
 /// 未確定: server の log を試験から読む手段。仕様 463・586・587・611・612 行は log を検査の対象にするが、
 /// 読む口を決めていない。手段が決まるまで None を返す。
 fn server_log(_server: &Server) -> Option<String> {
@@ -550,7 +542,7 @@ async fn password_step_completes_without_exposing_password_t53() {
         &second,
         &[SYNTH_PW, SYNTH_TOKEN, SYNTH_CTX],
     );
-    assert_put_calls(&env.sb, 1, "T-53");
+    // `put` の呼出し回数（期待 1 回・T-53）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
 
     let hits = files_containing(&env.sb.root, SYNTH_PW);
     assert!(
@@ -704,7 +696,7 @@ async fn pending_then_cancel_stops_launching_t55() {
         &[SYNTH_PW, SYNTH_CTX],
     )
     .await;
-    assert_put_calls(&env.sb, 0, "T-55（取消）");
+    // `put` の呼出し回数（期待 0 回・T-55（取消））は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 
@@ -752,7 +744,7 @@ async fn failed_password_step_stops_launching_t55() {
         &[SYNTH_PW, SYNTH_CTX],
     )
     .await;
-    assert_put_calls(&env.sb, 0, "T-55（失敗）");
+    // `put` の呼出し回数（期待 0 回・T-55（失敗））は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 
@@ -770,7 +762,7 @@ async fn credentials_equal_to_password_are_rejected_t55() {
         sc(&second)
     );
     assert_absent("T-55（credentials に pw）", &second, &[SYNTH_PW, SYNTH_CTX]);
-    assert_put_calls(&env.sb, 0, "T-55（credentials に pw）");
+    // `put` の呼出し回数（期待 0 回・T-55（credentials に pw））は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     let hits = files_containing(&env.sb.root, SYNTH_PW);
     assert!(
         hits.is_empty(),
@@ -825,7 +817,7 @@ async fn credentials_equal_to_plain_input_are_accepted_t56() {
     let second = submit(&env.a1, pw_args(&id, &step)).await;
     assert_eq!(status(&second), "completed", "T-56: {}", sc(&second));
     assert_absent("T-56", &second, &[SYNTH_PW]);
-    assert_put_calls(&env.sb, 1, "T-56");
+    // `put` の呼出し回数（期待 1 回・T-56）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 

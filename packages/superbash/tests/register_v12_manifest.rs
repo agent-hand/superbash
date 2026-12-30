@@ -174,14 +174,6 @@ fn sc(r: &CallToolResult) -> Value {
     r.structured_content.clone().unwrap_or(Value::Null)
 }
 
-/// 未確定: `put` の呼出しの数え方。仕様 8.3（559・606 行など）は「put は呼ばれない」と書くが、試験から数える口を
-/// 決めていない（実装者からの連絡待ち）。今は何も検査しない。口が決まったら、この関数だけを実装する。
-fn assert_put_calls(_sb: &Sandbox, want: usize, what: &str) {
-    panic!(
-        "Red: {what}: put の呼出し回数（期待 {want} 回）を観測する内部 fixture が製品に無い（#47・#96 とも未実装。置き場所は Board の判断待ち）。口が決まったら、この関数だけを繋ぐ"
-    );
-}
-
 /// 結果のどこにも、目印の文字列が無い。
 fn assert_absent(what: &str, r: &CallToolResult, needles: &[&str]) {
     let all = serde_json::to_string(r).unwrap();
@@ -283,7 +275,6 @@ fn loaded_files(_server: &Server) -> Option<Vec<String>> {
 
 /// 8.2 の接続 a1（proj-a）を持つ環境。
 struct Env {
-    sb: Sandbox,
     record: PathBuf,
     toolset: PathBuf,
     server: Server,
@@ -301,7 +292,6 @@ impl Env {
         let server = start_server(&sb, &toolset, None).await;
         let a1 = connect(&server, Some("proj-a")).await;
         Env {
-            sb,
             record,
             toolset,
             server,
@@ -335,7 +325,7 @@ async fn register_tool_returns_dynamic_uri_without_launch_t01() {
         "T-01: 動的な URI で無い（共通 App の固定の URI と同じ）"
     );
     assert_eq!(launches(&env.record), 0, "T-01: 登録コマンドが起きた");
-    assert_put_calls(&env.sb, 0, "T-01");
+    // `put` の呼出し回数（期待 0 回・T-01）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 
@@ -420,7 +410,7 @@ async fn normal_entry_never_sends_registration_request_t48() {
             );
         }
     }
-    assert_put_calls(&env.sb, 0, "T-48");
+    // `put` の呼出し回数（期待 0 回・T-48）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 

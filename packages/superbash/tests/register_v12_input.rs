@@ -212,14 +212,6 @@ fn action_url(r: &CallToolResult) -> Option<String> {
     sc(r)["action"]["url"].as_str().map(str::to_string)
 }
 
-/// 未確定: `put` の呼出しの数え方。仕様 8.3 は「put は呼ばれていない」と書くが、試験から数える口を決めていない
-/// （実装者からの連絡待ち）。今は何も検査しない。口が決まったら、この関数だけを実装する。
-fn assert_put_calls(_sb: &Sandbox, want: usize, what: &str) {
-    panic!(
-        "Red: {what}: put の呼出し回数（期待 {want} 回）を観測する内部 fixture が製品に無い（#47・#96 とも未実装。置き場所は Board の判断待ち）。口が決まったら、この関数だけを繋ぐ"
-    );
-}
-
 /// 結果のどこにも、目印の文字列が無い。
 fn assert_absent(what: &str, r: &CallToolResult, needles: &[&str]) {
     let all = serde_json::to_string(r).unwrap();
@@ -405,7 +397,7 @@ async fn begin_launches_once_with_begin_request_t05_t06() {
         .unwrap_or("<state が無い>")
         .to_string();
     assert_absent("T-05", &r, &[SYNTH_TOKEN, &state]);
-    assert_put_calls(&env.sb, 1, "T-05");
+    // `put` の呼出し回数（期待 1 回・T-05）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
 
     // T-06: argv は command 名と引数だけ。file のパス・秘密が無い
     let argv: Vec<String> = recs[0]["argv"]
@@ -452,7 +444,7 @@ async fn begin_with_bad_values_is_invalid_input_t08() {
     )
     .await;
     assert_eq!(launches(&env.record), 0, "T-08: 登録コマンドが起きた");
-    assert_put_calls(&env.sb, 0, "T-08");
+    // `put` の呼出し回数（期待 0 回・T-08）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 
@@ -471,7 +463,7 @@ async fn input_step_returns_input_required_t43() {
         .unwrap_or("<state が無い>")
         .to_string();
     assert_absent("T-43", &r, &[SYNTH_CTX, &state]);
-    assert_put_calls(&env.sb, 0, "T-43");
+    // `put` の呼出し回数（期待 0 回・T-43）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 
@@ -515,7 +507,7 @@ async fn input_resubmit_resumes_and_waits_t44() {
         sc(&r)
     );
     assert_absent("T-44", &r, &[SYNTH_CTX]);
-    assert_put_calls(&env.sb, 0, "T-44");
+    // `put` の呼出し回数（期待 0 回・T-44）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 
@@ -575,7 +567,7 @@ async fn input_resubmit_rejections_t45() {
         &[],
     )
     .await;
-    assert_put_calls(&env.sb, 0, "T-45");
+    // `put` の呼出し回数（期待 0 回・T-45）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 
@@ -609,7 +601,7 @@ async fn input_rejected_by_command_fails_t46() {
         sc(&r)
     );
     assert_absent("T-46", &r, &[SYNTH_CTX, SYNTH_REASON, I0_URL]);
-    assert_put_calls(&env.sb, 0, "T-46");
+    // `put` の呼出し回数（期待 0 回・T-46）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
 
@@ -666,6 +658,6 @@ async fn input_resubmit_from_other_connection_is_not_found_t47() {
         before + 1,
         "T-47: a1 の再送で登録コマンドが 1 回起きない"
     );
-    assert_put_calls(&env.sb, 0, "T-47");
+    // `put` の呼出し回数（期待 0 回・T-47）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
     env.close().await;
 }
