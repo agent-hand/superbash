@@ -1,0 +1,103 @@
+# #97 共通 CredentialManager・受渡しの独立試験 引継ぎ
+
+- worktree: `repo/test-97`、branch: `test/97-credential-manager`、基点: `origin/develop` `fcd3e4b`
+- 入力（固定）: 仕様 `41a857d8b74583b1d1c8021ad7c963fcd636695f` の `docs/specs/credential-interface.md` 第 12 版（9・10 章の【確定】を優先）、図 `b4774e9` の `docs/specs/credential-sequence.md`
+- 指示: Board `bb-i3dhm4`（送り主 sam-http）。製品の code は変えない。Actions は使わない。実秘密・本番は使わない。PR は `Closes #97`。
+- 範囲: 共通 put/get、接続・session・project の共有と分離、`targetBinding` とキー不一致、保存の分離、stdin（通常・background）、保存の根と秘密の非露出。
+- 範囲外: #82（登録の状態機械）、#95（transport）、#98（UI）。
+
+## 2026-12-31 T1: 仕様と合成ケースの対応表（最新の状態）
+
+### 1. 対象にする試験条件
+
+| 仕様の番号 | 範囲の項目 | 接続 | 合成の command | 期待結果（仕様 8.3 の写し） | 仕様の項目・確定 | #97 のタスク |
+|---|---|---|---|---|---|---|
+| T-31 | stdin（通常） | a1 | `probe-direct` で登録（t1）→ `probe-use`（t1） | stdin に 1 行の JSON。`credentials` の key は `secret` だけ。値の長さは登録コマンドの返した値と一致 | 5.9、P-27 | T3 |
+| T-32 | project の共有 | a1 登録 → a2 | `probe-use`（t1） | T-31 と同じ | 5.7 | T2 |
+| T-33 | 別 project の拒否 | a1 登録 → b1 | `probe-use`（t1） | `not_registered`。葉は起きない | 5.6、5.7 | T2 |
+| T-34 | 対象キーの不一致 | a1 | `probe-use`（t2） | `not_registered`。t1 の値は渡らない | 5.6 | T2 |
+| T-35 | 単位は credentialRef | a1 | `probe-use2`（t1） | T-31 と同じ値を受け取る | 5.6 | T2 |
+| T-36 | session の分離 | n1 登録 → n1・n2 | `probe-use`（t1） | n1 は値を受け取る。n2 は `not_registered` | 5.7 | T2 |
+| T-37 | session と project の間 | n1 登録 → a1、a1 登録 → n1 | `probe-use`（t1） | どちらも `not_registered` | 5.7 | T2 |
+| T-38 | 保存の分離 | n1 繋ぎ直し、server 再起動 | `probe-use`（t1） | n1 は `not_registered` で、保存の根に n1 の値の file が無い。a1 は値を受け取る | 5.8、U-2 | T2 |
+| T-39 | 型に合わない header | x1 | `register_submit`、`probe-use` | どちらも `scope_invalid`。登録コマンドも葉も起きない | 5.7、5.10、P-1 | T2 |
+| T-40 | 保存の根・秘密の非露出 | a1 | `probe-direct`、`probe-use` | env に `SUPERBASH_CREDENTIAL_ROOT` が無い。argv に合成の値が無い。`--sandbox` で保存の根への書込みは失敗する | 5.5、5.9、P-6 | T3 |
+| T-41 | 保存の失敗 | a1 | `probe-direct`（t4）、保存の根を書けない状態 | 結果は失敗。途中の file が残らない。後の実行は `not_registered` | 5.8、5.10 | T2 |
+| T-42 | stdin（宣言の無い葉、background） | a1 | `probe-none`、`probe-use` の background | `probe-none` の stdin に入力が無い。background でも T-31 と同じ | 5.9、U-6 | T3 |
+| T-57 | 欄の無い定義の targetKey | a1 | `probe-nofield` → `probe-use-nofield`（t7・t8） | t7 は値を受け取る。t8 は `not_registered` | 5.6、P-2、P-12 | T2 |
+| T-58 | scope を決められない | header 無し・session 無しの HTTP の要求 | `register_submit`、`probe-use` | どちらも `scope_unbound`。登録コマンドも葉も起きない | 5.7、5.10、P-4 | T2 |
+| T-28 のうち T-05 の経路の分 | 秘密の非露出 | a1 | `probe-direct`、`probe-use` | 道具の結果・server の log に合成の値が無い | 5.5、5.10 | T3 |
+
+### 2. 対象にしない試験条件
+
+- T-01〜T-04、T-09〜T-12、T-50、T-52: 画面（#98）。
+- T-05〜T-08、T-13〜T-27、T-29、T-30、T-43〜T-49、T-51、T-53〜T-56、T-59、T-28 の T-15・T-18 の分: 登録の状態機械・callback・追加入力・password（#82、#95）。
+- `probe-direct`・`probe-nofield` の `begin` → `completed` は、put の前提として使うだけで、登録の状態遷移そのものは判定しない。
+
+### 3. 既存の fixture・test との照合
+
+| 既存の物 | 読んだ結果 | 扱い |
+|---|---|---|
+| `tests/fixtures/register-tools` | `dummy-ready` の初期画面に `password` 型の欄 `token` がある。`credentialRef`・`targetBinding` は無い | 使わない（P-13 の確定と合わない）。変更もしない |
+| `tests/fixtures/sandbox-tools`、`tests/sandbox_credential_scope.rs` | project の scope dir だけを write に足す現行の動作を固定している | 変更しない。仕様 7 章は書換えが要るとしている。書換えは #97 の指示の範囲に無いので、Sam へ報告する |
+| `tests/credential_root.rs` | 保存の根と scope dir の算出（`sha256("project:<名前>")` の hex 先頭 32 文字） | T-38 の「保存の根に file が無い」の確認に、根の場所の算出を使う |
+| `tests/connection.rs`・`tests/gitea_scope_e2e.rs` | `x-superbash-project` を `custom_headers` で付ける。`mcp-session-id` を raw の HTTP で扱う | a1・a2・b1・n1・n2・x1 と T-58 の接続の作り方に使う |
+| `tests/common/mod.rs` | `start_with`・`call`・`wait_for` がある。`description` は道具の一覧を 4 つに固定している | 使う。変更しない |
+
+新しく足す物（予定。未作成）: fixture `tests/fixtures/credential-tools`（`probe-direct`・`probe-nofield`・`probe-use`・`probe-use2`・`probe-use-nofield`・`probe-none`）、試験 file `tests/credential_manager.rs`。
+
+### 4. Runner の上限（P-20・P-21 の「初回のタスクで調べる」分）
+
+`fcd3e4b` の `packages/superbash/src/mcp/exec.rs` の grep の結果:
+
+- `DEFAULT_TIMEOUT` = 600 秒（26 行）。`timeout_ms` の指定がある時はその値（30 行）。
+- `MAX_BACKGROUND_BYTES` = 65536（55 行）。background の出力の取得 1 回の上限。
+- `DRAIN_WAIT` = 2 秒（34 行）。
+- foreground の stdout の大きさの上限は、この grep では見つかっていない（未確認）。
+
+#97 の対象の試験条件は、時間・大きさの上限の値に依存しない。
+
+### 5. 未実施・未検証（旧: T1 の時点の記録。最新は 7 節）
+
+- 試験の code は 1 行も書いていない。fixture も未作成。
+- 現行の `config.rs` は `deny_unknown_fields` なので、`credentialRef`・`targetBinding` を持つ fixture は、基点では読込みで誤りになると見込む（未実行）。Red がどの段で出るかは、実行して確かめる。
+- HTTP の MCP セッション ID を呼出し処理から取れる事は仕様でも未実証（U-5）。T-36〜T-38 は製品の実装が無いと Green にならない。
+- Issue #97 の T1・E1 のチェック、Development の紐付け、PR は未実施。
+
+### 6. 次に再開する手順（旧: T1 の時点の記録。最新は 7 節）
+
+1. `tests/common/mod.rs`、`tests/connection.rs` の 320〜560 行、`repo/test-82` の `tests/register_submit.rs` を読み、接続と fixture の作り方を決める。
+2. fixture `credential-tools` と `tests/credential_manager.rs` を書く（T2: T-32〜T-39・T-41・T-57・T-58、T3: T-31・T-40・T-42・T-28 の分）。
+3. `cargo test --test credential_manager` をローカルで実行し、Red の理由を条件ごとに記録する。
+4. この文書を更新し、commit、push、PR（`Closes #97`）、Board へ報告する。
+
+### 7. 最新状態（2026-12-31 JST。T2・T3 の試験 code を書いた後）
+
+対象: worktree `repo/test-97`、branch `test/97-credential-manager`、基点 `fcd3e4b`（develop）。
+
+#### 7.1 実施した事
+
+- `packages/superbash/tests/credential_manager.rs` を新規に書いた（16 件）。合成の toolset は、3 節の予定（`tests/fixtures/credential-tools`）と違い、試験 file の中の `write_toolset` が一時の dir に書く形にした。`tests/fixtures` に足した物は無い。
+- 製品の code（`src/`）、既存の test、`tests/common/mod.rs`、既存の fixture は変えていない。
+- 試験の名前と試験条件の対応: `t31_`〜`t39_`・`t41_`・`t42_`・`t57_`・`t58_` は同じ番号の T。T-40 は `t40_root_and_secret_are_not_in_env_or_argv` と `t40_sandbox_denies_writes_to_the_root` の 2 件。T-28 のうち T-05 の経路の分は `t28_tool_results_do_not_contain_the_secret`。
+
+#### 7.2 検証の結果（ローカル。GitHub Actions は使っていない）
+
+- `cargo test --test credential_manager`: 0 passed、16 failed（Red）。
+- 16 件とも同じ段で止まる。`register_tool` が `toolset を準備できない … .manifest/toolconfig.json の形が不正: unknown field credentialRef, expected one of available, unavailable_reason, screen, submit` を返し、試験は「画面取得 URI が得られない」で panic する。基点の `config.rs` の `register` の宣言が `credentialRef` を受けないためである（5 節の見込みのとおり）。
+- `cargo fmt --all -- --check`: 差分なし（`credential_manager.rs` に `rustfmt --edition 2024` を掛けた後）。
+- `cargo clippy -p superbash --test credential_manager -- -D warnings`: 警告なしで完了。
+
+#### 7.3 未検証（完了として扱わない）
+
+- 読込みより先の assert は、16 件とも 1 度も実行されていない。条件ごとの Red の理由は取れていない。製品の実装が宣言を読めるようになった後に、試験 code の側の誤り（葉の出力の形、接続の作り方、background の出力の取り方、`--sandbox` の時の書込みの判定）が出る可能性がある。
+- 試験が前提にした、仕様に明記の無い点（実装者と合わせる必要がある）: 登録コマンドと葉が記録を書く場所、葉の出力の印 `PROBE-OUT <JSON>`、`not_registered`・`scope_invalid`・`scope_unbound` を結果のどこで判定するか。
+- T-36〜T-38・T-58 は、呼出し処理から HTTP の MCP セッション ID を取れる事（U-5。未実証）に依存する。
+- T-40 の sandbox の分は、sandbox の仕組みが使える host でだけ意味を持つ。
+
+#### 7.4 残作業・次に再開する手順
+
+1. `git log --oneline -1` と `gh pr list --repo agent-hand/superbash --head test/97-credential-manager` で、commit・push・PR の有無を確かめる（この節を書いた時点では、どれも未実施）。
+2. 未実施なら、2 file を commit、push、PR（基点 develop、`Closes #97`）を作り、Issue #97 の T/E のチェックと Development の紐付けを確かめる。
+3. Board（`bb-i3dhm4`）へ結果を返信する。`sandbox_credential_scope.rs` が固定している現行の動作と仕様 7 章の食い違い（3 節）も併せて報告する。
+4. 製品の実装（別の担当）が入った後、`cargo test --test credential_manager` を実行し直し、7.3 の未検証の分を条件ごとに確かめる。
