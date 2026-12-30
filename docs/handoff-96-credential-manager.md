@@ -695,3 +695,81 @@ header の読取り（D1。`e7f7c5d`）:
 - 13.5 の差分を当てた時の compile と既存の試験の結果（指示により先行実装なし）。
 
 次に再開する手順は 13.9 の 1〜4 のまま。
+
+### 13.11 補記（2026-12-31。PR #147 の状態の変化と、13.10 の未確認 2 点の読み取りの結果）
+
+13.3・13.6・13.9 の 1〜2 の PR #147 の記載と、13.10 の「まだ未確認」はこの補記の前の状態。最新はこの補記。読み取りだけで、製品・試験は変えていない。
+
+PR の状態（`gh pr view` の読み戻し）:
+
+- PR #147: MERGED、head `8f366b484c213bd3434c7437fcbffc4862f5c1ff`（13.3 の head と同じ）。merge の操作はこの担当ではしていない。merge commit と base の先端は、この補記の時点では読んでいない。
+- PR #132: OPEN、draft でない、MERGEABLE/CLEAN、head `0a170c1f2bb71b0354c7715d0dc18bd3e555a4b7`。変えていない。
+
+Board との往復:
+
+- 13.10 の補足を `bb-fo5kn4` の reply として送信した（delivery: pull。道具の結果は `Message sent to bantou-board`）。
+- その後の `check_messages` は `No new messages.`。返信は未受領。
+
+`e7f7c5d` の `packages/superbash/src/mcp/server.rs` 404〜446 行（読み取り）:
+
+- 408〜419 行 `fn project_scope`: `context.extensions` に `Parts` が無い時は `ProjectScope::Missing`（HTTP の request で無い時は header が無い時と同じ扱い、と comment に在る）。在る時は `x-superbash-project` の全ての値を `ProjectScope::from_header_values` へ渡す。
+- 426 行: `SESSION_HEADER = "mcp-session-id"`。
+- 430〜446 行 `fn credential_scope`: `Valid(v)` は `Scope::Project(v)`。`Missing` は header `mcp-session-id` が在り、str に直せて、空でない時に `Scope::Session(値)`、それ以外は `Err("scope_unbound")`。`Missing`・`Valid` 以外は `Err("scope_invalid")`。
+- つまり候補は、project の header が無い時に session の scope へ落ちる。13.5 で D2 と矛盾すると書いた `ScopeId::Session` の入口はこの関数。ヘッダー欠落時の挙動は未決定のままなので、直す向きは決めていない。
+
+`f822b62` の `projectToken` の呼出し（repo 全体の `git grep`、test を含む）:
+
+- code では `packages/commands/src/gitea/lib/credential.ts` 91 行の定義だけが出た。呼出しは見つからなかった（他の一致は `docs/` の 5 行）。
+- `packages/commands/src/gitea/lib/gitea.ts`: 13 行が `PROJECT_STATE_ENV` を、14 行が `./use.ts` の `stdinCredential`・`requireOwnerScope` を import する。91 行に `ctx.env[PROJECT_STATE_ENV] !== undefined` の分岐が在る（分岐の中身は読んでいない）。`fetchToken` の comment は「直接起動の時の token を取る。server から起動された時は呼ばない」。
+- `./use.ts` を import するのは `gitea/lib/gitea.ts` 14 行だけ（`packages/commands/src` の `git grep`）。
+- 13.10 の通り、登録の側の `registerProjectToken` は `gitea/lib/register.ts` 94 行から呼ばれている。つまり `f822b62` では、葉の側の保存の code のうち、登録の書込みは呼ばれ、使用の読込み（`projectToken`）は定義だけが残る。
+- `packages/commands/tools/gitea/dist/` の bundle に `projectToken` の一致は無かった。bundle が `f822b62` の source から作り直された物かは確かめていない。
+
+まだ未確認:
+
+- PR #147 の merge commit と、merge 後の `integration/80-07-github-registration` の先端。merge 後の base での build・試験。
+- `f822b62` の `gitea.ts` 91 行の分岐の中身。
+- 13.5 の差分を当てた時の compile と既存の試験の結果（指示により先行実装なし）。
+
+次に再開する手順（13.9 の 1〜2 を置き換える。3〜4 はそのまま）:
+
+1. `check_messages` で Board の返信を読む。待っている判断: #145 の修正 I/F のレビュー、Q-5・Q-3・Q-1・Q-2・Q-4。PR #147 の merge は済み。
+2. `git ls-remote --heads origin integration/80-07-github-registration` と `gh pr view 147 -R agent-hand/superbash --json mergeCommit,mergedAt` で merge 後の先端を読む。
+
+### 13.12 補記（2026-12-31。Board の指示 bb-6r6us4 の受領。現在の状態は停止・保全）
+
+13.9 と 13.11 の「待っている判断」「次に再開する手順」はこの補記の前の状態。最新はこの補記。
+
+受けた指示（`bantou-board` の instruction `bb-6r6us4`、from `sam-http`、2026-12-30T21:47:24Z。要旨）:
+
+- PR #147 は 2 file の差分が #141 と完全一致、manifest 読込の実測を確認の上、Sam が機能別の枝へ merge 済み（指示の本文では `3b5dfcae`）。
+- #96 T1 の候補一覧は受領された。#145 が最小 I/F を PR #148 へまとめている。
+- 管理の単位: 既存 Gitea の `const COMMAND='gitea'` と `CredentialCore` の scope/command、caller==command で、top-level の単位の証拠が在る（指示の本文の記載。この担当では照合していない）。
+- 旧 Gitea の個別 provider が内部で protocol+host の hash で多件化していた点は修正の対象。
+- header 欠落は既存の fail closed を維持する。未決の再登録などは新設しない。
+- 現段階は追加の実装・試験を停止する。PR #132 と候補を保全する。#145 のレビューの後に、同じ #96 のタスクで続行する。
+- PR #147 merge 済みの報告以外、新たな作業はしない。
+
+この担当の対応:
+
+- 指示を受領した。この補記の commit の後に、Board へ受領と PR #147 merge 済みの報告を返信する（送信の結果はこの補記には書いていない）。
+- 13.11 の読み取り（指示を読む前に済ませた物）の後、製品・試験の変更、再試験、merge、新しい読み取りの調査はしていない。
+- 保全: PR #132（OPEN、head `0a170c1`）、候補の枝、`repo/impl-96-tb` の未 push commit `6dc6003` と未追跡 `packages/superbash/tests/credential_manager.rs` は触っていない。
+
+指示と、この文書の前の記載との関係（判定はしていない。続行の時に確かめる点）:
+
+- 13.11 に書いた通り、候補 `e7f7c5d` の `credential_scope` は project の header が無い時に `mcp-session-id` の session の scope へ落ち、どちらも無い時だけ `scope_unbound` になる。指示の「header 欠落は既存 fail closed を維持」がこの挙動のどこを指すかは、PR #148 の I/F で確かめる。
+- 13.5 の (e)（`ScopeId::Session` の向き）と Q-5（管理の単位）は、指示と PR #148 の内容で決まる見込み。PR #148 はこの担当ではまだ読んでいない。
+
+未実施・未検証（変わらず）:
+
+- PR #147 の merge 後の base での build・試験。
+- 13.5 の差分の実装・compile・試験。
+- `f822b62` の `gitea.ts` 91 行の分岐の中身。
+
+次に再開する手順（#145 のレビューの後、Board か Sam から続行の指示が届いた時）:
+
+1. `check_messages` で指示を読む。届くまで作業しない。
+2. PR #148（#145 の最小 I/F）を読み、13.5 の差分の一覧と照らす。
+3. `git ls-remote --heads origin` で PR #132 の head `0a170c1` と候補の枝が変わっていないことを確かめる。
+4. `e7f7c5d` を基点にした新しい候補の枝で実装する。`beb2723` は基点にしない。
