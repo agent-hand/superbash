@@ -633,6 +633,9 @@ pub enum Polled {
 pub struct Registry {
     ttl: Duration,
     records: Mutex<HashMap<String, Record>>,
+    /// 試験用の clock のずれ（`advance` で進める）。通常 build には無い。
+    #[cfg(test)]
+    skew: Mutex<Duration>,
 }
 
 impl Default for Registry {
@@ -646,7 +649,27 @@ impl Registry {
         Registry {
             ttl,
             records: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            skew: Mutex::new(Duration::ZERO),
         }
+    }
+
+    /// 記録が使う現在の時刻。通常 build は実時刻そのまま。
+    #[cfg(not(test))]
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    /// 試験 build では、`advance` で進めた分だけ先の時刻を返す。
+    #[cfg(test)]
+    fn now(&self) -> Instant {
+        Instant::now() + *self.skew.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// 試験用の clock を進める（`#[cfg(test)]` の内部 fixture。期限の試験用）。
+    #[cfg(test)]
+    pub(crate) fn advance(&self, by: Duration) {
+        *self.skew.lock().unwrap_or_else(PoisonError::into_inner) += by;
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Record>> {
@@ -657,7 +680,7 @@ impl Registry {
     pub fn create(&self, new: NewRegistration) -> io::Result<Job> {
         let id = random_hex()?;
         let state = random_hex()?;
-        let now = Instant::now();
+        let now = self.now();
         let mut start = Map::new();
         start.insert("registrationId".into(), json!(id));
         start.insert("state".into(), json!(state));
@@ -701,7 +724,7 @@ impl Registry {
 
     /// 起こした登録コマンドの結果を記録へ反映する。
     pub fn apply(&self, id: &str, result: Result<Step, StepError>) -> Applied {
-        let now = Instant::now();
+        let now = self.now();
         let mut records = self.lock();
         let Some(rec) = records.get_mut(id) else {
             return Applied::Gone;
@@ -805,11 +828,12 @@ impl Registry {
         records: &'a mut HashMap<String, Record>,
         id: &str,
         owner: &str,
+        now: Instant,
     ) -> Result<&'a mut Record, &'static str> {
         // 無い ID と他の接続の ID は区別しない。
         match records.get_mut(id) {
             Some(rec) if rec.owner == owner => {
-                rec.touch(Instant::now());
+                rec.touch(now);
                 Ok(rec)
             }
             _ => Err(code::NOT_FOUND),
@@ -818,13 +842,13 @@ impl Registry {
 
     pub fn view(&self, id: &str, owner: &str) -> Result<View, &'static str> {
         let mut records = self.lock();
-        Ok(Self::owned(&mut records, id, owner)?.view(id))
+        Ok(Self::owned(&mut records, id, owner, self.now())?.view(id))
     }
 
     /// 取消。終端の記録は変えずに現在の状態を返す。
     pub fn cancel(&self, id: &str, owner: &str) -> Result<View, &'static str> {
         let mut records = self.lock();
-        let rec = Self::owned(&mut records, id, owner)?;
+        let rec = Self::owned(&mut records, id, owner, self.now())?;
         if !rec.status.is_terminal() {
             rec.terminate(Status::Cancelled, None);
         }
@@ -840,7 +864,7 @@ impl Registry {
         values: &Map<String, Value>,
     ) -> Result<Job, &'static str> {
         let mut records = self.lock();
-        let rec = Self::owned(&mut records, id, owner)?;
+        let rec = Self::owned(&mut records, id, owner, self.now())?;
         if rec.waiting != Waiting::Input || rec.step_id.as_deref() != Some(step_id) {
             return Err(code::INVALID_INPUT);
         }
@@ -867,8 +891,8 @@ impl Registry {
     /// `register_status`。poll の時刻に達していれば `resume` を返し、他は現在の状態を返す。
     pub fn poll(&self, id: &str, owner: &str) -> Result<Polled, &'static str> {
         let mut records = self.lock();
-        let rec = Self::owned(&mut records, id, owner)?;
-        let due = rec.waiting == Waiting::Poll && rec.next_at.is_none_or(|at| Instant::now() >= at);
+        let rec = Self::owned(&mut records, id, owner, self.now())?;
+        let due = rec.waiting == Waiting::Poll && rec.next_at.is_none_or(|at| self.now() >= at);
         if !due {
             return Ok(Polled::View(rec.view(id)));
         }
@@ -884,7 +908,7 @@ impl Registry {
     /// callback の受領。有効な state・期限の内・callback 待ちの時だけ `resume` を返す。
     /// 合わない時は登録コマンドを起こさず、記録を変えない。state は使い捨て。
     pub fn callback(&self, state: &str, mut params: Map<String, Value>) -> Option<Job> {
-        let now = Instant::now();
+        let now = self.now();
         let mut records = self.lock();
         let (id, rec) = records.iter_mut().find(|(_, r)| {
             r.waiting == Waiting::Callback
@@ -907,6 +931,18 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_clock_expires_a_waiting_registration() {
+        let reg = Registry::new(Duration::from_secs(60));
+        let job = reg.create(new_reg(false)).unwrap();
+        let id = job.registration_id.clone();
+        assert_eq!(reg.view(&id, "conn-a").unwrap().status, Status::Waiting);
+        reg.advance(Duration::from_secs(59));
+        assert_eq!(reg.view(&id, "conn-a").unwrap().status, Status::Waiting);
+        reg.advance(Duration::from_secs(1));
+        assert_eq!(reg.view(&id, "conn-a").unwrap().status, Status::Expired);
+    }
 
     fn outcome(stdout: &str) -> BoundedOutcome {
         BoundedOutcome {

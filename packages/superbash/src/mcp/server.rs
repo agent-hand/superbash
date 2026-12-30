@@ -72,6 +72,23 @@ impl SuperbashServer {
         self
     }
 
+    /// 登録処理の期限を変える（`#[cfg(test)]` の内部 fixture。#82 の crate 内試験用）。共有の前にだけ効く。
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn with_registration_ttl(mut self, ttl: std::time::Duration) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.registry = Registrations::new(ttl);
+        }
+        self
+    }
+
+    /// 登録処理の記録が見る clock を進める（`#[cfg(test)]` の内部 fixture。#82 の crate 内試験用）。
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn advance_registration_clock(&self, by: std::time::Duration) {
+        self.inner.registry.advance(by);
+    }
+
     fn tool(&self) -> Tool {
         let schema = json!({
             "type": "object",
