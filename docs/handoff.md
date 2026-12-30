@@ -2,6 +2,41 @@
 
 作業別の引継ぎは `docs/handoff-*.md` にある。この文書は、作業別の文書を持たない作業の引継ぎを新しい順に追記する。
 
+## 2026-12-31 #88 PR #91: 第 8 版の承認の後の PR 本文の更新と develop との競合の解決（指示 `bb-acfc9h`）
+
+状態（最新。#88 についてはこの節が最新で、下の第 8 版の節の「第 8 版そのものの承認は受けていない」は旧い記述）: bantou-board の指示 `bb-acfc9h` を受けた。指示は、第 8 版 `e4ca93e` を「実doc確認・Sam技術レビュー承認」と書く。本人の承認では無い。PR #91 は未 merge、Issue #88 は OPEN である。
+
+対象: branch `docs/88-oauth-spec`、worktree `repo/spec-88`、PR #91（base は `develop`）。
+
+### 実施した事
+
+- PR #91 の題を「docs(#88): 共通 OAuth 認可フローの詳細仕様書（第 8 版）」にし、本文を第 8 版の内容へ書き直した。本文の 1 行目は `Closes #88` である。
+- `origin/develop`（`fcd3e4b`）を merge した（merge commit `4ae342d`、親は `e4ca93e` と `fcd3e4b`）。競合は `docs/handoff.md` の 1 か所だけで、#88 の節と develop の #84 の節を両方残し、#81 の見出しは develop 側の文言を採った。
+- 通常の push をした（force では無い）。その後に、この節を足す文書だけの commit を 1 つ足した。
+
+### 確認できた事実
+
+- `4ae342d` の `docs/specs/oauth-authorization-flow.md` の blob は `3d7c03c` で、`e4ca93e` と同じである。
+- 競合の解決の結果は、#88 の節を除くと develop 版の `docs/handoff.md` と一致した（script で照合）。
+- `4ae342d` の時点で PR #91 は `MERGEABLE` / `CLEAN`、develop との差は 3 file（`docs/handoff-88-s01-readings.md`・`docs/handoff.md`・`docs/specs/oauth-authorization-flow.md`）、追加 1618 行、削除 0 行だった。check は 0 件だった。
+- PR #91 の `closingIssuesReferences` は空、#88 の `closedByPullRequestsReferences` も空だった（本文に `Closes #88` がある状態で）。develop 向けの PR では、open の #92・#94 も空、merge 済みの #93・#90・#87・#86 には付いていた。
+
+### 未確定・未検証
+
+- Development の紐付けが空である原因は確かめていない。merge の時に #88 が自動で閉じるかも確かめていない。
+- build と test は実行していない（文書だけ）。develop から入った code と test（#83・#85 の分）は、この枝の上で実行していない。
+- 第 8 版の節に書いた未確認の事項（#89 の仕様書との照合、現行の code の `reason` の既存の値、mermaid の描画、8 章の試験の実行）は、そのまま残っている。
+
+### 変更した file
+
+- `docs/handoff.md`（競合の解決と、この節）。仕様書と製品の code は、この作業では変更していない（develop から merge で入った file を除く）。
+
+### 残作業・再開の手順
+
+1. `gh pr view 91 --repo agent-hand/superbash --json headRefOid,mergeable,mergeStateStatus,closingIssuesReferences` で今の状態を読む。
+2. Development の紐付けが要る時は、GitHub の画面の PR #91 の Development から #88 を選ぶ（この担当は行っていない）。または merge の後に #88 を手で閉じる。どちらにするかは Sam と Board の判断を待つ。
+3. PR #91 の merge は、この担当は行わない（指示の範囲の外）。
+
 ## 2026-12-31 #88 仕様書（第 8 版）: Sam の技術レビューの承認と、#89 との I/F を合わせる文面の修正（指示 `bb-w6rjub`）
 
 状態（最新）: bantou-board の指示 `bb-w6rjub`（送り主は `sam-http`）を受けた。指示は、第 7 版 `0cca90b` の正本 6.10・7.5 を「Sam技術レビューとして承認」と書き、#89 との I/F の矛盾をなくす最終 1 回の文面の修正だけを求める。その修正を仕様書 `docs/specs/oauth-authorization-flow.md` に入れ、第 8 版にした。本人の承認では無い。第 8 版そのものの承認は受けていない。試験は条件を書いただけで、実行していない。
