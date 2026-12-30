@@ -299,3 +299,18 @@
 - 変更した file: この引継ぎ文書だけ。製品・試験のコードは変えていない。他の枠は操作していない。
 - 残作業: 無い。#137 の試験は Sam が直接割り当てる。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。
+
+## 2026-12-31 保守補助 bb-402nh1（#96 czg5ibam と #82 7pjvtqdl の /new。最新の状態）
+
+この節が最新である。上の節までの「残作業: 無い」の後に届いた、別の作業の記録である。
+
+- 指示: Board の指示 bb-402nh1。#96 の czg5ibam と #82 の 7pjvtqdl を read-only で照合し、条件が揃った枠だけ既存 surface へ /new と Enter を各 1 回（--force なし）発行する。
+- #96 czg5ibam（JAI PID 2700／peer PID 2758、surface UUID D1B4FFF0-BD39-4C58-9611-3CC384CECFBC）: 2026-12-30T20:03Z 台に /new と Enter を各 1 回発行した（どちらも終了コード 0、--force なし）。発行後の画面は「新しい会話」で入力欄は空、PID 2700／2758 は同じ起動時刻、旧会話の turn 列の hash は発行前後で同じ、worktree と remote の candidate/96-no-credential-root-env（e7f7c5d）も同じ。20:05:16Z の読取りでも画面は「新しい会話」。
+- #82 7pjvtqdl（JAI PID 29171／peer PID 29229、子 PID 29172、surface UUID A4F5B3BB-00CF-4CD0-8268-02B2A154EB8B＝surface:1000060032・ttys011、会話保存 20261230-173048-5bd28c.json）: 1 回目の照合では未返信の instruction が 1 件（bb-jxr481）と出たので発行しなかった。会話保存を読むと、bb-jxr481 は #47 の会話（20261230-165306-456a71.json）が Board から受けて返信した指示で、#82 の会話では履歴検索の引数とその結果の引用にだけ出る。#82 の会話が Board から直接受けた指示は 8 件（bb-5cfuoj・bb-qrthzz・bb-tp86ag・bb-7mwb5o・bb-ic4b26・bb-q97tvs・bb-mwvlyj・bb-zcl1hw）。
+- #82 の再照合（20:05:07Z）: 条件を「Board から直接受けた指示のうち、assistant の send_message に reply が無い物が 0 件」に直した。結果は active=False・uncertain=False・pending 空・未返信 0 件・758 turn、画面の下端は「背景ジョブの終了・成功は未確認」で入力欄は空、「応答中」「実行中」の表示なし、CPU 時間 2:22.82 のまま、子は 29172 だけ。
+- #82 の実施（20:05:08Z）: cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。どちらも --force なし。他の入力は無い。
+- #82 の発行後（20:05:15Z）: 画面の下端は「新しい会話」で入力欄は空。PID 29171／29229 は同じ起動時刻。子は 29172 だけ。旧会話は 758 turn で turn 列の sha256（1f05722d…）が発行前と同じ（file の updatedAt は 20:05:09Z になった）。worktree repo/test-82r は branch test/82-credential-register-v12・head e8dc39a・upstream e8dc39a・未 commit の変更は docs/handoff-82-credential-register-v12.md の 1 件（diff の hash 5c1b7b68…）で発行前後とも同じ。remote の test/82-credential-register-v12 は e8dc39a のまま。
+- 未検証: #82 の画面の「背景ジョブの終了・成功は未確認」が指すジョブの終了と成否（子 process は 29172 だけという事までを読んだ）。#82 の worktree に残る未 commit の引継ぎ文書の中身（触れていない）。新しい会話の保存 file。両枠の新しい会話が入力を受け付ける事（入力していない）。未返信 0 件の判定は会話保存の文字列の照合によるもので、Board の側の記録とは突き合わせていない。
+- 変更した file: この引継ぎ文書だけ。製品・試験のコードは変えていない。他の枠は操作していない。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は、#82 は jai-tui --resume 20261230-173048-5bd28c。
