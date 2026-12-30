@@ -191,10 +191,17 @@ fn store_project(
     bytes.push(b'\n');
     let path = record_path(root, project, credential_ref, target_key);
     let parent = path.parent().ok_or(CredentialError::StoreFailed)?;
-    fs::create_dir_all(parent).map_err(|_| CredentialError::StoreFailed)?;
-    tighten_below_root(root, parent)?;
-    if !stays_inside(root, parent)? {
+    // root 自身は設定された正規の path として扱う（無ければ作る。権限は変えない）。
+    fs::create_dir_all(root).map_err(|_| CredentialError::StoreFailed)?;
+    if !walk_below_root(root, parent, true)? {
         return Err(CredentialError::StoreFailed);
+    }
+    // 既に在る record が symlink・file でない物なら、書く前に拒否する。
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.file_type().is_file() => {}
+        Ok(_) => return Err(CredentialError::StoreFailed),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Err(CredentialError::StoreFailed),
     }
     let tmp = parent.join(format!(
         ".tmp-{}-{}",
@@ -204,16 +211,8 @@ fn store_project(
     let wrote = (|| -> Result<(), CredentialError> {
         write_temp(&tmp, &bytes)?;
         fs::rename(&tmp, &path).map_err(|_| CredentialError::StoreFailed)?;
+        // 一時 file を 0600 で作って rename するので、path を辿る chmod はしない。
         let _ = File::open(parent).and_then(|d| d.sync_all());
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut perms = fs::metadata(&path)
-                .map_err(|_| CredentialError::StoreFailed)?
-                .permissions();
-            perms.set_mode(0o600);
-            fs::set_permissions(&path, perms).map_err(|_| CredentialError::StoreFailed)?;
-        }
         Ok(())
     })();
     if wrote.is_err() {
@@ -266,52 +265,87 @@ fn load_project(
     target_key: &str,
 ) -> Result<Value, CredentialError> {
     let path = record_path(root, project, credential_ref, target_key);
-    match fs::metadata(&path) {
-        Ok(meta) if meta.is_file() => {}
+    let parent = path.parent().ok_or(CredentialError::StoreFailed)?;
+    if !walk_below_root(root, parent, false)? {
+        return Err(CredentialError::NotRegistered);
+    }
+    // link を辿らずに確かめる。symlink の record は読まない。
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.file_type().is_file() => {}
         Ok(_) => return Err(CredentialError::StoreFailed),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(CredentialError::NotRegistered);
         }
         Err(_) => return Err(CredentialError::StoreFailed),
     }
-    if !stays_inside(root, &path)? {
-        return Err(CredentialError::StoreFailed);
-    }
     let bytes = fs::read(&path).map_err(|_| CredentialError::StoreFailed)?;
     serde_json::from_slice(&bytes).map_err(|_| CredentialError::StoreFailed)
 }
 
-fn stays_inside(root: &Path, path: &Path) -> Result<bool, CredentialError> {
-    let root_c = fs::canonicalize(root).map_err(|_| CredentialError::StoreFailed)?;
-    let path_c = fs::canonicalize(path).map_err(|_| CredentialError::StoreFailed)?;
-    Ok(path_c.starts_with(&root_c))
+/// `root` 自身は設定された正規の path として信頼し、権限も変えない
+/// （呼出し側が 0500 などで失敗を再現できるようにする）。
+/// `root` の下は 1 段ずつ、link を辿らずに確かめる。symlink と directory でない物は `store_failed`。
+/// 作成と chmod（0700）は、その段を確かめた後にだけ行う。
+/// `create` が false で、無い段が在れば `Ok(false)` を返す。
+fn walk_below_root(root: &Path, dir: &Path, create: bool) -> Result<bool, CredentialError> {
+    let rel = dir
+        .strip_prefix(root)
+        .map_err(|_| CredentialError::StoreFailed)?;
+    let mut cur = root.to_path_buf();
+    for comp in rel.components() {
+        let std::path::Component::Normal(name) = comp else {
+            return Err(CredentialError::StoreFailed);
+        };
+        cur.push(name);
+        let meta = match fs::symlink_metadata(&cur) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if !create {
+                    return Ok(false);
+                }
+                make_private_dir(&cur)?;
+                fs::symlink_metadata(&cur).map_err(|_| CredentialError::StoreFailed)?
+            }
+            Err(_) => return Err(CredentialError::StoreFailed),
+        };
+        if !meta.file_type().is_dir() {
+            return Err(CredentialError::StoreFailed);
+        }
+        if create {
+            set_private_mode(&cur, &meta)?;
+        }
+    }
+    Ok(true)
 }
 
-/// `root` 自身の権限は変えない（呼出し側が 0500 などで失敗を再現できるようにする）。
-/// その下に作った directory だけ 0700 にする。
-fn tighten_below_root(root: &Path, dir: &Path) -> Result<(), CredentialError> {
+fn make_private_dir(dir: &Path) -> Result<(), CredentialError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(dir)
+            .map_err(|_| CredentialError::StoreFailed)
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir(dir).map_err(|_| CredentialError::StoreFailed)
+    }
+}
+
+/// `meta` は link を辿らずに取った、directory と確かめた後の物。
+fn set_private_mode(dir: &Path, meta: &fs::Metadata) -> Result<(), CredentialError> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mut cur = dir.to_path_buf();
-        loop {
-            if cur == root {
-                break;
-            }
-            let mut perms = fs::metadata(&cur)
-                .map_err(|_| CredentialError::StoreFailed)?
-                .permissions();
-            perms.set_mode(0o700);
-            fs::set_permissions(&cur, perms).map_err(|_| CredentialError::StoreFailed)?;
-            if cur.parent() == Some(root) || cur.parent().is_none() {
-                break;
-            }
-            cur = cur.parent().unwrap().to_path_buf();
+        if meta.permissions().mode() & 0o777 != 0o700 {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+                .map_err(|_| CredentialError::StoreFailed)?;
         }
     }
     #[cfg(not(unix))]
     {
-        let _ = (root, dir);
+        let _ = (dir, meta);
     }
     Ok(())
 }
@@ -480,5 +514,151 @@ mod tests {
             assert!(files_under(&dir).is_empty(), "失敗の後に file が残った");
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 外部の dir の mode と中身（名前と内容）。
+    #[cfg(unix)]
+    fn dir_state(dir: &Path) -> (u32, Vec<(String, Vec<u8>)>) {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(dir).unwrap().permissions().mode() & 0o7777;
+        let mut entries: Vec<(String, Vec<u8>)> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| {
+                let body = fs::read(e.path()).unwrap_or_default();
+                (e.file_name().to_string_lossy().into_owned(), body)
+            })
+            .collect();
+        entries.sort();
+        (mode, entries)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_symlink_below_root_is_refused_and_outside_dir_is_untouched() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let base = std::env::temp_dir().join(format!("sb-cred-link-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("root");
+        let outside = base.join("outside");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("keep.txt"), b"keep").unwrap();
+        // 外部に、読めてしまうと値が返る形の record を置く
+        fs::write(
+            outside.join(format!("{}.json", hex_sha256("t1"))),
+            b"{\"secret\":\"synthetic-outside\"}\n",
+        )
+        .unwrap();
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o755)).unwrap();
+        let before = dir_state(&outside);
+        let m = mgr(&root);
+        let project = ScopeId::Project("proj-a".into());
+        let scope_dir = credential_scope_dir(&root, "proj-a");
+
+        // 1. scope の dir が外部への symlink
+        symlink(&outside, &scope_dir).unwrap();
+        let err = m
+            .put(
+                &project,
+                "probe",
+                "t1",
+                &json!({"secret": "synthetic-secret-96"}),
+            )
+            .unwrap_err();
+        assert_eq!(err.code(), "store_failed");
+        assert_eq!(
+            m.get(&project, "probe", "t1").unwrap_err().code(),
+            "store_failed"
+        );
+        assert_eq!(dir_state(&outside), before, "外部の dir が変わった (scope)");
+        fs::remove_file(&scope_dir).unwrap();
+
+        // 2. scope の dir は本物で、credentialRef の dir が外部への symlink
+        fs::create_dir(&scope_dir).unwrap();
+        let ref_dir = scope_dir.join(hex_sha256("probe"));
+        symlink(&outside, &ref_dir).unwrap();
+        let err = m
+            .put(
+                &project,
+                "probe",
+                "t1",
+                &json!({"secret": "synthetic-secret-96"}),
+            )
+            .unwrap_err();
+        assert_eq!(err.code(), "store_failed");
+        assert_eq!(
+            m.get(&project, "probe", "t1").unwrap_err().code(),
+            "store_failed"
+        );
+        assert_eq!(dir_state(&outside), before, "外部の dir が変わった (ref)");
+        fs::remove_file(&ref_dir).unwrap();
+
+        // link を除けば通常どおり保存できる
+        let secret = json!({"secret": "synthetic-secret-96"});
+        m.put(&project, "probe", "t1", &secret).unwrap();
+        assert_eq!(m.get(&project, "probe", "t1").unwrap(), secret);
+        assert_eq!(dir_state(&outside), before);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_symlink_to_another_scope_or_target_is_refused() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("sb-cred-link-in-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let m = mgr(&root);
+        let a = ScopeId::Project("proj-a".into());
+        let b = ScopeId::Project("proj-b".into());
+        let secret = json!({"secret": "synthetic-secret-96-a"});
+        m.put(&a, "probe", "t1", &secret).unwrap();
+        let a_record = record_path(&root, "proj-a", "probe", "t1");
+        let a_bytes = fs::read(&a_record).unwrap();
+
+        // 1. 別 project の scope の dir への symlink
+        let b_scope = credential_scope_dir(&root, "proj-b");
+        symlink(credential_scope_dir(&root, "proj-a"), &b_scope).unwrap();
+        assert_eq!(m.get(&b, "probe", "t1").unwrap_err().code(), "store_failed");
+        assert_eq!(
+            m.put(&b, "probe", "t1", &json!({"secret": "synthetic-b"}))
+                .unwrap_err()
+                .code(),
+            "store_failed"
+        );
+        assert_eq!(
+            fs::read(&a_record).unwrap(),
+            a_bytes,
+            "別 scope の record が変わった"
+        );
+        fs::remove_file(&b_scope).unwrap();
+
+        // 2. 別 project の record への symlink
+        m.put(&b, "probe", "t2", &json!({"secret": "synthetic-b2"}))
+            .unwrap();
+        let b_record = record_path(&root, "proj-b", "probe", "t1");
+        symlink(&a_record, &b_record).unwrap();
+        assert_eq!(m.get(&b, "probe", "t1").unwrap_err().code(), "store_failed");
+        assert_eq!(
+            m.put(&b, "probe", "t1", &json!({"secret": "synthetic-b"}))
+                .unwrap_err()
+                .code(),
+            "store_failed"
+        );
+        assert_eq!(
+            fs::read(&a_record).unwrap(),
+            a_bytes,
+            "別 scope の record が変わった"
+        );
+
+        // 3. 同じ project の別 target の record への symlink
+        let a_other = record_path(&root, "proj-a", "probe", "t9");
+        symlink(&a_record, &a_other).unwrap();
+        assert_eq!(m.get(&a, "probe", "t9").unwrap_err().code(), "store_failed");
+
+        // 元の record は読める
+        assert_eq!(m.get(&a, "probe", "t1").unwrap(), secret);
+        let _ = fs::remove_dir_all(&root);
     }
 }
