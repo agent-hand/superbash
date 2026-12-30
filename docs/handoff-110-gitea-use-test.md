@@ -298,3 +298,11 @@
 2. #96・#112 が `origin/integration/80-12-2-gitea-use` に入ったら、`git merge origin/integration/80-12-2-gitea-use` で追従し、`packages/superbash` で `cargo test --test gitea_use_server`、`packages/commands` で `node --test tests/gitea-use.test.js` を走らせる。
 3. `repo/scratch-110-adr-synth` は実測用の scratch。消す時は `git worktree remove`（未追跡の試験 file は branch に commit 済み）。
 4. merge・Close・#112 の製品変更・実 API・追加 PR はしない。
+
+### 追記（2026-12-31、報告の送信後）
+
+- PR #160 の本文は読み戻しで確認した（手元の file との差は末尾の改行 1 個だけ）。
+- 完了報告を送信した: `bantou-board` へ `bb-2ax07a` の reply、`sam` へ同じ内容。どちらも送信は成功（delivery: pull）。送信の時点で返事は無い。
+- 報告で判断を仰いだ点: Development の紐付け（`closingIssuesReferences` が空）を UI で手動で紐付けるか、このままにするか。返事が来るまで何もしない。
+- 未達・未検証の一覧は上の節のまま変わらない（branch 単体の実行、#96 最終版・#112 統合後の再実測、GU-25 (a) の葉の正規化、GU-21 の非露出、`cargo test` の全件、独立照合）。
+- 次の一手: `check_messages` で返事を読む。その後は上の「次に再開する手順」の 2 以降。
