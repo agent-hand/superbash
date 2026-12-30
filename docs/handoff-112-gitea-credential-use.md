@@ -134,7 +134,7 @@ Board の指示 `bb-fq1qk5`（Sam 由来、2026-12-30T22:00:16Z 受信）を受�
   - `use.ts` は stdin の `{credentialRef, credentials}` を読み、欠落・不正は `invalid_input`、`credentials.url` と `--url` の正規化した値が違えば `target_not_allowed`、scope・期限の検査も在る（終了 code 4）。この動きは変えていない。
   - `origin/candidate/96-adr-0001-command-key`（`f1e2b48`）の `config.rs` の `TargetBinding` は `targetArg` が任意（`Option`、`default`）で、`mcp/server.rs:321` は `manager.get(&scope, top_name)` で取る。`targetArg` の無い宣言は型の上で受けられる。この候補と重ねての実行はしていない。
   - `git grep targetArg -- ':!docs'` はこの branch で 0 件。
-- 実測（変更の後、1 回）: `packages/commands` で `npm run build`（終了 0）、`node --test` は 138 件・137 pass・0 fail・1 skipped。`node_modules` は `repo/impl-112` の物へ symlink を張って走らせ、後で消した。この条件の build は dist の comment に symlink の path を入れるので、dist の 8 file の差は `git checkout` で戻した（manifest の変更による dist の差では無い）。
+- 実測（変更の後、1 回）: `packages/commands` で `npm run build`（全 tool の `built` の行まで出力。終了 code は pipe の後段の値で、npm 自体の値は取っていない）、`node --test` は 138 件・137 pass・0 fail・1 skipped。`node_modules` は `repo/impl-112` の物へ symlink を張って走らせ、後で消した。この条件の build は dist の comment に symlink の path を入れるので、dist の 8 file の差は `git checkout` で戻した（manifest の変更による dist の差では無い）。
 - 未実施・未達:
   - `packages/superbash` の `cargo test` は、この branch では走らせていない。
   - #96 の候補・#110 の独立試験（`origin/test/110-gitea-use` `29b1f29`）と重ねての確認はしていない（指示は、両方の固定の後）。
@@ -148,3 +148,10 @@ Board の指示 `bb-fq1qk5`（Sam 由来、2026-12-30T22:00:16Z 受信）を受�
 2. `check_messages` で Board／Sam の指示を読む。
 3. #96 の候補と #110 の独立試験が固定されたら、使い捨ての worktree で重ねて `npm run build && node --test` と `cargo test` を 1 回ずつ走らせる。試験の code は変えない。
 4. PR の作成・#138 への反映・#107 の注記の push は、指示を受けてから行う。
+
+開始報告の送信の記録（2026-12-31 追記。code・manifest は `e306f1d` と同じで、この追記は文書だけ）:
+
+- Board へ、指示 `bb-fq1qk5` への返信として開始報告（branch・差分・未達）を送った。送信は成功。報告した固定 SHA は `1738e25`。この追記の commit はその後の、文書だけの変更である。
+- 判断を仰いだ点: (1) `projectToken` の定義の削除の要否、(2) #107 の注記の branch の push・PR の時期、(3) PR #138 へ反映するか別の PR にするか。
+- 送信の直後の `check_messages` は新着なし。3 点の返事はまだ無い。
+- #107 の側の local の head は `ce04dd3`（注記 `1843bbb` と、その引継ぎの追記）。push していない。
