@@ -183,3 +183,41 @@
 2. `check_messages` で Board・Sam の返答を読む。この版の終了報告は、この追記の commit の後に送る（この追記の時点では未送信。送ったかは会話の記録か Board の側で確かめる）。
 3. U-1 の残り・U-2 が決まった時は、無 stdin の試験を bind された経路を通す起動へ直す（`targetArgs` と起動の形）。期待は弱めない。
 4. `integration/80-12-3-npm-use` への合流は Sam が行う。
+
+## 第 4 版（2026-12-31。Board の指示 `bb-33mukg`。最新の状態はこの節）
+
+上の節は過去の経緯である。この節と食い違う所は、この節が新しい。
+
+### 実施した事
+
+- 仕様の固定の第 3 版（`5a86354a80d934f28d7200958c39bdf07c5aa486`）と試験を照合し、ズレだけを直した。製品の code は変えていない。
+- 試験の commit: `b6926ac49d83b6aa961908d6beb35b2b19e41985`（branch `test/108-npm-use`、worktree `repo/test-108`、PR #127、base `integration/80-12-3-npm-use`）。
+- 変えた所（`packages/commands/tests/npm-credential-use.test.js` だけ。14 件）:
+  - U-8（K-18）: `noNewKeys` を足した。終了 code が 0・1・2・4 のどれかで、結果の JSON に `code` と、既存に無い key が無い事を、成功・失敗・拒否の全部の件で見る。
+  - 仕様 4.2: 3.5 の検査で断る件（不正な stdin・期限・権限・対象）は、終了 code 1 を見る。
+  - K-02: npm の argv に `--@s:registry=`（値は固定の registry）がある事を足した。
+  - K-08: 64 KiB を超える stdin は `EXIT.USAGE` で、ping も publish も起動しない件を足した（dry-run も）。
+  - 先頭の注記を第 3 版（【決定】・【共通】・【受入】）に合わせた。
+- 照合して変えなかった所: U-7（dry-run も同じ検査）、U-4（2FA の要求は失敗。入力を求めない）、S-1〜S-6（隔離・非露出・一時の設定の消去・ping に Token 無し）は、既存の件が第 3 版と合っていた。
+
+### 確かめた事（ローカル。1 回ずつ。Actions・実の npm・実の秘密は使っていない）
+
+- #111 の実装（PR #133 head `1b0ce08`。写し `/tmp/sb108-verify/v3`。`npm.ts`・`stdin.ts`・`helpers/publish.js` が worktree `repo/impl-111` と同じ事を `cmp` で見た）で `node --test tests/npm-credential-use.test.js`: 14 件中、成功 7 件・失敗 7 件。
+  - 失敗の 6 件（K-07・K-06・3.10・K-03/K-04・K-11・K-13）は「結果の JSON に新しい key code がある」で落ちる。#111 の `npm.ts` の 145 行・173 行が、結果へ `code` を足している。U-8 の【決定】と合わない。
+  - 失敗の 1 件は、保持している Red（stdin の無い実行。「成功の終了 code を返した」）。
+- 使い捨ての写し（`/tmp/sb108-verify/v5nocode`。commit していない）で、上の 2 か所の `code` だけを除いて build した物: 14 件中、成功 13 件・失敗 1 件（Red の 1 件だけ）。これは試験の担当が作った写しで、#111 の実装の結果では無い。
+- 証跡: `/tmp/sb108-verify/v5-impl.txt`、`/tmp/sb108-verify/v5-nocode.txt`（repo の外。消える事がある）。
+
+### 未実施・未達
+
+- 今回は実行していない（前の版の証跡のまま）: 基点（製品 code が未実装の状態）での Red、`packages/commands` の全体、既存の `tests/publish.test.js`、変異の試験。新しく足した確かめ（`noNewKeys`・K-02 の引数・K-08）に対する変異は行っていない。
+- 書いていない条件: K-05（対象の文字列と `targetName`。#96）、K-08b の終了 code、6.2 の K-20〜K-26（接続を通す試験）、K-12（時間切れ・起動できない）、K-06 の「実行の時刻と同じ」（1 秒前で代えている）。
+- 統合の受入へ分けた事: U-1 の routing、U-2 の対象の解決、実の registry の動作（2FA・GAT）。
+- Red の 1 件（stdin の無い実行）は、routing が決まるまで落ちる。期待は弱めていない。
+- PR #127 は 14 件が全部通る状態では無い。draft の解除と merge は Sam が行う。
+
+### 次に再開する手順
+
+1. #111 が結果の `code` を除いた head を出したら、その写しで `node --test tests/npm-credential-use.test.js` を 1 回実行し、Red の 1 件だけが落ちる事を見る。
+2. #96 の routing と対象の解決が決まったら、Red の件を bind された経路を通す起動へ直し、K-05・K-08b・6.2 を足す。
+3. `integration/80-12-3-npm-use` は、この branch の分岐の後に 12 commit 進んでいる（docs だけ。PR #127 は MERGEABLE）。
