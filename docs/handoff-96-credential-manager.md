@@ -382,7 +382,7 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 
 - `cargo fmt -p superbash -- --check`: exit 0。`cargo clippy -p superbash --lib --bins -- -D warnings`: exit 0。
 - `cargo test -p superbash --lib`: 67 passed / 0 failed（足した unit test `submit_top_command_is_resolved_top_and_other_top_is_refused` を含む）。
-- 試験 target 24 件: 全て 0 failed。この実行は unit test を足す直前の tree で行った（その後の差分は `apps.rs` の試験 module の追加だけ）。
+- 試験 target 24 件（compile できない 3 件を除く）: 全て exit 0・0 failed。最終の tree（`f1e2b48`、作業 tree の変更 0 件）で実行し直した結果である。同じ tree で `cargo test -p superbash --lib` は 67 passed / 0 failed。
 - `packages/superbash/tests` の変更: 0 件。
 - `packages/commands/.manifest/toolconfig.json` に `credentialRef`・`targetBinding`・`targetArg` の行は無い（grep 0 件）。`register` を持つのは `gitea` で、`submit.command` は `gitea credential register`。
 
