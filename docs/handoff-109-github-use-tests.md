@@ -122,3 +122,12 @@
 この commit の後に行う操作（結果はここに書けない）: PR #136 と Issue #109 の `addCloseIssueReferences` による link と両側の読み戻し、Board への `bb-ma9jiz` の reply、`sam-http` への報告。成否は PR・Issue の現状と次の追記で確かめる。
 
 再開は上の「再開の手順」のとおり。固定 SHA は `aa8ca2c110835a9bd4920b2292232bd0dc509ef8` と読み替える。
+
+### 追記4（2026-12-31。この節が最新。追記3 の後の操作の結果）
+
+- push: 試験の commit `aa8ca2c110835a9bd4920b2292232bd0dc509ef8` と追記3 の文書の commit `b9d600542ed0ddd2c0ec9417912605d438b7dac7` を通常の push で送り、local と remote の一致を確かめた。この追記で head はもう 1 つ進む（文書だけ）。
+- Development の link: GraphQL の `addCloseIssueReferences`（Issue #109、PR #136）を 1 回実行し、エラー無しの応答を受けた。読み戻しで、PR #136 の `closingIssuesReferences` に #109、Issue #109 の `closedByPullRequestsReferences` に PR #136 が出る事を確かめた。上の「未実施・未確認」の「`closingIssuesReferences` は空」は古い。取り消すなら `removeCloseIssueReferences`。
+- PR #136 の本文（固定 SHA の行と、PR #134 の head での実行の行）: 更新を試みたが、読み戻しが送った本文と一致しない（未確認）。変更前の本文は `.scratch/109-pr136-body-before-bbma9jiz.md`（worktree の外）。本文のほかの行（前の固定 SHA `134b3e1` の時点の件数など）は直していない。
+- 読み戻しの時点で PR #136 は OPEN、draft で無い、reviews・comments は 0 件。Issue #109 は OPEN。
+- Board への `bb-ma9jiz` の reply と `sam-http` への報告は、この追記の commit と push の後に送る。成否はここに書けない。
+- 作業はここで止める（指示は「提出して終了」）。Sam の承認は未受領、E4 は未完了。再開は「再開の手順」の 2 から。固定 SHA は `aa8ca2c110835a9bd4920b2292232bd0dc509ef8`。
