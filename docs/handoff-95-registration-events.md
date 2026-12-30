@@ -248,3 +248,92 @@ T-01〜T-12、T-24、T-30〜T-46、T-48〜T-50、T-53〜T-58。隣の担当: 登
 1. `check_messages` と #50 の comment で、#47・#50 の型の名前と形を確かめる。
 2. 製品の constructor が出来たら、`registration_expiry.rs` の `fixture()` の中だけを繋ぐ。
 3. `cargo test -p superbash --test registration_expiry --test registration_events -- --test-threads=1` で完走させ、同じ branch へ push する。
+
+## 2026-12-31 03:57 JST 追記: crate 内試験 2 本の追加（指示 bb-ebx6nw・bb-sofmla・bb-wel8xc）
+
+この節が最新。これより前の節は当時の状態の記録である。
+
+### 実施内容
+
+- callback・poll・期限の独立試験を crate 内試験として 2 本追加した（この branch test/95-registration-events、worktree repo/test-95）。
+  - packages/superbash/src/mcp/registration_events_internal_tests.rs（6 件: callback_flow_t13_t14_t27_t19_t15_t20、concurrent_status_resumes_once_t21、second_callback_uses_new_state_t16、cancel_only_by_owner_then_callback_ignored_t59_t23、poll_flow_t17_t18、cancel_stops_polling）
+  - packages/superbash/src/mcp/registration_expiry_internal_tests.rs（3 件: callback_after_expiry_is_expired_t22、status_until_expiry_is_expired_t25、callback_wait_without_callback_url_fails_t26）
+- 指示 bb-wel8xc により、server.rs の cfg(test) mod 宣言 2 件はこの branch に入れていない。下の mount 差分を適用した時だけ、2 本は build と実行の対象になる。#47・#50 の製品 commit はこの branch に混ぜていない。
+- 既存の外側の試験 tests/registration_events.rs・tests/registration_expiry.rs（c52f399）は変更していない。
+- 2 本の作成はサブエージェント（events は run 872、expiry は run 235）。run 233 はファイルを書かずに終わった。実行と照合は主担当が行った。
+
+### mount 差分（72e8b85 の packages/superbash/src/mcp/server.rs へ適用する。この branch には入れていない）
+
+    diff --git a/packages/superbash/src/mcp/server.rs b/packages/superbash/src/mcp/server.rs
+    index 275bf2e..53fcb29 100644
+    --- a/packages/superbash/src/mcp/server.rs
+    +++ b/packages/superbash/src/mcp/server.rs
+    @@ -1160,6 +1160,16 @@ impl ServerHandler for ConnectionServer {
+     #[path = "register_v12_internal_tests.rs"]
+     mod register_v12_internal_tests;
+     
+    +/// #95 の独立試験のうち、crate の内側でしか組めない物（同じ `Events` の共有と callback URL の明示注入）。
+    +#[cfg(test)]
+    +#[path = "registration_events_internal_tests.rs"]
+    +mod registration_events_internal_tests;
+    +
+    +/// #95 の期限の独立試験（T-22・T-25・T-26。試験用の clock と期限の内部 fixture）。
+    +#[cfg(test)]
+    +#[path = "registration_expiry_internal_tests.rs"]
+    +mod registration_expiry_internal_tests;
+    +
+     #[cfg(test)]
+     mod connection_tests {
+         use super::*;
+
+### 2 本が使う内部の口（名前を含む行の数。doc comment の行も含む）
+
+    with_events: events=2 expiry=2
+    Events::new: events=2 expiry=2
+    with_deadline: events=0 expiry=2
+    deliver_callback: events=0 expiry=3
+    put_calls: events=5 expiry=1
+    advance_registration_clock: events=0 expiry=3
+    with_registration_ttl: events=0 expiry=1
+    parse_callback_query: events=0 expiry=0
+    run_connections: events=1 expiry=0
+    ConnectionServer::new: events=1 expiry=0
+    SuperbashServer::new: events=0 expiry=1
+    prepare_sources: events=2 expiry=2
+    CredentialManager: events=4 expiry=3
+
+- origin/develop と origin/integration/80-05-oauth（どちらも head は 0ab2d5d）には、src/mcp/registration.rs・registration_events.rs と、with_events・with_registration_ttl・advance_registration_clock・put_calls の定義が無い（03:48 に git grep で 0 件を確認）。#47 dd1ee9a・#50 00ec4dd・80fd7f9 は develop の祖先で無い。
+
+### 追加した 2 本の sha256
+
+    b8223a3544d39243d63483dbd168526d2afccb835ee8f20320a54ad985903f9d  registration_events_internal_tests.rs
+    da984a5697f4d7c46d282018ef9bf653a88d1445b5a23a7326d479f1ab1b68d9  registration_expiry_internal_tests.rs
+
+### 検証の結果（実行して確認した物）
+
+- 実行した場所: .scratch/t95-join（detached、72e8b85 = #47 dd1ee9a と #50 00ec4dd の scratch 合成、push しない）に上の mount 差分を適用した状態。この branch に置いた 2 本は、そこで実行した物と cmp で一致する。
+- cargo test -p superbash --lib registration_events_internal -- --test-threads=1: 6 passed / 0 failed / 105 filtered out、exit 0（03:55）。
+- cargo test -p superbash --lib registration_expiry_internal -- --test-threads=1: 3 passed / 0 failed / 102 filtered out、exit 0（leaf の修正後、03:47）。
+- 整形の後の再実行 cargo test -p superbash --lib internal_tests -- --test-threads=1: 16 passed / 0 failed / 95 filtered out、exit 0（既存の register_v12 の 7 件、events の 6 件、expiry の 3 件）。
+- 整形: .scratch/t95-join の cargo fmt -p superbash --check で、この 2 本の差分は 0 件。同コマンド自体は exit 1 で、残る差分は合成側の製品ファイル src/mcp/mod.rs（1 か所）と registration.rs（2 か所）。製品ファイルは変更していない。
+- branch 単体: c52f399 に 2 本を置いた状態で cargo test -p superbash --lib --no-run は exit 0、cargo fmt -p superbash --check は exit 0。ただし mod 宣言が無いので、2 本は branch 単体では build も整形の検査もされていない。
+
+### 移植元（c52f399）との照合
+
+- events: 合成 leaf の JS は移植元と一致（60 行、diff 0 件）。試験関数の領域（最初の tokio::test から末尾）の差は 23 行対 23 行で、内容は connect の引数（st.server から st.addr）、callback の宛先（st.server.addr から st.addr）、st.server.stop() の削除 6 件、put_calls の assert の追加 2 件（T-15: 1 回、T-20: 増えない）、T-20 の comment の書き換え。試験関数の領域で削った assert は 0 件。最初の試験より前の assert・panic の行数は 9 から 11。assert_log_clean は stderr の flush を 1 行足しただけ。定数は移植元と同じ値（REPO を 1 個追加）。
+- events の未確認: 補助関数（boot・connect・Stage・callback）の本体は差分の一覧と件数で確かめただけで、全文の読み比べはしていない。
+- expiry: 主担当が移植元と読み比べ、T-22・T-25・T-26 の assert は全て在る事を確認した。合成 leaf が begin 以外に failed を返していた点を、移植元と同じ completed（TOKEN 入り）へ直した。
+- expiry の限定事項: T-22 は callback の HTTP route を通さず、Events の deliver_callback を直接呼ぶ（now は Instant::now() に進めた分を足した値）。定数 CODE・TOKEN・CALLBACK_URL は移植元と違う合成値。fixture は with_registration_ttl を使わず Events::new(..).with_deadline(600 秒) を with_events に渡す形で、Registry 側の期限は既定値 600 秒に依存する（既定値が変わると T-25 の前提が崩れる）。
+
+### 未達・未検証
+
+- 実 binary への callback URL の供給と、実 Host での動作は未検証。
+- この branch 単体では crate 内試験 2 本は実行されない（内部の口が base に無い）。#47・#50 が base に入った後に mount 差分を適用して実行する必要がある。
+- 72e8b85 は scratch の合成であり、#47・#50 の正式な merge 結果では無い。正式な合流後の再実行は未実施。
+- 外側の試験 tests/registration_events.rs・registration_expiry.rs（c52f399）は今回は再実行していない。
+
+### 再開の手順
+
+1. この節の commit を push し、PR #119 の base を develop から integration/80-05-oauth へ変更して読み戻す（この追記の時点では未実施。結果は次の節に記す）。draft の解除と merge は行わない。
+2. #47・#50 が base に入ったら、base を取り込み、上の mount 差分を server.rs に適用し、cargo test -p superbash --lib internal_tests -- --test-threads=1 を実行する。
+3. 実 binary の callback URL の供給の口が決まったら、外側の試験 tests/registration_events.rs を再実行する。
