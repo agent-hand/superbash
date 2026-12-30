@@ -47,3 +47,35 @@
 2. T1/T2 を固定候補の I/F で組む時は、拒否・漏洩・marker の条件を弱めない。旧い複数 target・session の期待だけを ADR 0001 に沿って明示して変える。
 3. 正式な登録 I/F が確定したら、合成 seed を登録 I/F に替えた版を別の file で作る。期待（S-1〜S-7）は変えない。
 4. 再実行は 1 章の command。
+
+## 6. 旧 fixture 3 file の最小修正案（2026-12-31 追記。Board の指示 bb-phh7g9。file は変更していない）
+
+- 状態: 合成 seed 版は commit `40e5db7`（追加）と `ab44f84`（rustfmt の整形だけ。期待の変更なし）として `test/137-credential-scope-seed` へ push 済み。整形後の実行は 4 passed / 0 failed（`target/t137-credential-scope-seed-run4.log`）。
+- 下の 3 file は、固定候補で `Runner::with_credential_root` が無く compile できない（E0599）。修正案は、追跡しない一時の複写（`tests/zz_tmp_*.rs`）に当てて固定候補の上で実行し、実行後に削除した（`git status` 0 行、HEAD `ab44f84`）。既存の 3 file、製品の code は変更していない。
+- 根拠の分け方: 3 file の不一致は、どれも「保存の根を tool の process へ渡さない（#89 5.9）」と「旧い Token 手入力・葉が自分で保存する経路」から来ている。対象 axis（targetKey を除く、ADR 0001）の変更から来る修正は、この 3 file には見つからなかった。
+
+| file | 案 | 実測 | 根拠 |
+|---|---|---|---|
+| `sandbox_credential_scope.rs` | 58 行を `with_credentials(Arc::new(CredentialManager::new(Some(root))), Some(root))` に替える。72〜79 行（自分の scope dir へ書ける、server が 0700 で作る）を「自分の scope dir も、在る状態で、tool からは書けない」に替え、対照として既定の write（一時の dir）へは書ける事を足す。使わなくなる `PermissionsExt` の import を除く。81〜99 行（他の project の dir・根の直下・scope 無し）は変えない | 1 passed / 0 failed（`target/t137-zz_tmp_sandbox_cred.log`） | 根を tool へ渡さない（#89 5.9）。拒否の条件は増やす向きで、弱めていない |
+| `exec_project_env.rs` | 77〜88 行を「共通の保存と根を `with_credentials` で渡しても、葉の env に `SUPERBASH_CREDENTIAL_ROOT` は無い（`root=<unset>`）」に替える。相対 path の根を起動の前に拒否する期待（86〜88 行）は、その I/F が無いので除く。他の行は変えない | 1 passed / 0 failed（`target/t137-zz_tmp_exec_env.log`） | 根を tool へ渡さない（#89 5.9） |
+| `gitea_scope_e2e.rs` | 79 行を `with_credentials` に替えるだけでは通らない。試験の側だけの最小修正は無い | 0 passed / 2 failed（`target/t137-zz_tmp_gitea_e2e.log`） | 下を参照 |
+
+- `gitea_scope_e2e.rs` の失敗の内容（期待は変えずに 79 行だけ替えた複写）:
+  - `project_header_decides_gitea_credential_scope_end_to_end`: header が無い接続で `scope_unbound` を期待したが、葉が「`SUPERBASH_CREDENTIAL_ROOT` が無い」で終了 code 4 を返した。
+  - `register_screen_submit_registers_gitea_token_for_project_end_to_end`: `register_submit` が `{ ok: false, exit_code: 4 }` を返した（期待は `ok: true, exit_code: 0`）。
+  - 読み取りで確かめた事: 固定候補の `packages/commands/src/gitea/lib/credential.ts` は `SUPERBASH_CREDENTIAL_ROOT` から根を決め、登録（`registerProjectToken`）も葉が自分で保存する。固定候補の gitea には `targetBinding` の葉が無い。
+  - 読み取りで確かめた事: #112 の合成 `b9b458d`（`repo/scratch-112-synth`）の gitea の葉 2 つは `targetBinding.credentialRef: gitea` を持ち、`lib/use.ts` が stdin の typed credential を検査する。ただし同じ tree にも旧 3 file はそのまま（`with_credential_root` のまま）で、`credential.ts:23` の定義も残っている。この tree の上での `gitea_scope_e2e.rs` の実行は未実施。
+  - 案: 固定候補の上ではこの file を直さない。期待（`scope_unbound`・`scope_invalid`・`not_registered` の区別、拒否の時に API へ接続しない、token を結果・runs へ出さない）は弱めない。#112 の葉と正式な登録 I/F が載った基点が決まってから、その基点で 79 行の置き換えと登録の経路の置き換えを行う。試験を通すために根の env・書込み権限を製品へ戻さない。
+
+### 未実施・未検証
+
+- 上の修正案は既存の 3 file へ当てていない（commit していない）。Board（Sam）の判断を待つ。
+- `packages/commands/tests/publish.test.js` の旧い期待（`SUPERBASH_CREDENTIAL_ROOT` を葉へ渡す行）は、この作業で実行も変更もしていない。
+- `sandbox_credential_scope` の複写は macOS（sandbox-exec）の 1 回の実行だけ。Linux（bwrap）は未実施。
+- T1/T2 の固定候補の上での実施、新 T3/E3 全体は未完了のまま。
+
+### 次に再開する手順
+
+1. Board（Sam）の判断を受ける: (a) `sandbox_credential_scope.rs`・`exec_project_env.rs` の案をどの branch へ当てるか、(b) `gitea_scope_e2e.rs` を載せる基点（#112 の葉 + 登録 I/F）。
+2. (a) が決まったら、上の表の通りに 2 file を直し、`cargo test --test sandbox_credential_scope --test exec_project_env -- --test-threads=1` で確かめる。
+3. (b) が決まるまで `gitea_scope_e2e.rs` は変更しない。
