@@ -2,9 +2,61 @@
 
 作業別の引継ぎは `docs/handoff-*.md` にある。この文書は、作業別の文書を持たない作業の引継ぎを新しい順に追記する。
 
-## 2026-12-30 #81 仕様書の第 3 版（PR #86 の再レビューの残り 1 点への修正）
+## 2026-12-30 #81 仕様書の承認と S06 の記録、親（`develop`）への統合の引継ぎ
 
-状態（最新）: 再レビューの残り 1 点（6.1 の宣言の一元化）を直し、同じ branch へ commit を足して再提出した。Sam のレビュー待ち。仕様は承認されていない。S06（承認済み SHA の固定）は未実施。#82・#47 は未着手（禁止されている）。
+状態（最新）: 仕様書の第 3 版を Sam が承認した。#81 の S01〜S06・E01〜E06 にチェックを入れ、承認済みの固定 SHA と blob を #81 に記録した。PR #86 は OPEN のままで、merge はしていない。#82・#47 は未着手（この担当は着手しない。#82 は別の担当が行う）。文書だけの承認で、製品の完了では無い。
+
+対象 branch は `docs/81-credential-register-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-81`、PR は #86（宛先 `develop`）。指示の元は bantou-board の `bb-wtfnbk`（Sam の承認の中継）。承認は [PR #86 のコメント](https://github.com/agent-hand/superbash/pull/86#issuecomment-8223565094)（2026-12-30T14:12:07Z）。
+
+### 承認済みの仕様書
+
+- 固定 commit SHA: `5ba723d5da5bdbfef322f203e10170afabe7993d`
+- 仕様書の blob SHA: `c59a88c80b71ccbf37b1b78b0a364d7cccbdd9c6`（`docs/specs/credential-register-tool.md`）
+- 承認の範囲（承認コメントの記載）: J1（P-DEC-1〜7）と J2（現行の入口・結果・委譲の流用）を、#81・#82・#47 の範囲内の Sam の技術判断として承認。本人が新しく合意した事項という意味では無い。受入の対象は、共通宣言の一元化、既存 I/F の維持、独立試験 T-01〜T-15。個別の Gitea の移行、OAuth・file の実装、project 共有の実装、Host、公開は含まない。
+- 最終の PR で仕様書が承認内容から変わる場合は、再レビューが必須。
+
+### 実施内容
+
+- #81 の本文: S01〜S06・E01〜E06 の 12 個にチェックを入れ、末尾に「承認済み仕様書（S06 / E06）」の節（固定 SHA・blob・承認コメントの URL）を足した。
+- #81 へのコメント: 各 S/E の証拠の表、承認の範囲、制約の確認、未検証の項目を書いた（[issuecomment-8223604612](https://github.com/agent-hand/superbash/issues/81#issuecomment-8223604612)）。
+- この追記を同じ branch へ commit した。そのため PR #86 の head は `5ba723d` の次の commit になる。この commit は `docs/handoff.md` だけを変え、仕様書は変えていない。
+
+### 確認できた事実
+
+- #81 の読み戻し（2026-12-30T14:13Z）: チェック済み 12、未チェック 0、本文に固定 SHA と blob がある、state は OPEN。
+- 承認の時点の PR #86: head は `5ba723d`、OPEN、宛先 `develop`、差分は `docs/specs/credential-register-tool.md` と `docs/handoff.md` の 2 ファイル、`closingIssuesReferences` に #81。
+- SHA `5ba723d` の Actions の run は 0 件。
+
+### 未確定・未検証
+
+- 本体が生成した package に `register` が残る事は、コードを読んだだけで、実行では確かめていない（仕様書の T-14 で確かめる事項）。
+- 仕様書の mermaid の図は、GitHub の上での表示を確かめていない。
+- build・test は実施していない（文書だけの変更）。
+- PR #86 の merge の可否（`mergeable`）は、承認の直後の読み取りでは `UNKNOWN` だった。
+
+### 変更 file
+
+- `docs/handoff.md`（この追記と、下の節の見出しの注記）
+
+### 残作業・阻害要因（親への統合）
+
+- PR #86 を `develop` へ統合する作業は、この担当は行っていない。統合する人への注意は次のとおり。
+  - 統合の前後で、`docs/specs/credential-register-tool.md` の blob が `c59a88c80b71ccbf37b1b78b0a364d7cccbdd9c6` のままである事を確かめる。変わる場合は Sam の再レビューが要る。
+  - `docs/handoff.md` は `develop` の側の追記と衝突し得る。衝突した時は、両方の節を残す。
+  - 宛先は `develop` で、repo の既定 branch は `main`。PR の merge だけでは #81 が自動で閉じない場合がある。その時は #81 を手で閉じる。
+  - GitHub Actions は使わない。
+- #82（独立試験）は、固定 SHA `5ba723d` から別の担当が着手する。#47（実装）は #82 の後。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-81`、`git fetch origin`、`git status -sb` で `origin/docs/81-credential-register-spec` との差が無い事を確かめる。
+2. `git rev-parse origin/docs/81-credential-register-spec:docs/specs/credential-register-tool.md` が `c59a88c80b71ccbf37b1b78b0a364d7cccbdd9c6` を返す事を確かめる。
+3. `gh pr view 86 --repo agent-hand/superbash --json state,headRefOid,mergeable,closingIssuesReferences` で PR の状態を読み、Sam の指示に従って統合する。
+4. 統合の後、`develop` の上で 2 の blob を確かめ、#81 の state を読む。
+
+## 2026-12-30 #81 仕様書の第 3 版（PR #86 の再レビューの残り 1 点への修正）（旧い状態。最新は上の節）
+
+状態（再提出の時点。今は上の節のとおり承認された）: 再レビューの残り 1 点（6.1 の宣言の一元化）を直し、同じ branch へ commit を足して再提出した。Sam のレビュー待ち。仕様は承認されていない。S06（承認済み SHA の固定）は未実施。#82・#47 は未着手（禁止されている）。
 
 対象 branch は `docs/81-credential-register-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-81`、PR は #86（宛先 `develop`）。指示の元は bantou-board 経由の Sam の再レビューで、内容は [PR #86 のコメント](https://github.com/agent-hand/superbash/pull/86#issuecomment-8223395038)。修正の前の head は `d6aca39`。
 
