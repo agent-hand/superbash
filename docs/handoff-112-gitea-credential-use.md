@@ -4,6 +4,7 @@
 - worktree: `repo/impl-112`、branch: `feat/112-gitea-use`（基点 `integration/80-12-2-gitea-use` の `806dc98`）
 - 仕様: `docs/specs/gitea-credential-use.md`（#107 第 3 版。固定 `3313574`）
 - 指示: Board `bb-4jqor1`（Sam 由来）。受領は返信済み
+- PR: draft [#138](https://github.com/agent-hand/superbash/pull/138)（base `integration/80-12-2-gitea-use`）。本文に `Closes #112` がある。Issue の Development には branch `feat/112-gitea-use` が紐付いている（`gh issue develop --list 112` で確認）。ただし GitHub の `willCloseTarget` は false で、`closedByPullRequestsReferences` は空（既定の branch は `main`、PR の base は統合 branch）。この PR の merge だけでは #112 は自動で閉じない見込みで、Close は親（Sam）の統合の側になる
 
 ## 2026-12-31 JST 時点（最新。実装の commit と draft PR の提出まで）
 
