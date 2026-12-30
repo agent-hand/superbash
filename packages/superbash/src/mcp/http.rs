@@ -390,7 +390,8 @@ pub async fn serve(server: SuperbashServer, host: &str, port: u16) -> Result<()>
 
 /// `serve` の接続単位の版（toolset は接続 URL の `repo` で選ぶ）。
 pub async fn serve_connections(server: ConnectionServer, host: &str, port: u16) -> Result<()> {
-    let bound = bind(host, port).await?;
+    // callback の route と登録の記録は、同じ `Events` を見る（Issue #50。別々だと callback が登録へ届かない）。
+    let bound = bind(host, port).await?.with_events(server.events().clone());
     println!("superbash: listening on http://{}{ENDPOINT}", bound.addr);
     until_signal(bound.run_connections(server)).await
 }
