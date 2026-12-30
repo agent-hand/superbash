@@ -1,6 +1,6 @@
 # 共通 OAuth 認可フロー 詳細仕様書
 
-- 状態: 草案・第 1 版（承認済みでは無い。5 章以降は全て作成者の提案）
+- 状態: 草案・第 2 版（承認済みでは無い。PR #91 の Sam のレビュー [issuecomment-8224497350](https://github.com/agent-hand/superbash/pull/91#issuecomment-8224497350) を反映した。直した所は 2.5。5 章以降は全て作成者の提案）
 - Issue: [#88](https://github.com/agent-hand/superbash/issues/88)（一覧 #80 の項目 5。実装は #50）
 - 基点: `develop` の `e4c2e3f`（この文書の「現行」は、branch `docs/88-oauth-spec` の worktree でコードを読んだ結果）
 - この文書は仕様書だけで、コード・テスト・配備の変更を含まない。
@@ -12,7 +12,7 @@
 
 | 区分 | 意味 | 実装・テストの条件にできるか |
 |---|---|---|
-| 【合意】 | #88 の本文が「本人指示」「本人訂正」「確認済み」と書いている内容（2.1 の G 番号）。 | できる |
+| 【合意】 | #88 の本文が「本人指示」「本人訂正」「確認済み」と書いている内容（2.1 の G 番号）、および PR #91 の Sam のレビューが本人の指示・否定として書いている内容（2.5 の G5・G6）。 | できる |
 | 【Issue 記録】 | 既存の Issue の本文にはあるが、本人の直接の合意を確認できていない内容（2.2 の I 番号）。未確定。 | できない |
 | 【現行】 | 基点のコードがそうなっている、という事実。確定を意味しない。 | できない |
 | 【提案】 | 作成者の案。未承認。 | Sam の承認の後だけ |
@@ -70,6 +70,26 @@ G1・G2 は「方向」の確認である。具体形は含まない。
 ### 2.4 ADR
 
 repo の中に ADR という名前の文書は無い（git の管理下の file の名前を `adr` で探して 0 件）。
+
+### 2.5 PR #91 の Sam のレビューの記載（第 2 版で足した根拠）
+
+出所は、PR #91 の Sam のレビュー（issuecomment-8224497350）と、Sam が作った #89 の図 `docs/specs/credential-sequence.md` である。図の commit は、レビューが `1cce9999094967d9d61832920d62aa514c2bc46f` を、指示 `bb-a5y9ne` が最新として `397b612344d9ab92693f4317960cc4ca6b25065a`（branch `docs/89-credential-interface-spec`）を挙げる。作成者が読んだのは後者だけである。作成者は本人の会話の原文を見ていない。
+
+| 番号 | 扱い | 内容（レビューと図の記載） |
+|---|---|---|
+| G5 | 【合意】（レビューの記載） | 本人 2026-12-30 23:42「register_commond がトリガー」。登録の起点は `register_command`（現行のコードでは `register_tool` の名前）。 |
+| G6 | 【合意】（レビューの記載） | app-only の visibility の metadata の指定は、本人が 2026-12-30 に否定済み。`visibility: ["app"]` を契約・要件にしない。UI から呼ばれる処理と、MCP の公開・可視性の制御を混同しない。 |
+| S1 | Sam の設計（#89 のレビューの対象。本人の合意では無い） | 共通側の資格情報の管理の入口は `CredentialManager.put(scopeId, credentialRef, targetKey, values)`。手入力の登録と OAuth の取得の結果は同じ入口へ渡る。`scopeId` は、header `X-Superbash-Project` があれば project の単位、無ければ Superbash が発行した MCP の session ID の単位。 |
+| S2 | Sam のレビューの指示 | callback の URI は、client の設定に登録した `redirect_uri` として持ち、開始と交換で同じ値を使う。待ち受けの host から外向きの URL を推測しない。client の設定は本体の既存の state の根の側の明示の参照で、実値を manifest に置かない。開始の前の検査は、構文・必須の設定・一致まで（到達の実測は配備ごと。指示 `bb-a5y9ne`）。 |
+| S3 | Sam のレビューの指示 | 600 秒・64 件・30 秒などは内部の技術上の候補で、本人の合意として扱わない。固定値・新しい上限を利用者の I/F の要件として増やさない。合成の試験は、短くできる・注入できる時間で行う。 |
+
+第 2 版で直した所:
+
+1. 起点と順序: `register_command` → 共通 App → `authorize_start`・`authorize_result` の順を書いた（5.5、7.2、7.4、T-01）。引渡しの先を #89 の `put` にした（6.7）。header の無い接続を一律に `scope_unbound` で断る案を撤回し、session の単位にした。型に合わない header は断る（6.2、6.3、6.9、T-07・T-08）。
+2. `visibility: ["app"]` を要件から外した（5.4、5.5、6.2、6.3、T-18）。
+3. `redirect_uri` を client の設定の明示の値にした。待ち受けからの推測を止めた（6.5 の P-CB-6、6.8、6.9、T-15・T-23、9 章の Q3）。
+4. 600 秒・64 件・30 秒・64 KiB を要件から外した。記録の数の上限と `busy` を削った（6.4、6.6、6.9、T-04・T-15・T-22、9 章の Q6）。
+5. 手入力と OAuth の結果が同じ管理の入口へ入る事を書いた（6.7、7.3）。
 
 ## 3. 現行の実装
 
@@ -189,9 +209,9 @@ repo の中に ADR という名前の文書は無い（git の管理下の file 
 
 | 単位 | 候補 | 評価 |
 |---|---|---|
-| U-b の入口 | (1) app-only の道具を足す | 現行の `register_submit` と同じ形（`_meta.ui.visibility: ["app"]`）。model に見せない。提案はこれ。 |
+| U-b の入口 | (1) 画面から呼ぶ道具を足す | 画面（共通 App）が、`register_submit` と同じ経路（SDK の `callServerTool`）で呼ぶ。MCP の公開・可視性の制御（`visibility` の metadata）は、この文書の要件にしない（2.5 の G6）。提案はこれ。 |
 | | (2) `register_submit` に相乗りする | 引数（`uri`・`values` だけ）と結果（`ok`・`exit_code`・`timed_out`）の契約が #81 の仕様書で決まっていて、変える事になる。採らない。 |
-| | (3) model が呼ぶ道具にする | 認可 URL と state が model と履歴に出る。採らない。 |
+| | (3) `register_command` の結果に認可 URL を入れる | 起点の道具の結果に、認可 URL と state が出る。画面を経る順序（2.5 の G5）にならない。採らない。 |
 | U-c の手段 | (1) 画面が Host へ `ui/open-link` を頼む | 同梱の SDK に `openLink` がある（3.5）。画面の CSP を変えない。提案はこれ。 |
 | | (2) server が URL の elicitation を出す | `rmcp` 3.11.0 に型はある（3.3）。URL Mode の導線は #51 の責務（#81 の仕様書 1.2）。この文書では採らず、妨げない形にする（6.3 の結果は画面に依らない）。 |
 | U-d の経路 | (1) 本体の同じ待ち受けに route を 1 つ足す | 待ち受けと、接続元の範囲の検査（peer の address）をそのまま使える。提案はこれ。 |
@@ -200,25 +220,32 @@ repo の中に ADR という名前の文書は無い（git の管理下の file 
 
 ### 5.5 提案する最小構成
 
+登録の起点は `register_command`（現行の `register_tool`）である（2.5 の G5）。順序は、(1) エージェントが `register_command` を呼ぶ、(2) その結果の `uri` で共通 App が画面を出す（画面の HTML は本体が `register.screen` から作る。#89 の図）、(3) 利用者が画面で認可の開始を選び、画面が `authorize_start` を呼ぶ、(4) 画面が `authorize_result` で結果を問い合わせる。`authorize_start`・`authorize_result` は、画面の後に呼ぶ内部の I/F で、登録の起点では無い。
+
 | 単位 | 配置 | 入れる物 |
 |---|---|---|
 | U-a | command の package の `.manifest/toolconfig.json`（`register` の中） | 宣言 `authorization`（6.1） |
-| U-b | 本体 | app-only の道具 `authorize_start`（6.2）、認可要求の一時の記録（6.4） |
+| U-b | 本体 | 画面から呼ぶ道具 `authorize_start`（6.2）、認可要求の一時の記録（6.4） |
 | U-c | 画面 → Host | `ui/open-link`（7.2） |
 | U-d | 本体 | HTTP の route `GET /oauth/callback`（6.5） |
 | U-e | 本体 | token endpoint への POST（6.6） |
-| U-f | 本体（共通側の資格情報の管理へ渡す所まで） | 引渡し点（6.7）。保管の形は、この文書で決めない（9 章の Q1） |
-| U-g | 本体 | app-only の道具 `authorize_result`（6.3） |
+| U-f | 本体（共通側の資格情報の管理へ渡す所まで） | 引渡し点（6.7）。先は共通側の資格情報の管理の `put`（#89）。保管の形は、この文書で決めない（9 章の Q1） |
+| U-g | 本体 | 画面から呼ぶ道具 `authorize_result`（6.3） |
 
 共通 lib、個別 command、葉の process には、OAuth の処理を入れない。
 
 ```mermaid
 sequenceDiagram
+  participant AG as エージェント
   participant APP as 画面（MCP App）
   participant HOST as Host
   participant SB as Superbash 本体
   participant BR as 利用者の browser
   participant AS as 認可先（authorization server）
+  participant CM as 資格情報の管理（#89）
+  AG->>SB: register_command(command)
+  SB-->>HOST: 結果（画面の uri）
+  HOST->>APP: 共通 App を表示（画面の HTML は本体が作る）
   APP->>SB: authorize_start(uri)
   SB->>SB: 宣言と client を解決、state・PKCE を作り記録
   SB-->>APP: handle、authorization_url、expires_in
@@ -230,7 +257,8 @@ sequenceDiagram
   SB->>SB: state を確かめ、記録を消費
   SB->>AS: POST token endpoint（code、code_verifier、client）
   AS-->>SB: token の応答
-  SB->>SB: 引渡し点へ渡す
+  SB->>CM: put(scopeId, credentialRef, targetKey, values)
+  CM-->>SB: 登録の結果
   SB-->>BR: 固定の HTML（秘密を含まない）
   APP->>SB: authorize_result(handle)
   SB-->>APP: state（pending・done・failed）
@@ -268,25 +296,25 @@ sequenceDiagram
 
 | ID | 提案 |
 |---|---|
-| P-ST-1 | 道具を 1 つ足す。名前は `authorize_start`。`_meta` は `register_submit` と同じ（`ui.resourceUri` と `ui.visibility: ["app"]`）。 |
+| P-ST-1 | 道具を 1 つ足す。名前は `authorize_start`。`register_command`（現行の `register_tool`）の結果の `uri` で出た画面（共通 App）が呼ぶ。`_meta.ui.visibility` の指定は、この文書の契約・要件にしない（2.5 の G6）。 |
 | P-ST-2 | 入力は `uri`（string、必須）だけ。形は `register_submit` の `uri` と同じ（画面の URI）。他の key は誤り。 |
-| P-ST-3 | 検査の順: (1) 引数の key、(2) `uri` の型、(3) 画面の URI である事、(4) 宣言を引ける事、(5) その宣言に `authorization` がある事、(6) project の状態が `valid` である事、(7) `client` の参照を解決できる事、(8) 一時の記録に空きがある事。最初に合わなかった所で誤りを返す。 |
+| P-ST-3 | 検査の順: (1) 引数の key、(2) `uri` の型、(3) 画面の URI である事、(4) 宣言を引ける事、(5) その宣言に `authorization` がある事、(6) 要求の scope を決められる事（表の下の注）、(7) `client` の参照を解決できる事（P-CL-3）、(8) `redirect_uri` の設定が検査に通る事（P-CL-5）。最初に合わなかった所で誤りを返す。 |
 | P-ST-4 | 成功の結果は `isError` が偽で、`structuredContent` は `{ handle, authorization_url, expires_in }`。`handle` は結果の問合せに使う乱数（32 byte の base64url）、`expires_in` は秒。 |
 | P-ST-5 | `authorization_url` は、`authorization_endpoint` に query を足した物: `response_type=code`、`client_id`、`redirect_uri`、`scope`（`scopes` を空白でつないだ物。空の時は付けない）、`state`、`code_challenge`、`code_challenge_method=S256`。 |
 | P-ST-6 | `state` は 32 byte の乱数の base64url。`code_verifier` は 32 byte の乱数の base64url（43 文字）。`code_challenge` は verifier の SHA-256 の base64url（padding 無し）。`handle` と `state` は別の値にする。 |
 | P-ST-7 | 誤りの結果は `isError` が真で、`structuredContent` は `{ reason }`。`reason` は 6.9 の表の値。 |
 | P-ST-8 | 結果の text に、`authorization_url`・`handle`・`state` を入れない（text は model に渡り得る。`structuredContent` だけに置く）。 |
 
-P-ST-3 の (6) について: 資格情報は接続元（project の共有を含む）ごとの物である（G3）。project の状態が `missing`・`invalid` の時は、渡す先の scope が決まらないので、開始しない。header の名前と値の型は【現行】（3.4）をそのまま使い、この文書は新しく決めない。
+P-ST-3 の (6) について: 資格情報は接続元（project の共有を含む）ごとの物である（G3）。scope は、#89 の図の `scopeId`（2.5 の S1）と同じ決め方にする。project の header がある時は project の単位、無い時は、その接続の MCP の session の単位である。header が型に合わない時だけ `scope_invalid` で断る。第 1 版の、header の無い接続を一律に `scope_unbound` で断る案は撤回した。header の名前と値の型は【現行】（3.4）をそのまま使う。`scopeId` の具体形は #89 で確定し、この文書は新しく決めない。
 
 ### 6.3 結果の道具 `authorize_result`（U-g）
 
 | ID | 提案 |
 |---|---|
-| P-RS-1 | 道具を 1 つ足す。名前は `authorize_result`。`_meta` は `authorize_start` と同じ。 |
+| P-RS-1 | 道具を 1 つ足す。名前は `authorize_result`。画面が呼ぶ。`visibility` の扱いは P-ST-1 と同じ（要件にしない）。 |
 | P-RS-2 | 入力は `handle`（string、必須）だけ。 |
 | P-RS-3 | 結果の `structuredContent` は `{ state, reason? }`。`state` は `pending`・`done`・`failed`。`failed` の時だけ `reason`（6.9）を持つ。`isError` は `failed` の時だけ真。 |
-| P-RS-4 | 要求の project の状態と値が、開始の時と同じである時だけ答える。違う時と、`handle` を知らない時は、どちらも `failed` と `reason: unknown_handle` を返す（区別を返さない）。 |
+| P-RS-4 | 要求の scope（P-ST-3 の (6)。project、または session）が、開始の時と同じである時だけ答える。違う時と、`handle` を知らない時は、どちらも `failed` と `reason: unknown_handle` を返す（区別を返さない）。 |
 | P-RS-5 | `done`・`failed` の記録は、期限（6.4）まで残し、同じ `handle` へ同じ答えを返す。 |
 | P-RS-6 | 結果に、code・token・verifier・client の情報・認可先が返した文（`error_description` など）を入れない。 |
 
@@ -297,9 +325,9 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 | ID | 提案 |
 |---|---|
 | P-PD-1 | 記録は本体の memory の中だけに置く。file に書かない。本体が再起動すると消える（その後の callback は `state` を知らない扱い、問合せは `unknown_handle`）。 |
-| P-PD-2 | 1 件の内容: `handle`、`state`、`code_verifier`、command の名前、project 名、接続単位の時の `repo`、`client` の参照名、`redirect_uri`、作った時刻、状態（`pending`・`done`・`failed` と `reason`）。 |
-| P-PD-3 | 期限は作ってから 600 秒。期限を過ぎた `pending` は `failed`（`expired`）にする。 |
-| P-PD-4 | 記録の上限は 64 件。上限の時、`authorize_start` は `busy` で断る。期限切れの記録は、開始と問合せの時に掃除する。 |
+| P-PD-2 | 1 件の内容: `handle`、`state`、`code_verifier`、command の名前、scope（project 名、または session の ID）、接続単位の時の `repo`、`client` の参照名、`redirect_uri`、作った時刻、状態（`pending`・`done`・`failed` と `reason`）。 |
+| P-PD-3 | 記録は期限を持つ。期限を過ぎた `pending` は `failed`（`expired`）にする。期限の長さは実装の内部の値で、この文書は値を要件にしない（候補は 600 秒。内部の技術上の候補で、本人の合意では無い）。試験が短い値を注入できる作りにする。 |
+| P-PD-4 | 期限切れの記録は、開始と問合せの時に掃除する。記録の数の上限は、この文書の要件にしない（第 1 版の 64 件と `busy` は削った）。 |
 | P-PD-5 | `state` は 1 回だけ使える。callback で `state` が一致した時、成否に関わらず、その `state` を消費する。2 回目は知らない `state` として扱う。 |
 
 ### 6.5 callback（U-d）
@@ -308,10 +336,10 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 |---|---|
 | P-CB-1 | 本体の router に route を 1 つ足す: `GET /oauth/callback`。他の method は 405。 |
 | P-CB-2 | 接続元の範囲の検査（TCP の peer の address）は、`/mcp` と同じく当てる。接続単位の URL の検査（`repo` の必須）は、この path には当てない（browser の redirect は `repo` を持たない。対象は `state` の記録で決まる）。 |
-| P-CB-3 | project の header は読まない（browser は付けない）。対象の接続・project・command は、`state` の記録からだけ決める。 |
+| P-CB-3 | project の header は読まない（browser は付けない）。対象の接続・scope・command は、`state` の記録からだけ決める。 |
 | P-CB-4 | 処理の順: (1) query の `state` を読む。無い・知らない・期限切れ・消費済みの時は 400 と固定の HTML を返し、何も変えない。(2) 記録を消費する（P-PD-5）。(3) query に `error` がある時は、`access_denied` なら `denied`、他は `provider_error` で `failed` にする。(4) `code` が無い時は `provider_error`。(5) token を交換する（6.6）。(6) 引渡し点へ渡す（6.7）。(7) 記録を `done` にする。 |
 | P-CB-5 | 応答は固定の HTML で、成功・失敗の 2 種類の文だけを持つ。query の値、code、token、認可先の文を入れない。CSP は `default-src 'none'`。`Cache-Control: no-store` と `Referrer-Policy: no-referrer` を付ける。 |
-| P-CB-6 | `redirect_uri` は `<外向きの base>/oauth/callback`。外向きの base の既定は `http://<待ち受けの host>:<実際の port>`。既定の待ち受け（`127.0.0.1`）では、利用者の browser が本体と同じ machine にある時だけ届く。base を外から設定する手段は、この文書で決めない（9 章の Q3）。 |
+| P-CB-6 | `redirect_uri` は、client の設定に登録した値（P-CL-1）をそのまま使う。開始（P-ST-5）と交換（P-TX-1）で、同じ値を 1 字も変えずに使う。待ち受けの host・port から外向きの URL を推測しない（remote の接続がある）。開始の前の検査は、設定がある事と、構文（P-CL-5）までである。その URI が利用者の browser から本体の `/oauth/callback` へ実際に届くかは配備ごとの事で、本体は実測しない（9 章の Q3）。 |
 | P-CB-7 | 本体の log に、query の全体・code・state・token を出さない。 |
 
 ### 6.6 token の交換（U-e）
@@ -320,7 +348,7 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 |---|---|
 | P-TX-1 | 本体が `token_endpoint` へ POST する。body は `application/x-www-form-urlencoded` で、`grant_type=authorization_code`、`code`、`redirect_uri`（開始の時と同じ値）、`client_id`、`code_verifier`。 |
 | P-TX-2 | client の設定に secret がある時は、HTTP の Basic 認証で送る。無い時は付けない（public client）。 |
-| P-TX-3 | redirect には従わない。待ち時間は 30 秒。応答の body は 64 KiB までを読む。 |
+| P-TX-3 | redirect には従わない。待ち時間と、読む応答の body の大きさに限りを持つ。限りの値は実装の内部の値で、この文書は値を要件にしない（候補は 30 秒・64 KiB。内部の技術上の候補で、本人の合意では無い）。試験が短い・小さい値を注入できる作りにする。 |
 | P-TX-4 | 成功は、status が 200 で、body が JSON の object で、`access_token`（空で無い string）を持つ時。他は全て `exchange_failed`。 |
 | P-TX-5 | 応答の項目のうち、`access_token`・`token_type`・`refresh_token`・`expires_in`・`scope` を取り出し、引渡し点へ渡す。他の項目は捨てる。 |
 | P-TX-6 | refresh（token の更新）、取消（revocation）は、この文書の範囲に入れない（9 章の Q4）。 |
@@ -329,19 +357,20 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 
 | ID | 提案 |
 |---|---|
-| P-HD-1 | 本体の中に、引渡しの関数を 1 つ置く。入力は、project 名、command の名前、P-TX-5 の値、受け取った時刻。出力は成否だけ。 |
+| P-HD-1 | 引渡しの先は、共通側の資格情報の管理の登録の入口とする。#89 の図では `CredentialManager.put(scopeId, credentialRef, targetKey, values)` である（2.5 の S1）。手入力の登録（`register_submit`）と同じ入口へ渡す。OAuth の処理が渡す物は、開始の時に決めた scope、command の名前、P-TX-5 の値、受け取った時刻。受け取る物は成否だけ。 |
 | P-HD-2 | 失敗の時、記録は `failed`（`store_failed`）にする。 |
-| P-HD-3 | 引渡しの先（保管先・識別・共有・command への受渡し I/F）は、G3 が「対応する仕様で確定」としている。この文書は決めない。OAuth の処理は、この関数の向こうを知らない。 |
+| P-HD-3 | `credentialRef` と `targetKey` の決め方、`values` の中の名前、保管の形、共有、command への受渡し I/F は、#89 で確定する（G3 の「対応する仕様」）。この文書は決めない。OAuth の処理は、`put` の向こうを知らない。#89 の図は Sam の設計で、#89 のレビューの対象である。 |
 | P-HD-4 | 引渡しの先として、現行の `register_submit` の経路（葉の stdin へ渡し、葉の process の中の `CredentialProvider.register` が配置する）を使う事は、提案しない。G3（配置をコマンド責務としない）と一致しないためである。 |
 
 ### 6.8 client の設定の参照
 
 | ID | 提案 |
 |---|---|
-| P-CL-1 | client の設定は本体の側が持つ。1 件は `{ client_id（必須）, client_secret（任意） }` で、宣言の `client` の名前で引く。 |
-| P-CL-2 | 設定の置き場所の候補は、本体の state の directory の file `<$XDG_STATE_HOME または $HOME/.local/state>/superbash/oauth-clients.json`（mode 0600。名前を key にした object）。資格情報の保存の根（3.6）と同じ決め方で、request・args からは決めない。置き場所は未確定である（9 章の Q2）。 |
-| P-CL-3 | file が無い、名前が無い、形が違う時、`authorize_start` は `client_unresolved` を返す。 |
-| P-CL-4 | 設定の値は、道具の結果・log・葉の process の env に出さない。 |
+| P-CL-1 | client の設定は本体の側が持つ。1 件は `{ client_id（必須）, redirect_uri（必須）, client_secret（任意） }` で、宣言の `client` の名前で引く。`redirect_uri` は、認可先に登録した値と同じ物を、設定する人が書く。 |
+| P-CL-2 | 設定の置き場所は、本体の既存の state の根の側とし、宣言の `client` の名前で明示に参照する（2.5 の S2）。file の案は `<$XDG_STATE_HOME または $HOME/.local/state>/superbash/oauth-clients.json`（mode 0600。名前を key にした object）。資格情報の保存の根（3.6）と同じ決め方で、request・args からは決めない。file の名前と形は作成者の案である（9 章の Q2）。 |
+| P-CL-3 | file が無い、file の形が違う、名前が無い、`client_id` が無い時、`authorize_start` は `client_unresolved` を返す。 |
+| P-CL-4 | 設定の値は、道具の結果・log・葉の process の env に出さない。`redirect_uri` は `authorization_url` の query にだけ出る。 |
+| P-CL-5 | `redirect_uri` が無い時、または構文が合わない時、`authorize_start` は `redirect_invalid` を返し、記録を作らず、認可先へ何も送らない。構文は、scheme が `http` か `https` の絶対 URI で、host があり、fragment と userinfo が無い事。TLS の要否と到達の可否は検査しない（配備ごとの事）。 |
 
 ### 6.9 失敗の時の `reason`
 
@@ -349,10 +378,9 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 |---|---|---|
 | `invalid_request` | start・result | 引数の key・型・URI の形が合わない |
 | `not_declared` | start | 宣言が無い、または `authorization` が無い |
-| `scope_unbound` | start | project の状態が `missing` |
-| `scope_invalid` | start | project の状態が `invalid` |
+| `redirect_invalid` | start | P-CL-5 |
+| `scope_invalid` | start | project の header が型に合わない（状態が `invalid`） |
 | `client_unresolved` | start | P-CL-3 |
-| `busy` | start | P-PD-4 |
 | `unknown_handle` | result | P-RS-4 |
 | `expired` | result | P-PD-3 |
 | `denied` | result | callback の `error` が `access_denied` |
@@ -375,10 +403,11 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 | 画面（`mcp-app/register.js`。#48 の責務） | `authorization` のある宣言で開始の button を出す。`authorize_start` を呼び、`ui/open-link` を頼み、`authorize_result` を問い合わせて結果を出す | 外部への通信、token を扱う事 |
 | 共通 lib（`packages/commands/src/lib`） | 何も足さない | OAuth の処理 |
 | 個別 command | `authorization` を宣言する。渡された資格情報を使う（G3） | 開始・callback・交換・配置 |
-| 資格情報の管理（共通側。対応する仕様） | 引渡し点の向こう: 保管・識別・共有・command への受渡し | — |
+| 資格情報の管理（共通側。#89） | `put` の向こう: 保管・識別・共有・command への受渡し | — |
 
 ### 7.2 画面との依存
 
+- 登録の起点は `register_command`（現行の `register_tool`）である（2.5 の G5）。その結果の `uri` で共通 App が画面を出し、`authorization` のある宣言では、画面の認可の開始の button が `authorize_start` を呼ぶ。画面を経ずに OAuth を始める入口は作らない。
 - 画面は、`authorize_start` の `structuredContent.authorization_url` を、App の SDK の `openLink` で Host へ渡す。画面の CSP は変えない。
 - Host が `ui/open-link` に対応しない・断る時、画面は URL を画面の中に字で出し、利用者が自分で開く。この時も URL は model に渡らない。
 - 画面の問合せの間隔と回数は、#48 の側で決める。本体は間隔に依らない（P-RS-5）。
@@ -388,6 +417,7 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 
 - `register_submit` の引数・検査・結果は変えない。
 - `authorize_start`・`authorize_result` は `register_submit` を呼ばない。葉の process を起動しない。
+- 手入力の登録（`register_submit`）と OAuth の取得の結果は、同じ共通側の管理の入口（#89 の図の `put`）へ入る。`register_submit` の側を `put` へつなぐ変更は #89 の対象で、この文書では決めない。
 - #81 の仕様書の S-04（配置は command の側の専用メソッド）と G3 の不一致（2.3）は、この文書では解かない（9 章の Q1）。
 
 ### 7.4 依存の向き
@@ -397,8 +427,9 @@ flowchart LR
   DECL[宣言 authorization（command の package）] --> OAUTH[本体の OAuth の処理]
   CL[client の設定（本体の側）] --> OAUTH
   APP[画面 #48] -->|道具 2 つ| OAUTH
-  OAUTH -->|引渡し点| STORE[資格情報の管理（対応する仕様）]
-  STORE -.->|受渡し I/F は未確定| CMD[個別 command]
+  RC[register_command（現行の register_tool）] -->|結果の uri| APP
+  OAUTH -->|put| STORE[資格情報の管理 #89]
+  STORE -.->|受渡し I/F は #89 で確定| CMD[個別 command]
 ```
 
 本体の OAuth の処理は、個別 command の code と、特定の provider に依らない。
@@ -409,37 +440,37 @@ flowchart LR
 
 合成の認可先: 試験の process が loopback で起こす HTTP の server。`/authorize` は、受けた query を記録し、指定された応答（code と state を付けた redirect、または `error` を付けた redirect）を返す。`/token` は、受けた body と header を記録し、`code_verifier` の SHA-256 が `/authorize` で受けた `code_challenge` と一致する時だけ、指定された token の応答を返す。試験は browser を使わず、HTTP の client で `authorization_url` と callback を順にたどる。
 
-引渡し点は、試験では、受けた値を記録する代わりの物に差し替える。
+引渡し点は、試験では、受けた値を記録する代わりの物に差し替える（`put` の代わり。#89 の実装を要しない）。期限（P-PD-3）と、交換の待ち時間・大きさの限り（P-TX-3）は、試験が短い・小さい値を注入する。実時間で長く待つ試験は作らない。
 
 | ID | 対応 | 入力 | 期待結果 |
 |---|---|---|---|
-| T-01 | P-ST-4〜6、P-CB-4、P-TX-1・4・5、P-HD-1、P-RS-3 | project の header が正しい接続で `authorize_start`。URL をたどり、合成の認可先が code を返し、callback へ届く。`authorize_result` を呼ぶ | start は `handle`・`authorization_url`・`expires_in` を返す。URL の query は P-ST-5 の通りで、`code_challenge_method` は `S256`。`/token` は P-TX-1 の body を受ける。引渡し点は 1 回呼ばれ、project 名・command の名前・token の値が合う。callback の応答は成功の HTML。result は `done` |
+| T-01 | P-ST-4〜6、P-CB-4、P-TX-1・4・5、P-HD-1、P-RS-3 | project の header が正しい接続で、`register_tool`（`register_command`）を呼び、その結果の `uri` で `authorize_start`。URL をたどり、合成の認可先が code を返し、callback へ届く。`authorize_result` を呼ぶ | start は `handle`・`authorization_url`・`expires_in` を返す。URL の query は P-ST-5 の通りで、`code_challenge_method` は `S256`。`/token` は P-TX-1 の body を受ける。引渡し点は 1 回呼ばれ、scope（その project）・command の名前・token の値が合う。callback の応答は成功の HTML。result は `done` |
 | T-02 | P-RS-3、P-PD-3 | T-01 の start の直後（callback の前）に `authorize_result` | `pending`。`isError` は偽 |
-| T-03 | P-CB-4 の (3)、6.9 | 合成の認可先が `error=access_denied` と state を返す | `/token` は呼ばれない。引渡し点は呼ばれない。result は `failed`・`denied` |
-| T-04 | P-PD-3 | start の後、時刻を 600 秒より先へ進めてから callback | callback は 400。`/token` は呼ばれない。result は `failed`・`expired` |
+| T-03 | P-CB-4 の (3)・(4)、6.9 | (a) 合成の認可先が `error=access_denied` と state を返す。(b) `error=server_error` と state を返す。(c) state だけを返し、`code` も `error` も無い | どれも `/token` は呼ばれない。引渡し点は呼ばれない。result は (a) `failed`・`denied`、(b)・(c) `failed`・`provider_error` |
+| T-04 | P-PD-3 | 期限を短い値に注入する。start の後、時刻を期限より先へ進めてから callback | callback は 400。`/token` は呼ばれない。result は `failed`・`expired` |
 | T-05 | P-CB-4 の (1) | 記録に無い `state` で callback | 400。`/token` は呼ばれない。既存の `pending` の記録は `pending` のまま |
 | T-06 | P-PD-5 | T-01 の callback を、同じ `state` でもう 1 回送る | 2 回目は 400。`/token` と引渡し点の呼出しは 1 回のまま。result は `done` のまま |
-| T-07 | P-RS-4 | project `a` で start。project `b` の接続、header の無い接続から、同じ `handle` で result | どちらも `failed`・`unknown_handle`。project `a` からの result は影響を受けない |
-| T-08 | P-ST-3 の (6) | header の無い接続、型に合わない header の接続で start | `scope_unbound`、`scope_invalid`。記録は増えない |
+| T-07 | P-RS-4 | (a) project `a` で start。project `b` の接続、header の無い接続から、同じ `handle` で result。(b) header の無い session S1 で start。header の無い別の session S2 から、同じ `handle` で result | どれも `failed`・`unknown_handle`。開始した側（project `a`、session S1）からの result は影響を受けない |
+| T-08 | P-ST-3 の (6) | (a) header の無い接続で start し、T-01 と同じにたどる。(b) 型に合わない header の接続で start | (a) 開始でき、result は `done`。引渡し点が受ける scope は、その接続の session の単位で、project の単位では無い。(b) `scope_invalid`。記録は増えない |
 | T-09 | P-DEC-2・4 | `authorization` に知らない key がある toolconfig、`http` で loopback で無い endpoint、fragment・userinfo のある endpoint、型に合わない `client` | 読込みが誤りで終わる |
 | T-10 | P-ST-3 の (5)、P-CL-3 | `authorization` の無い宣言の URI で start。`client` の名前が設定に無い状態で start | `not_declared`、`client_unresolved` |
 | T-11 | P-TX-4 | `/token` が 400 を返す、JSON で無い body を返す、`access_token` の無い JSON を返す | どれも result は `failed`・`exchange_failed`。引渡し点は呼ばれない |
 | T-12 | PKCE（P-ST-6、P-TX-1） | T-01 と同じ。合成の認可先は verifier を確かめる | 一致する（`/token` が成功を返す）。verifier は 43 文字以上で、start の結果と URL に出ない |
 | T-13 | P-ST-8、P-RS-6、P-CB-5・7、P-CL-4 | T-01・T-03・T-11 の全ての道具の結果（text と `structuredContent`）、callback の応答、本体の stdout・stderr | 合成の code・`access_token`・`refresh_token`・verifier・`client_secret` の文字列を含まない。start の結果の text は `authorization_url`・`handle`・`state` を含まない |
 | T-14 | P-HD-2 | 引渡し点が失敗を返す | result は `failed`・`store_failed`。callback の応答は失敗の HTML |
-| T-15 | P-PD-4 | 64 件の `pending` がある状態で start | `busy`。期限切れの後は start できる |
+| T-15 | P-ST-3 の (8)、P-CB-6、P-CL-5 | client の設定の `redirect_uri` が、無い・相対の URI・scheme が `http` と `https` の他・fragment がある・userinfo がある、の各状態で start | どれも `redirect_invalid`。記録は増えない。合成の認可先は要求を受けない |
 | T-16 | P-TX-2 | secret のある client、無い client で T-01 | secret のある時だけ、`/token` が Basic 認証の header を受ける |
 | T-17 | P-CB-1・2 | `POST /oauth/callback`。接続元の範囲の外からの `GET /oauth/callback`。接続単位の本体で `repo` の無い callback | 405。403。`repo` の検査では断られない |
-| T-18 | P-ST-1、P-RS-1、7.3 | `tools/list` | `authorize_start`・`authorize_result` があり、`_meta.ui.visibility` は `["app"]`。`register_submit` の定義は変わらない |
+| T-18 | P-ST-1、P-RS-1、7.3 | `tools/list` | `authorize_start`・`authorize_result` がある。`register_tool`・`register_submit` の定義は変わらない（`visibility` の値は、この試験の合否にしない） |
 | T-19 | 7.1、P-DEC-6 | 本体の OAuth の module と宣言の型を、provider の名前（例: `github`）で探す | 0 件 |
 | T-20 | P-ST-2、P-ST-7、P-RS-2 | start に `uri` 以外の key、string で無い `uri`、画面の URI で無い `uri`。result に `handle` 以外の key、string で無い `handle` | どれも `isError` は真で、`structuredContent` は `{ reason: invalid_request }` だけ。記録は増えない |
 | T-21 | P-RS-5 | T-01 の後と T-03 の後に、同じ `handle` で result を 2 回呼ぶ | 2 回とも同じ答え（`done`、`failed`・`denied`） |
-| T-22 | P-TX-3 | `/token` が 302 を返す。`/token` が待ち時間を越えて応答しない（試験では待ち時間を短い値に差し替える）。`/token` が 64 KiB を越える body を返す | どれも result は `failed`・`exchange_failed`。302 の先は要求を受けない。引渡し点は呼ばれない |
-| T-23 | P-CB-3、P-CB-6、P-PD-2 | port を自動の割当てで起動して T-01 を行う。callback の要求に、start の時と違う値の project の header を付ける | `/authorize` と `/token` が受ける `redirect_uri` は同じ値で、`http://<待ち受けの host>:<実際の port>/oauth/callback`。引渡し点が受ける project 名は start の時の値 |
+| T-22 | P-TX-3 | `/token` が 302 を返す。`/token` が待ち時間を越えて応答しない（待ち時間は短い値を注入する）。`/token` が大きさの限りを越える body を返す（限りは小さい値を注入する） | どれも result は `failed`・`exchange_failed`。302 の先は要求を受けない。引渡し点は呼ばれない |
+| T-23 | P-CB-3、P-CB-6、P-PD-2 | client の設定の `redirect_uri` を、待ち受けの host・port と違う host 名・port の値にして T-01 を行う（callback は、試験が本体の `/oauth/callback` へ直接送る）。callback の要求に、start の時と違う値の project の header を付ける | `/authorize` と `/token` が受ける `redirect_uri` は、設定の値と 1 字も違わない。待ち受けの host・port は入らない。引渡し点が受ける scope は start の時の値 |
 | T-24 | P-DEC-3、P-DEC-5、P-TX-5 | (a) `authorization` に `client_id`・`client_secret` の key を書いた toolconfig。(b) `authorization` と `submit` の両方を持つ toolconfig、`authorization` があり `screen.fields` が空の toolconfig。(c) `/token` が P-TX-5 の 5 項目の他の項目も返す | (a) 読込みが誤りで終わる。(b) 読める。(c) 引渡し点が受けるのは 5 項目だけ |
 | T-25 | P-PD-1 | start の後、本体を起動し直してから、callback と result | callback は 400、result は `failed`・`unknown_handle`。本体の state の directory に、認可要求の記録の file は無い |
 
-#88 の本文と #50 の旧案（I7）が挙げる場合との対応: 成功 T-01、取消 T-03、期限 T-04、state 不一致 T-05・T-06、別接続 T-07、redirect・endpoint の不正 T-09。
+#88 の本文と #50 の旧案（I7）が挙げる場合との対応: 成功 T-01、取消 T-03、期限 T-04、state 不一致 T-05・T-06、別接続 T-07、redirect・endpoint の不正 T-09・T-15。
 
 表に出ない提案の項目と、その理由:
 
@@ -449,6 +480,7 @@ flowchart LR
 | P-CL-1 | T-10・T-16 が前提にしている（client の設定の形）。 |
 | P-CL-2 | 置き場所は未確定の候補である（9 章の Q2）。決まった後に試験を足す。 |
 | P-HD-3、P-HD-4、P-TX-6 | 範囲の外を定める項目で、動きを持たない。 |
+| P-PD-4 | 掃除は T-04 の期限の動きに含まれる。上限は要件にしない定めで、動きを持たない。 |
 
 画面（#48）と実 Host での確認は、この表に含めない。
 
@@ -456,12 +488,12 @@ flowchart LR
 
 | 番号 | 事項 | この文書の扱い | 決める所 |
 |---|---|---|---|
-| Q1 | 引渡し点の先（保管先・識別・共有・command への受渡し I/F）。#81 の仕様書の R1・S-04 と G3 の不一致の解消。 | 決めない（P-HD-3）。試験は代わりの物で行う。この先が決まるまで、#50 を実装しても、得た token を command から使えない。 | G3 の「対応する仕様」（#80 の項目 6 と読んだ。確かめていない） |
-| Q2 | client の設定の置き場所と、登録の手順。 | 候補を 1 つ挙げた（P-CL-2）。 | Sam のレビュー |
-| Q3 | 外向きの base（`redirect_uri`）を設定する手段。browser と本体が別の machine にある時の構成。TLS。 | 既定だけを決めた（P-CB-6）。 | Sam のレビュー、または配備の仕様 |
+| Q1 | 引渡し点の先（`put` の `credentialRef`・`targetKey`・`values` の具体形、保管先、共有、command への受渡し I/F）。#81 の仕様書の R1・S-04 と G3 の不一致の解消。 | `put` へ渡す所までを決めた（P-HD-1・3）。先は決めない。試験は代わりの物で行う。この先が決まるまで、#50 を実装しても、得た token を command から使えない。 | #89（Sam のレビューが示した） |
+| Q2 | client の設定の file の名前と形、登録の手順。 | 置き場所は、本体の既存の state の根の側の明示の参照とした（2.5 の S2、P-CL-2）。file の名前と形は作成者の案。登録の手順は決めていない。 | Sam のレビュー |
+| Q3 | `redirect_uri` が本体の `/oauth/callback` へ届くための配備（外向きの host、TLS、中継）と、到達の実測。 | `redirect_uri` は client の設定の明示の値とした（P-CB-6、P-CL-5）。配備と実測は対象外。 | 配備ごと |
 | Q4 | token の更新（refresh）、取消。 | 範囲に入れない（P-TX-6）。#50 の旧案の「期限/取消」のうち、この文書が扱うのは認可要求の期限（P-PD-3）と、利用者の拒否（`denied`）だけ。 | 未定 |
 | Q5 | 実 Host が `ui/open-link` に対応するか。 | 確かめていない。対応しない時の画面の動き（7.2）を置いた。 | #48 |
-| Q6 | 道具の名前（`authorize_start`・`authorize_result`）、path（`/oauth/callback`）、期限 600 秒、上限 64 件、待ち時間 30 秒の値。 | 作成者が置いた値で、根拠は合意に無い。 | Sam のレビュー |
+| Q6 | 道具の名前（`authorize_start`・`authorize_result`）、path（`/oauth/callback`）、`reason` の名前、期限・待ち時間・大きさの限りの値。 | 内部の技術上の案で、本人の合意では無い（2.5 の S3）。期限・待ち時間・大きさの値は要件にしない（P-PD-3、P-TX-3）。 | Sam のレビュー、実装（#50） |
 | Q7 | GitHub App の install／repo 選択の画面への遷移（I4）。 | 入れない（P-DEC-6）。 | #46 |
 
 ## 10. 現行との差と、必要な変更
@@ -473,7 +505,7 @@ flowchart LR
 | 6.1 | `config.rs` に型を足す。読込みの時の検査 | 無い | `toolconfig.schema.json` に定義を足す |
 | 6.2・6.3 | `apps.rs` に道具の定義 2 つ、`server.rs` に振分け | 無い | — |
 | 6.4〜6.6 | 新しい module。`http.rs` に route。直接の依存を足す: HTTP の client（`reqwest` は `rmcp` の依存として lock に既にある）、乱数、base64url。SHA-256 は既存の `sha2` | 無い | — |
-| 6.7 | 引渡しの関数の口だけ | 無い | 先は Q1 |
+| 6.7 | 共通側の管理の `put` を呼ぶ所だけ | 無い | 先は #89（Q1） |
 | 6.8 | 設定の file を読む処理 | 無い | Q2 |
 | 7.2 | 無い | 無い | `mcp-app/register.js`（#48） |
 | 8 章 | 合成の認可先の fixture と test（`packages/superbash/tests`） | 無い | — |
