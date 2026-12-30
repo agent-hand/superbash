@@ -10,7 +10,71 @@
 
 新しい状態を上に足す。古い節は経緯として残す。
 
-## 2026-12-31 時点の状態（実装の commit の時点。push・PR は下の「追記」）
+## 2026-12-31（JST。UTC では 2026-12-30T17:36Z 頃） 最新: 判断 `bb-b313dj` の受領、Development の紐付け、照合と証跡
+
+この節が最新。下の節の「未決 1・2」と「次の手」は、この節で置き換わる。code は `22ee95c` から変えていない。
+
+### 受けた判断（Board の instruction `bb-b313dj`、Sam 由来の中継。受領を reply した）
+
+- #106 の固定 `ce48f5e` の U-1・3.1／3.7 の両条件を維持する。
+- 共通管理から登録済みの資格情報を使う経路は、不足・不正で fail closed。host の認証への fallback は禁止。
+- 未登録は Server が葉の起動の前に断る。stdin で空・不正を受けた葉も断る。
+- 既存の未 bound の経路は消さない。ただし `/dev/null`・TTY を、登録済みの経路の成功扱いにはしない。
+- U1／U2 の判別の I/F が未決なので、現時点で全件合格・完了としない。公開の引数の追加・既存の試験の期待の変更は禁止。
+- #108 は別の担当へ割当の準備中（K-10 の期待は弱めない）。
+- PR #133 は `Closes #111` と Development の正式な紐付けを確かめて訂正する。code の再実装は要らない。
+- 新しい設計・実の publish は試さない。同じ試験を反復しない。成果の固定と、残件・合成試験の条件の報告の後に終了する。
+
+### 実施した内容
+
+- PR #133 の本文の先頭を `Refs #111` から `Closes #111` に直した（`gh pr edit`）。
+- 本文だけでは紐付かなかった（`closingIssuesReferences` が空。repository の default branch は `main`、PR の base は `develop`）。#106 の引継ぎに在る手段と同じ GraphQL の `addCloseIssueReferences` を 1 回実行した（入力は Issue #111 の node ID と PR #133 の node ID）。
+- PR #120 の `ce48f5e..1ea2e36` の差を読んだ。
+- 既存の source（`credential.ts`・`npm.ts`・`src/lib/proc.ts`・`src/lib/runtime.ts`）を読んで、秘密の流れを照合した（読取りだけ。実行による確かめでは無い）。
+- 公式 npm の `--prefix` の該当の source を読み、下に保存した。
+
+### 確認できた事実
+
+- 紐付け（読み戻し）: PR #133（OPEN、base `develop`、head `d34901d2df4011cff1142900fb1c100214068b93`）の `closingIssuesReferences` に #111（OPEN）が在る。Issue #111 の `closedByPullRequestsReferences` に #133（OPEN）が在る。#111 の `ConnectedEvent` は 2026-12-30T17:35:40Z、actor `tamamushi`、subject は PR #133。
+- PR #133 の checks: `no checks reported on the 'feat/111-npm-use' branch`（17:34Z 頃の読取り）。review は読んでいない。
+- 下の節の未決 2 について: `ce48f5e..1ea2e36` の commit は 2 件（`fdd0b9a`・`1ea2e36`）で、変わった file は `docs/handoff-106-npm-use-spec.md` だけ。`docs/specs/npm-credential-use.md` の差は無い。
+- source の照合（`22ee95c` の時点の行）:
+  - Token を書く所は `credential.ts` 126 行の利用者設定 file（`flag: 'wx'`、mode 0600、dir は `mkdtempSync` の後に 0700）だけ。npm へ渡す引数（135・136 行）は file と dir の path で、Token の値は入らない。ping 用（136 行）は空の設定 file を指す。
+  - env: `isolatedEnv` が `NPM_TOKEN`・`NODE_AUTH_TOKEN` と、`npm_config_` の認証・設定 file・registry に当たる名前を除く。Token を env に足す所は無い。
+  - registry: `npm.ts` 103 行で npmjs に固定。`--registry` が npmjs と違う時は 146-147 行で断り、npm を起動しない。`publishConfig.registry` が違う時は 114 行で `FailError`。scope 付きの名前には `--@scope:registry=<npmjs>` を足す。
+  - log: `npm.ts` の `ctx.stderr.write` は 126 行（label・名前・版・registry）と 164 行（固定の文）の 2 か所で、Token・設定 file の path は書かない。npm の出力を結果に入れる所（82-83・172-173 行）は `redact` を通す。Token は 98 行で、検査より先に `addSecret` へ足す。`proc.ts` の `run` は argv・env を出力しない。
+  - 一時の dir は `publishPackage` の `finally` と、`exit`・SIGINT・SIGTERM・SIGHUP で消す。
+- 公式 npm の `--prefix` の証跡: npm 11.13.0、`@npmcli/config` 10.8.1、`lib/index.js` の sha256 は `938b85a17fde9f2355497fd4befc9bac45d406fb4afacd8af63322796697ff06`。
+  - 696-701 行: `loadLocalPrefix` は `const cliPrefix = this.#get('prefix', 'cli')` が在れば `this.localPrefix = cliPrefix` として return する（cwd から上へ探さない）。
+  - 682-689 行: `loadProjectConfig` は `resolve(this.localPrefix, '.npmrc')` を project の設定として読む。
+
+### 合成試験の条件（下の節の実行の結果に対応。反復しない）
+
+- 実の秘密・実の registry・network を使っていない。Token は `synthetic-` で始まる作った文字列。registry は閉じた localhost の port（`http://127.0.0.1:9/`）、`--dry-run`、`--fetch-retries 0`。
+- npm は `env -i` で起動し、`PATH`・`HOME`（一時の dir）・`npm_config_cache`（一時の dir）・`npm_config_update_notifier=false` だけを渡した。`--userconfig`・`--globalconfig` は一時の file。作業の dir は `/tmp/sb111-*` で、実行の後に消した。
+- 確かめた版は npm 11.13.0 の 1 つだけ。
+
+### 残件・未検証（完了としていない）
+
+- U1／U2 の判別の I/F が未決。今の葉は、stdin が pipe・socket・file の時を登録済みの経路として扱い（空・不正は断る）、`/dev/null`・端末の時は既存の未 bound の経路（host の npm の設定）として動く。登録済みの経路で stdin が `/dev/null`・端末になった時に、葉の側でそれを見分けて断る手段は入っていない（判別の I/F が決まってから）。
+- #108 の固定 `fad1f83` の試験は 11 件中、成功 10・失敗 1 のまま（「stdin が無い」の case）。#108 の側の扱いは別の担当。
+- Server（Rust）から stdin を渡す経路、sandbox の中、npm 11.13.0 以外の版、stdin が開いたままの空の pipe での実行は未検証。
+- 上の source の照合のうち、log・argv に Token が出ない事を、この節の作業では実行で確かめていない（読取りだけ）。
+- stdin の繋ぎと `--prefix` を確かめる専用の試験は、この branch に無い。
+- 紐付けの取り消しの手段は確かめていない。
+- PR #133 は merge していない。review・Actions は見ていない（checks は報告なし）。
+
+### 報告
+
+- Board・Sam への最終の報告は、この節の commit の push の後に送る。送信の結果は、この文書には書いていない（会話の記録に在る）。
+
+### 再開の手順
+
+1. `gh pr view 133 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences` で状態を読む。
+2. Board・Sam から U1／U2 の判別の I/F の判断が届いているかを `check_messages` で読む。届くまで code は変えない。
+3. 判断が届いたら、`credential.ts` の `readCredentialInput` と `npm.ts` の `publishPackage` をそれに合わせ、下の節の「再開の手順」1・2 で確かめる。
+
+## 2026-12-31 時点の状態（古い。実装の commit の時点。push・PR は下の「追記」）
 
 ### 実施した内容
 
@@ -70,4 +134,4 @@
 - 2026-12-31: PR [#133](https://github.com/agent-hand/superbash/pull/133) を作成した（base `develop`、head `feat/111-npm-use`、作成の時点で OPEN、本文は `Refs #111`）。merge はしていない。review・CI の結果は見ていない。
 - この追記は、その後の文書だけの commit で足した（PR #133 の head はこの commit に進む）。
 - 2026-12-31: PR #133 の head が `8647a6591fc223f95bf41b92e32348ce7ed38bf3` の時点で、Sam（`sam`）と Board（`bantou-board`、instruction `bb-rrrhrp` への reply）へ、上の未決 1・2 の判断の依頼を agent-messenger で送った（どちらも送信は成功）。返事はまだ届いていない。この行は、その後の文書だけの commit で足した。
-- 次の手: 未決 1（stdin が無い時の動き）の判断を待つ。判断が届くまで、実装は「保つ側」のまま変えない。
+- （古い）次の手: 未決 1（stdin が無い時の動き）の判断を待つ。判断が届くまで、実装は「保つ側」のまま変えない。→ 判断は `bb-b313dj` で届いた。最新は上の節。
