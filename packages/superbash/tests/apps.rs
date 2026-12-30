@@ -90,20 +90,33 @@ async fn register_screens_over_http() {
     assert_eq!(resources[0]["uri"], REGISTER_URI);
     assert_eq!(resources[0]["mimeType"], APP_MIME);
 
-    // 02: tools_list は宣言値どおり。URI は含めない。画面を宣言しない command は出ない
+    // 02: tools_list は宣言値どおり。URI は含めない。register の宣言の有無で絞らない
+    // （仕様 docs/specs/tools-list.md の S-03・S-10・S-11。Issue #85）。
+    // 順序は公開の保証では無い（S-12）ので名前順で比べる。tools_list の試験の本体は tests/tools_list.rs
     let r = call_named(&c, "tools_list", json!({})).await;
     assert!(!is_error(&r), "{}", text(&r));
     let listed = r.structured_content.clone().unwrap();
+    let by_name = |mut v: Vec<Value>| {
+        v.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        v
+    };
     assert_eq!(
-        listed,
-        json!({ "tools": [
-            { "name": "dummy-ready", "description": "何もしないダミー（利用できる宣言）。",
-              "available": true, "unavailable_reason": null },
-            { "name": "dummy-blocked", "description": "何もしないダミー（利用できない宣言）。",
-              "available": false, "unavailable_reason": "ダミーの宣言: 利用できない" },
-            { "name": "dummy nested", "description": "何もしないダミー（入れ子）。",
-              "available": true, "unavailable_reason": null }
-        ]})
+        by_name(listed["tools"].as_array().unwrap().clone()),
+        by_name(vec![
+            json!({ "name": "dummy-ready", "description": "何もしないダミー（利用できる宣言）。",
+                    "available": true, "unavailable_reason": null }),
+            json!({ "name": "dummy-blocked", "description": "何もしないダミー（利用できない宣言）。",
+                    "available": false, "unavailable_reason": "ダミーの宣言: 利用できない" }),
+            json!({ "name": "dummy", "description": "ダミーの群。",
+                    "available": null, "unavailable_reason": null }),
+            json!({ "name": "dummy nested", "description": "何もしないダミー（入れ子）。",
+                    "available": true, "unavailable_reason": null }),
+            json!({ "name": "plain", "description": "登録画面を宣言しないダミー。",
+                    "available": null, "unavailable_reason": null }),
+            json!({ "name": "receive",
+                    "description": "画面の送信を受けるダミー（stdin の JSON を見て終了 code で答える）。",
+                    "available": null, "unavailable_reason": null }),
+        ])
     );
     assert!(!text(&r).contains("ui://"), "{}", text(&r));
     assert_eq!(serde_json::from_str::<Value>(&text(&r)).unwrap(), listed);
