@@ -409,8 +409,8 @@ impl SuperbashServer {
         let words = split_seq(name);
         let name = words.join(" ");
         let name = name.as_str();
-        let binding = match resolve(&self.inner.commands, &words) {
-            Resolved::Leaf { node, .. } => node.target_binding.as_ref(),
+        let (binding, top_name) = match resolve(&self.inner.commands, &words) {
+            Resolved::Leaf { top, node, .. } => (node.target_binding.as_ref(), top.name.as_str()),
             Resolved::Group(g) => {
                 return error_result(&format!(
                     "{name} は子を持つ群で、呼べるのは葉だけ。子を指して: [{}]",
@@ -450,25 +450,11 @@ impl SuperbashServer {
                     Ok(s) => s,
                     Err(code) => return credential_error(code, "資格情報の scope を決められない"),
                 };
-                let target_key = match b.target_arg.as_deref() {
-                    None => crate::credential::DEFAULT_TARGET_KEY.to_string(),
-                    Some(arg) => match args.get("args").and_then(|a| a.get(arg)) {
-                        None | Some(Value::Null) => {
-                            crate::credential::DEFAULT_TARGET_KEY.to_string()
-                        }
-                        Some(Value::String(s)) if !s.is_empty() => s.clone(),
-                        Some(_) => {
-                            return credential_error(
-                                "invalid_input",
-                                "対象の引数は空でない string",
-                            );
-                        }
-                    },
-                };
                 let Some(manager) = self.inner.runner.credentials() else {
                     return credential_error("not_registered", "資格情報が登録されていない");
                 };
-                match manager.get(&scope, &b.credential_ref, &target_key) {
+                // 保存の軸は接続元キーと最上位 command 名だけ（ADR 0001）。実行引数は使わない。
+                match manager.get(&scope, top_name) {
                     Ok(credentials) => {
                         let mut bytes = json!({
                             "credentialRef": b.credential_ref,
@@ -614,25 +600,12 @@ fn rejected(code: &'static str, detail: &str) -> CallToolResult {
     result
 }
 
-/// MCP の session の ID を運ぶ header（HTTP の header 名は小文字で比べる）。
-const SESSION_HEADER: &str = "mcp-session-id";
-
-/// 資格情報の scope を決める（仕様 5.7）。project の header が正しければ project、
-/// 無ければ接続の session。header が不正なら `scope_invalid`、どちらも無ければ `scope_unbound`。
-fn credential_scope(
-    context: &RequestContext<RoleServer>,
-    project: &ProjectScope,
-) -> Result<Scope, &'static str> {
+/// 資格情報の scope を決める（ADR 0001）。接続元キーは project の header だけ。
+/// header が無ければ `scope_unbound`、不正なら `scope_invalid`。MCP の session の ID へは落とさない。
+fn credential_scope(project: &ProjectScope) -> Result<Scope, &'static str> {
     match project {
         ProjectScope::Valid(v) => Ok(Scope::Project(v.to_string())),
-        ProjectScope::Missing => context
-            .extensions
-            .get::<Parts>()
-            .and_then(|p| p.headers.get(SESSION_HEADER))
-            .and_then(|v| v.to_str().ok())
-            .filter(|s| !s.is_empty())
-            .map(|s| Scope::Session(s.to_string()))
-            .ok_or("scope_unbound"),
+        ProjectScope::Missing => Err("scope_unbound"),
         _ => Err("scope_invalid"),
     }
 }
@@ -909,7 +882,7 @@ impl ServerHandler for SuperbashServer {
         match name {
             TOOL_NAME => {
                 let project = project_scope(&context);
-                let scope = credential_scope(&context, &project);
+                let scope = credential_scope(&project);
                 Ok(self.call(args, &project, scope).await.into())
             }
             apps::TOOLS_LIST => Ok(apps::call_tools_list(&self.inner.commands, &args).into()),

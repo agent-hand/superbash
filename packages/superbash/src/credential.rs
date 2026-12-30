@@ -1,8 +1,8 @@
-//! 共通 CredentialManager の保存（Issue #96）。
-//! session は process の memory だけ。project は既存の credential root の下へ原子的に保存する。
+//! 共通 CredentialManager の保存（Issue #96、ADR 0001）。
+//! 保存の軸は、接続元キー（project）と解決済みの最上位 command 名の 2 つだけ。
+//! 対象（targetKey）と MCP セッション ID は保存の軸に使わない。memory だけの保存は持たない。
 //! provider 固有の処理・登録の状態遷移・event・UI はここには置かない。
 
-use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,15 +14,10 @@ use sha2::{Digest, Sha256};
 
 use crate::mcp::exec::credential_scope_dir;
 
-/// 対象を持たない credential が使う固定の `targetKey`（P-12）。
-pub const DEFAULT_TARGET_KEY: &str = "default";
-
-/// `Session` の文字列は MCP セッション ID（`session:` 接頭辞は含めない）。
-/// `Project` の文字列は project 名（`project:` 接頭辞は含めない）。
-/// project の scope dir は `credential_scope_dir`（`sha256("project:<name>")` の先頭 32 文字）をそのまま使う。
+/// 接続元キー。`Project` の文字列は project 名（`project:` 接頭辞は含めない）。
+/// scope dir は `credential_scope_dir`（`sha256("project:<name>")` の先頭 32 文字）をそのまま使う。
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ScopeId {
-    Session(String),
     Project(String),
 }
 
@@ -51,21 +46,11 @@ impl std::fmt::Display for CredentialError {
 
 impl std::error::Error for CredentialError {}
 
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct SessionKey {
-    scope: String,
-    credential_ref: String,
-    target_key: String,
-}
-
-struct Memory {
-    session: HashMap<SessionKey, Value>,
-}
-
-/// 接続間で共有する保存。`Clone` は同じ memory と同じ root を指す。
+/// 接続間で共有する保存。`Clone` は同じ lock と同じ root を指す。
 pub struct CredentialManager {
     root: Option<PathBuf>,
-    memory: Arc<Mutex<Memory>>,
+    /// 同じ process の中の保存と読込を直列にする。
+    lock: Arc<Mutex<()>>,
     /// 試験だけの観測: `put` が呼ばれた回数（成否を問わない）。通常の build には無い。
     #[cfg(test)]
     put_calls: Arc<std::sync::atomic::AtomicUsize>,
@@ -75,7 +60,7 @@ impl Clone for CredentialManager {
     fn clone(&self) -> Self {
         Self {
             root: self.root.clone(),
-            memory: Arc::clone(&self.memory),
+            lock: Arc::clone(&self.lock),
             #[cfg(test)]
             put_calls: Arc::clone(&self.put_calls),
         }
@@ -84,10 +69,8 @@ impl Clone for CredentialManager {
 
 impl std::fmt::Debug for CredentialManager {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let entries = self.memory.lock().map(|m| m.session.len()).unwrap_or(0);
         f.debug_struct("CredentialManager")
             .field("root_set", &self.root.is_some())
-            .field("session_entries", &entries)
             .finish()
     }
 }
@@ -98,9 +81,7 @@ impl CredentialManager {
     pub fn new(root: Option<PathBuf>) -> Self {
         Self {
             root,
-            memory: Arc::new(Mutex::new(Memory {
-                session: HashMap::new(),
-            })),
+            lock: Arc::new(Mutex::new(())),
             #[cfg(test)]
             put_calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         }
@@ -112,73 +93,28 @@ impl CredentialManager {
         self.put_calls.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// `command_name` は解決済みの最上位 command の名前。
     pub fn put(
         &self,
         scope: &ScopeId,
-        credential_ref: &str,
-        target_key: &str,
+        command_name: &str,
         credentials: &Value,
     ) -> Result<(), CredentialError> {
         #[cfg(test)]
         self.put_calls
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        match scope {
-            ScopeId::Session(id) => {
-                let mut mem = self
-                    .memory
-                    .lock()
-                    .map_err(|_| CredentialError::StoreFailed)?;
-                mem.session.insert(
-                    SessionKey {
-                        scope: id.clone(),
-                        credential_ref: credential_ref.to_owned(),
-                        target_key: target_key.to_owned(),
-                    },
-                    credentials.clone(),
-                );
-                Ok(())
-            }
-            ScopeId::Project(name) => {
-                let root = self.root.as_deref().ok_or(CredentialError::StoreFailed)?;
-                let _guard = self
-                    .memory
-                    .lock()
-                    .map_err(|_| CredentialError::StoreFailed)?;
-                store_project(root, name, credential_ref, target_key, credentials)
-            }
-        }
+        let ScopeId::Project(name) = scope;
+        let root = self.root.as_deref().ok_or(CredentialError::StoreFailed)?;
+        let _guard = self.lock.lock().map_err(|_| CredentialError::StoreFailed)?;
+        store_project(root, name, command_name, credentials)
     }
 
-    pub fn get(
-        &self,
-        scope: &ScopeId,
-        credential_ref: &str,
-        target_key: &str,
-    ) -> Result<Value, CredentialError> {
-        match scope {
-            ScopeId::Session(id) => {
-                let mem = self
-                    .memory
-                    .lock()
-                    .map_err(|_| CredentialError::StoreFailed)?;
-                mem.session
-                    .get(&SessionKey {
-                        scope: id.clone(),
-                        credential_ref: credential_ref.to_owned(),
-                        target_key: target_key.to_owned(),
-                    })
-                    .cloned()
-                    .ok_or(CredentialError::NotRegistered)
-            }
-            ScopeId::Project(name) => {
-                let root = self.root.as_deref().ok_or(CredentialError::StoreFailed)?;
-                let _guard = self
-                    .memory
-                    .lock()
-                    .map_err(|_| CredentialError::StoreFailed)?;
-                load_project(root, name, credential_ref, target_key)
-            }
-        }
+    /// `command_name` は解決済みの最上位 command の名前。
+    pub fn get(&self, scope: &ScopeId, command_name: &str) -> Result<Value, CredentialError> {
+        let ScopeId::Project(name) = scope;
+        let root = self.root.as_deref().ok_or(CredentialError::StoreFailed)?;
+        let _guard = self.lock.lock().map_err(|_| CredentialError::StoreFailed)?;
+        load_project(root, name, command_name)
     }
 }
 
@@ -189,23 +125,20 @@ fn hex_sha256(s: &str) -> String {
         .collect()
 }
 
-/// 入力文字列は path に使わない。`credentialRef` と `targetKey` は sha256 の hex だけにする。
-fn record_path(root: &Path, project: &str, credential_ref: &str, target_key: &str) -> PathBuf {
-    credential_scope_dir(root, project)
-        .join(hex_sha256(credential_ref))
-        .join(format!("{}.json", hex_sha256(target_key)))
+/// 入力文字列は path に使わない。command 名は sha256 の hex だけにする。
+fn record_path(root: &Path, project: &str, command_name: &str) -> PathBuf {
+    credential_scope_dir(root, project).join(format!("{}.json", hex_sha256(command_name)))
 }
 
 fn store_project(
     root: &Path,
     project: &str,
-    credential_ref: &str,
-    target_key: &str,
+    command_name: &str,
     credentials: &Value,
 ) -> Result<(), CredentialError> {
     let mut bytes = serde_json::to_vec(credentials).map_err(|_| CredentialError::StoreFailed)?;
     bytes.push(b'\n');
-    let path = record_path(root, project, credential_ref, target_key);
+    let path = record_path(root, project, command_name);
     let parent = path.parent().ok_or(CredentialError::StoreFailed)?;
     // root 自身は設定された正規の path として扱う（無ければ作る。権限は変えない）。
     fs::create_dir_all(root).map_err(|_| CredentialError::StoreFailed)?;
@@ -274,13 +207,8 @@ fn write_temp(tmp: &Path, bytes: &[u8]) -> Result<(), CredentialError> {
     }
 }
 
-fn load_project(
-    root: &Path,
-    project: &str,
-    credential_ref: &str,
-    target_key: &str,
-) -> Result<Value, CredentialError> {
-    let path = record_path(root, project, credential_ref, target_key);
+fn load_project(root: &Path, project: &str, command_name: &str) -> Result<Value, CredentialError> {
+    let path = record_path(root, project, command_name);
     let parent = path.parent().ok_or(CredentialError::StoreFailed)?;
     if !walk_below_root(root, parent, false)? {
         return Err(CredentialError::NotRegistered);
@@ -379,12 +307,10 @@ mod tests {
     fn put_calls_counts_every_call_across_clones() {
         let m = CredentialManager::new(None);
         assert_eq!(m.put_calls(), 0);
-        let s = ScopeId::Session("s-count".to_string());
-        m.put(&s, "probe", "t1", &json!({"v": "synthetic"}))
-            .unwrap();
         // 失敗する put（root の無い project）も、Clone 越しの呼出しも数える
         let p = ScopeId::Project("p".to_string());
-        assert!(m.clone().put(&p, "probe", "t1", &json!({"v": 1})).is_err());
+        assert!(m.put(&p, "probe", &json!({"v": "synthetic"})).is_err());
+        assert!(m.clone().put(&p, "probe", &json!({"v": 1})).is_err());
         assert_eq!(m.put_calls(), 2);
     }
 
@@ -409,41 +335,30 @@ mod tests {
     }
 
     #[test]
-    fn session_roundtrip_overwrite_and_isolation() {
-        let dir = std::env::temp_dir().join(format!("sb-cred-sess-{}", std::process::id()));
+    fn key_is_project_and_command_only() {
+        let dir = std::env::temp_dir().join(format!("sb-cred-key-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let m = mgr(&dir);
-        let s1 = ScopeId::Session("s1".into());
-        let s2 = ScopeId::Session("s2".into());
+        let a = ScopeId::Project("proj-a".into());
+        let b = ScopeId::Project("proj-b".into());
         let secret = json!({"token": "synthetic-secret-96"});
-        assert_eq!(
-            m.get(&s1, "probe", "t1").unwrap_err().code(),
-            "not_registered"
-        );
-        m.put(&s1, "probe", "t1", &secret).unwrap();
-        assert_eq!(m.get(&s1, "probe", "t1").unwrap(), secret);
-        assert_eq!(
-            m.get(&s2, "probe", "t1").unwrap_err().code(),
-            "not_registered"
-        );
-        assert_eq!(
-            m.get(&s1, "probe", "t2").unwrap_err().code(),
-            "not_registered"
-        );
-        assert_eq!(
-            m.get(&s1, "other", "t1").unwrap_err().code(),
-            "not_registered"
-        );
+        assert_eq!(m.get(&a, "probe").unwrap_err().code(), "not_registered");
+        m.put(&a, "probe", &secret).unwrap();
+        assert_eq!(m.get(&a, "probe").unwrap(), secret);
+        assert_eq!(m.get(&b, "probe").unwrap_err().code(), "not_registered");
+        assert_eq!(m.get(&a, "other").unwrap_err().code(), "not_registered");
+        // 同じ project・同じ command の record は 1 つで、後の保存が置き換える
         let next = json!({"token": "synthetic-secret-96-b"});
-        m.put(&s1, "probe", "t1", &next).unwrap();
-        assert_eq!(m.get(&s1, "probe", "t1").unwrap(), next);
+        m.put(&a, "probe", &next).unwrap();
+        assert_eq!(m.get(&a, "probe").unwrap(), next);
+        assert_eq!(files_under(&dir).len(), 1, "record が 1 つでない");
         let shared = m.clone();
-        assert_eq!(shared.get(&s1, "probe", "t1").unwrap(), next);
-        assert!(files_under(&dir).is_empty(), "session が disk へ書いた");
+        assert_eq!(shared.get(&a, "probe").unwrap(), next);
         let dbg = format!("{m:?}");
         assert!(!dbg.contains("synthetic-secret"));
-        let err = m.get(&s2, "probe", "t1").unwrap_err();
+        assert!(!dbg.contains(&dir.display().to_string()));
+        let err = m.get(&b, "probe").unwrap_err();
         assert!(!err.to_string().contains("synthetic"));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -456,33 +371,20 @@ mod tests {
         let m = mgr(&dir);
         let project = ScopeId::Project("proj-a".into());
         let other = ScopeId::Project("proj-b".into());
-        let session = ScopeId::Session("proj-a".into());
         let secret = json!({"secret": "synthetic-secret-96"});
-        m.put(&project, "probe", "t1", &secret).unwrap();
-        assert_eq!(m.get(&project, "probe", "t1").unwrap(), secret);
+        m.put(&project, "probe", &secret).unwrap();
+        assert_eq!(m.get(&project, "probe").unwrap(), secret);
+        assert_eq!(m.get(&other, "probe").unwrap_err().code(), "not_registered");
         assert_eq!(
-            m.get(&other, "probe", "t1").unwrap_err().code(),
-            "not_registered"
-        );
-        assert_eq!(
-            m.get(&project, "probe", "t2").unwrap_err().code(),
-            "not_registered"
-        );
-        assert_eq!(
-            m.get(&session, "probe", "t1").unwrap_err().code(),
+            m.get(&project, "probe2").unwrap_err().code(),
             "not_registered"
         );
         let reopened = CredentialManager::new(Some(dir.clone()));
-        assert_eq!(reopened.get(&project, "probe", "t1").unwrap(), secret);
+        assert_eq!(reopened.get(&project, "probe").unwrap(), secret);
 
-        let sneaky_ref = "../../etc/passwd";
-        let sneaky_key = "..\\..//scope";
-        m.put(&project, sneaky_ref, sneaky_key, &json!({"v": "x"}))
-            .unwrap();
-        assert_eq!(
-            m.get(&project, sneaky_ref, sneaky_key).unwrap(),
-            json!({"v": "x"})
-        );
+        let sneaky = "../../etc/passwd";
+        m.put(&project, sneaky, &json!({"v": "x"})).unwrap();
+        assert_eq!(m.get(&project, sneaky).unwrap(), json!({"v": "x"}));
         let root_c = fs::canonicalize(&dir).unwrap();
         let files = files_under(&dir);
         assert!(!files.is_empty());
@@ -504,8 +406,8 @@ mod tests {
             }
         }
         let replaced = json!({"secret": "synthetic-secret-96-c"});
-        m.put(&project, "probe", "t1", &replaced).unwrap();
-        assert_eq!(m.get(&project, "probe", "t1").unwrap(), replaced);
+        m.put(&project, "probe", &replaced).unwrap();
+        assert_eq!(m.get(&project, "probe").unwrap(), replaced);
         let err = CredentialError::StoreFailed;
         assert_eq!(err.code(), "store_failed");
         assert!(!format!("{err}").contains(&dir.display().to_string()));
@@ -516,14 +418,9 @@ mod tests {
     fn project_without_root_is_store_failed_and_unwritable_root_leaves_no_file() {
         let m = CredentialManager::new(None);
         let project = ScopeId::Project("proj-a".into());
-        let err = m
-            .put(&project, "probe", "t1", &json!({"v": 1}))
-            .unwrap_err();
+        let err = m.put(&project, "probe", &json!({"v": 1})).unwrap_err();
         assert_eq!(err.code(), "store_failed");
-        assert_eq!(
-            m.get(&project, "probe", "t1").unwrap_err().code(),
-            "store_failed"
-        );
+        assert_eq!(m.get(&project, "probe").unwrap_err().code(), "store_failed");
 
         let dir = std::env::temp_dir().join(format!("sb-cred-ro-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -534,7 +431,7 @@ mod tests {
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
             let m = mgr(&dir);
             let err = m
-                .put(&project, "probe", "t1", &json!({"v": "synthetic"}))
+                .put(&project, "probe", &json!({"v": "synthetic"}))
                 .unwrap_err();
             assert_eq!(err.code(), "store_failed");
             assert!(!err.to_string().contains("synthetic"));
@@ -574,11 +471,8 @@ mod tests {
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("keep.txt"), b"keep").unwrap();
         // 外部に、読めてしまうと値が返る形の record を置く
-        fs::write(
-            outside.join(format!("{}.json", hex_sha256("t1"))),
-            b"{\"secret\":\"synthetic-outside\"}\n",
-        )
-        .unwrap();
+        let outside_record = outside.join(format!("{}.json", hex_sha256("probe")));
+        fs::write(&outside_record, b"{\"secret\":\"synthetic-outside\"}\n").unwrap();
         fs::set_permissions(&outside, fs::Permissions::from_mode(0o755)).unwrap();
         let before = dir_state(&outside);
         let m = mgr(&root);
@@ -588,52 +482,40 @@ mod tests {
         // 1. scope の dir が外部への symlink
         symlink(&outside, &scope_dir).unwrap();
         let err = m
-            .put(
-                &project,
-                "probe",
-                "t1",
-                &json!({"secret": "synthetic-secret-96"}),
-            )
+            .put(&project, "probe", &json!({"secret": "synthetic-secret-96"}))
             .unwrap_err();
         assert_eq!(err.code(), "store_failed");
-        assert_eq!(
-            m.get(&project, "probe", "t1").unwrap_err().code(),
-            "store_failed"
-        );
+        assert_eq!(m.get(&project, "probe").unwrap_err().code(), "store_failed");
         assert_eq!(dir_state(&outside), before, "外部の dir が変わった (scope)");
         fs::remove_file(&scope_dir).unwrap();
 
-        // 2. scope の dir は本物で、credentialRef の dir が外部への symlink
+        // 2. scope の dir は本物で、record が外部の file への symlink
         fs::create_dir(&scope_dir).unwrap();
-        let ref_dir = scope_dir.join(hex_sha256("probe"));
-        symlink(&outside, &ref_dir).unwrap();
+        let record = record_path(&root, "proj-a", "probe");
+        symlink(&outside_record, &record).unwrap();
         let err = m
-            .put(
-                &project,
-                "probe",
-                "t1",
-                &json!({"secret": "synthetic-secret-96"}),
-            )
+            .put(&project, "probe", &json!({"secret": "synthetic-secret-96"}))
             .unwrap_err();
         assert_eq!(err.code(), "store_failed");
+        assert_eq!(m.get(&project, "probe").unwrap_err().code(), "store_failed");
         assert_eq!(
-            m.get(&project, "probe", "t1").unwrap_err().code(),
-            "store_failed"
+            dir_state(&outside),
+            before,
+            "外部の dir が変わった (record)"
         );
-        assert_eq!(dir_state(&outside), before, "外部の dir が変わった (ref)");
-        fs::remove_file(&ref_dir).unwrap();
+        fs::remove_file(&record).unwrap();
 
         // link を除けば通常どおり保存できる
         let secret = json!({"secret": "synthetic-secret-96"});
-        m.put(&project, "probe", "t1", &secret).unwrap();
-        assert_eq!(m.get(&project, "probe", "t1").unwrap(), secret);
+        m.put(&project, "probe", &secret).unwrap();
+        assert_eq!(m.get(&project, "probe").unwrap(), secret);
         assert_eq!(dir_state(&outside), before);
         let _ = fs::remove_dir_all(&base);
     }
 
     #[cfg(unix)]
     #[test]
-    fn project_symlink_to_another_scope_or_target_is_refused() {
+    fn project_symlink_to_another_scope_or_command_is_refused() {
         use std::os::unix::fs::symlink;
         let root = std::env::temp_dir().join(format!("sb-cred-link-in-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
@@ -642,16 +524,16 @@ mod tests {
         let a = ScopeId::Project("proj-a".into());
         let b = ScopeId::Project("proj-b".into());
         let secret = json!({"secret": "synthetic-secret-96-a"});
-        m.put(&a, "probe", "t1", &secret).unwrap();
-        let a_record = record_path(&root, "proj-a", "probe", "t1");
+        m.put(&a, "probe", &secret).unwrap();
+        let a_record = record_path(&root, "proj-a", "probe");
         let a_bytes = fs::read(&a_record).unwrap();
 
         // 1. 別 project の scope の dir への symlink
         let b_scope = credential_scope_dir(&root, "proj-b");
         symlink(credential_scope_dir(&root, "proj-a"), &b_scope).unwrap();
-        assert_eq!(m.get(&b, "probe", "t1").unwrap_err().code(), "store_failed");
+        assert_eq!(m.get(&b, "probe").unwrap_err().code(), "store_failed");
         assert_eq!(
-            m.put(&b, "probe", "t1", &json!({"secret": "synthetic-b"}))
+            m.put(&b, "probe", &json!({"secret": "synthetic-b"}))
                 .unwrap_err()
                 .code(),
             "store_failed"
@@ -664,13 +546,13 @@ mod tests {
         fs::remove_file(&b_scope).unwrap();
 
         // 2. 別 project の record への symlink
-        m.put(&b, "probe", "t2", &json!({"secret": "synthetic-b2"}))
+        m.put(&b, "other", &json!({"secret": "synthetic-b2"}))
             .unwrap();
-        let b_record = record_path(&root, "proj-b", "probe", "t1");
+        let b_record = record_path(&root, "proj-b", "probe");
         symlink(&a_record, &b_record).unwrap();
-        assert_eq!(m.get(&b, "probe", "t1").unwrap_err().code(), "store_failed");
+        assert_eq!(m.get(&b, "probe").unwrap_err().code(), "store_failed");
         assert_eq!(
-            m.put(&b, "probe", "t1", &json!({"secret": "synthetic-b"}))
+            m.put(&b, "probe", &json!({"secret": "synthetic-b"}))
                 .unwrap_err()
                 .code(),
             "store_failed"
@@ -681,13 +563,13 @@ mod tests {
             "別 scope の record が変わった"
         );
 
-        // 3. 同じ project の別 target の record への symlink
-        let a_other = record_path(&root, "proj-a", "probe", "t9");
+        // 3. 同じ project の別 command の record への symlink
+        let a_other = record_path(&root, "proj-a", "probe9");
         symlink(&a_record, &a_other).unwrap();
-        assert_eq!(m.get(&a, "probe", "t9").unwrap_err().code(), "store_failed");
+        assert_eq!(m.get(&a, "probe9").unwrap_err().code(), "store_failed");
 
         // 元の record は読める
-        assert_eq!(m.get(&a, "probe", "t1").unwrap(), secret);
+        assert_eq!(m.get(&a, "probe").unwrap(), secret);
         let _ = fs::remove_dir_all(&root);
     }
 }

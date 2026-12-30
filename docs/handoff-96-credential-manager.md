@@ -183,7 +183,7 @@
 2. 届いたら、未追跡の試験 file の blob を固定 SHA と比べ、`cargo test -p superbash --test credential_manager` を 1 回走らせる。
 3. 結果を Board と `sam` へ報告し、この文書へ足す。
 
-## 2026-12-31 第 6 版（最新の状態。Board bb-5m4vx0 の後、担当終了の時点）
+## 2026-12-31 第 6 版（古い状態。最新は下の第 7 版。Board bb-5m4vx0 の後、元担当終了の時点）
 
 対象: branch `feat/96-credential-manager`、worktree `repo/impl-96`、PR #132。
 
@@ -221,3 +221,145 @@
 2. 統合の時は、`packages/superbash/tests/credential_manager.rs` を `9a39d95` の版（blob `22cb88b2`）にして、`cargo test --no-fail-fast` を全件走らせる。`config.rs`・`exec.rs` の重なりの方針は第 3 版を見る。
 3. Linux（bwrap）で同じ試験を走らせる。
 4. `repo/impl-96` の未追跡の試験 file は SB-97 が置いた物で、この branch には commit していない（正本は PR #116）。
+
+## 2026-12-31 第 7 版（古い状態。最新は下の第 8 版。担当 SB-96-target-binding、Board bb-kxnw94・bb-6mcpy8 の後、Sam のレビュー待ちで中断）
+
+- worktree: `repo/impl-96-tb`、branch: `feat/96-target-binding`、HEAD `0a170c1`（PR #132 の固定 SHA と同じ。この版で commit は無い）。
+- 元の worktree `repo/impl-96`（`feat/96-credential-manager`）は変更していない。
+
+### 実施内容
+
+- 登録と実行の `targetKey` の一致を、Gitea・GitHub・npm の個別仕様と `0a170c1` の実装で照合した（読取りのみ。子の独立照合を含む）。
+- Board `bb-6mcpy8` に従い、code は変更していない。案B（葉に対象の解決を問い合わせる起動）を、#89 に対する差分の提案として `docs/proposal-96-target-resolve.md`（208 行、未追跡）にまとめた。確定仕様の文書（`docs/specs/`）には混ぜていない。
+- T3 の既存試験を実行した。
+
+### 確認できた事実
+
+- `targetBinding` は `credentialRef` と `targetArg` だけ（`config.rs` 85〜89 行）。Server は `targetArg` の実行引数の文字列をそのまま `targetKey` にする（`server.rs` 327 行〜）。
+- 既存の宣言だけでは、3 provider とも登録と実行のキーは一致しない（表記が最初から同じ時だけ当たる）。Gitea は URL の正規化、GitHub は `owner/name` からの owner の取出と小文字化、npm は実行引数が path で package 名が無い事が不足。
+- 葉の側は `SUPERBASH_PROJECT_STATE` の有無で分け、値では分けない（`packages/commands/src/gitea/lib/gitea.ts` 32 行）。wrapper は env が無い時に `missing` を置く（`run.js` 137 行、`dispatch.mjs` 33 行）。
+- `check_credentials`（`config.rs` 410〜431 行）に、`register` と `targetBinding` の同居を断る検査と、`targetArg` のある葉を module のある tool に限る検査は無い。
+
+### 試験の結果（実測。すべて `0a170c1`）
+
+- `exec_project_env`: 1 passed。同期・background とも `SUPERBASH_PROJECT_STATE` が葉へ渡る。
+- `credential_manager`（未追跡の複写、blob `22cb88b2`）: 16 passed / 0 failed。
+- `gitea_scope_e2e`: 2 passed / 0 failed。
+- `packages/commands` の `tests/publish.test.js`（`gitea: project scope` と `gitea credential register` の 3 件）: 3 passed / 0 failed。実行の前に `npm ci --ignore-scripts` を行った（`node_modules/` は `.gitignore` の対象）。
+- 実行の後、`/tmp` の `superbash-test-` で始まる物は 0 個。
+
+### 未実施・未検証
+
+- 案B の実装（未承認。Sam のレビュー待ち）。T2/E2 の差異（文字列そのままの `targetKey`）は解消していない。
+- background の否定の試験。`credential_manager.rs` の `exec_background` の呼出しは T-42（正常）と T-28（秘密の非露出）だけで、background で `not_registered`・`scope_unbound`・`scope_invalid` を確かめる試験は grep で見つからない。
+- `credential_manager.rs` と `gitea_scope_e2e.rs` に `PROJECT_STATE`・`missing`・`fallback` の語は無い。MCP Server 経由で値が `missing` の時に stdin の資格情報の不足・不正を拒否する事を、直接に確かめる試験は見つからない。
+- 実物の葉が、実行の時に stdin から資格情報を読む事。`packages/commands/src` で stdin を読むのは `gitea/lib/register.ts`（登録）だけで、実行の側の読取りは grep で見つからない。`projectToken` の取得元は読んでいない。
+- `packages/commands` の試験の全件、`cargo test` の全件、Linux（bwrap）。
+
+### 残作業・阻害要因
+
+- 阻害: 案B は新しい I/F なので Sam の承認が要る。提案は区別のために env の印を足す形で、Issue #96 の「同名の新 env を増やさない」との関係も Sam の判断が要る。
+- 不足試験の追加は独立担当（#97）の範囲。この担当は #97 の試験 code を変更しない。
+
+### 変更 file（この版）
+
+- `docs/proposal-96-target-resolve.md`（新規、未追跡）。
+- この文書（追記、未 commit）。
+- code の変更は無い。`packages/superbash/tests/credential_manager.rs` は SB-97 の物の未追跡の複写で、commit しない。
+
+### 再開の手順
+
+1. agent-messenger で Board（`bantou-board`）の返信を `check_messages` で読む。
+2. 案B が承認された時: `docs/proposal-96-target-resolve.md` の型のとおりに `server.rs`（`targetKey` の決定）、`exec.rs`（解決の起動）、`dispatch.mjs`、`config.rs`（`check_credentials` の 2 つの検査）、葉の解決を実装し、`cargo test -p superbash` と `packages/commands` の試験を走らせる。
+3. 承認されない・変更の時: 指示された型へ提案文書を直し、code は承認まで変更しない。
+4. 提案文書とこの追記の commit は、Board の指示を受けてから行う。
+
+## 2026-12-31 第 8 版（最新の状態。担当 SB-96-target-binding、Board bb-153vt1 の後、担当停止の時点）
+
+- worktree: `repo/impl-96-tb`、branch: `feat/96-target-binding`。
+- Board `bb-153vt1` の許可: `docs/proposal-96-target-resolve.md` とこの文書だけを、docs-only で通常の commit・push をする。この版の追記はその commit に含める。commit の SHA は `git log -1 --format=%H -- docs/proposal-96-target-resolve.md` で確かめる（この文書には書けない）。
+- 製品 code の変更は無い。draft の解除・merge はしていない。追加の調査・全件の試験はしていない（Board の指示）。
+
+### 未承認の仕様案（Sam の判断待ち。実装しない）
+
+`docs/proposal-96-target-resolve.md` の次の 4 点は、どれも未承認である。
+
+- 解決の起動を区別する新しい env の印。
+- 応答の `targets: string[]`。
+- stdin の `op`。
+- manifest の検査 2 つ（`register` と `targetBinding` の同居を断る／`targetArg` のある葉を module のある tool に限る）。
+
+T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする。`server.rs` 327 行〜）は解消していない。
+
+### #97 独立担当向けの不足試験（T/E。この担当は試験 code・既存 fixture を変更していない）
+
+根拠は第 7 版の「未実施・未検証」。エラーの code 名は `server.rs` の現行の物に合わせる事。
+
+| 番号 | T（試験する事） | E（合格の条件） |
+|---|---|---|
+| N-1 | `run_in_background: true` で、`targetBinding` のある葉を、その scope・対象に登録が無い状態で実行する | 結果は `not_registered`。葉の process は起きない（実行の記録が 0 件）。同期の実行と同じ code |
+| N-2 | `run_in_background: true` で、scope が未確定の接続と、scope が不正の接続から、`targetBinding` のある葉を実行する | それぞれ `scope_unbound`・`scope_invalid`。葉の process は起きない。他の scope の資格情報が渡らない |
+| N-3 | MCP Server 経由で、葉へ渡る `SUPERBASH_PROJECT_STATE` の値が `missing` の時に、stdin の資格情報が無い・型に合わない状態で葉を実行する（同期と background の両方） | 葉は拒否で終わる。host の既存認証（`git credential fill` など）を呼ばない（呼出しの記録が 0 件）。値ではなく env の有無で分かれる事を、値が `missing` 以外の時と同じ結果で確かめる |
+| N-4 | 実物の葉（gitea）を Server 経由で実行し、stdin の 1 行の JSON の資格情報で API を呼ぶ | API の代わりの listener に届く request の認証が、stdin で渡した合成の値である。argv・env・出力にその値が無い |
+| N-5 | 対象の違う登録（同じ `credentialRef`、別の `target`）がある状態で、登録の無い対象を指して実行する（同期と background の両方） | `not_registered`。別の対象の資格情報が渡らない |
+
+- N-4 の前提は【未確認】: `packages/commands/src` で実行の時に stdin から資格情報を読む経路は grep で見つかっていない（stdin を読むのは `gitea/lib/register.ts` だけ。`projectToken` の取得元は読んでいない）。経路が無い時は、試験の前に実装の側の未達として Sam へ報告する。
+
+### 再開の手順
+
+1. この担当（SB-96-target-binding）は、固定 SHA と URL を Board へ報告して停止する。
+2. 案B の採否は Sam が決める。承認された時は第 7 版の「再開の手順」2 から行う。承認まで code は変更しない。
+3. 上の N-1〜N-5 は #97 の独立担当が試験にする。
+
+## 2026-12-31 第 9 版（最新の状態。担当 SB-96-target-binding、Board bb-bkbsgz・bb-xtypl7・bb-zszdf6 の後）
+
+第 8 版までは古い状態。この版が最新。
+
+### 実施内容
+
+- #89 5.9 に合わせ、保存の根を tool の process へ渡さない最小修正を `packages/superbash/src/mcp/exec.rs` だけに入れた（5 insertions / 34 deletions）。`Runner::with_credential_root` と、sandbox の write へ scope dir を足す処理を除いた。
+- Board bb-zszdf6（Sam の判断）に従い、専用の branch `candidate/96-no-credential-root-env` を `19c3188` から作り、`exec.rs` だけを局所 commit した。固定 SHA は `8999ca4eb7503fa385ab1690498f2489d3de7c0d`。push していない。
+- PR #132 の本枝 `feat/96-target-binding` は local・origin とも `19c3188` のまま（commit の後に `git rev-parse` で確認）。
+- #137 担当（SB-137-target-key-test）と #110 担当（SB-110-gitea-use-test）へ、下の旧 call サイトと fixture の差を agent-messenger で共有した。
+
+### 確認できた事実（実測）
+
+- `cargo check --lib --bins`: exit 0。warning / error の行なし。
+- `cargo fmt --check`: exit 0。`cargo test --lib`: 66 passed / 0 failed。固定試験 `credential_manager`（未追跡の複写。commit しない）: 16 passed / 0 failed。compile できた他の試験 file は全て 0 failed。/tmp の残り 0 個。
+- `cargo check --tests`: exit 101。E0599（`Runner` に `with_credential_root` が無い）で次の 3 試験が compile 不能。試験は変更していない。
+  - `tests/sandbox_credential_scope.rs:58`
+  - `tests/exec_project_env.rs:81` と `:87`
+  - `tests/gitea_scope_e2e.rs:79`
+- 上の 3 file は `repo/test-137`・`repo/test-110` の同名 file と内容が同じ（`diff -q`）。
+
+### 旧 3 試験の fixture が期待している旧契約（新契約と合わない行）
+
+- `exec_project_env.rs`: 37 行（fixture が `SUPERBASH_CREDENTIAL_ROOT` を stderr へ出す）、78〜84 行（決めた根の絶対 path が葉へ渡る事を期待）、86〜88 行（相対 path の根を起動の前に拒否）。75 行（根を決めない時は `root=<unset>`）は新契約と同じ向き。
+- `sandbox_credential_scope.rs`: 1〜2 行の趣旨と 63〜79 行（自分の project の scope dir へ tool が書ける事、server が 0700 で作る事を期待）。81〜99 行（他の project の dir・根の直下・scope 無しでは書けない）は新契約と同じ向き。
+- `gitea_scope_e2e.rs`: 76〜79 行（`with_credential_root(cred)` の Runner で gitea の葉を通す）。
+- `packages/commands/tests/publish.test.js`: 612〜620・657〜675・706〜710 行が `SUPERBASH_CREDENTIAL_ROOT` を葉へ渡す。620 行は、根の env が無い時に葉の error がその名前を含む事を期待する。
+- 葉の側 `packages/commands/src/gitea/lib/credential.ts:23` に `CREDENTIAL_ROOT_ENV` の定義が残っている。葉の code は変更していない。
+
+### 未実施・未検証
+
+- clippy は Finished の行までしか見ていない（warning の有無は未確認）。
+- candidate の SHA で、Server 経由の実物の gitea の葉が project scope で動くかは未確認（葉は根の env を前提にした code が残る。stdin から資格情報を読む実行の経路は grep で見つかっていない）。
+- 旧 3 試験の置換え・新契約の独立試験は未実施（この担当は試験を書かない。削除もしない）。
+- 案B（対象キーの解決）は未承認のまま。実装していない。
+
+### 残作業・阻害要因
+
+- 承認済みの新契約の独立試験（#137・#110 の担当）が接合された後、合流の判断を Sam が行う。それまで candidate を PR #132 の本枝へ入れない。
+- 製品の権限の緩和と試験の削除は禁止（bb-zszdf6）。
+
+### 変更 file（この版）
+
+- `packages/superbash/src/mcp/exec.rs`（`8999ca4`）
+- `docs/handoff-96-credential-manager.md`（この追記。candidate branch の上の別 commit）
+
+### 再開の手順
+
+1. `repo/impl-96-tb` で `git switch candidate/96-no-credential-root-env`、`git log --oneline -3` で `8999ca4` を確かめる。
+2. agent-messenger の `check_messages` で Board・#137・#110 の返信を読む。
+3. 独立試験が届いたら、candidate の上で `cargo check --tests` と全試験を実行し、結果を Board へ報告する。合流の可否は Sam の判断を待つ。
+4. 取り消す時: `git switch feat/96-target-binding && git branch -D candidate/96-no-credential-root-env`。

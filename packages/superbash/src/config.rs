@@ -175,8 +175,10 @@ pub fn split_seq(name: &str) -> Vec<&str> {
 /// 並びの名前を引いた結果。
 #[derive(Debug)]
 pub enum Resolved<'a> {
-    /// 葉。`head` は argv の頭（上の要素の `spec.subcommand` と、上の要素より下の名前）
+    /// 葉。`top` は解決で実際に通った最上位の要素。
+    /// `head` は argv の頭（上の要素の `spec.subcommand` と、上の要素より下の名前）
     Leaf {
+        top: &'a Command,
         node: &'a Command,
         head: Vec<&'a str>,
     },
@@ -210,7 +212,7 @@ pub fn resolve<'a>(commands: &'a [Command], words: &[&str]) -> Resolved<'a> {
     if node.is_group() {
         Resolved::Group(node)
     } else {
-        Resolved::Leaf { node, head }
+        Resolved::Leaf { top, node, head }
     }
 }
 

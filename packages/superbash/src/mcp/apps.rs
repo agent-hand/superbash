@@ -287,8 +287,16 @@ pub fn plan_submit(commands: &[Command], args: &Map<String, Value>) -> Result<Su
         }
     }
     let words = split_seq(&submit.command);
-    if !matches!(resolve(commands, &words), Resolved::Leaf { .. }) {
+    let Resolved::Leaf { top, .. } = resolve(commands, &words) else {
         return Err("送信先の command が葉では無い".into());
+    };
+    // 保存の軸は解決で実際に通った最上位 command の名前（ADR 0001）。
+    // 資格情報を保存する登録は、宣言した要素と送信先が同じ最上位に属する時だけ受ける。
+    let top_command = top.name.clone();
+    if register.credential_ref.is_some()
+        && split_seq(&name).first().copied() != Some(top_command.as_str())
+    {
+        return Err("送信先の command が別の最上位 command に属する".into());
     }
     let mut stdin =
         serde_json::to_vec(values).map_err(|_| "values を直列化できない".to_string())?;
@@ -299,10 +307,7 @@ pub fn plan_submit(commands: &[Command], args: &Map<String, Value>) -> Result<Su
         stdin,
         input: values.clone(),
         credential_ref: register.credential_ref.clone(),
-        top_command: split_seq(&name)
-            .first()
-            .map(|w| w.to_string())
-            .unwrap_or_default(),
+        top_command,
     })
 }
 
@@ -851,5 +856,67 @@ mod tests {
         assert!(html.contains("<p class=\"hint\">&#39;q&#39;</p>"));
         assert!(html.contains("<input id=\"field-1\" name=\"user\" type=\"text\">"));
         assert!(html.contains("default-src 'none'"));
+    }
+
+    /// 資格情報を保存する登録は、宣言した要素と送信先が同じ最上位 command の時だけ受ける（ADR 0001）。
+    #[test]
+    fn submit_top_command_is_resolved_top_and_other_top_is_refused() {
+        let cs: Vec<Command> = serde_json::from_value(json!([
+            {
+                "name": "one",
+                "tool": "t",
+                "register": {
+                    "available": true,
+                    "credentialRef": "one",
+                    "screen": { "title": "1" },
+                    "submit": { "command": "one reg" }
+                },
+                "subcommands": [ { "name": "reg", "spec": { "usage": "t one reg" } } ]
+            },
+            {
+                "name": "two",
+                "tool": "t",
+                "register": {
+                    "available": true,
+                    "credentialRef": "two",
+                    "screen": { "title": "2" },
+                    "submit": { "command": "one reg" }
+                },
+                "subcommands": [ { "name": "leaf", "spec": { "usage": "t two leaf" } } ]
+            },
+            {
+                "name": "three",
+                "tool": "t",
+                "register": {
+                    "available": true,
+                    "screen": { "title": "3" },
+                    "submit": { "command": "one reg" }
+                },
+                "subcommands": [ { "name": "leaf", "spec": { "usage": "t three leaf" } } ]
+            }
+        ]))
+        .unwrap();
+        let plan = |name: &str| {
+            plan_submit(
+                &cs,
+                &object(json!({ "uri": screen_uri(name), "values": {} })),
+            )
+        };
+
+        // 同じ最上位: 保存の軸は解決で通った最上位の名前
+        assert_eq!(
+            plan("one").ok().map(|s| (s.top_command, s.command)),
+            Some(("one".to_string(), "one reg".to_string()))
+        );
+        // credentialRef を宣言した登録が別の最上位の葉へ送る事は拒否する
+        assert_eq!(
+            plan("two").err().as_deref(),
+            Some("送信先の command が別の最上位 command に属する")
+        );
+        // credentialRef の無い登録（保存しない経路）は従来のまま
+        assert_eq!(
+            plan("three").ok().map(|s| (s.credential_ref, s.command)),
+            Some((None, "one reg".to_string()))
+        );
     }
 }

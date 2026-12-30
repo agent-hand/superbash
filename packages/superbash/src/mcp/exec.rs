@@ -83,7 +83,7 @@ pub struct BackgroundRead {
 pub const PROJECT_ENV: &str = "SUPERBASH_PROJECT";
 /// header の状態の env（`valid`・`missing`・`invalid`）。値そのものは入れない。
 pub const PROJECT_STATE_ENV: &str = "SUPERBASH_PROJECT_STATE";
-/// 資格情報の保存の根の env。server が決めた絶対 path だけを渡す（request・args・server の env からは決めない）。
+/// 資格情報の保存の根の env の名前。tool の process へは渡さず、server の env から継いだ値を消すためだけに使う（#89 5.9）。
 pub const CREDENTIAL_ROOT_ENV: &str = "SUPERBASH_CREDENTIAL_ROOT";
 
 /// 資格情報の保存の根を server の環境から決める: `$XDG_STATE_HOME`（絶対 path の時だけ）、
@@ -158,8 +158,6 @@ pub struct Runner {
     seq: AtomicU64,
     /// `--sandbox` の時の方針（command の名前から tool を引く木は `prepared` の定義）
     sandbox: Option<Sandbox>,
-    /// 資格情報の保存の根（server が決めた絶対 path）。無い時は env を渡さず、tool の側が拒否する
-    credential_root: Option<PathBuf>,
     /// 共通の資格情報の保存（Issue #96）。server が読み書きし、tool の process へは場所を渡さない
     credentials: Option<Arc<crate::credential::CredentialManager>>,
     /// 共通の保存の根。sandbox の中の tool からの読取り・書込みを拒否する
@@ -237,7 +235,6 @@ impl Runner {
             runs_dir,
             seq: AtomicU64::new(0),
             sandbox: None,
-            credential_root: None,
             credentials: None,
             credential_deny: None,
         }
@@ -258,12 +255,6 @@ impl Runner {
     /// 共通の資格情報の保存（渡されていない時は None）。
     pub fn credentials(&self) -> Option<&Arc<crate::credential::CredentialManager>> {
         self.credentials.as_ref()
-    }
-
-    /// 資格情報の保存の根を決める（絶対 path。tool の process へ `SUPERBASH_CREDENTIAL_ROOT` で渡す）。
-    pub fn with_credential_root(mut self, root: PathBuf) -> Self {
-        self.credential_root = Some(root);
-        self
     }
 
     /// tool の process を sandbox の中で起こす（wrapper に prefix を渡す）。
@@ -287,23 +278,8 @@ impl Runner {
                 .first()
                 .and_then(|w| p.commands().iter().find(|c| c.name == *w));
             if let Some(top) = top {
-                // 資格情報は project の scope dir だけ書ける（保存の根の全体は write に入れない）。
-                // sandbox の仕組みは無い path を扱えないことがあるので、渡す前に 0700 で作る。
-                let mut extra = Vec::new();
-                if let (Some(root), ProjectScope::Valid(v)) = (&self.credential_root, project)
-                    && root.is_absolute()
-                {
-                    use std::os::unix::fs::DirBuilderExt;
-                    let dir = credential_scope_dir(root, v);
-                    std::fs::DirBuilder::new()
-                        .recursive(true)
-                        .mode(0o700)
-                        .create(&dir)
-                        .with_context(|| {
-                            format!("資格情報の scope dir を作れない: {}", dir.display())
-                        })?;
-                    extra.push(dir);
-                }
+                // 資格情報の scope dir は sandbox の write に足さない（#89 5.9。葉は保存の根を知らない）。
+                let extra: Vec<PathBuf> = Vec::new();
                 // 共通の保存の根は、tool の process からは読めず・書けない（Issue #96）
                 let deny: Vec<PathBuf> = self.credential_deny.iter().cloned().collect();
                 let prefix: Vec<String> = sb
@@ -320,14 +296,9 @@ impl Runner {
             c.env(PROJECT_ENV, v);
         }
         c.env(PROJECT_STATE_ENV, project.state());
-        // 保存の根も server の env からは継がない。server が決めた絶対 path の時だけ渡す。
+        // 保存の根は tool の process へ渡さない（#89 5.9。資格情報は stdin だけで渡す）。
+        // server の env から継いだ値も消す。
         c.env_remove(CREDENTIAL_ROOT_ENV);
-        if let Some(root) = &self.credential_root {
-            if !root.is_absolute() {
-                bail!("資格情報の保存の根が絶対 path でない: {}", root.display());
-            }
-            c.env(CREDENTIAL_ROOT_ENV, root);
-        }
         c.arg(&p.wrapper).arg(name).arg(args_json);
         c.stdin(Stdio::null()).process_group(0);
         Ok(c)
