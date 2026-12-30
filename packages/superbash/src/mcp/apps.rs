@@ -14,6 +14,7 @@ use std::sync::{Arc, OnceLock};
 use rmcp::model::{CallToolResult, ContentBlock, MetaObject, Tool};
 use serde_json::{Map, Value, json};
 
+use super::registration::{FieldKind, Screen as StepScreen};
 use crate::config::{Command, FieldType, RegisterDef, Resolved, ScreenDef, resolve, split_seq};
 
 pub const TOOLS_LIST: &str = "tools_list";
@@ -29,6 +30,8 @@ pub const REGISTER_URI: &str = "ui://superbash/register";
 /// MCP Apps の HTML の MIME。
 pub const APP_MIME: &str = "text/html;profile=mcp-app";
 const COMMAND_QUERY: &str = "?command=";
+/// 追加入力の画面の URI の query（値は `stepId`）。
+const STEP_QUERY: &str = "?step=";
 
 const APP_HTML: &str = include_str!("../../mcp-app/register.html");
 const APP_JS: &str = include_str!("../../mcp-app/register.js");
@@ -393,6 +396,75 @@ pub fn screen_uri(name: &str) -> String {
     format!("{REGISTER_URI}{COMMAND_QUERY}{}", encode(name))
 }
 
+/// 追加入力の画面を取る URI（`stepId` だけから作る。画面定義・`context` は入れない）。
+pub fn step_uri(step_id: &str) -> String {
+    format!("{REGISTER_URI}{STEP_QUERY}{}", encode(step_id))
+}
+
+/// 追加入力の画面の URI なら `stepId` を返す（`step_uri` が作る形だけ）。
+pub fn step_of(uri: &str) -> Option<String> {
+    let value = uri.strip_prefix(REGISTER_URI)?.strip_prefix(STEP_QUERY)?;
+    let step_id = decode(value)?;
+    (!step_id.is_empty()).then_some(step_id)
+}
+
+/// 登録コマンドが返した画面定義から、追加入力の HTML を作る（全 command で共通。command ごとの分岐は無い）。
+/// 定義の文字列はすべて `esc` を通し、script は入れない。形は `screen_html` と同じで、
+/// 選択の欄は `<select name>`（複数は `multiple`）と `<option value>` にする。
+pub fn step_html(screen: &StepScreen) -> String {
+    let mut h = String::new();
+    h.push_str("<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n");
+    h.push_str("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\">\n");
+    h.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    let _ = writeln!(h, "<title>{}</title>", esc(&screen.title));
+    h.push_str("<style>\nbody { margin: 12px; font-family: system-ui, sans-serif; font-size: 14px; }\nh1 { font-size: 18px; margin: 0 0 8px; }\n.field { margin: 12px 0; }\nlabel { display: block; font-weight: 600; margin-bottom: 4px; }\ninput, select { box-sizing: border-box; width: 100%; padding: 6px; }\n</style>\n</head>\n<body>\n");
+    let _ = writeln!(h, "<h1 id=\"title\">{}</h1>", esc(&screen.title));
+    h.push_str("<form id=\"fields\" autocomplete=\"off\" data-submit=\"1\">\n");
+    for (i, field) in screen.fields.iter().enumerate() {
+        let required = if field.required { " required" } else { "" };
+        h.push_str("<div class=\"field\">\n");
+        let _ = writeln!(h, "<label for=\"field-{i}\">{}</label>", esc(&field.label));
+        match field.kind {
+            FieldKind::Select | FieldKind::Multiselect => {
+                let multiple = if field.kind == FieldKind::Multiselect {
+                    " multiple"
+                } else {
+                    ""
+                };
+                let _ = writeln!(
+                    h,
+                    "<select id=\"field-{i}\" name=\"{}\"{multiple}{required}>",
+                    esc(&field.name)
+                );
+                for (value, label) in &field.options {
+                    let _ = writeln!(
+                        h,
+                        "<option value=\"{}\">{}</option>",
+                        esc(value),
+                        esc(label)
+                    );
+                }
+                h.push_str("</select>\n");
+            }
+            FieldKind::Text | FieldKind::Password => {
+                let ty = if field.kind == FieldKind::Password {
+                    "password"
+                } else {
+                    "text"
+                };
+                let _ = writeln!(
+                    h,
+                    "<input id=\"field-{i}\" name=\"{}\" type=\"{ty}\"{required}>",
+                    esc(&field.name)
+                );
+            }
+        }
+        h.push_str("</div>\n");
+    }
+    h.push_str("</form>\n</body>\n</html>\n");
+    h
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Target {
     App,
@@ -605,6 +677,79 @@ mod tests {
         );
         assert_eq!(split_sdk_export("var a=1;export{a as B}"), None);
         assert_eq!(split_sdk_export("var a=1;"), None);
+    }
+
+    #[test]
+    fn step_uri_and_html() {
+        use crate::mcp::registration::{FieldKind, InputField, Screen};
+        let uri = step_uri("ab12");
+        assert_eq!(uri, "ui://superbash/register?step=ab12");
+        assert_eq!(step_of(&uri).as_deref(), Some("ab12"));
+        // command の画面の URI としては読まない
+        assert_eq!(parse_uri(&uri), None);
+        for bad in [
+            REGISTER_URI,
+            "ui://superbash/register?step=",
+            "ui://superbash/register?step=a&x=1",
+            "ui://superbash/register?step=%2f",
+            "ui://superbash/register?command=a",
+            "ui://superbash/other?step=a",
+        ] {
+            assert_eq!(step_of(bad), None, "{bad}");
+        }
+        let field =
+            |name: &str, label: &str, kind, required, options: &[(&str, &str)]| InputField {
+                name: name.into(),
+                label: label.into(),
+                kind,
+                required,
+                options: options
+                    .iter()
+                    .map(|(v, l)| (v.to_string(), l.to_string()))
+                    .collect(),
+            };
+        let screen = Screen {
+            title: "<script>alert(1)</script>".into(),
+            fields: vec![
+                field(
+                    "perm",
+                    "<b>権限</b>",
+                    FieldKind::Select,
+                    true,
+                    &[("p\"1", "<i>読取</i>"), ("p2", "書込")],
+                ),
+                field(
+                    "scopes",
+                    "範囲",
+                    FieldKind::Multiselect,
+                    false,
+                    &[("s1", "S1"), ("s2", "S2")],
+                ),
+                field("note", "メモ", FieldKind::Text, false, &[]),
+                field("pw", "パスワード", FieldKind::Password, true, &[]),
+            ],
+        };
+        let html = step_html(&screen);
+        assert!(!html.contains("<script"), "{html}");
+        assert!(!html.contains("<b>"), "{html}");
+        assert!(!html.contains("<i>"), "{html}");
+        assert!(html.contains("<h1 id=\"title\">&lt;script&gt;alert(1)&lt;/script&gt;</h1>"));
+        assert!(html.contains("<form id=\"fields\" autocomplete=\"off\" data-submit=\"1\">"));
+        assert!(html.contains("<label for=\"field-0\">&lt;b&gt;権限&lt;/b&gt;</label>"));
+        assert!(
+            html.contains("<select id=\"field-0\" name=\"perm\" required>"),
+            "{html}"
+        );
+        assert!(html.contains("<option value=\"p&quot;1\">&lt;i&gt;読取&lt;/i&gt;</option>"));
+        assert!(html.contains("<option value=\"p2\">書込</option>"));
+        assert!(
+            html.contains("<select id=\"field-1\" name=\"scopes\" multiple>"),
+            "{html}"
+        );
+        assert!(html.contains("<option value=\"s2\">S2</option>"));
+        assert!(html.contains("<input id=\"field-2\" name=\"note\" type=\"text\">"));
+        assert!(html.contains("<input id=\"field-3\" name=\"pw\" type=\"password\" required>"));
+        assert_eq!(html.matches("<div class=\"field\">").count(), 4);
     }
 
     #[test]

@@ -565,7 +565,14 @@ fn only_registration_id(args: &Map<String, Value>) -> Option<&str> {
 /// 登録処理の状態の結果。秘密を持たない `View` だけから作る。
 fn view_result(view: &View) -> CallToolResult {
     let mut result = CallToolResult::success(vec![ContentBlock::text(view.status.as_str())]);
-    result.structured_content = Some(view.to_json());
+    let mut body = view.to_json();
+    if let (Some(step_id), Value::Object(m)) = (&view.step_id, &mut body) {
+        // 入力待ちの結果は {registrationId, status, stepId, uri}（P-HK-39）。
+        // 画面定義は結果へ載せず、URI の HTML（resources/read）で渡す。
+        m.remove("screen");
+        m.insert("uri".into(), json!(apps::step_uri(step_id)));
+    }
+    result.structured_content = Some(body);
     result
 }
 
@@ -809,9 +816,16 @@ impl ServerHandler for SuperbashServer {
     async fn read_resource(
         &self,
         request: ReadResourceRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
-        match apps::read(&self.inner.commands, &request.uri) {
+        // 追加入力の画面は、入力待ちの stepId を開始した接続が読む時だけ返す（他は知らない URI と同じ扱い）。
+        let step_html = apps::step_of(&request.uri).and_then(|step_id| {
+            let project = project_scope(&context);
+            let caller = caller(&context, &project).ok()?;
+            let screen = self.inner.registry.step_screen(&step_id, &caller.owner)?;
+            Some(apps::step_html(&screen))
+        });
+        match step_html.or_else(|| apps::read(&self.inner.commands, &request.uri)) {
             Some(html) => Ok(ReadResourceResult::new(vec![
                 ResourceContents::text(html, request.uri).with_mime_type(apps::APP_MIME),
             ])

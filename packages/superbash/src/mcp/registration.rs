@@ -895,6 +895,23 @@ impl Registry {
         Some(rec.view(id))
     }
 
+    /// 追加入力の画面定義。入力待ちの `stepId` を、開始した接続が指した時だけ返す。
+    /// 無い step・終った step・他の接続の step は区別しない（どれも None）。記録は変えない（期限の反映だけ）。
+    pub fn step_screen(&self, step_id: &str, owner: &str) -> Option<Screen> {
+        let now = self.now();
+        let mut records = self.lock();
+        records.values_mut().find_map(|rec| {
+            if rec.owner != owner {
+                return None;
+            }
+            rec.touch(now);
+            if rec.waiting != Waiting::Input || rec.step_id.as_deref() != Some(step_id) {
+                return None;
+            }
+            rec.screen.clone()
+        })
+    }
+
     fn owned<'a>(
         records: &'a mut HashMap<String, Record>,
         id: &str,
