@@ -2,6 +2,53 @@
 
 作業別の引継ぎは `docs/handoff-*.md` にある。この文書は、作業別の文書を持たない作業の引継ぎを新しい順に追記する。
 
+## 2026-12-30 #88 担当の切替（旧担当の中断と、新しいクリアセッションへの引継ぎ）
+
+状態（最新）: #88 は着手の直後で、完了した S/E は無い。旧担当（#81 を担当したセッション）は #88 の作業をここで中断・終了した。新しい履歴なしのセッションを 1 本用意したが、作業は開始させていない。残作業の割当は Sam が Board 経由で行う。
+
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は未作成。指示の元は bantou-board の `bb-do1uv9`（#88 の着手）、`bb-k01036`（Development の紐付け）、`bb-yjixtc`（担当の切替）、`bb-iwv9rc`（クリアセッションの起動手順）。切替の理由は、本人の決まり「一つのセッションに複数のタスクを出さない。クリアセッションで切り出す」。
+
+### 実施内容（旧担当）
+
+- `develop` の `e4c2e3f` から branch `docs/88-oauth-spec` と worktree `repo/spec-88` を作った。
+- `gh issue develop 88 --name docs/88-oauth-spec --base develop` で #88 の Development を紐付けた（2026-12-30T14:21Z）。
+- #50 の本文（旧案）、#80 の本文、承認済みの #81 仕様書 `docs/specs/credential-register-tool.md` の 0〜3.1 章と 7〜11 章を読んだ。書いた文書は無い。
+- S01 の読取照合を、読み取り専用の子 3 件へ委任した（manifest の宣言と生成 / MCP・HTTP・MCP App / command 実行境界と credential）。この追記の時点で結果は届いていない。
+- tmux の session `sb-88` を新しく作り、cwd `/Users/koube/work/mcp-tools/superbash` で `jai-tui --mode auto --model claude-fable-5-2` を 1 本起動した（`--resume` なし。2026-12-30 23:24:27 JST）。
+
+### 確認できた事実
+
+- この追記の前の branch: local・remote とも `e4c2e3fa65dfc550c4ef555c32d44c9dbd687e13`、未 commit の差分なし、stash なし（2026-12-30T14:25Z の読み取り）。この追記の commit で head は 1 つ進む。変わる file は `docs/handoff.md` だけ。
+- #88 の `linkedBranches` は `docs/88-oauth-spec`、#88 は OPEN（14:21Z の読み戻し）。
+- Actions は `enabled:false`、`develop` の `.github/workflows` の file は 0、branch の run は 0 件（14:21Z）。
+- 新しいセッション: tmux `sb-88`、tty `ttys004`、jai-tui の PID 9922（版 0.10.2）、agent-messenger の peer ID `a61xya2q`（client の PID 9971。親をたどると 9922 に届く）、cwd `/Users/koube/work/mcp-tools/superbash`。起動直後の画面は入力待ちの初期表示で、旧担当は何も入力していない（14:25Z）。
+- 起動の前、tmux の server は動いておらず、`sb-88` と #88 用の名前の peer は無かった。
+- #50 の本文は、責務・方式を「旧案」とし、処理の配置・I/F・token 交換などの責務の範囲は #88 で確定する、承認されていない記述を実装条件にしない、個別 provider #46 を完了条件にしない、と書いている。
+
+### 未確定・未検証
+
+- S01 は未完了。子 3 件の結果は未着で、内容の検証もしていない。届いた場合は旧担当がこの節の下へ追記する。追記が無ければ、結果は保全されていないと扱う。
+- #50 の本文と #80 の内容を、コードと突き合わせていない。
+- 新しいセッションの名前（`set_name`）は付けていない。peer の照合は Sam が行う。
+- build・test は実施していない（文書だけ）。
+
+### 変更 file
+
+- `docs/handoff.md`（この追記だけ）
+
+### 残作業・次の 1 タスク
+
+- 次の 1 タスクは S01（#88 の本文の定義に従う。現行実装の読取照合）。新しい担当は #88 の本文と、この節を読んでから始める。
+- 書式は、承認済みの #81 仕様書（区分【合意】【Issue 記録】【現行】【提案】、根拠の表、提案と試験の対応）に揃えると、Sam のレビューと合う。
+- 旧担当は、#88 の仕様書の執筆・commit（この追記を除く）・PR の作成をしていない。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-88`、`git fetch origin`、`git status -sb` で `origin/docs/88-oauth-spec` との差が無い事を確かめる。
+2. `gh issue view 88 --repo agent-hand/superbash` で本文（S/E の定義）を読む。`gh issue develop --list 88 --repo agent-hand/superbash` で紐付けを確かめる。
+3. push の前に `gh api repos/agent-hand/superbash/actions/permissions` で `enabled:false` を確かめる。
+4. Board 経由の Sam の割当を受けてから、S01 を始める。
+
 ## 2026-12-30 #81 PR #86 の `develop` への統合、#81 の close、専用 worktree と branch の撤収
 
 状態（最新）: PR #86 を `develop` へ merge し、#81 を閉じ、専用の worktree と branch を撤収した。#81 の作業はこれで終わり。#82・#47 は未着手（この担当は着手しない）。文書だけの統合で、製品の完了では無い。
