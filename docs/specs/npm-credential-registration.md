@@ -1,5 +1,7 @@
 # npm 個別資格情報登録と Granular Token 発行 詳細仕様書
 
+> **優先（2026-12-31、#145）**: 資格情報の管理キーは、[ADR 0001](../adr/0001-credential-connection-source-key.md) と [credential-key.md](./credential-key.md) を優先する。この文書に次の記述が在る場合、それは決定の前の履歴であり、現行の契約ではない。(1) 保存キーに対象の軸を足す記述（`targetKey`、`targetBinding` の `targetArg` による保存先の選択、`(scopeId, credentialRef, targetKey)` の 3 軸）。(2) header が無い時に MCP セッション単位の scope（`session:<MCP セッション ID>`）へ fallback する記述。該当する行は credential-key.md の 4.1 節の一覧に在る。この注記の他に、この文書の本文は変えていない。
+
 - 対象 Issue: [#101](https://github.com/agent-hand/superbash/issues/101)（#80 項目 9。npm 個別側の登録・取得・利用の詳細仕様書だけ）
 - 状態: 第 1 版。Sam が `7ff2877` の本文をレビューし、登録の begin・poll・login → 対象と権限の選択 → 再認証 → GAT の発行・2FA の再送と、typed credential の、合成での実装の範囲を承認した（Board の指示 `bb-4v8ejq`、送り主 sam-http）。同じ指示の決定（N-2〜N-10、N-14、N-15）を 9 章と本文へ 1 回だけ反映した。反映の後の本文は、Sam のレビューを受けていない。
 - 基準の図: [`docs/specs/credential-sequence.md` @ `b4774e9`](https://github.com/agent-hand/superbash/blob/b4774e9dd9570b8abba5487bb8fb1e037231706b/docs/specs/credential-sequence.md)（6 章 npm。Sam が作成。この文書では変更しない）

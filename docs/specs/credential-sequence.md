@@ -1,5 +1,7 @@
 # クレデンシャル登録・受渡し仕様案
 
+> **優先（2026-12-31、#145）**: 資格情報の管理キーは、[ADR 0001](../adr/0001-credential-connection-source-key.md) と [credential-key.md](./credential-key.md) を優先する。この文書に次の記述が在る場合、それは決定の前の履歴であり、現行の契約ではない。(1) 保存キーに対象の軸を足す記述（`targetKey`、`targetBinding` の `targetArg` による保存先の選択、`(scopeId, credentialRef, targetKey)` の 3 軸）。(2) header が無い時に MCP セッション単位の scope（`session:<MCP セッション ID>`）へ fallback する記述。該当する行は credential-key.md の 4.1 節の一覧に在る。この注記の他に、この文書の本文は変えていない。
+
 対象: [#89](https://github.com/agent-hand/superbash/issues/89) / [#88](https://github.com/agent-hand/superbash/issues/88)。2026-12-31 00:10、00:22、00:25、00:31、00:38 本人指示に基づき、現行実装と実際の3サービスの認可経路を照合して再設計した。以下は具体的な設計案であり、未実証の接合を完成済みまたはADR合意済みとはしない。公開・配備を含まない。
 
 ## 1. 現行実装と設計の差

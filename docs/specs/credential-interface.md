@@ -1,5 +1,7 @@
 # 共通資格情報管理と個別コマンドの受渡し I/F 詳細仕様書
 
+> **優先（2026-12-31、#145）**: 資格情報の管理キーは、[ADR 0001](../adr/0001-credential-connection-source-key.md) と [credential-key.md](./credential-key.md) を優先する。この文書に次の記述が在る場合、それは決定の前の履歴であり、現行の契約ではない。(1) 保存キーに対象の軸を足す記述（`targetKey`、`targetBinding` の `targetArg` による保存先の選択、`(scopeId, credentialRef, targetKey)` の 3 軸）。(2) header が無い時に MCP セッション単位の scope（`session:<MCP セッション ID>`）へ fallback する記述。該当する行は credential-key.md の 4.1 節の一覧に在る。この注記の他に、この文書の本文は変えていない。
+
 - 状態: 第 12 版。契約は Sam の技術レビューで承認された（Board の指示 `bb-dhnj0g`、送り主 sam-http）。これは Sam の技術レビューの承認で、本人の ADR 合意とは別である。
 - 優先: 5〜8 章の記述と、9・10 章の【確定】が衝突する時は、9・10 章の【確定】を優先する。
 - Issue: [#89](https://github.com/agent-hand/superbash/issues/89)（一覧 #80 の項目 6）
