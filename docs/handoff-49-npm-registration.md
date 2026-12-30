@@ -37,6 +37,16 @@
 - 実の registry への要求、実の認可・発行・2FA、実 publish、Linux での実行。
 - `register.ts` 5 行目の comment（npm CLI 12.2.3・npm-profile 13.0.2・npm-registry-fetch 20.0.1）は前の担当の照合の記録で、今の担当は 12.2.3 を読んでいない。今の担当が読んだのは、手元の npm 11.13.0 の同梱物（npm-profile 12.0.1、npm-registry-fetch 19.1.1）で、OTP が header `npm-otp` である事と、`token create` の body に otp の key が無い事である。comment は変えていない。
 
+### 提出と外部の変更（2026-12-30T17:30Z ごろ）
+
+- manifest の `register` 宣言の commit は `42e886d5af074bd6e5c506d109b61a5cca9c7ca5`（`893b638..42e886d` を通常の push。force push はしていない）。これより後の commit は、この文書の追記だけである。
+- PR #131 の本文を更新した（入れる順 #96 → #49、照合の表、未検証の項目）。読み戻しで state OPEN、`closingIssuesReferences` に #49。
+- Issue #49 の本文のチェックを付けた: T1・T2・T3・T5、E1・E2・E3・E5 の 8 件。T4・E4 は付けていない（共通管理への保存までの通しが未検証のため）。本文の末尾に「チェックの根拠」の節を足した。読み戻しで 8 件の `[x]` と 2 件の `[ ]` を確かめた。Issue は OPEN のまま。
+- T1/E1 のチェックは、#96 固定 `fb19024` の schema・config での合成の照合に基づく。今の develop 単独では不合格である（上の finish gate）。
+- 変更前の Issue 本文は repo の外の `.scratch/t49/issue49-body-before.md` に在る（戻す時は `gh issue edit 49 --body-file` に渡す）。PR の本文は `.scratch/t49/pr-body-2.md`。
+- Board（`bb-k8x2zt` の reply）と Sam への報告は、この追記の push の後に送る。送信の結果は、この文書に記録していない。
+- していない事: PR #131 の merge、Issue #49 の close、`src/`・dist・試験の変更、`register.ts` の comment の変更、Actions の実行。
+
 ### 再開の手順（この節が最新。下の節の手順 3 は実施済み）
 
 1. `check_messages` と `gh pr view 131 --repo agent-hand/superbash` で、新しい指示と PR の状態を読む。
