@@ -68,7 +68,7 @@
 
 - この版を書いた時の HEAD: `0ab2d5d docs: GitHub App credential registration specification (#100)`（`git log --oneline -n 1`）。
 
-## 2026-12-31 第 2 版（最新の状態）
+## 2026-12-31 第 2 版（古い状態。最新は下の第 3 版）
 
 ### Board の判断（`bb-ecuc30`、sam-http 由来）
 
@@ -101,3 +101,22 @@
 1. `check_messages` で Board・`sam`・SB-47 の連絡を読む。
 2. #116 の更新を取り込み、上の 1 件を再実行する。
 3. 結果をこの文書と Board へ記録する。
+
+## 2026-12-31 第 3 版（最新の状態。PR 提出の後）
+
+### 実施内容
+
+- 実装の差分を commit `fb19024`（`feat: 共通の資格情報管理と実行時の受渡しを足す (#96)`）にし、`origin/feat/96-credential-manager` へ push した。
+- PR #132（base `develop`）を作成した: https://github.com/agent-hand/superbash/pull/132
+- 固定の試験 `packages/superbash/tests/credential_manager.rs` は commit に入れていない（worktree に untracked で残る。内容は `550b5079` と同一）。
+
+### 検証の状態（第 2 版から変化なし）
+
+- commit の後に試験・fmt・clippy は走らせていない（Board `bb-ecuc30` の「試験の反復なし」）。
+- 最後の全体の実行は schema の `$ref` を足す前で、`credential_manager` 15 passed / 1 failed、他の suite は通過、fmt・clippy は exit 0。`$ref` の後は `static_checks`・`consumer_schema`・`toolset_spec` だけ通過を確認した。
+- `t40_sandbox_denies_writes_to_the_root` は失敗のまま（#97 側の fixture 修正待ち）。
+- PR の CI: repo に `.github/workflows` は無い。
+
+### 残作業・再開の手順
+
+- 第 2 版の「残作業」「再開の手順」のまま。PR #132 のレビューの指摘が来たら、この branch で対応する。
