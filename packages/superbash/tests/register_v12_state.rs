@@ -460,6 +460,18 @@ async fn begin(env: &Env, command: &str) -> CallToolResult {
     .await
 }
 
+// 固定差分での確認（2026-12-30、Board 指示 bb-q97tvs）: #47 の候補 f8799ec と #95 の a32aa4e5 を merge した tree（5594784）に、
+// この branch の試験を重ねて 1 回だけ実行した。この file の T-23・T-59 は、下の T-13 の手順で `probe-cb` が待機中に成らず
+// failed / registration_failed で止まる。T-26 は `disable_callback_url` が false を返すので止まる。
+// 理由: 外から起動した server へ callback URL を供給する入口が未定義。f8799ec の製品側の `Events::new` は全て None を渡し、
+// a32aa4e5 の main.rs・cli.rs・http.rs・server.rs にも供給口は見つからない。試験の側で入口を作る事（新しい製品 API）はしない。
+// 同じ条件のうち crate 内の fixture で見える範囲は、crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる:
+// `register_v12_internal_t23_cancel_after_callback_wait_never_puts`・
+// `register_v12_internal_callback_wait_without_callback_url_fails_t26`・
+// `register_v12_internal_t59_other_connection_cancel_never_puts`・
+// `register_v12_internal_callback_wait_with_callback_url_waits`。
+// 外の 3 件（T-23・T-26・T-59）の条件は削っていない。入口が決まるまで Red のまま残す。
+
 /// T-13 の手順: a1 で `probe-cb` を開始する。結果は待機中。登録 ID を返す。
 async fn begin_callback_wait(env: &Env, what: &str) -> String {
     let before = launches(&env.record);

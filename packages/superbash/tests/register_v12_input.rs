@@ -467,6 +467,17 @@ async fn input_step_returns_input_required_t43() {
     env.close().await;
 }
 
+// 固定差分での確認（2026-12-30、Board 指示 bb-q97tvs）: #47 の候補 f8799ec と #95 の a32aa4e5 を merge した tree（5594784）に、
+// この branch の試験を重ねて実行すると、この file の T-44・T-45・T-47 は、追加入力の再送の結果が待機中に成らず
+// failed / registration_failed で止まる。`probe-input-reg` の resume は `wait: callback` の interaction を返すが、
+// 外から起動した server へ callback URL を供給する入口が未定義（state の試験 file の注記と同じ）。
+// 原因がこの入口の欠如である事は code の読みと失敗の形からの推定で、切り分けの実測はしていない。
+// 同じ条件のうち crate 内の fixture で見える範囲は、crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる:
+// `register_v12_internal_t44_input_resubmit_waits_never_puts`・
+// `register_v12_internal_t45_input_rejections_never_put`・
+// `register_v12_internal_t47_other_connection_resubmit_never_puts`。
+// 外の 3 件（T-44・T-45・T-47）の条件は削っていない。入口が決まるまで Red のまま残す。
+
 /// T-44: 追加入力の再送（perm=p1）で登録コマンドが 1 回起き（resume・input）、結果は待機中で action の URL は i0 の URL。
 /// その後の callback で completed に成る部分は、状態機械の試験 file が扱う。
 #[tokio::test]

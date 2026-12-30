@@ -473,3 +473,45 @@
 
 1. `check_messages` で Board・Sam の返信を読む。
 2. 再実行は、この branch の `src/mcp/register_v12_internal_tests.rs` と `tests/register_v12_*.rs` を `.scratch/t82-synth-join2` の同じ path へ写し、`packages/superbash` で `CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target cargo test --lib register_v12_internal` と `cargo test --test register_v12_secret --test register_v12_state`。
+
+## 2026-12-30T19:55Z の追記（bb-q97tvs: 固定差分での state の確認と注記）
+
+この節が最新。上の 19:07Z の節（bb-ic4b26）は一つ前の状態。対象 branch は `test/82-credential-register-v12`、作業 tree は `repo/test-82r`。
+
+### 実施内容
+
+- Board 指示 `bb-q97tvs`（from sam-http）を受領し返信した。
+- #47 の候補 `f8799ec46de4a87b2451980fcfbe7e77862fe59e` と #95 の `a32aa4e5e4ddd8fe1172b77bd4f85c7492b55805` を隔離の clone `.scratch/t82-merge-final` で merge した（衝突なし、merge-base `0ab2d5d`、tree `559478400691b72c11e211f4ce19aa2d512e7ad6`）。その上に、この branch `d99ffdf` の `src/mcp/register_v12_internal_tests.rs`・`tests/register_v12_*.rs`・`tests/fixtures/register_v12_*`・`tests/common/mod.rs` を重ねた。
+- この固定差分で `cargo test --test register_v12_state` を 1 回だけ実行した。その後は再実行していない。
+- `tests/register_v12_state.rs`（T-23・T-26・T-59）と `tests/register_v12_input.rs`（T-44・T-45・T-47）へ、止まる所と理由の注記だけを足した。試験の条件は削っていない（どちらも削除 0 行）。
+
+### 確認できた事実（固定差分 + この branch の試験）
+
+- state（1 回）: 4 passed / 3 failed。T-26 は `disable_callback_url` の stub が false を返して止まる。T-23・T-59 は T-13 の手順で `probe-cb` が待機中に成らず `failed` / `registration_failed`。
+- `cargo test --lib register_v12_internal`: 27 passed / 0 failed。`register_v12_internal_t23_cancel_after_callback_wait_never_puts`・`register_v12_internal_callback_wait_without_callback_url_fails_t26`・`register_v12_internal_t59_other_connection_cancel_never_puts`・`register_v12_internal_callback_wait_with_callback_url_waits` を含む。
+- `cargo test --lib`（全体）: 122 passed / 0 failed。
+- `cargo test --test register_v12_secret`: 9 passed / 0 failed（state の注記を足す前の実行）。
+- `cargo test --test register_v12_manifest`: 6 passed / 0 failed。
+- `cargo test --test register_v12_input`: 4 passed / 3 failed。T-44・T-45・T-47 が、追加入力の再送の後に待機中に成らず `failed` / `registration_failed`。
+- `cargo check --all-targets`: exit 0（input の注記を足した後にも取り直した）。`cargo clippy --all-targets`: error 0 / warning 10（この branch の file では secret 324・325 行の collapsible if と manifest 300 行の contains。直していない）。
+- `f8799ec` の製品側の `Events::new` の呼出し（http.rs・server.rs・registration.rs）は全て `None` を渡す。`a32aa4e5` の main.rs・cli.rs・http.rs・server.rs に callback URL の供給口は grep で見つからない。
+
+### 未検証・未実施
+
+- 外の T-23・T-26・T-59・T-44・T-45・T-47 は Red のまま。外から起動した server へ callback URL を供給する入口が未定義で、試験の側では作っていない（新しい製品 API に当たる）。
+- input の 3 件の原因が callback URL の供給口の欠如である事は、code の読み（`probe-input-reg` の resume が `wait: callback` を返す、外の `Env` は `start_server(.., None)`）と失敗の形からの推定で、切り分けの実測はしていない。
+- 登録処理の記録の中身（`Record.secrets`）は確かめていない。読む為の新しい公開 I/F は作っていない。
+- input の注記を足した後は `cargo check` だけを取り直した。試験の再実行はしていない（注記は comment だけ）。
+- この試験 branch 単体では内部試験は走らない（`mod` の配線は製品側に在る）。
+
+### 残作業・阻害要因
+
+1. callback URL の設定口の決定（`bb-mv8dx1`、実装は #47 側）。決まれば外の 6 件を取り直す。
+2. 最終レビューへの提出（PR と head SHA を Board・Sam へ報告）。
+3. log の検査、`tools_list` の差の扱いは上の節のまま。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `repo/test-82r` で `git status -sb` と `git log --oneline -3` を見て、この節の commit が push 済みか確かめる。
+3. 再実行は `.scratch/t82-merge-final/packages/superbash` で `CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target` を付けて行う（先に、この branch の上記の file を同じ path へ写す）。state を再実行するのは、callback URL の入口が決まった後だけ。
