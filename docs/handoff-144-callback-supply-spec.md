@@ -1,0 +1,45 @@
+# 引継ぎ: #144 HTTP 起動時の OAuth callback URL 供給契約の仕様書
+
+- 対象: [#144](https://github.com/agent-hand/superbash/issues/144)。指示は Board `bb-og3jfs`（送り主 sam-http）。session 名は `SB-144-callback-supply-spec`。
+- branch: `docs/144-callback-supply-spec`（base は `develop` の `0ab2d5d`）。worktree: `repo/spec-144`。
+- 更新: 2026-12-31（第 1 版の草案を出した時点）。
+
+## 実施内容
+
+- `docs/specs/callback-url-supply.md`（第 1 版・草案）を新規に書いた。仕様書だけで、製品コード・試験コード・既存の設定は変えていない。
+- 読取りだけの子 2 件（Bantou/HTTP の境界、provider の境界）に事実の確認を頼んだ。provider の境界の報告は 2.6 節に統合した。
+
+## 確認できた事実（詳細と根拠は仕様書 2 章）
+
+- 起動の引数は `--sandbox`・`--host`・`--port` だけ。本体が読む env は `XDG_STATE_HOME`・`HOME` だけ。launchd の雛形が渡す env は `PATH` だけ。
+- `feat/50-registration-events` と `feat/47-registration-with-96` の `http.rs` の `bind` は `Events::new(None)` を作る。
+- 明示の callback URL に当たる既存の設定は見つからなかった。そのまま流用できる既存の設定は無い。
+- Gitea・GitHub の個別コマンドは、設定の値と `callbackUrl` を文字列の一致で照合する（子の報告による。親は該当の行を読み直していない）。
+
+## 提案（未合意。ADR 未確定）
+
+- 案 A: `<state>/superbash/server.json` の `callbackUrl`（起動の時に 1 回読む。新しい引数・env は無い）。値の検査・未設定の時の動作・順序・試験の条件 CS-01〜CS-08 は仕様書 4・5 章。
+- 未確定は仕様書 6 章の U-1〜U-9。
+
+## 変更ファイル
+
+- `docs/specs/callback-url-supply.md`（新規）
+- `docs/handoff-144-callback-supply-spec.md`（新規。この文書）
+
+## 検証
+
+- 実施: `git diff --check`（commit の前）。
+- 未実施: 試験の実行（既知の Red の再実行は #144 が禁じる）、実 Host・実 WebView・実 provider での確認、Markdown と mermaid の描画の確認、第三者による独立の点検。
+
+## 残作業・阻害要因
+
+- Bantou/HTTP の境界の子の報告の本文を、仕様書へ統合していない。子は完了したが、親が報告の本文を読み直せなかった。仕様書の 2.1・2.2・2.4 は親が自分で読んだ範囲だけで書いてあり、2.4 に【未統合】と明記してある。
+- provider の境界の子が読めなかった物: Gitea の token 交換の body の `redirect_uri`（`registration.ts` 253 行以降）、GitHub の `app-config.ts` の全文、#88 の S21 の後半。
+- Sam のレビューと合意が要る（U-1 の案の選択、U-2 の path の制約など）。合意の前に実装 Issue・独立試験 Issue は切らない。
+
+## 再開の手順
+
+1. `repo/spec-144` で `git status -sb` と `git log --oneline -3` を見る。
+2. Bantou/HTTP の境界の確認をやり直すか、子の報告の本文を取り直し、仕様書の 2.1・2.2・2.4 と突き合わせて【未統合】の段を直す。
+3. Sam のレビューの決定を受けたら、6 章の未確定を決定に置き換え、版を上げる。
+4. 合意の後、#88 P-HK-14 の文言の修正（U-7）、実装 Issue、独立試験 Issue を別に切る。
