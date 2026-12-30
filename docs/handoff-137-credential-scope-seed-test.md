@@ -80,7 +80,7 @@
 2. (a) が決まったら、上の表の通りに 2 file を直し、`cargo test --test sandbox_credential_scope --test exec_project_env -- --test-threads=1` で確かめる。
 3. (b) が決まるまで `gitea_scope_e2e.rs` は変更しない。
 
-## 7. 旧 fixture 2 file と T1/T2 の組み込み（2026-12-31 追記。Board の指示 bb-oyr0bc。最新）
+## 7. 旧 fixture 2 file と T1/T2 の組み込み（2026-12-31 追記。Board の指示 bb-oyr0bc。古い状態。最新は 8 章）
 
 1〜6 章は古い時点の記録で、この章が最新の状態である。6 章の「file は変更していない」「T1/T2 は未実施」は、この章で置き換わる。
 
@@ -133,3 +133,46 @@
 1. Board（Sam）の判断を受ける: 試験専用 PR を開く時期（候補の API が base へ入った後か、今の base へ draft で開くか）、Red 4 件の扱い。
 2. 候補の API（`superbash::credential`、`Runner::with_credentials`）が base へ入ったら、`repo/test-137-testonly` を新しい base へ rebase し、5 file を `cargo test --no-fail-fast --test <名前> -- --test-threads=1` で実行してから PR を開く。
 3. 再実行は `cd repo/test-137-seed/packages/superbash` で同じ command。
+
+## 8. Red 4 件の扱いと試験専用の draft PR（2026-12-31 追記。Board の指示 bb-b2jxbq。最新）
+
+7 章までは古い状態。最新の状態はこの章。対象 branch は `test/137-credential-scope-seed`（worktree `repo/test-137-seed`、固定候補 `f1e2b48` の上）と `test/137-credential-scope-testonly`（worktree `repo/test-137-testonly`、base `integration/80-06-credential-manager` = `9cac5c6`）。製品の code と PR #140（head `0e9754d`）は変更していない。
+
+### 実施した事
+
+- (2) `target_key_137.rs` の T1: 旧い「対象別の `not_registered`」の期待を、ADR 0001 の軸（接続元キー + 最上位 command）に合わせた正・負の対照へ変更した（同一接続元 + 同一最上位での再利用、別最上位の隔離）。
+- (3) `target_key_137.rs` の T2: 有効な `X-Superbash-Project` を送る形にし、header 無しの拒否は独立の負例 `t2_session_without_header_is_scope_unbound_for_credentials` として保持した。
+- (1) `exec_project_env.rs` の `relative_credential_root_is_refused_before_launch`: Red を維持した（期待は弱めていない）。
+  - 正規入口 `credential_root_from`（`src/mcp/exec.rs:80`、呼出しは `src/main.rs:47`）は、相対 path の `XDG_STATE_HOME`・`HOME` を使わず、絶対 path の値が無ければ None を返す。既存の `tests/credential_root.rs` がこれを見ており、seed の作業 tree で 4 件 pass（`target/t137-credential_root-b2jxbq.log`）。
+  - 観測: `CredentialManager::new(Some(相対 path))` と `Runner::with_credentials(manager, Some(相対 path))` は相対の根を受け取り、`run_scoped` は Err を返さない（試験の失敗がこの観測）。
+  - 正規入口では「相対の根を持つ Runner が起動前に拒否する」事と同等の拒否を確かめられないので、試験を置換していない。
+- (4) `gitea_stdin_137.rs` と `gitea_scope_e2e` は #112/#47/#96 の合流後まで実施しない（着手していない）。
+- commit: seed `7afd001`（(2)(3) と 7 章の追記）、試験専用 `a4df4c8`（`target_key_137.rs` を seed と同じ内容へ）。どちらも push 済み。
+
+### 合否（固定 SHA `7afd0018a74d1b37755a261fe0faf080b13e565d`、基点は固定候補 `f1e2b48`、macOS、`--test-threads=1`、各 1 回。ログは `repo/test-137-seed/target/t137-<名前>-rerun-7afd001.log`）
+
+| file | 結果 |
+|---|---|
+| `credential_scope_137_seed` | 4 passed / 0 failed |
+| `exec_project_env` | 1 passed / 1 failed（`relative_credential_root_is_refused_before_launch`。(1)） |
+| `sandbox_credential_scope` | 1 passed / 0 failed |
+| `target_key_137` | 7 passed / 0 failed |
+| `gitea_stdin_137` | 0 passed / 1 failed（`a_missing_or_invalid_stdin_is_refused_without_host_fallback`。`invalid_input` にならない。(4)） |
+
+### 基点 `9cac5c6` 単独（試験専用の worktree。`target_key_137.rs` を seed の内容にした状態で実測）
+
+- `credential_scope_137_seed`・`exec_project_env`・`sandbox_credential_scope`・`gitea_stdin_137` は compile できない（E0432・E0433・E0599・E0277。ログは `repo/test-137-testonly/target/t137-testonly-base-9cac5c6-<名前>-build-b2jxbq.log`）。
+- `target_key_137` は build が通り、0 passed / 7 failed（登録が `exit_code: 2` で完了しない、未登録の background が誤りにならない）。
+
+### 未実施・未検証
+
+- (4) `gitea_stdin_137` の修正と `gitea_scope_e2e`（#112/#47/#96 の合流後）。
+- 各試験は 1 回の実行だけ。Linux・CI では実行していない。
+- 候補の API が base へ入った後の rebase と再実行。
+- この章の追記の commit の後は、試験を実行し直していない（追記は文書だけ）。
+
+### 次に再開する手順
+
+1. draft PR の番号と状態は `gh pr list --head test/137-credential-scope-testonly --state all` で確かめる（merge・Close はしない）。
+2. #112/#47/#96 が合流したら、`repo/test-137-testonly` を新しい base へ rebase し、5 file を `cd packages/superbash && cargo test --no-fail-fast --test <名前> -- --test-threads=1` で実行する。その後に (4) と `gitea_scope_e2e` に着手する。
+3. (1) は、相対の根の拒否を製品のどこで行うかの仕様が決まるまで Red のまま置く（Board の判断待ち）。
