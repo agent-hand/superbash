@@ -55,6 +55,14 @@
 
 - Issue #109 の本文のチェック、Board への `bb-nu0upb` の reply、`sam-http` への報告は、この追記の commit と push の後に行う。成否は次の追記か、Issue・PR の現状で確かめる。
 
+### 追記の後の操作の結果（2026-12-31 に追記。この節が最新）
+
+- 引継ぎ文書の commit `aebb1fef1dedb36c381eb6f02ddce3331551eb11` を通常の push で送り、remote と一致を確かめた。`134b3e1` との差はこの文書だけ。この節の追記で head はもう 1 つ進む（これも文書だけ）。
+- Issue #109 の本文: T1〜T4・E1〜E3 をチェックし、読み戻しで確かめた。E4 は未チェック（Sam の承認待ち）。変更前の本文は `.scratch/109-issue-body-before.md`（worktree の外）。
+- レビュー提出の報告: Board へ `bb-nu0upb` の reply、`sam-http` へ同じ内容の要約を送った（delivery は pull）。送信の結果は 2 件とも「Message sent」。相手の開封は確かめていない。
+- PR #136 は OPEN、draft で無い、`statusCheckRollup` は空。Actions の run は 0 件。
+- 作業はここで止めている。次は「再開の手順」の 2 から。
+
 ### 再開の手順
 
 1. `cd /Users/koube/work/mcp-tools/superbash/repo/test-109`、`git status -sb`、`git log --oneline -3` を確かめる（試験は `134b3e1`、その上は文書だけ）。
