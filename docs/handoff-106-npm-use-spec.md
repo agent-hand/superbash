@@ -318,3 +318,42 @@
 2. `cd repo/spec-106 && gh pr view 120 --json baseRefName,headRefOid,mergeable,mergeStateStatus,files,closingIssuesReferences` で状態を読む。
 3. 仕様書を直す指示が新しく来た時だけ直す。retarget を戻す時は `gh api -X PATCH repos/agent-hand/superbash/pulls/120 -f base=develop`。
 4. E3 のチェックは、Sam の承認と固定 SHA の引渡しを確かめた後にだけ付ける。
+
+### 2026-12-30T20:51Z（UTC） 完了報告の送信と、最終の読み戻し（`bb-hqwhzq`）
+
+この節が最新の状態である。20:50Z の節の「この節の commit の後の head と状態は未確認」「Board への完了の報告は未送信」は古い状態である。
+
+- branch: `docs/106-npm-use-spec`、worktree: `repo/spec-106`、session 名: `SB-106-npm-use-spec`
+
+#### 実施内容
+
+- 20:50Z の節の commit `c76b06384995761f901fd12aacffce6cc382ebd5` を push した（引継ぎ文書だけの変更）。
+- Board へ、指示 `bb-hqwhzq` への reply として完了の報告を送った（送信の結果は `Message sent to bantou-board`）。
+- この節を追記した（引継ぎ文書だけの変更。仕様書は変えていない）。
+
+#### 確認できた事実（読み戻し。2026-12-30T20:50:55Z。head `c76b063` の時点）
+
+- PR #120: base `integration/80-12-3-npm-use`、state `OPEN`、draft で無い、`mergeable: MERGEABLE`、`mergeStateStatus: CLEAN`、files は `docs/handoff-106-npm-use-spec.md` と `docs/specs/npm-credential-use.md` の 2 つ、`closingIssuesReferences` は #106。
+- Issue #106: state `OPEN`、`closedByPullRequestsReferences` は PR #120。
+- PR の本文: 1 行目が `Closes #106`、仕様書の固定 SHA `5a86354a80d934f28d7200958c39bdf07c5aa486` の記載がある。
+- `git diff --stat 5a86354 c76b063` は引継ぎ文書の 1 file だけである（仕様書は固定 SHA から変わらない）。
+- 手元と origin の head は一致していた（`c76b063`）。
+
+#### 未実施・未検証
+
+- 20:50Z の節の「未実施・未検証」と変わらない（build・test、6 章の期待の実行、実の npm、Actions、再試験、merge、#111 の合成の実証、【受入】の点、Sam のレビュー、独立の照合）。
+- この節の commit の後の PR の状態は、この節には書けない。下の手順の 2 で読む。
+
+#### 残作業・阻害要因
+
+- 仕様書の固定 SHA は `5a86354a80d934f28d7200958c39bdf07c5aa486` のままである。この節の commit で PR の head は `c76b063` より 1 つ進む。
+- E3（Sam の承認、固定 SHA の #111・#108 への引渡し）は未了である。merge・Close は Sam が行う。
+- 16:45Z の節の独立の照合の指摘のうち 3 つは未修正である（20:50Z の節のとおり）。
+- この節の push の後、新しい head と読み戻しの結果だけを Board へ追報する。
+
+#### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `cd repo/spec-106 && gh pr view 120 --json baseRefName,headRefOid,mergeable,mergeStateStatus,files,closingIssuesReferences` で状態を読む。
+3. 仕様書を直す指示が新しく来た時だけ直す。retarget を戻す時は `gh api -X PATCH repos/agent-hand/superbash/pulls/120 -f base=develop`。
+4. E3 のチェックは、Sam の承認と固定 SHA の引渡しを確かめた後にだけ付ける。
