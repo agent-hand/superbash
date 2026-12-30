@@ -364,7 +364,7 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 3. 独立試験が届いたら、candidate の上で `cargo check --tests` と全試験を実行し、結果を Board へ報告する。合流の可否は Sam の判断を待つ。
 4. 取り消す時: `git switch feat/96-target-binding && git branch -D candidate/96-no-credential-root-env`。
 
-## 2026-12-31 第 10 版（最新の状態。担当 SB-96-credential-manager、Board bb-tjrbvc・bb-e60ljl・bb-rnjwda の後）
+## 2026-12-31 第 10 版（古い状態。最新は下の第 11 版。担当 SB-96-credential-manager、Board bb-tjrbvc・bb-e60ljl・bb-rnjwda の後）
 
 第 9 版までは古い状態。この版が最新。対象 branch: `candidate/96-target-key-normalize`（worktree `repo/cand-96-target-key`、基点 `candidate/96-no-credential-root-env` の `e7f7c5d`）。**push していない（local だけ）。**
 
@@ -407,3 +407,59 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 2. agent-messenger の `check_messages` で Board の返信を読む。push の指示が在れば `git push origin candidate/96-target-key-normalize:candidate/96-target-key-normalize`（通常 push）。
 3. T3 を取り直す時: `.scratch/t96-key-join/packages/superbash` で `cargo test --offline --no-fail-fast --test gitea_target_137 --test target_key_137 --test gitea_stdin_137 -- --test-threads=1`。
 4. 取り消す時: `git worktree remove --force .scratch/t96-key-join`、候補は `git branch -D candidate/96-target-key-normalize`（worktree を外した後）。
+
+## 2026-12-31 第 11 版（最新の状態。担当 SB-96-credential-manager、Board bb-tz93u3 の後）
+
+対象 branch: `candidate/96-target-key-normalize`、worktree: `repo/cand-96-target-key`。
+
+### 11.1 指示（bb-tz93u3、sam-http 由来・Board の中継）の要点
+
+- http(s) に見える全 credentialRef の targetKey を共通の側で推測して正規化する仕様は未合意。`beb2723` を全体実装の確定としない。
+- 候補は remote へ保存だけ行う（通常 push。PR・merge なし）。
+- #99/#107 の確定規則、#105 owner、#106 package/scope の扱い、opaque な URL 状キーへの影響、保存済みキーが読めなくなる場合、既存 I/F で解決できるかを具体化して報告する。
+- provider 固有の判断を共通に混ぜない。新 op・env・I/F を勝手に足さない。製品の追加実装はしない。
+- `gitea_scope_e2e` の既知の不整合は #80 統合事項で、再試験しない。
+
+### 11.2 実施内容・確認できた事実
+
+- 受領を Board へ返信した。
+- `candidate/96-target-key-normalize` を通常 push した。push の時の remote head は `44a050553fd222aab3fec8df58277fd8f470d412`。この head の PR は 0 件（`gh pr list --state all`）。merge・強制 push はしていない。この第 11 版の commit はその後に同じ branch へ足した物である。
+- 報告を Board へ送った（`bb-tz93u3` への reply）。内容は 11.3〜11.5。
+- 読み取りで確かめた事:
+  - 候補の正規化は `mcp/server.rs` の 2 か所（登録の `target`、実行の `targetArg` の値）で呼ばれ、credentialRef を見ない。
+  - レコードの file 名は `sha256(credentialRef)` の dir の下の `sha256(targetKey).json`（`credential.rs` の `record_path`）。
+  - `f822b62` の manifest で `targetBinding` を持つのは gitea の 2 つの葉（`credentialRef: gitea`、`targetArg: url`）。
+  - `f822b62` の `docs/specs` に GitHub・npm の利用仕様の file は無い（在るのは登録仕様）。
+  - `origin/develop` の `packages/superbash/src` と `packages/commands/.manifest` に `targetBinding` の一致行は無い（grep）。
+
+### 11.3 この案（beb2723）の扱いの整理（報告した内容）
+
+- Gitea（#99 6.1、#107 U-1）: 6.1 に書かれた項目は実装し、T3 の 3 件が通った。#107 4.2 は実現の方法と新しい公開 I/F を未確定としており、この案は Gitea の個別の規則を共通の側へ置いている（未合意）。percent-encoding・dot segment・IDN で葉の `giteaTarget` と同じ値になるかは未確認。
+- GitHub（登録仕様の提案、GQ-11・GQ-12）: `target` は login の小文字、実行の引数は `owner/name`。この案は `owner/name` を変えないので一致せず、満たさない。
+- npm（登録仕様 7.1 の提案）: `target` は package の名前か `@scope` の文字列そのもの。登録が `@scope` で対象が `@scope/name` の時に当たらず、満たさない。`npm publish` のどの引数が対象を指すかは未確認。
+- opaque な URL 状キー: http(s) の形の target を持つどの credentialRef にも効き、表記だけが違う 2 つの対象が同じレコードになる。
+- 保存済みキー: この案より前に正規化されていない値で `put` したレコードは、案の後は `not_registered` になる（移行の処理は無い）。正規化済みの値で保存した物は読める。実運用の保存済みレコードの有無は未確認。
+- 結論: `targetBinding {credentialRef, targetArg?}` だけでは #96 全体は解決できない。`beb2723` は Gitea の 1 例を共通の推測で通した物である。
+
+### 11.4 不足する最小 I/F の案（ADR 前提。未合意・未実装）
+
+- 要件: (i) 実行引数から targetKey を作る規則を個別の側が持つ (ii) 候補を複数返せる（npm）。
+- 案 A（宣言）: `targetBinding` に任意の field を 1 つ足し、キーの作り方を閉じた列挙の名前で書く。新しい process・op・env は要らない。個別の規則の名前と実装が共通へ入る。
+- 案 B（葉が返す）: 実行の前に葉が候補 `targets[]` を返し、Server が順に `get` する。新しい op と env の印が要る（`docs/proposal-96-target-resolve.md` 3 章。Sam のレビュー待ちのまま）。
+- どちらにするか、Gitea だけ先に通すかは Sam の判断待ち。
+
+### 11.5 テスト・検証（第 10 版から追加の実行は無い）
+
+- 実施済み（第 10 版の実測。scratch `.scratch/t96-key-join` = `beb2723` + `f822b62` + `0e9754d`、試験は無変更、`--test-threads=1`）: `gitea_target_137` 3/3、`target_key_137` 6/6、`gitea_stdin_137` 1/1。`gitea_scope_e2e` を除く全試験 216 passed / 0 failed。候補の単体で fmt・check・clippy は exit 0、lib 69 passed。
+- 未実施・未検証: `gitea_scope_e2e`（compile 不能 E0599。#80 統合事項で再試験しない）。GitHub・npm の葉での実測（`targetBinding` を持つ葉が無い）。実物の Gitea・GitHub・npm への接続。Actions。
+- 未特定: 指示の「既存 T3 marker 部分」。#137 の引継ぎ・3 つの試験 file・候補の src を `marker`・`マーカ` で探して該当が無かった。Board へ確認を求めた。
+
+### 11.6 変更ファイル
+
+- この版で変えたのは `docs/handoff-96-credential-manager.md` だけ。製品と試験は変えていない。
+
+### 11.7 残作業・阻害要因・次に再開する手順
+
+1. `check_messages` で Board の返信を読む。待っている判断: 案 A・案 B の選択（ADR）、Gitea だけ先に通すか、「T3 marker 部分」の指定。
+2. 判断が出るまで、製品の実装・PR の作成・merge はしない。`beb2723` は保全した候補で、確定ではない。
+3. scratch `.scratch/t96-key-join` は自分用（取り消しは `git worktree remove --force .scratch/t96-key-join`）。`.scratch/t137-join` は #137 担当の物で触らない。
