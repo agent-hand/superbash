@@ -1,0 +1,182 @@
+# #102 Gitea 個別コマンドの資格情報登録フローの独立試験 引継ぎ
+
+- worktree: `repo/test-102`、branch: `test/102-gitea-registration`、基点: `origin/develop` `0ab2d5d`
+- 入力（固定）: 仕様 `docs/specs/gitea-credential-registration.md` 第 3 版（#99。blob `91b19f06`。`0ab2d5d` と承認済み `5858ee04` で同じ blob である事を `git rev-parse` で確かめた）、共通 I/F `docs/specs/credential-interface.md` 第 12 版（#89）、`docs/specs/oauth-authorization-flow.md` 第 8 版（#88）
+- 指示: Board `bb-c8w874`（送り主 sam-http）。製品の code は変えない。Actions は使わない。実秘密・実認可・本番・公開は無い。PR は `Closes #102`。
+- 範囲: Gitea の登録の個別コマンド（`gitea credential register`）の `begin`・`resume` の入出力。仕様 9 章 G-01〜G-59。
+- 範囲外: 共通側の #82（登録の状態機械）・#95（transport）・#97（CredentialManager）・#98（UI）、通常のコマンドの利用（#107・#110、仕様の付録 A）、製品の実装（#45。別の作者）。
+
+## 2026-12-31 T1: 仕様と試験の対応（作業中の状態）
+
+状態（古い。書いた時点）: 対応表は書いた。試験 code は子 3 件（独立 fixture・正常系・否定系）が作業中で、親の統合と実行は未実施。
+状態（最新）: 下の「2026-12-31 T2」を見る。3 file は書かれ、親が点検して実行した。
+
+### 試験の方式
+
+- 黒箱。`packages/commands/tools/gitea/dist/cli.mjs credential register --stdin-json` を step ごとに別 process で起こし、stdin に `RegistrationRequest` の 1 行の JSON、stdout に `RegistrationStep` の 1 行の JSON（#89 5.4）。製品の内部 module は読み込まない。
+- 合成の認可先は 127.0.0.1 の HTTP server（`/api/v1/version`・`/login/oauth/access_token`・`/api/v1/user`）。値は全て合成。
+- 製品（#45）は未実装なので、現時点の期待は不合格（Red）である。
+- 仕様が決めていない点は helper の `JUNCTION` 1 か所に仮置きする。
+  - client の設定の置き場（仕様 5.5・Q1 で未確定）: 環境変数 `SUPERBASH_GITEA_OAUTH_CLIENTS_FILE`（JSON file の path。`[{instance, client_id, redirect_uri, client_secret?}]`）。仮であり、#45 の実装に合わせて直す所。
+  - 交換の要求の body の形式（仕様 10 章で未照合）: helper は urlencoded と JSON の両方を読む。
+  - `failed` の終了 code（仕様に無い）: 判定しない。
+
+### file の割当て
+
+| file（`packages/commands/tests/`） | 中身 |
+|---|---|
+| `helpers/gitea-registration.js` | 独立 fixture（合成の認可先、使い捨ての環境、process の起動、非露出の検査） |
+| `gitea-registration-flow.test.js` | 正常系: G-01、G-08、G-10〜G-13、G-15〜G-17、G-25、G-26、G-28、G-29、G-34、G-37、G-38、G-40、G-41、G-43、G-44、G-46〜G-49、G-51、G-52、G-56、G-59（28 件） |
+| `gitea-registration-negative.test.js` | 否定系: G-02〜G-07、G-09、G-14、G-18〜G-22、G-24、G-27、G-30〜G-33、G-35、G-36、G-39、G-42、G-45、G-50、G-53〜G-55、G-57、G-58（30 件） |
+| 両方 | G-23（各 test の終りに全ての stdout・stderr を検査） |
+
+合計 59 件（28 + 30 + G-23）。
+
+### #102 の E1 の項目と条件の対応
+
+| E1 の項目 | 仕様の節 | 条件 |
+|---|---|---|
+| URL の明示・検査 | 5.1、6.1 | G-01、G-03、G-36、G-54 |
+| Token 手入力なし | 4、5.1、8 | G-02、G-44 |
+| scope の明示 | 5.2、5.3、8 | G-10〜G-13、G-15、G-37、G-47、G-59 |
+| 権限の候補の選択 | 5.2、5.3 | G-01、G-14、G-44、G-57 |
+| OAuth App（client の設定）の不足 | 5.1、5.3、5.4、5.5 | G-04〜G-06、G-27、G-30、G-31、G-42、G-45、G-53、G-55 |
+| 版の判定 | 5.1 の 6 | G-07〜G-09、G-35 |
+| callback・PKCE | 5.3、5.4 | G-10、G-16、G-17、G-18、G-19、G-22、G-32、G-52 |
+| code の交換・検証・scope の照合 | 5.4、6.2 | G-17、G-20、G-21、G-28、G-33、G-38、G-39、G-48〜G-51、G-56 |
+| 対象（`target`） | 6.1 | G-25、G-26、G-34、G-46 |
+| 非露出 | 5.3〜5.6、6.2 | G-23、G-28、G-41、G-45 |
+| 共通保管への引渡し（`completed` の型、登録コマンドは保存しない） | 5.4、6.2、6.3 | G-17、G-24、G-29、G-40、G-43、G-58 |
+
+### 個別の決め事
+
+- G-51（Board の指示で確定）: 前提は G-17 と同じ（交換 200 と `access_token`、`GET /api/v1/user` は 200 で `login` は文字列）、認可の context は G-11（`features`=[`repo_user`]）の `interaction` の物。
+- `target` の正規化のうち https・既定の port は loopback で流せない。通信の要らない段で観測する: 仕様 5.1 の 4・5 は 6（版の確認）より前なので、設定に `redirect_uri` を 1 字変えた 1 件を置き、`callback_mismatch`（同じ target）と `client_config_missing`（別の target）で見分ける。host は `git.example.invalid`。
+- 共通側の条件（state の照合、期限、取消、put/get、UI）は書かない（#82・#95・#97・#98 と重ねない）。
+
+## 2026-12-31 T2: 試験 code の統合と実行（古い状態。T2 の時点。最新は末尾の T4 の章）
+
+### 書いた file（全て新規・未 commit。製品 code `src/`・`tools/`・`.manifest/` は変えていない）
+
+| file | 行数 | 中身 |
+|---|---|---|
+| `packages/commands/tests/helpers/gitea-registration.js` | 613 | 独立 fixture（子が作成） |
+| `packages/commands/tests/gitea-registration-flow.test.js` | 453 | 正常系。実行時 28 件（子が作成、親が 2 か所を修正） |
+| `packages/commands/tests/gitea-registration-negative.test.js` | 376 | 否定系。実行時 41 件（「各 1 件」の条件は loop で件ごとの test。子が作成） |
+| `docs/handoff-102-gitea-registration-tests.md` | - | この文書 |
+
+### 親の点検で直した所（正常系の file）
+
+- G-01: 候補の並びは仕様が決めていないので、並びの固定をやめて集合の比較にした。
+- G-43: `ctx.snapshot()`・`H.assertNoWrites` に `await` を付けた（否定系と揃える）。
+
+### 確かめた事（実施）
+
+- 3 file とも `node --check` は終了コード 0。
+- ID の網羅: 実行 log の test 名で、G-23 を除く 58 ID が全て在る（抜け 0）。G-23 は `H.assertTranscriptClean` を各 test の終りに呼ぶ形（呼出しの記述は flow 32 か所・negative 27 か所）。
+- 期待値: 両方の試験 file の期待値（reason の語、scope の文字列、要求 0 件の条件など）と、試験が読む step の項目名を、仕様 9 章の表・5.2〜5.4・6.2、#89 5.4 の型と親が突き合わせた。
+- 現行の製品での結果（`node --test`、worktree `0ab2d5d`）: flow は 28 件中 28 件が不合格、negative は 41 件中 41 件が不合格。合格 0。TypeError・時間切れは無い。
+- Red の理由: 69 件とも最初の `begin` で止まる。現行の `tools/gitea/dist/cli.mjs credential register --stdin-json` は `begin` の要求に対し、終了コード 2、stdout 0 バイト、stderr `gitea: stdin の JSON に url と token 以外の key がある` を返す（旧形式 `{url, token}` の入力検査）。
+- helper の単体の点検（repo の外の使い捨て script `.tmp-102/selfcheck.js`）: 合成の認可先（既定の応答、prefix、`set`、302、`versionResponse`、`user` の差替え、記録、`requestsOf`、`exchangeSecretOf` の form・Basic・無し）、`makeCtx`・`setClients`・`snapshot`・`assertNoWrites`（`setClients` は書込みに数えない、credRoot への書込みは落ちる）、`runRegister`（現行の CLI で status 2・step null・時間切れ無し）、`assertTranscriptClean`（漏れ無しで通り、12 種の漏れで落ちる）、`SYN`・`REASONS`（仕様 5.6 の 11 語と一致）・`JUNCTION` は OK。`challengeOf` は RFC 7636 付録 B の値と一致、`authUrlOf` も OK（初回の NG は点検 script の検証値の書き誤りで、helper の誤りではなかった）。
+- 既存の試験（新しい 2 file を除く `tests/*.test.js`）: 75 件中、合格 71・不合格 3・skip 1。不合格は `argv`・`citty`・`publish` の 3 file で、単独で流しても `Cannot find module 'citty'`（worktree に `node_modules` が無い）。log に新しい file への参照は無い。
+
+### 確かめていない事（未実施）
+
+- 各 test の 2 段目以降の assert（`resume`、交換、検証、`completed` の検査）は、現行の製品では一度も動いていない。helper の部品は合成の入力で確かめたが、試験 file の後段は実装（#45）が来るまで実行の検証ができない。
+- `node_modules` を入れた状態での `npm test` 全体（既存の 3 file が依存の不足で落ちるため、基点での全件合格は確かめていない）。
+- `JUNCTION` の仮置き（client の設定の env 名と file の形、CLI の引数）が #45 の実装と合うか。
+- commit・push・PR・Issue #102 のチェック・Board への報告・Sam の独立レビュー。
+
+## 検証（古い状態。T1 の時点）
+
+- 未実施: 試験 file の実行、現行の製品での合否、`npm test` の既存の試験への影響、子の成果の親による点検。
+- 実施: 既存の `tests/module.test.js` が現行で 5 件合格する事（環境の確認）。
+
+## 残作業と再開の手順（古い状態。T2 の時点。最新は末尾の T4 の章）
+
+下の旧い手順の 1・2 は済み。3 から続ける: Issue #102 のチェック → commit → push → 試験専用の PR（`Closes #102`）→ Board へ固定 SHA と合否を報告 → この文書へ追記。
+
+## 残作業と再開の手順（古い状態。T1 の時点）
+
+1. 子 3 件の成果（上の 3 file）を受け取り、契約のずれ・ID の抜け・仕様に無い判定を親が点検する。
+2. `cd repo/test-102/packages/commands && node --test tests/gitea-registration-*.test.js` を流し、現行の製品での合否（Red の理由が「未実装」である事）を記録する。`npm test` で既存の試験が変わらない事を確かめる。
+3. Issue #102 の T1/E1 → T2/E2 → T3/E3 の順に、確かめてからチェックする。
+4. commit、push、試験専用の PR（`Closes #102`、Development の紐付け）。固定 SHA と現行の合否を Board へ報告し、#45 へ渡す（T4/E4。Sam の独立レビューの承認は未）。
+5. この文書に結果を追記する。
+
+## 2026-12-31 T4: commit・push・PR・Development の紐付け（最新の状態）
+
+対象: worktree `repo/test-102`、branch `test/102-gitea-registration`、PR #123（base `develop`）。
+
+### 実施した事
+
+- 試験 code と引継ぎの 4 file を 1 commit にした: `2427769597931e4f4745c580d6147e3cbe009095`（基点 `origin/develop` `0ab2d5d`、ahead 1）。これが試験 code の固定 SHA。
+- push して、試験専用の PR #123 を作った（2026-12-30T16:40:40Z、本文の先頭は `Closes #102`）。
+- Issue #102 のチェック: T1・T2・T3、E1・E2・E3 を付けた。T4・E4 は付けていない。
+- Development の紐付け（下の順に試した）:
+  1. 本文の `Closes #102` だけでは紐付かなかった（repo の既定 branch は `main`、PR の宛先は `develop`）。
+  2. `gh issue develop 102 --name test/102-gitea-registration --base develop` は、既に在る branch 名では `API returned empty branch name` で失敗した。状態は変わらなかった。
+  3. remote の branch を一度消し、GraphQL `createLinkedBranch` で同じ commit `2427769` の linked branch として作り直した。PR #123 は 2026-12-30T16:41:59Z に close になり、16:42:04Z に reopen した。この操作の後も PR の `closingIssuesReferences` は空だった。
+  4. GraphQL `addCloseIssueReferences`（`issueId` と `pullRequestIds`）で #102 と PR #123 を紐付けた。これで成立した。
+- この章の追記（引継ぎ文書だけを変える commit）を `2427769` の上に足して push した。試験 code の 3 file は `2427769` から変えていない。
+
+### 確かめた事（読み戻し）
+
+- PR #123: OPEN、base `develop`、変更 4 file、`closingIssuesReferences` は `[102]`。
+- Issue #102: OPEN、`closedByPullRequestsReferences` に #123（OPEN）、timeline に `connected`（2026-12-30T16:44:30Z、tamamushi）、linked branch に `test/102-gitea-registration`。
+- PR #123 の `statusCheckRollup` は空（check は 1 件も無い）。
+- 現行の製品での合否は T2 の章のとおり（flow 28 件・negative 41 件が全て不合格、合格 0）。T4 では流し直していない。
+
+### 確かめていない事・未実施
+
+- `addCloseIssueReferences` の取り消しの方法（この repo では試していない）。
+- 手順 3（branch の作り直し）は紐付けには要らなかった可能性がある。手順 4 だけで足りるかは確かめていない。
+- Board への PR・固定 SHA・合否の報告は、この追記の push の直後に送る。送信の結果はこの文書には記録していない。
+- Issue #102 の T4 のチェックは、Board への報告の後に付ける。この追記の時点では未チェック。
+- E4（Sam の独立レビューの承認、固定 SHA を #45 へ渡す）は未。
+- T2 の章の「確かめていない事」（試験の後段の assert、`node_modules` を入れた `npm test`、`JUNCTION` の仮置き）は変わらず未検証。
+
+### 次に再開する手順
+
+1. `gh pr view 123 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences,reviews,comments` で状態とレビューを読む。
+2. `gh issue view 102 --repo agent-hand/superbash --json body` で T4 のチェックを読む。未チェックで、Board への報告が済んでいれば付ける。
+3. Sam のレビューの指摘が来たら、この worktree で直し、`cd packages/commands && node --test tests/gitea-registration-*.test.js` で流し直して、新しい固定 SHA を Board へ報告する。
+4. #45 の実装が来たら、`tests/helpers/gitea-registration.js` の `JUNCTION` を実装に合わせ、後段の assert を初めて実行して確かめる。
+
+## 2026-12-31 T4 の続き: Board への報告と Issue のチェック（古い状態。最新は末尾の「担当終了」の章）
+
+- Board（bantou-board、instructionId `bb-c8w874`）へ、PR #123・試験 code の固定 SHA `2427769`・現行の合否・紐付け・未検証の点を報告した。送信は成功の応答を得た。Board と Sam からの返答は未着。
+- Issue #102 の T4 にチェックを付け、読み戻しで確かめた。E4 は未チェックのまま（Sam の独立レビューの承認と、固定 SHA の #45 への引渡しが未）。
+- PR #123 の head は、この追記の commit で進む。試験 code の 3 file は `2427769` から変えていない。最新の head は `gh pr view 123 --json headRefOid` で読む。
+- 残作業と再開の手順は、上の T4 の章の「次に再開する手順」のとおり（手順 2 の T4 のチェックは済み）。
+
+## 2026-12-31 担当終了: Sam の部分承認と #45 への引渡し（最新の状態）
+
+対象: worktree `repo/test-102`、branch `test/102-gitea-registration`、PR #123（base `develop`）。
+
+### 受けた指示
+
+- Board の instruction `bb-qz86ym`（Sam 由来、2026-12-30T16:47:01Z）。要旨: PR #123 の試験 `2427769`（head `1cb3d73`）の差分をレビュー済みで、独立試験として部分承認。69 件の Red は未実装のためで、後段は未検証。`JUNCTION` の仮置き（client 設定の env・file・CLI）は製品の公開仕様にせず、#45（r63aera6）との内部 fixture の接点だけ合わせる。実行結果により期待を弱めない。固定 SHA と 69 件の完走を #45 へ引き渡す。Development の紐付けは維持する。追加の branch 削除・PR reopen・試験の反復は不要。担当終了を報告して停止する。
+
+### 実施した事
+
+- Board へ受領を返信した（送信は成功の応答を得た）。
+- #45 の担当（peer `r63aera6`）へ、固定 SHA `2427769597931e4f4745c580d6147e3cbe009095`、試験 3 file、流し方、現行の結果（69 件が全て不合格、T2 の時点の実行）、`JUNCTION` の内容と「仮置きで公開仕様ではない」事、「期待を弱めない」事を message で引き渡した（送信は成功の応答を得た。相手が読んだかは未確認）。
+- この指示の後、branch の削除・PR の reopen・試験の流し直しはしていない。試験 code の 3 file は `2427769` から変えていない。
+
+### 確かめた事（読み戻し、引渡しの直後）
+
+- PR #123: OPEN、`closingIssuesReferences` は `[102]`。Issue #102: OPEN、`closedByPullRequestsReferences` に #123（OPEN）。
+- local と remote の branch は同じ commit で、作業 tree に変更は無かった。
+
+### 未実施・未検証
+
+- Issue #102 の E4 は未チェックのまま。Sam の承認は「部分承認」なので付けていない。付けてよいかは Board へ指示を求めた。返答は未着。
+- 試験の後段の assert（#45 の実装が無いので未実行）、`node_modules` を入れた `npm test`、`JUNCTION` が #45 の実装と合うか、`addCloseIssueReferences` の取り消しの方法は、変わらず未検証。
+- Board への担当終了の報告（instructionId `bb-qz86ym` への reply）は、head `fb4c2e4` の push の後に送り、送信は成功の応答を得た。その後に check_messages で読んだ時点で、Board・Sam・#45 からの返答は未着（未読 0 件）。E4 の可否の返答も未着。この 1 行の訂正の commit で PR #123 の head はもう 1 つ進む（最新の head は `gh pr view 123 --json headRefOid` で読む）。
+
+### 次に再開する手順（この担当は停止。再開は指示が来た時だけ）
+
+1. `gh pr view 123 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences,reviews,comments` で状態を読む。
+2. E4 のチェックの指示が来たら、Issue #102 の本文の `- [ ] E4（T4）` の 1 行だけを `[x]` にして読み戻す。
+3. #45 から `JUNCTION` の接点の相談が来たら、`tests/helpers/gitea-registration.js` の `JUNCTION` だけを合わせる。試験の期待は仕様 `docs/specs/gitea-credential-registration.md` の G-01〜G-59 のままにし、実行結果に合わせて弱めない。変えたら `cd packages/commands && node --test tests/gitea-registration-*.test.js` で流し、新しい固定 SHA を Board へ報告する。
