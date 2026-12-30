@@ -456,3 +456,10 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 2. 独立担当の fixture 修正（最上位の跨ぎ、#82）と旧 method の 2 file の修正が向け先へ入ったら、向け先を取り込み直して `credential_manager` と 3 試験を実行する。試験 file はこの枝で変更しない。
 3. schema の説明文の扱いは Sam の判断を待つ。
 4. PR #132（`feat/96-credential-manager`、旧候補）は merge・close・削除をしない。
+
+### 第 11 版の追記（2026-12-31）: draft PR の作成
+
+- draft PR #152 を作成した（https://github.com/agent-hand/superbash/pull/152）。base は `integration/80-06-credential-manager`、head は `feat/96-adr-0001-credential-manager`、作成時の head は `050946c`。この追記の commit で head は進む（`git log -1` で確かめる）。
+- 本文は `Refs #96` で、issue #96 は閉じない。作成の直後、issue #96 は OPEN、PR #132 は OPEN・head `0a170c1` のままだった。
+- 作成直後の mergeable は `UNKNOWN` だった。確かめ直した結果は Board への報告に書く。
+- 上の「次に再開する手順」の 1 はこの追記で済んだ。2〜4 は残っている。
