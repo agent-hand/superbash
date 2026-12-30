@@ -133,6 +133,7 @@
       "properties": {
         "available": { "description": "利用できるか（宣言値）", "type": "boolean" },
         "unavailable_reason": { "description": "利用できない理由（宣言値）", "type": "string" },
+        "credentialRef": { "description": "登録した資格情報の名前。ある時だけ、登録の結果を superbash の共通の保存へ入れる。葉の targetBinding.credentialRef と同じ名前で結ぶ", "type": "string", "minLength": 1 },
         "submit": {
           "description": "画面の送信の宣言。ある時だけ、画面の入力値を MCP の道具 register_submit で command へ渡せる。入力値は 1 行の JSON にして葉 command の stdin だけへ渡す（argv・env には入れない）",
           "type": "object",
