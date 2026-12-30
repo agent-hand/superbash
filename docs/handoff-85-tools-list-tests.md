@@ -15,6 +15,13 @@
 - 残作業（#85 のテスト担当の外）: #83 の実装、親による統合と試験全件の合格の確認、PR #90 と Issue #85 の処理。PR #90 の close 連携（base が `develop` のため `closingIssuesReferences` が空）の扱いは、明示の回答を受けていない。
 - 再開の手順: 追加の指示が届いた時だけ、`check_messages` で読み、この worktree で対応する。承認済みテストを変える時は Sam の承認を先に取る。
 
+### 終了報告の送信の結果（2026-12-30T15:00 頃に追記）
+
+- 終了報告は 2 件とも送信の結果が「Message sent」だった（Board へは bb-vdr9dt の reply、`sam-http` へは同じ内容の要約。送信 2026-12-30T14:52 UTC）。
+- broker の自動通知（message_id 820668、2026-12-30T14:58:12Z、返信不要）: `sam-http` 宛の終了報告（message_id 820629）は、開封依頼を 5 回送っても開封されなかった。Board 宛の reply の開封の状態は確認していない。
+- `sam-http` への再送はしていない。Sam から未受領の問い合わせが届いた時は、Issue #85 の issuecomment-8224684130 と Issue #83 の issuecomment-8224683480 を示す。
+- この追記の commit も引継ぎ文書だけで、`packages` 配下は `a042192` から変わらない。
+
 ## 2026-12-30 Sam のレビュー指摘 1 件を修正して再提出し、Sam の承認待ち（旧い状態。以下は当時の記述）
 
 - 対象: Issue #85、PR #90、worktree `repo/test-85`、branch `test/85-tools-list`。現在 Q06（未完了）。
