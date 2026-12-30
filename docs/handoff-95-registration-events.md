@@ -161,7 +161,7 @@ T-01〜T-12、T-24、T-30〜T-46、T-48〜T-50、T-53〜T-58。隣の担当: 登
 2. push と PR が未実施なら、`git push -u origin test/95-registration-events` の後、base `develop`、本文に `Closes #95` と上の未作成・未確認を書いた PR を出し、Sam と Board へ報告する。
 3. Board の返答が届いたら、T-22・T-25・T-26 を足し、同じコマンドで実行する。
 
-## 10. 追記（2026-12-31、push と PR の結果。この章が最新）
+## 10. 追記（2026-12-31、push と PR の結果。最新は 11 章）
 
 ### 実施した事
 
@@ -180,3 +180,38 @@ T-01〜T-12、T-24、T-30〜T-46、T-48〜T-50、T-53〜T-58。隣の担当: 登
 1. `gh pr view 119 --json state,reviews,comments` でレビューの状態を見る。
 2. Board の返答（期限と callback 設定を試験から入れる口）が届いたら、T-22・T-25・T-26 を足し、`cargo test -p superbash --test registration_events -- --test-threads=1` で実行して、同じ branch へ push する。
 3. T-52 を #95 と #98 のどちらで作るかは Sam の判断を待つ。
+
+## 11. 追記（2026-12-31、Issue #95 との紐付けの確認と報告。この章が最新）
+
+### 実施した事
+
+- PR #119 の提出を Board（`bb-z8bi0h` への返信）と Sam へ報告し、レビューを依頼した。送信は 2 件とも成功した。
+- #95 と PR #119 の紐付けを読み取りだけで確かめた。紐付けを変える操作はしていない。
+
+### 確認できた事実
+
+- `gh issue develop --list 95` に `test/95-registration-events` が出る（branch の紐付けは在る）。
+- PR #119 の `closingIssuesReferences` は空。#95 の `closedByPullRequestsReferences` も空。本文の 1 行目は `Closes #95`。
+- #95 の timeline には #119 からの `cross-referenced`（2026-12-30T16:25:41Z）だけが在り、`connected` は無い。
+- #97 の timeline には `connected`（2026-12-30T16:19:24Z、tamamushi）が在り、PR #116 の `closingIssuesReferences` は #97 を指す。
+- PR #118（base `develop`、本文 `Closes #98`）の `closingIssuesReferences` は空。
+- default branch は `main`。PR #116・#118・#119 の base は `develop`。
+- branch `test/95-registration-events` の Actions の run は 0 件。PR #119 の `statusCheckRollup` は空。
+
+### 推定（未検証）
+
+- base が default branch で無い PR では、本文の closing keyword が効かない。上の観測と合うが、GitHub の文書では確かめていない。
+- #116 の紐付けは、本文の keyword では無く、`connected` を残した別の操作で付いた。その操作の方法は未確認。
+
+### 未実施・阻害要因
+
+- PR #119 と #95 の close の紐付けは未成立。手動で付けるかは Sam と Board へ照会済みで、返答は未着。
+- Sam のレビューは未取得。Issue #95 の checkbox は未更新。
+- 試験は Red（0 passed、6 failed）のまま。T-22・T-25・T-26・T-52 は未作成（9 章と同じ）。
+
+### 再開の手順
+
+1. `check_messages` で Board と Sam の返答を見る。
+2. `gh pr view 119 --json state,reviews,comments,closingIssuesReferences` で PR の状態を見る。
+3. 紐付けの指示が届いたら、指示の方法で付け、`gh issue view 95 --json closedByPullRequestsReferences` で確かめる。
+4. 期限と callback 設定を試験から入れる口が決まったら、T-22・T-25・T-26 を足し、`cargo test -p superbash --test registration_events -- --test-threads=1` で実行して同じ branch へ push する。
