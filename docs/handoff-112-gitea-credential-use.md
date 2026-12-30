@@ -61,6 +61,15 @@
 - `cargo test --test gitea_scope_e2e`: 2 件とも失敗のまま。`gitea_scope_e2e.rs:156` は Server が `not_registered` を返し、試験の待つ `scope_unbound` と合わない。`gitea_scope_e2e.rs:270` も Server の返す `資格情報が登録されていない（not_registered）` で失敗する。2 件とも葉が起きる前の Server の応答で止まっている。
 - 他の束の `cargo test` はこの重ね合わせでは走らせていない。
 
+### Board への補足の送信の記録（2026-12-31。これが最新）
+
+- 指示 `bb-4jqor1` への返信として、成果の報告（固定 SHA `dbef04c`）の後に補足を 3 通送った。送信は 3 通とも成功した。
+  - 補足 1: head が `251d453` へ進んだ事（文書だけの差）と、#110 の試験・#96 が未投入である事。
+  - 補足 2: head `ec0a2d0`。`origin/feat/96-target-binding` を重ねた実測（build なし）。
+  - 補足 3: head `aa48c68`。build ありの再実測（`node --test` は 138 件・0 fail、`gitea_scope_e2e` の 2 件は `not_registered` で失敗）。
+- 補足 3 の送信の直後の `check_messages` は新着なし。判断を仰ぐ 3 点の返事はまだ無い。
+- code・試験・manifest は `dbef04c` から変えていない。その後の commit は全てこの文書への追記。
+
 ### 次に再開する手順
 
 1. `cd repo/impl-112 && git status -sb && git log --oneline -5` で状態を確かめる。
