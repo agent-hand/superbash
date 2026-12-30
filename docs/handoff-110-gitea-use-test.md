@@ -208,3 +208,11 @@
 2. `check_messages` で Board／Sam の返事を読む。
 3. 統合 branch に #96・#112 が入ったかを `git log origin/integration/80-12-2-gitea-use` で確かめる。入っていれば、#139 を追従させ、`git checkout origin/candidate/110-server-tests -- packages/superbash/tests/gitea_use_server.rs` で試験 file を取り込み、`cargo test --test gitea_use_server` と `node --test tests/gitea-use.test.js` を走らせる。
 4. scratch（`.scratch/t110-on-112`・`t110-on-96`・`cand-110`）は未追跡の物を含む。消す前に `.scratch/keep` の退避を確かめる。
+
+## 追記（2026-12-31 05:30 JST 頃。これが最新。上の節の「PR #139 の本文を合わせる（未実施）」「Sam への報告」は古い状態）
+
+- 葉試験の修正と上の節は `d7a499b` で commit・通常 push した（`5ed346b` からの fast-forward）。`git ls-remote` と `gh pr view 139` で head が `d7a499b` である事を確認した。
+- 結果・差分・SHA を Sam と Board（`bb-54y7z4` への reply）へ送信した。返事はまだ無い（送信後の `check_messages` は 2 回とも 0 件）。
+- PR #139 の本文を、上の節の実測・反映・未達に合わせて更新した。読み戻して送った本文と一致する事を確認した。draft・OPEN のまま。古い本文は `.scratch/keep/pr139-body-old.md`（未追跡）に退避してある。戻す時は `gh pr edit 139 --repo agent-hand/superbash --body-file .scratch/keep/pr139-body-old.md`。
+- PR の本文の「`d7a499b` の試験 file」は、試験 file を最後に変えた commit を指す。この追記の commit は引継ぎ文書だけを変える。
+- 残作業は上の節のまま: #96・#112 の統合後の接合と再実測、反映していない 3 件（GU-07・GU-08 の URL・GU-04 の localhost）の採否（Sam へ判断を依頼済み）、修正後の試験の独立照合。
