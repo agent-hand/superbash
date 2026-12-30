@@ -1,0 +1,46 @@
+# 引継ぎ: #112 Gitea 既存 repo/release の登録済み資格情報の利用（実装）
+
+- Issue: [#112](https://github.com/agent-hand/superbash/issues/112)
+- worktree: `repo/impl-112`、branch: `feat/112-gitea-use`（基点 `integration/80-12-2-gitea-use` の `806dc98`）
+- 仕様: `docs/specs/gitea-credential-use.md`（#107 第 3 版。固定 `3313574`）
+- 指示: Board `bb-4jqor1`（Sam 由来）。受領は返信済み
+
+## 2026-12-31 JST 時点（最新。実装の commit と draft PR の提出まで）
+
+### 実施した事
+
+- `621cff2` feat: `SUPERBASH_PROJECT_STATE` が env にある時（値が `missing` でも）、葉は stdin の 1 行の JSON（`credentialRef: gitea` と `credentials`）だけを使う。形式 → 対象（`--url` と `credentials.url` を正規化して照合）→ scope → 期限の順に確かめ、失敗は終了 code 4。`git credential fill`・環境変数・保存の根へは進まない。印が無い直接起動は今までの経路のまま。
+  - 新規: `packages/commands/src/gitea/lib/use.ts`
+  - 変更: `packages/commands/src/gitea/lib/gitea.ts`、`packages/commands/.manifest/toolconfig.json`（`gitea repo create`・`gitea release create` に `targetBinding`、終了 code 4 の説明）、`packages/commands/tests/publish.test.js`、`packages/commands/tools/gitea/dist/*.mjs`（build の出力）
+- `af9c9b2` test: `publish.test.js` に葉の側の補足を 1 件（GU-02・04・05・09〜16 に当たる範囲）。
+- 登録（`gitea credential register`）、Server（`packages/superbash/src`）、#110 の試験、`gitea_scope_e2e.rs` は変えていない。新しい API・設定は足していない。
+
+### 実測した結果（`af9c9b2`）
+
+| 対象 | 結果 |
+|---|---|
+| `packages/commands` で `node --test` | 138 件: 137 pass・1 skipped・0 fail |
+| `packages/superbash` で `cargo test` | `gitea_scope_e2e` の 2 件が失敗。他の試験の束は全て ok |
+| `gitea_scope_e2e` の失敗の中身 | 葉が `invalid_input`（終了 code 4）を返す。試験は葉の結果に `scope_unbound` などが出る旧い形を期待している（`:156`、`:260`） |
+| 使い捨ての worktree で `feat/96-credential-manager`（`0a170c1`）を重ねた時 | 葉は起きず、Server が `not_registered` を返す所まで進む。試験の `Runner` が `with_credentials` を使っていない為（片付け済み。branch・remote は変えていない） |
+
+### 未達・未検証（完了として扱わない）
+
+- E3: #110 の承認済み試験の全件完走は未実施。`origin/test/110-gitea-use` は `0ab2d5d` で、試験がまだ無い。
+- `gitea_scope_e2e.rs` の 2 件は Red のまま。仕様 5 章は「書き換えが要る」とするが、書き換えは #96 の接合（`with_credentials`、`not_registered` を Server が返す形）が基点に入ってからになる。#96 はこの branch にも `integration/80-12-2-gitea-use` にも入っていない。
+- GU-20〜GU-25（Server の側）は未検証。GU-25 (a) は #96 の `0a170c1` の読取りでは満たさない（仕様 4.2 の記載のまま。期待は弱めていない）。
+- 実機の Gitea では確かめていない（`Authorization: token <access_token>` で OAuth の token が通る事。仕様 4.4 の未確定）。実秘密・実認可・実 publish・Actions は使っていない。
+
+### 独立照合（読取りだけのサブエージェント）の指摘と扱い
+
+1. 4 文字未満の `access_token` は共通の redactor（`src/lib/secrets.ts` の `MIN_SECRET_LENGTH = 4`）で伏せられない。直すと共通の動作か仕様 4.4 の形式条件が変わる為、変えていない。Sam の判断が要る。
+2. 葉の側の試験の不足 → `af9c9b2` で補った（GU-10 の全ての組、GU-11 の host・port・path 違い、GU-14 の 30 秒後は試験に無い）。
+3. manifest の gitea の説明文（`toolconfig.json` の `:499`・`:510`・`:566` 付近）が「token は git credential fill で引く」のまま。仕様の必須ではない為、変えていない。
+
+### 次に再開する手順
+
+1. `cd repo/impl-112 && git status -sb && git log --oneline -5` で状態を確かめる。
+2. Board／Sam の返事（指摘 1・3 の扱い、`gitea_scope_e2e.rs` の書き換えの担当と時期）を `check_messages` で読む。
+3. #110 の試験が `test/110-gitea-use` に入ったら、この branch に重ねて全件を走らせ、結果を PR に書く（E3）。試験のコードは変えない。
+4. #96 が統合 branch に入ったら、`gitea_scope_e2e.rs` を仕様 5 章の期待（GU-20〜GU-25）へ書き換えるかを Sam に確かめてから行う。
+5. 検証は `cd packages/commands && npm run build && node --test`、`cd packages/superbash && cargo test`。
