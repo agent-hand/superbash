@@ -589,3 +589,21 @@
 - 変更した file: この引継ぎ文書だけ。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。
+
+## 2026-12-31 保守補助 bb-psrveq（#96 59tl31rx の /new。完了。最新の状態）
+
+この節が最新である。上の bb-cbgojn の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-psrveq（from sam-http）。#96 59tl31rx について、bb-ieqpc5 の最終報告（06:17:22）後の実終端・全返信・会話保存・入力空・子稼働なしを照合し、揃った時だけ同じ cmux surface へ /new と Enter を各 1 回。repo/impl-96・cand-96-schema・cand-96-target-key・candidate の各枝と未 commit・scratch を保全（候補 remote 1e00091f を含む）。git 操作・push・削除・新規起動・force なし。受領は Board へ返信した。
+- 発行前の照合（2026-12-30T21:25:04Z〜21:25:19Z）: JAI TUI は PID 2846（起動 12/30 22:38:41、ttys022）、peer は PID 2908（起動 12/30 22:38:42）、surface は 3FB8DBC5-C3D2-4F22-A706-D7266B4AD6CF（surface:1000060024、一致 1 行）。会話保存 20261230-203930-888226.json は 292 turn・サイズ 3111224・active=False・uncertain=False・pending 空・undelivered 無し。直接受けた instruction 7 件（bb-e60ljl、bb-ieqpc5、bb-rnjwda、bb-td154b、bb-tjrbvc、bb-tz93u3、bb-vki3x5）に未返信は無い。最後の turn は 21:18:06Z の assistant。入力欄は空、応答中の表示は無い。CPU 時間（8:29.07）と保存の mtime は 15 秒間不変。子は messenger の MCP の鎖（2847→2905→2908）だけで、peer の子は無い。tty の process は 2846・44580・44581 だけ。impl-96・cand-96・t96-key・on-96 を名前に含む process は 0 件。
+- 背景ジョブ: 発行前の画面の下端は「背景ジョブの終了・成功は未確認」だった。保存に記録された背景ジョブ 3 件（1798663336809-2846-459、1798663420082-2846-462、1798663810363-2846-475）は status file がすべて終了コード 0 で、生存 PID は 0 件だった。
+- 実施: 21:25:19Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。他の入力、新規起動、他枠への操作は無い。
+- 発行後の確認（21:25:26Z）: 画面の下端は「新しい会話」で入力欄は空（empty_after=1）。JAI と peer の起動時刻、surface の UUID・tty は発行前と同じ。list_peers に 59tl31rx は PID 2908、名前 SB-96-credential-manager で出ている。
+- 旧会話の保全: turn 列の sha256（1a72ee67…）、turn 数 292、サイズ 3111224 は前後で同じ。file の updatedAt だけが 21:25:20Z に変わった。
+- 成果の保全（前後の控え snap1.txt・snap2.txt の 17 行が同一）: repo/impl-96（feat/96-credential-manager、head 0a170c1f2bb71b0354c7715d0dc18bd3e555a4b7、upstream も同じ、未追跡 packages/superbash/tests/credential_manager.rs の 1 件）、repo/impl-96-tb（candidate/96-no-credential-root-env、head 6dc6003d0bf74c35131ee5260115b51fedf775f6、同名の未追跡 1 件）、repo/cand-96-schema（head a25dc9022a105c74afc214384afb3dec49af8208）、repo/cand-96-schema-on-80-08（9edca31315fa64907d83c6f6859b0127f3285046）、repo/cand-96-schema-on-80-09（7c9399d8237d75fdde5211966c11848b78458459）、repo/cand-96-target-key（candidate/96-target-key-normalize、1257e7051810a75199eace838d04816eeb7027ae）、repo/cand-49-on-96（a9be3eb4aad2d243df8ac4f46bd8867f9aabc159）、.scratch/t96-key-join（detached c90b1931a64a61957d924248f69de35824477f85、24027 file、名前・サイズ・mtime の hash 577a62ed…）、96・candidate を名前に含む local と remote の branch の一覧、worktree 52 件、.scratch/cand-96-schema-evidence（32 file、内容の hash be973e9a…）、.scratch/preserve-96-20261231（7 file、内容の hash 0762219f…）、.scratch/t96-key-full-run.log と t96-key-t3-run.log、/tmp の 96 を含む名前 3 件（sb45-schema96.json、sb96-comments.txt、sb96-target）。stash はどの worktree も 0 件。git は読取りだけ（--no-optional-locks）。
+- 指示との差: 1e00091f は local の object としては commit で在るが、remote の ref の値としては 0 件だった。remote の candidate/96-no-credential-root-env は e7f7c5d9479a70dd4a44f78149b02f3439a26c79、local の同名 branch は 6dc6003 で一致していない。どちらも前後で不変で、変更していない。
+- 未検証: 1e00091f がどの ref から到達できるか。/tmp の 96 関連 3 件の中身（名前だけ比較）。t96-key-join の内容の hash（名前・サイズ・mtime だけ比較）。新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。
+- 作った物: 測定の控え .scratch/bbpsrveq/（new.log、snap1.txt、snap2.txt）。どの repo の追跡対象でもない。
+- 変更した file: この引継ぎ文書だけ。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-203930-888226（#96）。
