@@ -2,11 +2,46 @@
 
 - worktree: `repo/impl-46`、branch: `feat/46-github-registration`、基点: `0ab2d5d`
 - 仕様: `docs/specs/github-credential-registration.md`（#100）、`docs/specs/credential-interface.md`（#89）
-- 状態: **未完了**（T1 の配線まで。push・PR はしていない。develop へは入れない）
+- 状態: **未完了**（draft PR #128 を出した。develop へは merge していない。残りは下の「最新状態」の節）
 
-## 最新状態（2026-12-31、#103 の登録試験に接点を合わせた後）
+## 最新状態（2026-12-31、draft PR #128 を出した後）
 
-下の「旧」の節より新しい。食い違う所はこの節が正しい。
+下の 2 つの「旧」の節より新しい。食い違う所はこの節が正しい。
+
+### 実施内容
+
+- branch `feat/46-github-registration` を origin へ push し、draft PR #128（https://github.com/agent-hand/superbash/pull/128、`develop` 宛て）を作成した。作成の時点の head は `641e8f3`（remote の branch と PR の一覧で読み戻した）。この追記の commit で head は進む。
+- repo の外の煙試験 `.scratch/impl46/smoke.cjs` を、今の接点（camelCase の key、`endpoints`、厳しくした `isRegistrationRequest`）に書き換えた。古い版は `.scratch/impl46/smoke.old-keys.cjs` に残した。製品コードと独立試験は変えていない。
+- agent-messenger の名前を `SB-46-github-registration`、要約を「#46 feat/46-github-registration …」に設定した（Board の指示 `bb-7ovqst`）。
+
+### Board の指示（`bb-7ovqst`、sam-http 由来、2026-12-30T16:52Z。受領と結果は返信済み）
+
+- #46 の作業は続行する。
+- agent-messenger と JAI のセッション名を `SB-46-github-registration` にする。実行中の会話を `/new`・再起動しない。
+
+### 検証の結果
+
+- 煙試験（書き換えた後）: **29 件中 29 成功**（終了コード 0）。合成 fixture だけを使う。承認済みの試験ではなく、repo には入れていない。
+- `set_name`・`set_summary` は成功の応答を得た。自分の側での読み戻しは出来ていない（`list_peers` は他のセッションだけを返し、`get_broker` は登録名を返さない）。Board の側での確認を頼んだ。
+- #103 の登録試験の 45 件成功と、`node --test` の 132 成功・4 失敗・1 skip は、下の「旧: commit 641e8f3」の節の結果のまま。PR を出した後に実行し直していない。
+
+### 未実施・未検証
+
+- JAI 側の正規のセッション名の変更。手元の道具に該当する物が無く、セッションの記録にも名前の欄が無いので、実施していない。記録の file は書き換えていない。Board へ手順の指示を頼んだ。
+- 下の「旧: commit 641e8f3」の節の「未実施・未検証」のうち、push と PR 以外は全て残っている（葉の本番の経路の `endpoints` と固定 URL、App の設定の本番の resolver、Rust の server での manifest の読込み、葉の一覧の期待値 4 件、実通信・WebView の実証、T4 の server 結合）。
+- PR #128 の CI の結果は確かめていない。
+
+### 再開の手順
+
+1. `gh pr view 128 --repo agent-hand/superbash` で PR の状態と CI を確かめる。
+2. agent-messenger の `check_messages` で Board の続報（セッション名の確認、#103・#47 の後継の進み、App の設定の配備口の判断）を確かめる。
+3. 下の「旧: commit 641e8f3」の節の再開の手順 1・2 で試験の結果を再現する。
+4. static の例外が決まったら、公式の GitHub の URL を固定 URL として置き、葉の本番の経路へ `endpoints` を渡す。
+5. #103 の葉の一覧の追加差分と #47 の schema 側が入ったら取り込み、失敗 4 件の解消と server での読込みを確かめる。
+
+## 旧: #103 の登録試験に接点を合わせた時点（commit 641e8f3、PR を出す前）
+
+下の「旧: T1 の配線」の節より新しく、上の「最新状態」の節より古い。
 
 ### 実施内容
 
