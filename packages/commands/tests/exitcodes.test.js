@@ -17,6 +17,7 @@ const TOOLS_OF = {
   'npm publish': ['npm'],
   'github repo create': ['gh'],
   'github release create': ['gh'],
+  'github credential register': [],
   'gitea repo create': ['git'],
   'gitea release create': ['git'],
   'gitea credential register': [],
