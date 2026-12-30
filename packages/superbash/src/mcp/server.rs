@@ -21,6 +21,7 @@ use super::registration::{
     Applied, Job, NewRegistration, Polled, Registry as Registrations, STEP_STDERR_LIMIT,
     STEP_STDOUT_LIMIT, StepError, StoreJob, View, code, parse_step,
 };
+use super::registration_events::Events;
 use crate::config::{Command, PositionalDef, Resolved, resolve, split_seq};
 use crate::credential::ScopeId as Scope;
 
@@ -39,13 +40,11 @@ struct Inner {
     registry: Registrations,
     /// 登録 step 1 回の実行の上限
     step_timeout: std::time::Duration,
-    /// `begin` へ渡す callback URL。明示の値だけを使い、Host・待ち受けの host・port から推測しない（仕様 P-HK-14）。
-    /// 無い時は渡さず、callback 待ちの応答は失敗終端になる。
-    callback_url: Option<String>,
 }
 
 /// 登録 step 1 回の実行の上限の既定（10 分）。
 pub const DEFAULT_STEP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 /// 登録の道具を呼んだ側。owner は接続、scope_id は資格情報の scope。
 struct Caller {
     owner: String,
@@ -60,24 +59,22 @@ impl SuperbashServer {
                 runner,
                 registry: Registrations::default(),
                 step_timeout: DEFAULT_STEP_TIMEOUT,
-                callback_url: None,
             }),
         }
+    }
+
+    /// callback の route と同じ `Events` を登録の記録へ渡す（Issue #50）。共有の前にだけ効く。
+    pub fn with_events(mut self, events: Events) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.registry = Registrations::default().with_events(events);
+        }
+        self
     }
 
     /// 登録 step の実行の上限を変える（試験用の内部の入口。公開設定では無い）。共有の前にだけ効く。
     pub fn with_step_timeout(mut self, timeout: std::time::Duration) -> Self {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.step_timeout = timeout;
-        }
-        self
-    }
-
-    /// `begin` へ渡す callback URL を明示の値で決める（#50 の `Events::callback_url` と同じ値を渡す接合の口）。
-    /// 配備側の設定口は未決（Board `bb-mv8dx1`）なので、製品の起動からはまだ呼ばない。共有の前にだけ効く。
-    pub fn with_callback_url(mut self, url: Option<String>) -> Self {
-        if let Some(inner) = Arc::get_mut(&mut self.inner) {
-            inner.callback_url = url;
         }
         self
     }
@@ -206,7 +203,6 @@ impl SuperbashServer {
         args: &Map<String, Value>,
         project: &ProjectScope,
         caller: &Caller,
-        callback_url: Option<String>,
     ) -> CallToolResult {
         let registry = &self.inner.registry;
         if args.contains_key("registrationId") {
@@ -244,7 +240,6 @@ impl SuperbashServer {
                 command: plan.command,
                 credential_ref,
                 input: plan.input,
-                callback_url,
             };
             return match registry.create(new) {
                 Ok(job) => self.run_step(job, project).await,
@@ -865,10 +860,7 @@ impl ServerHandler for SuperbashServer {
                 Err(code) => return Ok(code_result(code).into()),
             };
             let result = match name {
-                apps::REGISTER_SUBMIT => {
-                    let url = self.inner.callback_url.clone();
-                    self.submit(&args, &project, &caller, url).await
-                }
+                apps::REGISTER_SUBMIT => self.submit(&args, &project, &caller).await,
                 apps::REGISTER_STATUS => self.status(&args, &project, &caller).await,
                 _ => self.cancel(&args, &caller),
             };
@@ -972,6 +964,8 @@ struct Registry {
     prepare: Arc<dyn Prepare>,
     runner: RunnerFactory,
     servers: Mutex<Servers>,
+    /// 外部認可イベントの相関（全 toolset で 1 つ。callback の route と同じ物）
+    events: Events,
 }
 
 impl Registry {
@@ -1013,7 +1007,8 @@ impl Registry {
                         None,
                     )
                 })?;
-                let server = SuperbashServer::new(prepared.commands().to_vec(), runner);
+                let server = SuperbashServer::new(prepared.commands().to_vec(), runner)
+                    .with_events(self.events.clone());
                 servers.by_key.insert(prepared.key.clone(), server.clone());
                 server
             }
@@ -1041,9 +1036,23 @@ impl ConnectionServer {
                 prepare,
                 runner,
                 servers: Mutex::new(Servers::default()),
+                events: Events::new(None),
             }),
             pinned: Arc::default(),
         }
+    }
+
+    /// 外部認可イベントの相関を差し替える（`Bound::with_events` と同じ物を渡す。Issue #50）。
+    /// 共有の前にだけ効く。既定は callback URL 無し（callback を待つ登録は失敗に成る）。
+    pub fn with_events(mut self, events: Events) -> Self {
+        if let Some(registry) = Arc::get_mut(&mut self.registry) {
+            registry.events = events;
+        }
+        self
+    }
+
+    pub fn events(&self) -> &Events {
+        &self.registry.events
     }
 
     /// 新しい session 用（準備済みの物は共有し、覚えた指定は持ち越さない）。

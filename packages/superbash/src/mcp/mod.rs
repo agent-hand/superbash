@@ -3,5 +3,6 @@
 pub mod apps;
 pub mod exec;
 pub mod http;
+pub mod registration_events;
 pub mod registration;
 pub mod server;
