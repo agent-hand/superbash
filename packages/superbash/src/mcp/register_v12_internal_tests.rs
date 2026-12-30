@@ -211,6 +211,15 @@ impl Env {
         Self::build(name, |s| s)
     }
 
+    /// callback URL（`CB`）を持つ `Events` を渡した server（#50 の接合の後の渡し方）。
+    fn with_cb(name: &str) -> Env {
+        Self::build(name, |s| {
+            s.with_events(crate::mcp::registration_events::Events::new(Some(
+                CB.to_string(),
+            )))
+        })
+    }
+
     fn build(name: &str, tune: impl FnOnce(SuperbashServer) -> SuperbashServer) -> Env {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -274,12 +283,19 @@ impl Env {
     }
 
     async fn begin(&self, command: &str, callback_url: Option<String>) -> CallToolResult {
+        // callback URL は `Events` から来る（#50 の接合。`submit` の引数では渡さない）。
+        // 試験が意図した有無・値と、server が持つ値が同じ事を確かめる（条件の保持）。
+        assert_eq!(
+            callback_url.as_deref(),
+            self.server.inner.registry.events().callback_url(),
+            "begin: 試験の callback URL と server の Events の callback URL が違う"
+        );
         let args = obj(json!({
             "uri": format!("ui://superbash/register?command={command}"),
             "values": { "target": "t1" }
         }));
         self.server
-            .submit(&args, &self.project(), &self.caller(), callback_url)
+            .submit(&args, &self.project(), &self.caller())
             .await
     }
 
@@ -290,7 +306,7 @@ impl Env {
             "values": values
         }));
         self.server
-            .submit(&args, &self.project(), &self.caller(), None)
+            .submit(&args, &self.project(), &self.caller())
             .await
     }
 
@@ -373,7 +389,7 @@ async fn register_v12_internal_callback_wait_without_callback_url_fails_t26() {
 /// 対照: `callbackUrl` を渡した開始では、同じ応答で待ちに入り、`put` は呼ばれない。
 #[tokio::test]
 async fn register_v12_internal_callback_wait_with_callback_url_waits() {
-    let env = Env::new("cb");
+    let env = Env::with_cb("cb");
     let r = env
         .begin(
             "probe-cb",
@@ -499,7 +515,7 @@ impl Env {
 
     async fn submit_as(&self, caller: &Caller, args: Value) -> CallToolResult {
         self.server
-            .submit(&obj(args), &self.project(), caller, None)
+            .submit(&obj(args), &self.project(), caller)
             .await
     }
 
@@ -590,7 +606,7 @@ async fn register_v12_internal_t08_bad_values_never_put() {
 /// T-23（取消の部分）: callback 待ちの取消は `cancelled`。登録コマンドは起きず、`put` は呼ばれない。
 #[tokio::test]
 async fn register_v12_internal_t23_cancel_after_callback_wait_never_puts() {
-    let env = Env::new("t23");
+    let env = Env::with_cb("t23");
     let r = env.begin("probe-cb", Some(CB.to_string())).await;
     assert_eq!(status_of(&r), Status::Waiting.as_str(), "T-23: {}", sc(&r));
     let c = env.server.cancel(&Env::id_args(&r), &env.caller());
@@ -653,7 +669,7 @@ async fn register_v12_internal_t30_step_timeout_never_puts() {
 /// T-43: 入力の step は入力待ちを返す。`put` は呼ばれない。
 #[tokio::test]
 async fn register_v12_internal_t43_input_step_never_puts() {
-    let env = Env::new("t43");
+    let env = Env::with_cb("t43");
     let r = env.begin("probe-input", Some(CB.to_string())).await;
     step_of(&r);
     assert_eq!(env.records("probe-input-reg").len(), 1, "T-43");
@@ -663,7 +679,7 @@ async fn register_v12_internal_t43_input_step_never_puts() {
 /// T-44: 追加入力の再送で登録コマンドが 1 回起き（resume・input）、結果は待ち。`put` は呼ばれない。
 #[tokio::test]
 async fn register_v12_internal_t44_input_resubmit_waits_never_puts() {
-    let env = Env::new("t44");
+    let env = Env::with_cb("t44");
     let r = env.begin("probe-input", Some(CB.to_string())).await;
     step_of(&r);
     let next = env.resume(&r, json!({ "perm": "p1" })).await;
@@ -683,7 +699,7 @@ async fn register_v12_internal_t44_input_resubmit_waits_never_puts() {
 /// T-45: 違う stepId・画面定義に無い欄・必須の欄の欠落・使用済みの stepId は `invalid_input`。`put` は呼ばれない。
 #[tokio::test]
 async fn register_v12_internal_t45_input_rejections_never_put() {
-    let env = Env::new("t45");
+    let env = Env::with_cb("t45");
     let r = env.begin("probe-input", Some(CB.to_string())).await;
     let step = step_of(&r);
     for (what, args) in [
@@ -728,7 +744,7 @@ async fn register_v12_internal_t45_input_rejections_never_put() {
 /// T-46: 追加入力を登録コマンドが断ると失敗終端。action は返らず、`put` は呼ばれない。
 #[tokio::test]
 async fn register_v12_internal_t46_input_rejected_by_command_never_puts() {
-    let env = Env::new("t46");
+    let env = Env::with_cb("t46");
     let r = env.begin("probe-input", Some(CB.to_string())).await;
     step_of(&r);
     let next = env.resume(&r, json!({ "perm": "p9" })).await;
@@ -751,7 +767,7 @@ async fn register_v12_internal_t46_input_rejected_by_command_never_puts() {
 /// T-47: 別の接続の再送は、登録 ID が無い時と同じ結果。元の接続の登録処理は変わらず、`put` は呼ばれない。
 #[tokio::test]
 async fn register_v12_internal_t47_other_connection_resubmit_never_puts() {
-    let env = Env::new("t47");
+    let env = Env::with_cb("t47");
     let r = env.begin("probe-input", Some(CB.to_string())).await;
     let step = step_of(&r);
     let unknown = env
@@ -865,7 +881,7 @@ async fn register_v12_internal_t56_credentials_equal_to_plain_input_put_once() {
 /// T-59: 別の接続の取消は、登録 ID が無い時と同じ結果。元の接続は取り消せる。`put` は呼ばれない。
 #[tokio::test]
 async fn register_v12_internal_t59_other_connection_cancel_never_puts() {
-    let env = Env::new("t59");
+    let env = Env::with_cb("t59");
     let r = env.begin("probe-cb", Some(CB.to_string())).await;
     assert_eq!(status_of(&r), Status::Waiting.as_str(), "T-59: {}", sc(&r));
     let unknown = env.server.cancel(
@@ -1046,7 +1062,7 @@ async fn register_v12_internal_t55_pending_then_cancel_never_puts() {
 /// T-30（probe-fail）: 登録コマンドが `failed` を返すと、結果は `failed`。`reason` の文は結果に無く、`put` は呼ばれない。
 #[tokio::test]
 async fn register_v12_internal_t30_failed_step_never_puts() {
-    let env = Env::new("t30-fail");
+    let env = Env::with_cb("t30-fail");
     let r = env.begin("probe-fail", Some(CB.to_string())).await;
     assert_eq!(status_of(&r), "failed", "T-30（probe-fail）: {}", sc(&r));
     assert!(sc(&r)["code"].is_string(), "T-30（probe-fail）: {}", sc(&r));
