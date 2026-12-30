@@ -45,7 +45,8 @@ sequenceDiagram
     CM->>CM: 共通側が管理キーを確定して保護保管
     CM-->>S: 登録結果
     S-->>UI: 登録成否
-    Note over S,CM: コマンド側は資格情報を配置・保管しない
+    Note over S,CM: 登録時は個別コマンドのentry・メソッドを呼ばない
+    Note over S,CM: 資格情報の登録・配置・保管は共通側のみ
 ```
 
 ### 登録画面の生成I/F（明確化）
@@ -72,7 +73,7 @@ sequenceDiagram
     S->>CM: get(scopeId,credentialRef,targetKey)
     alt 登録済み
         CM-->>S: CredentialValues
-        S->>K: stdinにcredentialRefとCredentialValuesを渡す
+        S->>K: 既存Runnerで対象entryを起動、stdinにcredentialRefとCredentialValuesを渡す
         Note over K: 受け取るだけ。保存先の選択・検索・配置はしない
     else 未登録
         CM-->>S: NOT_REGISTERED
@@ -92,7 +93,7 @@ sequenceDiagram
 <tr><td>scopeId</td><td>接続設定に明示された <code>X-Superbash-Project</code> があればproject単位で共有。指定なしの場合はSuperbash発行のMCPセッションIDで個別に分離し、別セッションへ流用しない。project headerは信頼環境における明示共有キーであり、利用者本人の認証手段ではない。</td></tr>
 <tr><td>保管</td><td>Superbashサーバーが所有する共通CredentialManager。既存の共通credential rootを使用し、project単位の情報を永続化、セッション単位の情報は当該セッションに限定する。個別コマンドは保管先に直接アクセスしない。</td></tr>
 <tr><td>内部I/F</td><td><code>put(scopeId, credentialRef, targetKey, values)</code> と <code>get(scopeId, credentialRef, targetKey)</code>。管理キーはSuperbashが確定し、モデルや個別コマンドの指定で別scopeを選択させない。</td></tr>
-<tr><td>実行時の受渡し</td><td>コマンド起動時に共通側が取得し、既存のstdin対応Runnerを利用して1行JSON <code>{credentialRef, credentials: {…}}</code> を対象commandへ渡す。argv・MCP実行引数・共通保管先への直接参照は使わない。</td></tr>
+<tr><td>実行時の受渡し</td><td>登録時には個別コマンドを呼ばない。利用時のみ、manifestの対象commandから既存のtool/entryを解決し、Runnerが通常の <code>node wrapper commandName argsJson</code> 呼出しで起動する。共通側が取得した1行JSON <code>{credentialRef, credentials: {…}}</code> を当該コマンドのstdinへ渡す。資格情報取得専用の新しいコマンドメソッドは設けない。資格情報をargv・MCP実行引数に追加せず共通保管先への直接参照もさせない。</td></tr>
 </tbody>
 </table>
 
