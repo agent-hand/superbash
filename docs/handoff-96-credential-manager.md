@@ -505,3 +505,46 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 
 1. 独立担当の fixture 補正が向け先 `integration/80-06-credential-manager` へ入ったら、向け先を取り込み直して `credential_manager` と 3 試験を実行する。
 2. PR #132（旧候補）は merge・close・削除をしない。PR #152 の draft の解除と merge は指示を待つ。
+
+## 第 13 版（2026-12-31）: 相対 path の保存の根の拒否の回帰の修正候補（Board 指示 bb-hnrjv0、送り主 sam-http）
+
+この節が最新の状態である。第 12 版までは過去の経緯として残す。この節の内容は PR #152 の枝には入っていない（専用の候補枝だけ）。
+
+- worktree: `repo/fix-96-relroot`。枝: `candidate/96-relative-root-reject`（基点は PR #152 の head `5c1ed06d6c9c9730edf71bc15a333da41993c440`）。
+- 修正の commit: `387460f30e04f7082f1a06986099b7987b344048`。
+- `repo/impl-96-adr`（PR #152）と `repo/test-137-testonly`（PR #153）の worktree・枝は変更していない。
+
+### 実施内容
+
+- 原因: 旧 `Runner::with_credential_root` の時は `Runner::command()` の中で相対 path の根を拒否していた（`9cac5c6` の `src/mcp/exec.rs` 288-290 行）。`with_credentials` への置換で、この検査が無くなっていた。
+- `src/mcp/exec.rs`: `Runner::command()` の `check_prepared` の直後で、`credential_deny` が相対 path の時に `bail!` する（6 行）。同期（`run_scoped_stdin`）と background（`start_background_scoped_stdin`）は、どちらも `command()` を通る。
+- `src/credential.rs`: `CredentialManager::put`・`get` は、根が相対 path の時に `store_failed` を返す（根が None の時と同じ扱い）。単体試験 `relative_root_is_store_failed_and_nothing_is_written` を 1 件足した。
+- 公開の I/F・仕様・保存の構造は変えていない。変更 file は上の 2 つだけ（`5c1ed06..387460f` は 37 行の追加、2 行の削除）。
+
+### 確認できた事実（実測）
+
+- scratch の合成: `.scratch/t96-relroot-join`（`5c1ed06` へ PR #153 の head `1d8befcee18a0e20b712d795bbcb97d5ecc4f6a9` を merge した `2c91fa528b0ebbc9b7a1043764bcd811d0c87592`、その上へ `387460f` を cherry-pick した `1e1d7f76cf720ac7177d37a46d17b11a9bcde6be`）。target は `.scratch/t96-relroot-target`。
+- 修正なし（`2c91fa5`）: `--test exec_project_env` は 1 passed・1 failed。失敗は `relative_credential_root_is_refused_before_launch`（log: `.scratch/t96-relroot-before.log`）。
+- 修正あり（`1e1d7f7`）: `--test exec_project_env` は 2 passed・0 failed（log: `.scratch/t96-relroot-after.log`）。
+- 修正あり（`1e1d7f7`）の関連の短い試験（log: `.scratch/t96-relroot-related.log`）: `sandbox_credential_scope` 1 passed、`credential_root` 4 passed、`exec_runner` 4 passed、`credential_scope_137_seed` 4 passed、`--lib credential` 6 passed。
+- `credential_manager` は `1e1d7f7` で 1 passed・15 failed。修正なしの `2c91fa5` でも 1 passed・15 failed で、試験ごとの結果の一覧は同じだった（`.scratch/t96-relroot-cm-before.txt` と `.scratch/t96-relroot-cm-after.txt` の diff が空）。第 12 版に書いた fixture 側の Red で、この修正では変えていない。
+- background の入口: scratch の `tests/exec_project_env.rs` へ一時の試験を足して測った（commit していない。測った後に `git checkout` で戻した）。相対 path の根で `start_background_scoped`・`start_background`・`run` が Err、根が None の Runner は `run_scoped` が exit 0・`start_background_scoped` が Ok。3 passed（log: `.scratch/t96-relroot-bg.log`）。
+- 候補の worktree（`387460f` の編集の時点）: `cargo fmt --all -- --check` は exit 0、`cargo clippy -p superbash --lib --bins -- -D warnings` は警告なしで終わった、`cargo test -p superbash --lib credential` は 6 passed。
+
+### 未実施・未検証
+
+- `clippy --all-targets` と試験の全件の実行。基点 `5c1ed06` 単独では `sandbox_credential_scope`・`gitea_scope_e2e`（と `exec_project_env`）が、無くなった `with_credential_root` を呼ぶので compile できない（第 12 版に既出。この修正より前からの状態）。
+- `gitea_scope_e2e`・`gitea_stdin_137`（Gitea の未結合の Red）は指示により実行していない。`target_key_137` も実行していない。
+- background の拒否を固定する試験は、候補の枝に入れていない（一時の試験で測っただけ）。
+- Actions・実物の秘密・実物の API・本番での確認、PR #152 への反映、merge・Close はしていない。
+
+### 残作業・阻害要因
+
+- PR #152 への反映は Sam のレビューの後（指示 `bb-hnrjv0`）。
+- scratch（`.scratch/t96-relroot-join`・`.scratch/t96-relroot-target`・`.scratch/t96-relroot-*.log`・`*.txt`）は残してある。
+
+### 次に再開する手順
+
+1. `check_messages` で Board・Sam の返信を読む。指示が無い間は何もしない。
+2. 反映の指示が来たら、`repo/impl-96-adr` で `git cherry-pick 387460f` を行い、PR #153 の試験を合成した tree で `cargo test -p superbash --test exec_project_env` を測り直す。
+3. scratch の削除は Sam の指示があった時だけ行う（`git worktree remove .scratch/t96-relroot-join`）。
