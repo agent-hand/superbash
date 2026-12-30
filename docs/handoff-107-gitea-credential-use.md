@@ -333,3 +333,20 @@
 - 変更した file: この引継ぎ文書だけ。製品・試験のコードは変えていない。#47 の 59tl31rx と他の枠は操作していない。
 - 残作業: 無い。#45 の登録実装の後続は Sam が直接割り当てる。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-200342-c14370。
+
+## 2026-12-31 保守補助 bb-cjahma（#47 59tl31rx と #82 7pjvtqdl の /new。最新の状態）
+
+この節が最新である。上の節の「残作業: 無い」の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-cjahma。#47 59tl31rx と #82 7pjvtqdl を読取りで照合し、枠ごとに条件が全て揃った時だけ既存 surface へ /new と Enter を各 1 回（--force なし）発行する。
+- #47 59tl31rx の発行前の照合（2026-12-30T20:16:41Z〜20:18:55Z）: JAI TUI は PID 2846（起動 12/30 22:38:41、ttys022、cwd /Users/koube/work/mcp-tools/superbash）、peer は PID 2908、surface の UUID は 3FB8DBC5-C3D2-4F22-A706-D7266B4AD6CF（surface:1000060024）。会話保存 20261230-165306-456a71.json は 877 turn・active=False・uncertain=False・pending 空、直接受けた instruction 19 件に未返信は無く bb-346pam は返信済み。backgroundJobs 17 件は全て status の file が在り、終了コードは 0、pid の生存は無い。画面の入力欄は空、CPU 時間は 7:36.15 のまま、子は messenger の MCP（PID 2847、孫 2905）だけ。画面の下端には「背景ジョブの終了・成功は未確認」の表示が在った。
+- #82 7pjvtqdl の発行前の照合（同じ時間帯）: JAI TUI は PID 29171（起動 12/31 01:03:35、ttys011）、peer は PID 29229、surface の UUID は A4F5B3BB-00CF-4CD0-8268-02B2A154EB8B（surface:1000060032）。20:16:41Z の時点では会話保存が active=True で CPU 時間も増えていたので待ち、20:16:42Z の応答の後に active=False になった。会話保存 20261230-200509-47150e.json は 81 turn・uncertain=False・pending 空、直接受けた instruction 2 件に未返信は無く bb-5szb8d は返信済み、backgroundJobs は無い。画面の入力欄は空、CPU 時間は 2:35.88 のまま、子は messenger の MCP（PID 29172、孫 29227）だけ。
+- 実施: #47 へ 20:18:55Z、#82 へ 20:19:08Z に、cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。どちらも --force なし。他の入力は無い。
+- 発行後の確認（20:19:02Z・20:19:15Z・20:19:40Z）: 2 枠とも画面の下端は「新しい会話」で入力欄は空。JAI と peer の起動時刻は発行前と同じ。surface の UUID・tty は同じ。list_peers（同じ cwd の範囲、20:19Z）に 59tl31rx は PID 2908、7pjvtqdl は PID 29229 で出ている。
+- 旧会話の保全: turn 列の sha256 は発行の前後で同じ（#47 は 3958a0ba…、#82 は 23b0dc8e…）。turn 数とサイズ（11161726・664524）も同じで、file の updatedAt だけが発行の時刻に変わった。
+- 成果の保全: repo/impl-47（feat/47-registration-with-96、head 19ab4d0、origin a2ea36a より docs の 2 commit 先で未 push、未追跡 5 file）、repo/test-82r（test/82-credential-register-v12、head db793d6、docs/handoff-82-credential-register-v12.md が未 commit の変更）、repo/test-82、remote の 4 branch、.scratch/t82-handoff-local-after-db793d6.patch（bedd6ab8…）、.scratch/impl47-parent-notes.md（1b72013d…）は発行の前後で同じ。.scratch 全体の照合は不一致だったが、20:18:42Z 以降に変わった file は .scratch/t137-join の中だけ（5471 件）で、その外は 0 件だった。
+- 持ち越しの注意: #82 の旧会話の最後の画面には、引継ぎ文書の 20:12Z 以降の 7 節が未 commit で作業 tree と上の patch にだけ在り、置き場所の判断を Sam と Board へ依頼して返信待ち、と書かれていた。この判断は未決のままである。#47 の統合受入は未実施のままである。
+- 未検証: 2 枠の新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。.scratch/t137-join を書き換えた process（pgrep では見つからなかった）。
+- 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-165306-456a71（#47）、jai-tui --resume 20261230-200509-47150e（#82）。
