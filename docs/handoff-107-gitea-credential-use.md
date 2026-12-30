@@ -521,3 +521,21 @@
 - 変更した file: この引継ぎ文書だけ。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-202900-f16670（#47）。
+
+## 2026-12-31 保守補助 bb-a9joeu（#50 a11c6iq4 の /new。完了。最新の状態）
+
+この節が最新である。上の bb-2klg8i の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-a9joeu（from sam-http）。#50 a11c6iq4 について、bb-vdwgeq（05:59:50）の終了返信後の実停止・全返信・会話保存・空入力・子稼働なしを照合し、揃った時だけ同じ cmux surface へ /new と Enter を各 1 回。repo/impl-50（local docs-only 8b10c13 と未 commit の handoff）、.scratch/t50-on-8005（d8f2659）、.scratch/t50-join-a2ea（4cdb5a1、未 commit の mount 8 行・logs）、patch.py を保全。git 操作・push・削除・新規起動・force なし。孤児 fixture が在っても停止せず対象を報告し、実際のセッションと無関係な事を確認する。受領は Board へ返信した。
+- 発行前の照合（2026-12-30T21:12:07Z〜21:13:17Z）: JAI TUI は PID 95929（起動 12/31 03:29:39、ttys006）、peer は PID 95988（起動 12/31 03:29:39）、surface は 063E1EF8-2403-4166-88D5-4D9B69AF8E9A（surface:1000060002、一致 1 行）。会話保存 20261230-204651-e405e2.json は 68 turn・サイズ 738547・active=False・uncertain=False・pending 空・undelivered 無し。直接受けた instruction は bb-32q6ok・bb-vdwgeq・bb-wyzrkz で未返信は無い。最後の turn は 20:59:50Z の assistant。backgroundJobs は 0 件。入力欄は空、応答中の表示は無く、下端は「完了」。CPU 時間 1:41.84 と保存の mtime は不変（15 秒間と直前の 6 秒間）。子は messenger の MCP の鎖（95930→95986→95988）だけで、peer の子は無い。tty の process は 74295・74390・95929 だけ。t50・impl-50 を名前に含む process は 0 件。
+- 実施: 21:13:17Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。他の入力、新規起動、他枠への操作は無い。
+- 発行後の確認（21:13:24Z）: 画面の下端は「新しい会話」で入力欄は空。JAI と peer の起動時刻、surface の UUID・tty は発行前と同じ。list_peers に a11c6iq4 は PID 95988 で出ている。
+- 旧会話の保全: turn 列の sha256（e5110351…）、turn 数 68、サイズ 738547 は前後で同じ。file の updatedAt だけが 21:13:18Z に変わった。
+- 成果の保全（前後の控え snap1.txt・snap2.txt を比較）: repo/impl-50（feat/50-registration-events、head 8b10c1308c5970150e7ffc9199643e5dcae23439、upstream と remote の branch は e53cfa5985dbe827afe9ce6396a68b2c0035bd0d、未 commit は docs/handoff-50-registration-events.md の 105 行追加だけ、stash 0）、.scratch/t50-on-8005（detached d8f2659d8d45ffa59d26db942ad30223e2fb067d、変更無し）、.scratch/t50-join-a2ea（detached 4cdb5a1252c5262ded696637fb93c38d51bdce36、未 commit は packages/superbash/src/mcp/server.rs の 8 行追加だけ）、.scratch/t50-on-8005-logs（2 file）、.scratch/t50-join-a2ea-logs（3 file）、.scratch/t50-shared-events/patch.py（bfecbb65…、1009 byte）は、内容の hash・サイズ・mtime とも前後で同じ。
+- 前後で違った 1 行: local branch 一覧の hash（57a96991…→1a125cc1…）。その時間帯に更新された ref は candidate/96-target-key-normalize の 1 本だけ（21:13:24Z の commit「docs(#96): 引継ぎ 第 11 版」、44a05055→1e00091f）で、この作業の操作ではない。#50 の旧 branch feat/50-registration-events（8b10c13）と join/50-47-registration-events（fa6ce89a）は残っている。worktree は前後とも 52 件。#50 の成果への git は読取りだけ（--no-optional-locks）。
+- 孤児 fixture（停止していない）: target/tmp 配下で動いている物は .scratch/t82-synth の v12-state-t30-timeout の 30 件（15 組。親 PID 1 が 15 件、その子が 15 件。起動 12/31 02:35:46〜04:06:39）だけで、t50・impl-50・cand-50 配下には 0 件。#50 の JAI の鎖（95929・95930・95986・95988）の子孫に含まれる物は 0 件。発行の前後で同じ 30 件の PID。一覧は .scratch/bba9joeu/orph1.txt。
+- 未検証: 30 件を起動した session の特定（#50 の鎖の子孫でない事と所在を見ただけ）。新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。
+- 作った物: 測定の控え .scratch/bba9joeu/（new.log、snap1.txt、snap2.txt、s1.txt、s2.txt、orph1.txt、orph_pids.txt、orph_pids2.txt）。どの repo の追跡対象でもない。
+- 変更した file: この引継ぎ文書だけ。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-204651-e405e2（#50）。
