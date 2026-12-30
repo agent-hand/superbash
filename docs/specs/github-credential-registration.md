@@ -1,6 +1,7 @@
 # GitHub App 個別登録 詳細仕様書
 
-- 状態: 草案・第 1 版（Sam の承認待ちで、承認済みでは無い）
+- 状態: 第 2 版。Sam が `ac4ad56` の本文をレビューし、登録の step の列（5.3）と credential の型（6 章）を先行して承認した（Board の指示 `bb-4zosue`、from `sam-http`、2026-12-30T16:12:47Z）。GQ-1〜GQ-19 の決定は 10.1 に書いた。決定と未実証は 10.1 で分けてあり、未実証の点は実証されていない。
+- `develop` は `585d29a` で #88・#89 を統合済みである（`bb-4zosue` による。`585d29a` が `origin/develop` の先頭である事は 2026-12-30 に確かめた）。この branch は `585d29a` を取り込んでいない。
 - Issue: [#100](https://github.com/agent-hand/superbash/issues/100)（一覧 #80 の項目 7）
 - 基点: `develop` の `fcd3e4b`（この文書の「現行」は、branch `docs/100-github-credential-spec` の worktree でこの commit のコードを読んだ結果）
 - 基準図: [credential-sequence.md](https://github.com/agent-hand/superbash/blob/b4774e9dd9570b8abba5487bb8fb1e037231706b/docs/specs/credential-sequence.md)（commit `b4774e9`）。この文書は図を変更しない。
@@ -20,7 +21,10 @@
 | 【公式】 | GitHub の公式資料（docs.github.com）に書かれている内容。取得日時と URL は 2 章。実際の挙動の実証では無い。 | 実証の後だけ |
 | 【現行】 | 基点のコードがそうなっている、という事実。確定を意味しない。 | できない |
 | 【提案】 | この文書の作成者の案。Sam の承認の前は確定では無い。 | Sam の承認の後だけ |
+| 【決定】 | Sam の決定（`bb-4zosue`）。10.1 に書く。 | できる。ただし 10.1 で「未実証」とした点は、合成の実装を先行でき、実証による受入れが要る |
 | 【未確定】 | 根拠が無く、この文書では決めない事。何が決まれば定まるかを併記する。 | できない |
+
+5〜9 章の【提案】・【未確定】は、第 1 版（`ac4ad56`）の記述を残している。10.1 に【決定】がある項目は、10.1 が優先する。
 
 ## 1. 対象範囲
 
@@ -193,7 +197,7 @@ G-1 と G-3 は 2026-12-30T16:03:37Z にも、G-4・G-5・G-10・G-14 は 2026-1
 - App の秘密鍵（JWT 用）は、この登録の流れでは使わない。【図】5.3 は user access token の案で、installation access token の方式と自動的に混ぜない。
 - `client_secret` は credential（6 章）に入れない。App の設定として、資格情報の保存先とは別に持つ（【図】・【#89】U-12）。
 
-【未確定】
+【未確定】（第 1 版の記述。10.1 に【決定】がある項目は 10.1 に従う）
 
 - 設定の置き場と形（file・環境変数など）と、`client_secret` を個別コマンドの process へ渡す経路。配備の方式が決まれば定まる。
 - 権限構成の持ち方。設定に書いた値を使うのか、GitHub へ問い合わせて確かめるのか。後者に使える API と必要な認証は、この文書の作成で調べていない。
@@ -210,7 +214,7 @@ G-1 と G-3 は 2026-12-30T16:03:37Z にも、G-4・G-5・G-10・G-14 は 2026-1
 | 2 | `op: resume`、event は input（選んだ機能） | 選んだ機能が App の権限構成で実現できるかを検査する。公式のインストール URL を作る | `interaction`（url、wait は callback） | 【図】5.2 |
 | 3 | `op: resume`、event は callback（setup URL への戻り。`installation_id`） | `installation_id` を `context` に一時的に持つ。この時点では信頼しない。ユーザー認可の URL を作る | `interaction`（url、wait は callback） | 【図】5.3、【公式】G-3 |
 | 4 | `op: resume`、event は callback（OAuth の戻り。`code`） | code を交換して user access token を得る。その token で installation と repository を照合する | `input`（登録対象の確認。必要な時は選択） | 【図】5.3 |
-| 5 | `op: resume`、event は input（選んだ対象） | 確認済みの対象・権限と選んだ値を照合する。候補外は拒否する | `completed`（target、credentials） | 【図】5.3 |
+| 5 | `op: resume`、event は input（選んだ対象） | installation と対象・権限を照合し直し（GQ-18）、選んだ値と照合する。候補外は拒否する。token の期限を検査し、切れていれば成功にしない（GQ-19） | `completed`（target、credentials） | 【図】5.3、【決定】 |
 
 各 step の詳細（【提案】。区分を別に書いた物を除く）:
 
@@ -223,7 +227,7 @@ G-1 と G-3 は 2026-12-30T16:03:37Z にも、G-4・G-5・G-10・G-14 は 2026-1
 - 順 5 の対象: 1 回の登録で登録する対象は、1 つの installation（＝ 1 つの account）とする。対象キーは 6.2。
 - 順 5 の候補外の値は、やり直しの `input` にせず `failed` にする（やり直しは最初から行う）。
 
-【未確定】
+【未確定】（第 1 版の記述。10.1 に【決定】がある項目は 10.1 に従う）
 
 - 順 2 のインストール URL に付けた `state` が、setup URL への redirect に付いて戻るか。G-10 は「you can include a `state` query parameter in the installation URL to preserve the state of the application page and return people back to that state after they install, authenticate, or accept updates to your GitHub App」と書く。setup URL への redirect の query に `state` が付くとは、G-10・G-3 の読んだ範囲に書かれておらず、実証もしていない。戻らない場合、共通側は setup callback を state で登録処理へ結び付けられない（【#89】5.2 の 6 は、callback を state で照合する）。この点が定まらないと、順 3 は成り立たない。
 - 既に同じ App がインストール済みの account で、インストール URL を開いた時の GitHub の画面の遷移と、setup URL への redirect の有無。定まらないと、既存 installation の登録の step の列は決まらない（8 章 N05）。
@@ -269,7 +273,7 @@ G-1 と G-3 は 2026-12-30T16:03:37Z にも、G-4・G-5・G-10・G-14 は 2026-1
 - 正規化: login を ASCII の小文字にした文字列。登録の時は `account.login` から、実行の時は引数 `owner/name` の `/` より前から、同じ規則で作る。
 - 葉の宣言: `github repo create`・`github release create` の両方に、`credentialRef` が `github`、`targetArg` が位置引数 `owner/name` を指す `targetBinding` を書く。
 
-【未確定】
+【未確定】（第 1 版の記述。10.1 に【決定】がある項目は 10.1 に従う）
 
 - 実行引数の値（`owner/name`）の一部（owner）からキーを作る変換を、どこで行うか。#89 の `targetBinding` は引数の名前を書く形で、値の一部を取り出す規則を書く欄は、読んだ範囲に無い。#89 か #105 で決める。
 - GitHub が login の大文字と小文字を区別しない事は、この文書の作成で公式資料から確かめていない。区別する場合、小文字にする正規化は別の account を同じキーにする。
@@ -305,7 +309,7 @@ G-1 と G-3 は 2026-12-30T16:03:37Z にも、G-4・G-5・G-10・G-14 は 2026-1
 - refresh は 2 つの token を両方とも入れ替える（7.1）。よって refresh の後は、新しい組を保存し直す事が必ず要る。保存し直さなければ、次の実行は働かない token を読む。
 - 同じ登録レコードへの refresh は直列にする。同じ refresh token の 2 回目の使用は働かない（7.1）ので、並行の refresh は一方が失敗する。
 
-【未確定】
+【未確定】（第 1 版の記述。10.1 に【決定】がある項目は 10.1 に従う）
 
 - refresh を誰が実行し、新しい token を誰が保存するか。図と #89 v12 の読んだ範囲では、保存は登録の `completed` の時の `put` だけで、実行する葉は stdin で `{credentialRef, credentials}` を受け取るだけであり（#89 5.9、P-27）、保存の根を渡されない（#89 5.9）。refresh の結果を保存へ戻す I/F は、読んだ範囲に無い。候補は、(a) Server が実行の前に期限を見て、個別コマンドを refresh 用に起こし、`put` し直す、(b) 実行する葉が refresh し、新しい組を Server へ返す経路を足す、の 2 つで、どちらも #89 の I/F への追加が要る。#89 と #105 で決める。これが決まるまで、登録から 8 時間を過ぎた後の実行に使える token を得る方法は、登録のやり直しだけである（7.1 の期限からの帰結で、実証では無い）。
 - 期限のどれだけ前から refresh するか（余裕の秒数）。
@@ -337,7 +341,10 @@ G-1 と G-3 は 2026-12-30T16:03:37Z にも、G-4・G-5・G-10・G-14 は 2026-1
 | T01・T02 | 順 5 で、候補に無い owner・repository を返す | `failed`。`put` は呼ばれない | 【図】5.3（拒否する事）、【提案】（`failed` にする事） | — |
 | T03 | 選んだ機能に要る権限が installation に無い | 順 4 で `failed` | 【提案】5.3 | `permissions` の値の形（5.3） |
 | T04 | インストールの後、照合の前に repository の選択が変わる | 順 4 の照合の結果を候補にする | 【図】5.3 | — |
-| T05 | 候補を示した後、順 5 の前に選択が変わる | 決めていない | — | 順 5 で照会し直すか（GQ-18） |
+| T05 | 候補を示した後、順 5 の前に選択が変わる | 順 5 で installation と対象・権限を照合し直す。照合し直した結果で確かめられない対象は `completed` にしない | 【決定】GQ-18 | — |
+| T06 | 順 5 の時点で user access token の期限が過ぎている | `completed` にしない | 【決定】GQ-19 | — |
+| T07 | installation の応答の `suspended_at` が値を持つ、または `account` の id が合わない | `completed` にしない | 【決定】GQ-5（照合する事）、【提案】（`completed` にしない事） | `suspended_at` の実際の値の形は確かめていない |
+| V04 | setup callback に `state` が無い、または合わない | 受け入れない。個別コマンドは `installation_id` を受け取らない | 【決定】GQ-7 | 実際の GitHub が setup callback に `state` を返すかは未実証 |
 | V01〜V03 | state が違う／使用済み／前の段階の物である callback | 共通側。個別コマンドは起こされない | 【#89】5.5・5.10、P-18 | — |
 | P01〜P03 | `stepId` が違う・使用済み、値が画面定義に合わない | 共通側（`invalid_input`）。個別コマンドは起こされない | 【#89】5.10 | — |
 | B01・B02 | 別の接続からの `register_status`・継続の `register_submit` | 共通側（`not_found`）。個別コマンドは起こされない | 【#89】5.10 | — |
@@ -359,8 +366,8 @@ G-1 と G-3 は 2026-12-30T16:03:37Z にも、G-4・G-5・G-10・G-14 は 2026-1
 | 現行の操作と REST API・権限・token 種別の対応 | 4.1 | 対応づけは作成者の案で、gh が呼ぶ API の観測では無い。GQ-1〜GQ-3 が未確定 |
 | user access token と installation access token の違い | 4.2 | 【公式】。実証は無い |
 | REST API の版 | 4.4 | 値は実装の時に確かめ直す |
-| 保存される credential の欄と対象キー | 6 章 | 【提案】。Sam の承認の前は確定で無い。GQ-11〜GQ-13 が未確定 |
-| 期限・refresh の公式の記述と、接点の未確定 | 7 章 | GQ-14 が決まらないと、登録から 8 時間を過ぎた後の実行の形が決まらない |
+| 保存される credential の欄と対象キー | 6 章 | credential の型は Sam が承認済み。対象キーは 10.1 の GQ-11〜GQ-13 の決定による。`owner/name` から owner への変換は #105 の論点（GQ-11） |
+| 期限・refresh の公式の記述と、接点の未確定 | 7 章 | refresh による取得は個別の責務（10.1 の GQ-14・15）。更新の永続化の I/F は未定で、運用の条件は #105 で整理する。定まるまで、登録から 8 時間を過ぎた後の実行の形は決まらない |
 | 共通側の実行の時の受渡し | #89 v12 の 5.9、P-27、U-10、5.10 の `not_registered` | この文書は写していない。#89 を直接読む事 |
 | 実行の時の試験の観点 | 下の一覧 | 期待結果は #105 が決める |
 
@@ -374,7 +381,32 @@ G-1 と G-3 は 2026-12-30T16:03:37Z にも、G-4・G-5・G-10・G-14 は 2026-1
 - 登録の後に installation の repository の選択が変わった時。
 - `macbuild` が同じ credential を使うか。この文書と #105 の読んだ範囲では決めていない（1.2）。
 
-## 10. 未確定の一覧
+## 10. Sam の決定と、残る未実証・未確定
+
+### 10.1 決定（【決定】。Board の指示 `bb-4zosue`）
+
+決定の欄は、instruction の短い文を作成者が文に直した物である。原文は `bb-4zosue`。「残る事」の欄は確定では無い。
+
+| 記号 | 決定 | 未実証・未確定のまま残る事 | 引き渡し先 |
+|---|---|---|---|
+| GQ-1・2・3・9 | 公式の権限を確かめられた機能だけを、選択でき、登録に成功する機能とする | 実証が足りない点（2 つの見出しに載る endpoint の権限、asset のアップロードの権限、個人アカウントでの installation access token、Only select repositories と新しい repository）は未確定のまま。各機能がこの条件を満たすかの当てはめは、この文書では行っていない | asset のアップロードと API の利用の詳細は #105 |
+| GQ-4 | App の slug・`client_id`・callback・権限構成は、provider 個別の既存の設定の経路に置く。`client_secret` の実値は manifest にも資格情報にも保存しない | 実際の設定の経路は未実証。実装は typed resolver と合成の fixture で行う。本番での利用は未確認 | 登録の実装 |
+| GQ-5 | 設定の宣言だけで、付与済みの権限を信頼しない。installation の応答の `permissions`・`account`（id）・`suspended_at` を照合する | `permissions` の値の形と 4.1 の見出しとの対応は確かめていない（5.3） | 登録の実装 |
+| GQ-6・10 | setup callback も OAuth の callback も、共通の既存の HTTP の `/credential/callback` で受ける。段階（phase）は個別の `context` で区別する | — | 登録の実装 |
+| GQ-7 | setup callback で `state` が無い物・合わない物は受け入れない | インストール URL の `state` が実際の callback で返る事は未実証。合成の実装を先行し、実証による受入れを必須とする | 登録の試験・実装 |
+| GQ-8 | 既に installation がある時も、認可済みの token で対象を取得し、照合する事を要する | 実際の画面は未実証 | 登録の試験・実装 |
+| GQ-11 | 登録は owner を target として確定し、変更しない | `owner/name` から owner への変換は、共通の `targetBinding` の現在の I/F では足りない | #105 へ具体的な論点として引き渡す |
+| GQ-12 | login は ASCII の小文字に正規化する。account の id を照合する。改名の時は自動で移行せず、登録し直す | GitHub が login の大文字と小文字を区別しない事は、公式資料から確かめていない（6.2） | 登録の実装 |
+| GQ-13 | 同じ対象への新しい登録は、#89 の `put` の原子的な置換とする。古い grant の外部での失効は行わない | — | 登録の実装 |
+| GQ-14・15 | refresh による取得は個別の責務とする。I/F を勝手に足さない | 更新の永続化の I/F は未定 | #105 で運用の条件を整理する |
+| GQ-16 | action の公式の URL の中の `state` は WebView にだけ渡す。通常の結果・text・log・model へ出さない | — | 登録の実装 |
+| GQ-17 | （決定は無い） | 実際の Host では未実証 | 登録の試験 |
+| GQ-18 | 選択の後に、対象・権限・installation を照合し直す | — | 登録の実装 |
+| GQ-19 | 登録の終了の時に期限を検査し、失効を成功として扱わない | — | 登録の実装 |
+
+- #46・#103 は、承認された部分で先行する（`bb-4zosue`）。
+
+### 10.2 第 1 版の未確定の一覧（問いの内容と場所。答えは 10.1）
 
 | 記号 | 内容 | 場所 | 何で定まるか |
 |---|---|---|---|
@@ -402,5 +434,6 @@ G-1 と G-3 は 2026-12-30T16:03:37Z にも、G-4・G-5・G-10・G-14 は 2026-1
 
 - 行った事: 公式資料（2 章の G-1〜G-14）の公開ページの取得と、語による検索・該当の行の読み取り。基点 `fcd3e4b` の `packages/commands/src/github/` と manifest の読み取り。基準図（`b4774e9`）の 5 章と、#89 v12（`41a857d`）の 5.2・5.4・5.5・5.9・5.10、U-10、P-18・P-19・P-26・P-27 の読み取り。
 - 行っていない事: GitHub の実際の挙動の実証（App の登録、インストール、認可、API の実行）。実秘密の読み出し。コード・テストの作成と実行。公式資料の全文の通読（検索に掛からなかった記述は見落とし得る）。#89 v12 の全文の通読（読んだ節は上のとおり）。
-- 3 章の行番号と、試験の観点の整理の一部は、読み取り専用のサブエージェントの報告による。作成者は行番号を 1 つずつ確かめ直していない。
-- この文書の【提案】は、Sam の承認の前は確定で無い。
+- 3 章の行番号と manifest の記述は、サブエージェントの報告の後、作成者が基点 `fcd3e4b` の file で 1 つずつ確かめ直し、全て合っていた。試験の観点の整理の一部は、読み取り専用のサブエージェントの報告による。
+- 第 2 版の変更は、Sam の決定（`bb-4zosue`）の反映だけで、新しい調査・実証は無い。`develop` `585d29a` の #88・#89 の文書と、この文書の【#89】の引用（v12 `41a857d`）の照合は行っていない。
+- Sam が先行して承認したのは、登録の step の列と credential の型である。10.1 に【決定】が無いその他の【提案】は、`bb-4zosue` の文言からは承認の有無を読み取れない。
