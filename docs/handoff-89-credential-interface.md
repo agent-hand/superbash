@@ -9,7 +9,42 @@
 
 新しい状態を上に足す。古い節は経緯として残す。
 
-## 2026-12-31 第 11 版（最新）
+## 2026-12-31 第 12 版（最新）
+
+### 実施内容
+
+- Board の指示 `bb-dhnj0g`（送り主 sam-http）を開封し、受領を返信した。内容: PR #94 の `4ab2acd` の本文のレビューが済み、契約は承認する（Sam の技術レビューの承認で、本人の ADR 合意とは別）。残る文面の衝突と試験条件の矛盾だけを 1 度で直し、固定 SHA を報告する。新しい調査・仕様の追加はしない。これ以上の文書の反復はしない。
+- 仕様本文を第 12 版へ直した。冒頭に、5〜8 章と 9・10 章の【確定】が衝突する時は後者を優先する事と、承認の種類を書いた。5.1・8.2 の登録入口の名前を `register_tool` にし、7 章の改名の行を消した。8.2 の `probe-nofield` の `credentialRef` を専用の `probe-nf` にし、同じ ref を使う葉 `probe-use-nofield` を足して、T-57 をその葉に直した。T-49（既存の command の一覧とフィルタは変えない。app 専用の `register_status`・`register_cancel` は model に公開する道具にしない）、T-52（`action` が新しい URL に変わる時の切替。実 Host は未実証）、5.10（固定の error の名前の採用、`register_cancel` の結果の形）、8.4、U-6、P-12、P-20、P-21、P-23、P-31 を直した。5.2・5.6 の旧い案には、【確定】を優先する事を書いた。
+- 試験条件は 59 件のままである。図（`b4774e9`、blob `d4680ec27dbff285e4362326c2c71caf7f748f25`）は変更していない。#88 の仕様書、製品・Host の実装、追加の issue は無い。
+
+### 確認できた事実
+
+- 編集の前、branch の先頭は `20dcab43ca9c5ea3f02423ec81a352fe08da7db5` で、remote と差が無かった（`git fetch`、`git ls-remote`、PR #94 の head）。
+- 合成の `credentialRef` の名前 `probe-nf` は、指示に無く、作成者が選んだ。
+
+### 変更ファイル
+
+- `docs/specs/credential-interface.md`
+- `docs/handoff-89-credential-interface.md`（この文書）
+
+### 検証
+
+- 実施（仕様本文の機械検査）: 試験条件の行の数、試験条件と P の表の列の数、コードブロックの開閉、`git diff --check`、直した語の grep。
+- 未実施: build・test、試験条件 T-01〜T-59 の実行、実 Host・実 WebView での確認、既存の Runner の上限の実値の調査（実装と独立試験の初回のタスク）、5.10 の error の名前と既存の code の衝突の照合、図の全文の通読、Markdown の表示の確認。
+
+### 残作業・阻害要因
+
+- この節は commit の前に書いた。commit・push と、Board への固定 SHA の報告（`bb-dhnj0g` への返信）は、この節を書いた後に行う。済んだかは、`git ls-remote origin refs/heads/docs/89-credential-interface-spec` と `git log -1 --format=%H -- docs/specs/credential-interface.md` の一致、および Board への確認で確かめる。
+- 契約の承認は Sam の技術レビューの承認である。本人の ADR 合意は別で、この作業では得ていない。
+- 指示は「これ以上の文書の反復なし」である。新しい指示が無い限り、仕様本文を直さない。
+
+### 再開の手順
+
+1. `git fetch origin` を行い、branch の先頭と local の HEAD が一致するかを確かめる。進んでいる時は `git merge --ff-only` だけを使う。
+2. `check_messages` で Board・Sam の返信を読む。
+3. 新しい指示がある時は、その範囲だけを直し、固定 SHA を報告する。
+
+## 2026-12-31 第 11 版（古い状態。経緯）
 
 ### 実施内容
 
