@@ -1,6 +1,6 @@
 'use strict';
 // 終了 code の説明に挙がる道具の名前は、その葉が実際に起動する・探す道具と同じ（全部の葉）。
-// 実際の道具は src で決まる: github は外の道具を使わない（REST API を fetch で呼ぶ。資格情報は stdin）、gitea は git（credential fill）だけ（gh は使わない）、
+// 実際の道具は src で決まる: github は外の道具を起動しない（#105 固定仕様 5.1 の 1・6 章 N-2。資格情報は stdin）、gitea は git（credential fill）だけ（gh は使わない）、
 // npm は npm だけ、macbuild は葉ごとに下の表。
 
 const assert = require('node:assert/strict');
@@ -57,7 +57,8 @@ test('終了 code の説明に挙がる道具は、その葉が実際に使う�
   }
 });
 
-test('github の終了 code 4 は資格情報の不足だけ（道具の名前は挙げない。認証の失敗は終了 code 1）', () => {
+// #105 固定仕様 5.7・UQ-8: 終了 code 4 の番号と意味（環境・認証の不足）は保ち、説明だけを「gh が無い」から「資格情報の不足」へ変える。
+test('github の終了 code 4 は資格情報の不足（道具の名前は挙げない。認証の失敗は終了 code 1）', () => {
   for (const name of ['github repo create', 'github release create']) {
     const codes = all.find((l) => l.name === name).node.spec.out.exitCodes;
     assert.deepEqual(named(codes['4']), [], `${name}: 終了 code 4 に道具の名前がある: ${codes['4']}`);
