@@ -1,9 +1,9 @@
 # npm 個別資格情報登録と Granular Token 発行 詳細仕様書
 
 - 対象 Issue: [#101](https://github.com/agent-hand/superbash/issues/101)（#80 項目 9。npm 個別側の登録・取得・利用の詳細仕様書だけ）
-- 状態: 草案・第 1 版（未承認。Sam のレビュー待ち）
+- 状態: 第 1 版。Sam が `7ff2877` の本文をレビューし、登録の begin・poll・login → 対象と権限の選択 → 再認証 → GAT の発行・2FA の再送と、typed credential の、合成での実装の範囲を承認した（Board の指示 `bb-4v8ejq`、送り主 sam-http）。同じ指示の決定（N-2〜N-10、N-14、N-15）を 9 章と本文へ 1 回だけ反映した。反映の後の本文は、Sam のレビューを受けていない。
 - 基準の図: [`docs/specs/credential-sequence.md` @ `b4774e9`](https://github.com/agent-hand/superbash/blob/b4774e9dd9570b8abba5487bb8fb1e037231706b/docs/specs/credential-sequence.md)（6 章 npm。Sam が作成。この文書では変更しない）
-- 共通 I/F: #89 `docs/specs/credential-interface.md` 第 12 版 `41a857d8b74583b1d1c8021ad7c963fcd636695f`（PR #94。その版の冒頭に、契約は Sam の技術レビューで承認されたとある）。作成者が章を通して読んだのは第 11 版 `20dcab4` の 5 章・8〜10 章で、第 12 版は `20dcab4` との差分のうち npm・password・`targetBinding`・P-12・P-31 に関わる行を読んだ。
+- 共通 I/F: #89 `docs/specs/credential-interface.md` 第 12 版 `41a857d8b74583b1d1c8021ad7c963fcd636695f`（PR #94。その版の冒頭に、契約は Sam の技術レビューで承認されたとある）。作成者が章を通して読んだのは第 11 版 `20dcab4` の 5 章・8〜10 章で、第 12 版は `20dcab4` との差分のうち npm・password・`targetBinding`・P-12・P-31 に関わる行を読んだ。 #88 第 8 版と #89 第 12 版は `develop` `585d29a` に統合された（Board の指示 `bb-4v8ejq` による）。
 - 範囲: 登録の仕様だけ（Board の指示 `bb-ij1zsf`）。通常のコマンドでの利用（既存の publish との接合）は [#106](https://github.com/agent-hand/superbash/issues/106) の対象である。この文書は、登録と利用の接点（credential の型・対象キー・期限）と、#106 へ引き継ぐ根拠（7.3）だけを書く。
 - 現行の code の基点: `origin/develop` `fcd3e4b3dbff30f0f503f4e1c8adb74036e814fb`
 - 実装は #49 の対象で、この文書の対象外である。この作業では、npm への実ログイン・実 Token 発行・実 publish・製品 code の変更・試験 code の追加を行っていない。
@@ -131,8 +131,8 @@
 ### 5.2 S1・S2（Web ログイン）
 
 - 【設計案】`begin` で `POST /-/v1/login` を呼び、`loginUrl`・`doneUrl` を受け、URL と接続先を検証して `interaction` を返す（図 6.2）。利用者は Bantou Host の認可用 WebView の中の公式の画面でログインと 2FA を行う。Server の起こし直しで `doneUrl` へ GET し、202 なら retry-after を反映した `pending`、200 なら Token を受ける（図 6.3）。
-- 【提案】URL の検査。`loginUrl`・`doneUrl` は `https` で、host が決めた集合に入る時だけ使う。集合の案は `www.npmjs.com`・`registry.npmjs.org` で、実際の host は確かめていない（N-5）。合わない時は `failed`。`interaction.url` に使うのは `loginUrl` だけで、`doneUrl` は `context` にだけ置く。
-- 【提案】`retryAfterMs` は、202 の `retry-after`（秒）× 1000。header が無い・0 以下・数で無い時の値は、O-3 が決めていないので固定の値を使う（値は N-6）。Server の範囲（#89 P-21）の外の時は範囲の端へ丸めず `failed` にするか丸めるかは N-6。
+- 【決定】（N-5）URL の検査。`loginUrl`・`doneUrl` は `https` で、公式の host の URL の時だけ使う。合わない時は `failed`（`url_invalid`）。認証の値（session token・password・OTP の結果・GAT）を、公式の host の他へ送らない。host の集合の案は `www.npmjs.com`・`registry.npmjs.org` で、実際の応答の host の実測は未実施である（実測の結果は、この案と別に記す）。`interaction.url` に使うのは `loginUrl` だけで、`doneUrl` は `context` にだけ置く。
+- 【決定】（N-6）`retryAfterMs` は、202 の `retry-after`（秒）× 1000。header が無い・0 以下・数で無い時は 1000。1000 より小さい値は 1000 へ、30000 より大きい値は 30000 へ丸める。待ちの全体は共通側の期限で終わり、無制限には待たない。
 - 【提案】200 で受けた `token`（session token）は、`context.session` に置く。`context` は Server の memory だけに置かれる（#89 P-20）。stdout の応答の他へ書かない。
 
 ### 5.3 S3（対象・権限・期限の選択）
@@ -146,11 +146,11 @@
 | `targetType` | `select` | ○ | `package`（1 つの package）・`scope`（1 つの `@scope`） |
 | `targetName` | `text` | ○ | package の名前（`name` か `@scope/name`）、または `@scope` |
 | `permission` | `select` | ○ | 候補は `read-write` の 1 つ（publish に要る権限。`Read and write (publish and stage)` に当たる。O-4） |
-| `expires` | `select` | ○ | 期限の日数。候補の案は `7`・`30`・`90`。既定の値は置かない（図「未合意の既定値にはしない」。上限は N-3） |
+| `expires` | `select` | ○ | 期限の日数。候補は `7`・`30`・`90` で、利用者が明示で選ぶ。既定の値は置かない（図「未合意の既定値にはしない」）。候補の他の値は受けない（N-3 の決定） |
 
 - 1 回の登録で選べる対象は 1 つとする（管理キーの `target` を 1 つにするため。7.1）。複数の package は、登録を分ける。
 - 登録コマンドの検査: `targetType` と `targetName` の形が合う（package は npm の名前の規則、小文字だけ。scope は `@` で始まり `/` を含まない）、`permission`・`expires` が候補にある。合わない時は `failed`。共通側の検査（候補・型・必須。#89 P-29）とは別に行う。
-- 利用者がその package・scope へ publish できるかを、発行の前に registry へ問い合わせる事はしない（使える API を確かめていない。N-7）。権限が無い時は、発行か後の publish が失敗する。
+- 【決定】（N-7）利用者がその package・scope へ publish できるかを、発行の前に registry へ問い合わせる事はしない。公式の根拠で確かめていない API を作って呼ばない。条件は、発行の結果の対象・権限の検証（5.4）である。権限が無い時は、発行か後の publish が失敗する。
 - 検査に通った選択は `context.issue`（`name`・`packages` か `scopes`・`packages_and_scopes_permission`・`expires`）に置き、`password` 型の画面を返す。
 - 【現行】との差: 現行の共通 App は `select` を扱わない（3 章）。`select` の表示は共通側の実装（#89）に依存する。
 
@@ -175,9 +175,9 @@
 
 - `targetType: scope` の時は、`packages` の代わりに `scopes: ["@scope"]` を送る。
 - `packages_all`・`orgs`・`orgs_permission`・`bypass_2fa`・`cidr_whitelist` は送らない（図 6.4）。
-- 【提案】`name` は `superbash-` と、登録コマンドが作る乱数の文字列とする。登録 ID・state・scopeId・利用者の入力を `name` に入れない（npm の Token の一覧に出るため）。`name` の重複・長さの制限は確かめていない（N-8）。
+- 【決定】（N-8）`name` は `superbash-` と、登録コマンドが作る乱数の文字列とする。登録 ID・state・scopeId・利用者の入力を `name` に入れない（npm の Token の一覧に出るため）。長さ・文字・重複の扱いは、公式の制約を実証して、それに合わせる（この文書では値を決めていない。実証は未実施）。
 - 【提案】登録コマンドは、password を、発行の要求の body の他（stdout・stderr・file・env・子 process の引数）へ書かない。`context` に置くのは、2FA の再送が要る時だけである（5.5）。
-- 【提案】発行の成功の後、応答の対象・権限が選択と一致する事を確かめ、合う時だけ `completed` を返す（図「選択した対象・権限との一致を確認」）。応答に照合できる項目が無い時の扱いは N-2。
+- 【決定】（N-2）発行の成功の後、応答の対象・権限が選択と一致する事を確かめ、合う時だけ `completed` を返す（図「選択した対象・権限との一致を確認」）。違う時は `failed`（`issue_mismatch`）。応答に照合できる項目が無い時は、公式の読取りの確認の経路で対象・権限を確かめられる事が実証できている場合に限り、その確認の後で `completed` とする。確かめられない時は `failed`（未登録）とする。発行の応答の key と、読取りの確認の経路は、この作業で確かめていない。
 
 ### 5.5 S5（2FA からの復帰）
 
@@ -187,7 +187,7 @@
 - 【設計案】再送に要る password（#89 第 12 版 P-31 の確定。Board の指示 `bb-dhnj0g`）: 同じ発行の再送の間は、個別の `context` に必要な一時の値を保持し、終了の時に破棄する。共通側に新しい秘密の I/F を足さない。
 - 【提案】登録コマンドは、S4 が `EOTP` の `interaction` を返す時に限り、password を `context.reauth` に置く。S5 の再送は、`context.issue` と `context.reauth` から S4 と同じ body を作り、OTP を付けて 1 回だけ送る。再送の後の応答（`completed`・`failed`）に `context` を入れない。S4 が `EOTP` 以外で終わる時は、password を `context` に置かない。
 - 【提案】再送が再び `EOTP` を返した時は `failed`（`otp_failed`）とし、2FA をやり直さない。
-- OTP を再送に付ける方法（header の名前）は、照合で確かめていない（N-4）。
+- 【決定】（N-4）OTP を再送に付ける方法（header・payload）は、#49 の最初に npm CLI の公式の実装で確かめて固定する。推測で実装しない。この文書の照合では確かめていない。
 
 ### 5.6 一時状態と破棄
 
@@ -199,7 +199,7 @@
 | OTP の結果 | 登録コマンドの memory（再送の間だけ） | process の終わり |
 | 発行した GAT | `completed` の `credentials` だけ | 共通側が保管する |
 
-- 【提案】登録コマンドは、session token を registry の側で失効させる要求を送らない（API を確かめていない。N-9）。期間は O-6 の記述による。
+- 【決定】（N-9）登録コマンドは、session token と、置き換えた古い GAT を、registry の側で失効させる要求を自動では送らない（アカウントの変更は範囲の外）。行うのは、共通の一時の値の破棄だけである。session token の期間は O-6 の記述による。
 - 【提案】登録コマンドは、file を作らず、保存の根を参照しない（#89 P-6）。stderr に秘密・URL の query・registry の応答の本文を書かない。
 
 ### 5.7 通常の実行の入口との境界
@@ -229,13 +229,13 @@ type NpmCredentials = {
   targetName: string;                  // 7.1 の target と同じ値
   permission: "read-write";
   expiresInDays: number;               // 発行の要求に入れた日数
-  expiresAt: string | null;            // 発行の応答が期限を返した時の値（N-2）
+  expiresAt: string;                   // 期限。応答の値、無ければ発行の要求の前の時刻＋要求の日数（下の「期限」）
 };
 ```
 
 - `completed` の `target` は `targetName` と同じ文字列とする（7.1）。
-- 期限: 更新（refresh）はしない。期限の後は登録し直す。期限の失効を成功として扱わない（#89 U-10）。`expiresAt` が null の時に、実行の前に期限を判定する方法（発行の時刻を足すか）は N-2。
-- session token だけで登録を完了させる経路（図 6.3「短命セッションTokenで足りる場合」）は、この版では定義しない。理由: 期間が 2 時間で（O-6）、package 単位に狭まらず、後の publish の認証チャレンジとの接合が未実証である（図 6.3）。採るかは N-10。
+- 期限（N-2 の決定）: 更新（refresh）はしない。期限の後は登録し直す。期限の失効を成功として扱わない（#89 U-10）。`expiresAt` は、発行の応答が期限を返した時はその値を使う。返さない時は、発行の要求を送る前の時刻に、要求した日数を足した値とする（実際の期限より長く扱わない）。どちらでも決められない時は `failed`（未登録）とする。期限の無い credential（null・無期限）は作らない。
+- 【決定】（N-10）session token だけで登録を完了させる事は禁止で、GAT の取得を必須とする。図 6.3 の「短命セッションTokenで足りる場合」の経路は定義しない。
 
 ## 7. 対象キー・登録の時に要る権限・利用の側への引継ぎ（T1・T3）
 
@@ -247,7 +247,7 @@ type NpmCredentials = {
 
 - `target` は、選択した package の名前（`name`・`@scope/name`）か `@scope` の文字列そのもの。registry は 1 つに固定なので `target` に入れない。
 - 正規化はしない。登録（5.3）は小文字の npm の名前の形だけを受け、他は断る。利用の側（#106）も、同じ形だけを受ける事を前提にする。これで、表記だけが違う同じ対象は生じない。
-- 同じ scopeId で同じ `target` を登録し直すと、前のレコードは置き換わる（#89 5.8）。registry の側の前の Token は残る（失効させる要求は送らない。N-9）。
+- 同じ scopeId で同じ `target` を登録し直すと、前のレコードは置き換わる（#89 5.8）。registry の側の前の Token は残る（自動では失効させない。N-9 の決定）。
 
 ### 7.2 登録の時に要る権限
 
@@ -285,7 +285,7 @@ type NpmCredentials = {
 実在の registry・実の秘密は使わない。合成の registry（loopback の HTTP の stub）と合成の値だけを使う。試験 code はこの作業で作っていない。どれも未実施である。
 
 - 合成の registry r0: `POST /-/v1/login`（合成の `loginUrl`・`doneUrl` を返す）、`GET doneUrl`（決めた回数まで 202 と `retry-after`、その後 200 と合成の session token）、`POST /-/npm/v1/tokens`（受けた header と body の key の一覧を記録し、設定で、成功・`EOTP`＋`authUrl`／`doneUrl`・`authUrl` の無い `EOTP`・401・選択と違う対象を返す応答、を切り替える）。
-- 登録コマンドの接続先を r0 へ差し替える口が要る。本番で使えない形にする方法は決めていない（N-14）。
+- 【決定】（N-14）接続先を r0 へ向ける事は、内部の試験での注入だけで行う。製品に、registry を任意に切り替える口（引数・env・設定）を置かない。注入の形は、試験の設計で決める。
 - 発行の成功の応答の形は、実物の形を確かめていないので、合成の形は仮である（N-2）。
 
 ### 8.2 条件
@@ -295,7 +295,7 @@ type NpmCredentials = {
 | N-T01 | 登録コマンドに `begin`（`input: {}`）を渡す | r0 への要求は `POST /-/v1/login` の 1 つ。応答は `interaction`、`url` は r0 の `loginUrl`、`wait.type` は `poll`。応答に `doneUrl` が `context` の他に無い | 5.2 |
 | N-T02 | r0 が `https` で無い／決めた host で無い `loginUrl`・`doneUrl` を返す設定で N-T01 | `failed`。`interaction` は返らない | 5.2 |
 | N-T03 | N-T01 の後、r0 が 202（`retry-after: 3`）の間に `resume`（`poll`） | `pending`、`retryAfterMs` は 3000。`context.phase` は `login` | 5.2 |
-| N-T04 | r0 が 202 で `retry-after` 無し／`0`／数で無い値 | `pending` で、`retryAfterMs` は固定の値（N-6） | 5.2 |
+| N-T04 | r0 が 202 で `retry-after` 無し／`0`／数で無い値／1 より小さい値／30 より大きい値 | `pending`。`retryAfterMs` は、無し・`0`・数で無い値・1 より小さい値で 1000、30 より大きい値で 30000 | 5.2 |
 | N-T05 | r0 が 200 と session token を返した後に `resume`（`poll`） | `input`。画面は 5.3 の 4 つの欄だけで、`password` 型の欄が無い。stdout の `context` の他に session token が無い。stderr に無い | 5.2、5.3、5.6 |
 | N-T06 | r0 が 200 で `token` 無し／500／接続を断つ | `failed`。`credentials`・session token を出力しない | 5.1 |
 | N-T07 | N-T05 の後、`resume`（`input`、package・`read-write`・`30`） | r0 への要求は無い。応答は `input` で、欄は `password` 型・必須の 1 つだけ。`context.issue` に選択が入り、`context` に password の key が無い | 5.3、5.4 |
@@ -303,7 +303,7 @@ type NpmCredentials = {
 | N-T09 | N-T07 の後、`resume`（`input`、`password` は合成の password）。r0 は成功を返す | r0 が受けた body の key は `name`・`password`・`packages`・`packages_and_scopes_permission`・`expires` だけ。`packages_all`・`orgs`・`bypass_2fa`・`cidr_whitelist` が無い。認証は session token。応答は `completed`、`target` は選んだ名前、`credentials` は 6 章の型で、合成の password と session token を含まない | 5.4、6 |
 | N-T10 | `targetType: scope` で N-T07・N-T09 | body は `packages` の代わりに `scopes`。`target` は `@scope` | 5.4、7.1 |
 | N-T11 | N-T09 で、発行した `name` を 2 回の登録で比べ、登録 ID・state・入力の値との一致を調べる | `name` は `superbash-` で始まり、登録 ID・state・入力の値を含まない | 5.4 |
-| N-T12 | r0 が、選択と違う対象・権限を返す設定で N-T09 | `failed`。`credentials` を出力しない | 5.4 |
+| N-T12 | r0 が、選択と違う対象・権限を返す設定、対象・権限の項目の無い応答を返す設定、期限を返さない設定で N-T09 | 違う時と、項目が無く読取りの確認ができない時は `failed` で、`credentials` を出力しない。期限を返さない時は、`expiresAt` が発行の要求の前の時刻＋要求の日数で、null で無い | 5.4、6 |
 | N-T13 | r0 が `EOTP`＋`authUrl`・`doneUrl` を返す設定で N-T09 | `interaction`、`url` は `authUrl`、`wait.type` は `poll`。合成の password は `context.reauth` の他に無い | 5.5 |
 | N-T14 | N-T13 の後、2FA の `doneUrl` が 202 の間と、200 になった後に `resume`（`poll`） | 202 の間は `pending`。200 の後、S4 と同じ body に OTP を付けた再送が 1 回起き、`completed`。その応答に `context` が無く、`credentials` に合成の password が無い。再送に r0 が再び `EOTP` を返す設定では `failed` | 5.5 |
 | N-T15 | r0 が `authUrl` の無い `EOTP` を返す設定で N-T09 | `failed`。OTP を入力する画面定義は返らない | 5.5 |
@@ -320,25 +320,27 @@ type NpmCredentials = {
 - 共通側の動作（保管、別接続の分離、`password` 型の値の破棄）。#89 の T-27〜T-42、T-53〜T-59 による。
 - 登録した GAT での publish（通常のコマンドでの利用。#106）。
 
-## 9. 未確定・未確認
+## 9. 未確定・未確認と、Sam の決定
+
+【決定】の印の行は、Board の指示 `bb-4v8ejq`（送り主 sam-http、2026-12-30T16:09:50Z）の決定である。決定の後も実測・確認が残る点は、その行に書いた。
 
 | 番号 | 内容 | 決める所 |
 |---|---|---|
 | N-1 | 【解決】2FA の後の再送に要る password の渡し方。#89 第 12 版 P-31 の確定で決まった（5.5） | — |
-| N-2 | 発行の応答の key（Token・期限・対象・権限）。照合できる項目が応答に無い時に `completed` としてよいか。`expiresAt` が無い時の期限の判定 | 実の応答の確認の後（実発行は、この作業の範囲に無い） |
-| N-3 | 期限の上限（90 日は O-6 だけにある）と、画面の候補の値 | 公式の根拠の追加の確認、Sam |
-| N-4 | OTP を再送に付ける方法（header の名前） | npm の source の追加の照合 |
-| N-5 | `loginUrl`・`doneUrl`・`authUrl` の実際の host と、許す host の集合（#89 P-21 の「provider の正規の URL」） | 実測（未実施） |
-| N-6 | `retry-after` が無い・0 以下の時の `retryAfterMs` の値、Server の範囲の外の時の扱い | #89 P-21 の値の決定の後 |
-| N-7 | 発行の前に、利用者がその package・scope へ publish できるかを確かめる方法。候補を一覧から選ばせる事 | 使える API の確認 |
-| N-8 | Token の `name` の重複・長さの制限 | 実測（未実施） |
-| N-9 | session token と、置き換えた古い GAT を registry の側で失効させるか | Sam |
-| N-10 | session token だけで登録を完了させる経路（図 6.3）を定義するか | Sam |
+| N-2 | 【決定】応答から対象・権限を照合する。項目が欠けている時は、公式の読取りの確認の経路が実証できる場合だけ `completed`、できなければ未登録。期限は公式の応答を優先し、欠けている時は発行の時刻＋要求の期限（実際の値より長く扱わない。確かめられなければ未登録）。null・無期限は禁止（5.4、6）。残り: 発行の応答の key と、読取りの確認の経路の確認 | 実装・試験の時 |
+| N-3 | 【決定】`7`・`30`・`90` を、公式の根拠のある候補として明示で選ばせる。既定は無い。根拠の外の期限は受けない（5.3）。上限 90 日の出所は O-6 | — |
+| N-4 | 【決定】OTP の header・payload は、npm CLI の公式の実装を #49 の最初に確かめて固定する。推測で実装しない（5.5） | #49 |
+| N-5 | 【決定】公式の URL だけを使う。認証の値を任意の host へ渡す事は禁止（5.2）。残り: 実際の host の実測（未実施。別に記す） | 実装・試験の時 |
+| N-6 | 【決定】provider の poll の再試行の既定は 1000ms。1000〜30000ms の範囲へ丸める。無制限の待機はしない（5.2） | — |
+| N-7 | 【決定】不明な API を作らない。条件は、発行の結果の対象・権限の検証である（5.3、5.4） | — |
+| N-8 | 【決定】`name` は乱数。既存の公式の制約の実証に合わせる（5.4）。残り: 制約の実証 | 実装・試験の時 |
+| N-9 | 【決定】旧い GAT・session token を、registry から自動で失効させない（アカウントの変更は範囲の外）。共通の一時の値の破棄だけを行う（5.6、7.1） | — |
+| N-10 | 【決定】session token だけでの登録の完了は禁止。GAT の取得を必須とする（6） | — |
 | N-11 | 【#106 へ】実行の側の接合（7.3）。`targetBinding` の形は #89 第 12 版で確定した | #106 |
 | N-12 | 【#106 へ】葉から npm CLI へ Token を渡す方法（7.3） | #106 |
 | N-13 | 【#106 へ】2FA を要る package への publish の、公式の認証チャレンジとの接合（7.3） | #106。図は未実証としている |
-| N-14 | 試験で接続先を合成の registry へ差し替える口と、本番で使えなくする方法 | #49・試験の設計 |
-| N-15 | bypass-2FA の直接 publish の終了の時期（2027-02-28 と “January 2027” の表記の違い） | 公式の続報 |
+| N-14 | 【決定】合成の fixture は、内部の試験での注入だけ。製品に、任意の registry へ切り替える口を置かない（8.1） | 試験の設計 |
+| N-15 | 【決定】2027-02-28 を予定として、根拠（O-7）と共に書く（2.2、7.3）。実際の利用への影響は #106 で別に扱う | #106 |
 
 ## 10. Issue の終了条件との対応
 
@@ -349,10 +351,11 @@ type NpmCredentials = {
 | E1 公式の根拠と未確認の点の明記（対象の版、既存の操作に要る最小の権限） | 2.2、2.3、3、7.2、9 | 記載した。公式の原文は、サブエージェントの照合による |
 | E2 初期入力、個別の step、公式の WebView、Token の手入力なし、共通保存への引渡し | 4、5、6 | 記載した |
 | E3 対象の照合・不足／拒否・資格情報の非露出の条件 | 5.4〜5.8、7.1、7.2、8 | 記載した。試験は未実施 |
-| E4 Sam の承認した固定 SHA を、登録の試験・実装と #106 へ渡す | — | 未了（承認待ち） |
+| E4 Sam の承認した固定 SHA を、登録の試験・実装と #106 へ渡す | 冒頭の「状態」、9 | Sam は `7ff2877` の本文を承認した（Board の指示 `bb-4v8ejq`）。決定を反映した commit の SHA は、PR #114 と引継ぎに記し、Board へ報告する |
 
 ## 11. 確認の範囲
 
 - 読んだ物: Issue #101 の本文、図（`b4774e9`）の 6〜8 章、更新後の #101 と #106 の本文、#89 の仕様（`20dcab4`）の 5 章・8〜10 章と、第 12 版（`41a857d`）との差分の該当の行、`packages/commands/src/npm/lib/npm.ts` の全文、`packages/commands/src/npm/command/publish.ts` の全文、`toolconfig.json` の 306〜324 行・344〜366 行・630〜640 行・672〜680 行と grep の結果の行、`register.js`・`apps.rs` の grep の結果の行。
 - 読んでいない物: `packages/commands/src/npm` の `main.ts`・`module.ts`・`cli.ts`・`command/help.ts` の本文、`toolconfig.json` の npm の要素の 325〜343 行、#89 第 12 版の全文（差分の該当の行だけ読んだ）、`wrapper/run.js`、`server.rs` の送信の処理の本体、#88 の仕様の本文、Bantou の Host の code、2.2 の公式の原文（サブエージェントの報告による）。
 - 実施していない物: build・test、試験条件 N-T01〜N-T19 の実行、実の npm へのログイン・Token の発行・publish、第三者の突き合わせ。
+- 決定の反映（2026-12-30、Board の指示 `bb-4v8ejq`）: 9 章の N-2〜N-10・N-14・N-15 と、本文の該当の行（冒頭、5.2〜5.6、6、7.1、8.1、N-T04、N-T12、10 章）を書き換えた。この反映で、追加の調査・実測・実装はしていない。
