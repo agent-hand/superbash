@@ -468,7 +468,8 @@ async function giteaSetup(t, serverOpts = {}) {
   const credRecord = path.join(ctx.work, 'cred.log');
   const extra = { FAKE_CRED_VALUE: H.FAKE.giteaToken, FAKE_CRED_RECORD: credRecord };
   // cmd（['gitea', 'repo', 'create']）の直後に --url（呼ぶ時の引数）を足して呼ぶ。
-  const grun = (cmd, args, more = {}) => ctx.run([...cmd, '--url', server.url, ...args], { ...extra, ...more });
+  // opts.input を渡すと、その文字列を葉の stdin に流す（server が渡す資格情報の代わり）。
+  const grun = (cmd, args, more = {}, opts = {}) => ctx.run([...cmd, '--url', server.url, ...args], { ...extra, ...more }, opts);
   return { ...ctx, server, credRecord, grun };
 }
 const REPO = ['gitea', 'repo', 'create'];
@@ -603,52 +604,93 @@ test('gitea release create: API が url を返さなければ null。asset の�
   noLeak(r, H.FAKE.giteaToken);
 });
 
-test('gitea: project scope（SUPERBASH_PROJECT_STATE がある時）は登録した token だけを使い、git credential fill へ fallback しない', async (t) => {
+// server が葉の stdin に渡す資格情報（1 行の JSON。値は合成）。
+const GITEA_SCOPES = ['read:user', 'write:user', 'write:organization', 'write:repository'];
+const giteaCred = (url, more = {}, ref = 'gitea') =>
+  JSON.stringify({
+    credentialRef: ref,
+    credentials: { version: 1, url, login: H.FAKE.giteaUser, scopes: GITEA_SCOPES, scopes_verified: true, access_token: H.FAKE.giteaToken, ...more },
+  }) + '\n';
+
+test('gitea: server からの起動（SUPERBASH_PROJECT_STATE がある時）は stdin の資格情報だけを使い、git credential fill・保存の根へ fallback しない', async (t) => {
   const { server, credRecord, grun, env } = await giteaSetup(t);
-  const { registerProjectToken } = await import('../src/gitea/lib/credential.ts');
   const HOST_TOKEN = 'fixture-host-fallback-DDDDDDDDDDDD';
-  const target = { protocol: 'http', host: server.host };
-  // 保存の根は server が決めて渡す（test では HOME の下の専用 dir）。
+  const REFRESH = 'fixture-refresh-HHHHHHHHHHHH';
+  const BAD = 'fixture-bad token-JJJJJJJJ';
   const ROOT = path.join(env.HOME, 'state', 'superbash', 'credentials');
-  const NO_ROOT = { SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'proj-a', FAKE_CRED_VALUE: HOST_TOKEN };
-  const A = { ...NO_ROOT, SUPERBASH_CREDENTIAL_ROOT: ROOT };
-  const B = { ...A, SUPERBASH_PROJECT: 'proj-b' };
+  const S = { SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'proj-a', SUPERBASH_CREDENTIAL_ROOT: ROOT, FAKE_CRED_VALUE: HOST_TOKEN };
+  const use = (cmd, args, input, more = {}) => grun(cmd, args, { ...S, ...more }, { input });
+  const past = new Date(Date.now() - 1000).toISOString();
+  const future = new Date(Date.now() + 3600_000).toISOString();
+  const soon = new Date(Date.now() + 30_000).toISOString(); // 余裕（60 秒）の内側は expired（仕様 4.6）
+  const MINE = [H.FAKE.giteaUser + '/mine'];
+  const RELARGS = [H.FAKE.giteaUser + '/mine', 'v1'];
 
-  // 保存の根が渡されない時は拒否（XDG や HOME へ fallback しない）。
-  const noRoot = await grun(REPO, [`${H.FAKE.giteaUser}/x`], NO_ROOT);
-  assert.equal(noRoot.status, EXIT.ENV, noRoot.stderr);
-  assert.ok(noRoot.json.error.includes('SUPERBASH_CREDENTIAL_ROOT'), noRoot.json.error);
-  noLeak(noRoot, HOST_TOKEN);
-  assert.ok(!fs.existsSync(path.join(env.HOME, '.local', 'state', 'superbash')), '既定の場所を作らない');
-
-  // 未登録・header 無し・型に合わない値は拒否。host の git credential は呼ばない。
-  for (const [more, code] of [
-    [A, 'not_registered'],
-    [{ ...A, SUPERBASH_PROJECT_STATE: 'missing' }, 'scope_unbound'],
-    [{ ...A, SUPERBASH_PROJECT_STATE: 'invalid' }, 'scope_invalid'],
-    [{ ...A, SUPERBASH_PROJECT: 'bad name' }, 'scope_invalid'],
-  ]) {
-    const r = await grun(REPO, [`${H.FAKE.giteaUser}/x`], more);
-    assert.equal(r.status, EXIT.ENV, `${code}: ${r.stderr}`);
-    assert.ok(r.json.error.includes(code), r.json.error);
-    noLeak(r, HOST_TOKEN);
+  // 拒否: 形式 → 対象 → scope → 期限。どれも終了 code 4 で、Gitea へ何も送らない。
+  const denied = [
+    ['invalid_input', REPO, MINE, undefined],
+    ['invalid_input', REPO, MINE, ''],
+    ['invalid_input', REPO, MINE, 'not json\n'],
+    ['invalid_input', REPO, MINE, giteaCred(server.url, {}, 'github')],
+    ['invalid_input', REPO, MINE, giteaCred(server.url, { version: 2 })],
+    ['invalid_input', REPO, MINE, giteaCred(server.url, { access_token: BAD })],
+    ['invalid_input', REPO, MINE, giteaCred(server.url, { expires_at: 'someday' })],
+    ['invalid_input', REL, RELARGS, giteaCred(server.url) + giteaCred(server.url)],
+    ['target_not_allowed', REPO, MINE, giteaCred('http://127.0.0.1:1', { refresh_token: REFRESH })],
+    ['target_not_allowed', REL, RELARGS, giteaCred(server.url + '/sub')],
+    // scope の不足は code の名前を付けず、足りない scope の名前で示す（仕様 4.7 の U-5）。
+    ['write:organization', REPO, MINE, giteaCred(server.url, { scopes: ['read:user', 'write:repository'] })],
+    ['write:repository', REL, RELARGS, giteaCred(server.url, { scopes: ['read:repository'] })],
+    ['expired', REPO, MINE, giteaCred(server.url, { expires_at: past, refresh_token: REFRESH })],
+    ['expired', REL, RELARGS, giteaCred(server.url, { expires_at: soon })],
+  ];
+  const CODE_NAMES = /scope_insufficient|invalid_input|target_not_allowed|expired|not_registered|scope_unbound|scope_invalid|handler_failed/;
+  for (const [code, cmd, args, input] of denied) {
+    const r = await use(cmd, args, input);
+    assert.equal(r.status, EXIT.ENV, code + ': ' + r.stderr);
+    assert.equal(r.json.ok, false);
+    assert.ok(r.json.error.includes(code), code + ': ' + r.json.error);
+    if (code.includes(':')) assert.ok(!CODE_NAMES.test(r.json.error), 'scope の不足に code の名前を付けない: ' + r.json.error);
+    noLeak(r, H.FAKE.giteaToken, HOST_TOKEN, REFRESH, BAD);
   }
+  // scope の印が valid で無くても、stdin が無ければ拒否し、host の認証へ進まない。
+  const unbound = await use(REPO, MINE, undefined, { SUPERBASH_PROJECT_STATE: 'missing' });
+  assert.equal(unbound.status, EXIT.ENV, unbound.stderr);
   assert.equal(server.requests.length, 0, '拒否した時は API を呼ばない');
   assert.ok(!fs.existsSync(credRecord), 'git credential fill を呼ばない');
+  assert.ok(!fs.existsSync(ROOT), '保存の根を作らない・読まない');
 
-  // proj-a に登録すると proj-a だけが使える。
-  const st = await registerProjectToken(target, { ...env, ...A }, H.FAKE.giteaToken);
-  assert.equal(st.state, 'ready');
-  const ok = await grun(REPO, [`${H.FAKE.giteaUser}/mine`], A);
+  // 成功: stdin の token で API を呼ぶ。出力は今までと同じ形。refresh_token は使わず、出さない。
+  const ok = await use(REPO, MINE, giteaCred(server.url, { expires_at: future, refresh_token: REFRESH }));
   assert.equal(ok.status, 0, ok.stderr);
-  assert.equal(server.requests[1].headers.authorization, `token ${H.FAKE.giteaToken}`);
-  noLeak(ok, H.FAKE.giteaToken);
-  const n = server.requests.length;
-  const other = await grun(REPO, [`${H.FAKE.giteaUser}/x`], B);
-  assert.equal(other.status, EXIT.ENV, other.stderr);
-  assert.ok(other.json.error.includes('not_registered'), other.json.error);
-  assert.equal(server.requests.length, n, '別の project では API を呼ばない');
-  assert.ok(!fs.existsSync(credRecord), 'git credential fill を呼ばない');
+  assert.deepEqual(ok.json, { ok: true, repo: MINE[0], visibility: 'private', url: server.url + '/' + MINE[0] });
+  assert.deepEqual(server.requests.map((q) => q.method + ' ' + q.url), ['GET /api/v1/user', 'POST /api/v1/user/repos']);
+  assert.equal(server.requests[1].headers.authorization, 'token ' + H.FAKE.giteaToken);
+  noLeak(ok, H.FAKE.giteaToken, HOST_TOKEN, REFRESH);
+
+  // organization の repo は write:organization が要る。GET /user の後で断り、作成の POST は送らない。
+  let n = server.requests.length;
+  const org = await use(REPO, ['example-org/theirs'], giteaCred(server.url, { scopes: ['read:user', 'write:user', 'write:repository'] }));
+  assert.equal(org.status, EXIT.ENV, org.stderr);
+  assert.ok(!org.json.error.includes('scope_insufficient') && org.json.error.includes('write:organization'), org.json.error);
+  assert.deepEqual(server.requests.slice(n).map((q) => q.method + ' ' + q.url), ['GET /api/v1/user']);
+  noLeak(org, H.FAKE.giteaToken);
+
+  // release create は write:repository だけで通る。
+  const rel = await use(REL, RELARGS, giteaCred(server.url, { scopes: ['write:repository'] }));
+  assert.equal(rel.status, 0, rel.stderr);
+  assert.equal(rel.json.ok, true);
+  assert.equal(server.requests.at(-1).headers.authorization, 'token ' + H.FAKE.giteaToken);
+  noLeak(rel, H.FAKE.giteaToken);
+  assert.ok(!fs.existsSync(credRecord), 'server からの起動では git credential fill を呼ばない');
+
+  // 直接起動（印が無い）は今まで通り git credential fill。stdin は読まない。
+  n = server.requests.length;
+  const direct = await grun(REPO, [H.FAKE.giteaUser + '/direct'], {}, { input: giteaCred('http://127.0.0.1:1', { access_token: HOST_TOKEN }) });
+  assert.equal(direct.status, 0, direct.stderr);
+  assert.equal(server.requests.at(-1).headers.authorization, 'token ' + H.FAKE.giteaToken);
+  assert.ok(fs.existsSync(credRecord), '直接起動は git credential fill を呼ぶ');
+  noLeak(direct, H.FAKE.giteaToken, HOST_TOKEN);
 });
 
 test('gitea credential register: token は stdin で受け、project scope に保存し、出力に出さない', async (t) => {
@@ -688,16 +730,12 @@ test('gitea credential register: token は stdin で受け、project scope に�
   assert.equal(server.requests.length, 0, '登録は API を呼ばない');
   assert.ok(!fs.existsSync(credRecord), 'git credential fill を呼ばない');
 
-  // 登録した project だけが、その token で API を呼べる。
+  // 登録の保存を、repo create は自分では読まない（server が stdin で渡す資格情報だけを使う。#112）。
   const use = await grun(REPO, [`${H.FAKE.giteaUser}/mine`], A);
-  assert.equal(use.status, 0, use.stderr);
-  assert.equal(server.requests.at(-1).headers.authorization, `token ${H.FAKE.giteaToken}`);
+  assert.equal(use.status, EXIT.ENV, use.stderr);
+  assert.ok(use.json.error.includes('invalid_input'), use.json.error);
   noLeak(use, H.FAKE.giteaToken);
-  const n = server.requests.length;
-  const other = await grun(REPO, [`${H.FAKE.giteaUser}/x`], B);
-  assert.equal(other.status, EXIT.ENV, other.stderr);
-  assert.ok(other.json.error.includes('not_registered'), other.json.error);
-  assert.equal(server.requests.length, n, '別の project では API を呼ばない');
+  assert.equal(server.requests.length, 0, 'stdin の資格情報が無ければ API を呼ばない');
   assert.ok(!fs.existsSync(credRecord), 'git credential fill を呼ばない');
 });
 
@@ -744,9 +782,11 @@ test('gitea credential register --stdin-json: url と token を stdin の 1 行�
   assert.equal(server.requests.length, 0, '登録は API を呼ばない');
   assert.ok(!fs.existsSync(credRecord), 'git credential fill を呼ばない');
 
-  // 登録した project が、その token で API を呼べる。
+  // 登録の保存を、repo create は自分では読まない（server が stdin で渡す資格情報だけを使う。#112）。
   const use = await grun(REPO, [`${H.FAKE.giteaUser}/mine`], A);
-  assert.equal(use.status, 0, use.stderr);
-  assert.equal(server.requests.at(-1).headers.authorization, `token ${T}`);
-  noLeak(use, T);
+  assert.equal(use.status, EXIT.ENV, use.stderr);
+  assert.ok(use.json.error.includes('invalid_input'), use.json.error);
+  noLeak(use, H.FAKE.giteaToken);
+  assert.equal(server.requests.length, 0, 'stdin の資格情報が無ければ API を呼ばない');
+  assert.ok(!fs.existsSync(credRecord), 'git credential fill を呼ばない');
 });

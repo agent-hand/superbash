@@ -1,7 +1,7 @@
 // gitea repo create・gitea release create: Gitea の REST API（/api/v1）を node の fetch から呼ぶ（curl は使わない）。
 // Gitea の URL は呼ぶ時の --url で受ける（host の設定に持たない）。
 // token は実行時に `git credential fill`（protocol・host は --url から）で取り出す。
-// Superbash の server から起動された時は、project scope に登録した token だけを使う（./credential.ts）。
+// Superbash の server から起動された時は、server が stdin で渡す登録済みの資格情報だけを使う（./use.ts）。
 // 取り出した token は redactor に登録し、stdout・stderr・error message に出さない。
 
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import * as common from '../../lib/common.ts';
 import { EnvError, UsageError } from '../../lib/errors.ts';
 import { which, run } from '../../lib/proc.ts';
 import { PROJECT_STATE_ENV } from '../../lib/credentials.ts';
-import { projectToken } from './credential.ts';
+import { stdinCredential, requireOwnerScope } from './use.ts';
 
 const REQUEST_TIMEOUT_MS = 120_000;
 
@@ -23,13 +23,10 @@ function giteaTarget(values) {
 }
 
 /**
- * token を取る。取れなければ EnvError。
- * - Superbash の server から起動された時（SUPERBASH_PROJECT_STATE がある）は、project scope に登録した token だけを使う。
- *   未登録・scope が未確定・型に合わない時は拒否し、git credential fill へ fallback しない。
- * - それ以外（Superbash の外で直接起動）は、git credential fill の password を使う。
+ * 直接起動（Superbash の外）の時の token を取る。取れなければ EnvError。server から起動された時は呼ばない（prepare）。
+ * git credential fill の password を使う（protocol・host は --url から）。
  */
 async function fetchToken(cfg, ctx) {
-  if (ctx.env[PROJECT_STATE_ENV] !== undefined) return projectToken(cfg, ctx);
   const git = which('git', ctx.env);
   if (!git) throw new EnvError('git が PATH に無い');
   const input = `protocol=${cfg.protocol}\nhost=${cfg.host}\n\n`;
@@ -84,9 +81,19 @@ function client(cfg, token, ctx) {
   };
 }
 
-async function prepare(cfg, ctx) {
+/**
+ * API の client を作る。
+ * - server から起動された時（SUPERBASH_PROJECT_STATE がある）: stdin の資格情報だけを使う。空・不正でも git credential fill へ進まない。
+ *   scopes は資格情報の scope（repo create が GET /user の後の確認に使う）。
+ * - 直接起動: git credential fill（stdin は読まない）。scopes は undefined。
+ */
+async function prepare(cfg, ctx, leaf) {
+  if (ctx.env[PROJECT_STATE_ENV] !== undefined) {
+    const cred = await stdinCredential(cfg, ctx, leaf);
+    return { cfg, api: client(cfg, cred.token, ctx), scopes: cred.scopes };
+  }
   const token = await fetchToken(cfg, ctx);
-  return { cfg, api: client(cfg, token, ctx) };
+  return { cfg, api: client(cfg, token, ctx), scopes: undefined };
 }
 
 /** gitea repo create --url <url> <owner/name> [--visibility public|private] [--description d] */
@@ -95,7 +102,7 @@ async function repoCreate(values, ctx) {
   const repo = common.parseRepo(values.repo);
   const visibility = common.checkVisibility(values.visibility, ['public', 'private']);
   common.checkDescription(values.description);
-  const { api } = await prepare(target, ctx);
+  const { api, scopes } = await prepare(target, ctx, 'gitea repo create');
   const payload = { name: repo.name, private: visibility === 'private' };
   if (values.description !== undefined) payload.description = values.description;
   ctx.stderr.write(`publish: gitea repo create: ${repo.full}（${visibility}）\n`);
@@ -103,6 +110,7 @@ async function repoCreate(values, ctx) {
     // token の持ち主（GET /user の login）が owner と同じなら user の repo、違えば organization の repo。
     const me = await api('GET', '/user');
     const own = me && typeof me.login === 'string' && repo.owner.toLowerCase() === me.login.toLowerCase();
+    if (scopes) requireOwnerScope(scopes, own, 'gitea repo create');
     const apiPath = own ? '/user/repos' : `/orgs/${encodeURIComponent(repo.owner)}/repos`;
     const data = await api('POST', apiPath, { json: payload });
     const url = data && typeof data.html_url === 'string' ? ctx.redact(data.html_url) : null;
@@ -121,7 +129,7 @@ async function releaseCreate(values, ctx) {
   common.checkTarget(values.target);
   const notes = common.readNotes(values.notesFile, ctx.cwd);
   const assets = common.resolveAssets(values.assets, ctx.cwd);
-  const { api } = await prepare(target, ctx);
+  const { api } = await prepare(target, ctx, 'gitea release create');
   const base = { repo: repo.full, tag, draft: values.draft, prerelease: values.prerelease, assets };
   const rel = `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/releases`;
   const payload = {
