@@ -1008,3 +1008,19 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 - PR #135 の本文の末尾に「追記: 追加入力の画面の修正（Board `bb-z6tojx`、`a96c13e`）」の節を足した（修正の内容、実測の件数、未達）。既存の本文は変えていない。読み戻しで `a96c13e` の記載を確かめた。
 - この節の docs commit は `c48cc84` の次の commit（自分自身の SHA はここに書けない。再開手順 1 の照合で確かめる）。code と試験 file の変更は無い。
 - Board からの新しい返信は、この時点では無い。
+
+## 2026-12-31 追記 21: Board `bb-4d5f1c` による `Record.secrets` の破棄の直接証跡（最新）
+
+- 指示: callback の 5 Red は再実行しない（#50 で供給元を整理中）。`Record.secrets` の失敗・取消・期限・完了時の破棄の直接証跡を出す。既存試験に無ければ実装側 test を 1 本だけ足し、その test だけ 1 回実行する。fmt 差分 3 か所は整形する。draft 解除と merge はしない。
+- 確認した事実: 直接確かめる既存試験は無かった。`src/mcp/register_v12_internal_tests.rs` の T-55 の注記に「`Record.secrets` は crate 内試験からも読めないので確かめていない」と在り、`src` の中で `secrets` を含む行は `registration.rs` の製品側とこの注記だけだった。
+- 追加: `src/mcp/registration.rs` の `mod tests` に `terminal_states_discard_record_secrets` を 1 本足した。`#[cfg(test)]` の中だけで、公開 I/F・設定は足していない。承認済み #82 の試験 file は変えていない。
+  - `Registry::create` で作った記録の `secrets` へ合成の値を直接 1 件入れ（`resume_input` 経由では無い）、次の後に `secrets` と `input` が空で状態が終端である事を assert する: `terminate(Failed, registration_failed)`、`end_for(EventError::Cancelled)`、`end_for(EventError::Expired)`、`touch(expires_at)`、`terminate(Completed, None)`。
+  - `Registry` 越しの期限（`advance(60s)` の後の `view` が `Expired`）でも、map の中の記録の `secrets` が空である事を assert する。
+  - `Registry::cancel`・`finish_store`・`poll`・`resume_input` の各経路そのものは、この test では通していない。grep で見た範囲では、`registration.rs` の `.status = ` の代入は `terminate` の中の 1 か所の他は `Waiting`・`InputRequired` への代入だけで、これらの経路は `terminate` か `end_for` を呼んでいる。
+- 実測の経緯: 1 回目は `--exact` に module の経路を欠いた名前を渡した為、0 件実行・124 件除外で、test は走っていない。`--list` で完全名を確かめた後に 1 回実行し、1 合格・0 失敗（完全名は下の行）。他の試験は再実行していない（全件の最後の実測は追記 20 の `a96c13e`）。
+- 整形: `cargo fmt` で `src/mcp/mod.rs` 1 か所と `src/mcp/registration.rs` 2 か所を整形した。その後の `cargo fmt --check` は差分 0 件。変わった file はこの 2 つだけ。
+- 未実施: draft 解除・merge。callback の 5 Red（T-23・T-59・T-44・T-45・T-47）の再実行と修正。実 Host との結合。CI。
+- 再開手順: 1) `git ls-remote origin refs/heads/feat/47-registration-with-96` と local の head を照合する。2) Board の次の指示（callback 仕様の確定、draft 解除）を待つ。
+- 実行した command: `cargo test --lib mcp::registration::tests::terminal_states_discard_record_secrets -- --exact`。
+- code の commit: `6e9ba65c45e5d9a4812132bec56f46b8baa628e3`（test 1 本と整形）。この節の docs commit はその次の commit。
+- clippy（`--all-targets`、1 回）: `registration.rs` を指す位置は「」。
