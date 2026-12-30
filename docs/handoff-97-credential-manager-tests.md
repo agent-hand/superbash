@@ -127,7 +127,7 @@
 3. Sam のレビューの指摘があれば、この branch で直す。製品の code には触れない。
 4. 製品の実装（#96）が入った後、`cargo test --test credential_manager` を実行し直し、7.3 の未検証の分を条件ごとに確かめてから、E2・E3 をチェックする。
 
-### 9. 最新状態（2026-12-31 JST。Board への結果報告の後）
+### 9. Board への結果報告の後の状態（旧: レビューの前の記録。最新は 10 節）
 
 対象: worktree `repo/test-97`、branch `test/97-credential-manager`、PR #116。
 
@@ -150,3 +150,50 @@
 1. `check_messages` で Board・Sam の返信を読む。
 2. `gh pr view 116 --repo agent-hand/superbash --json state,headRefOid,reviews,closingIssuesReferences` で状態を確かめる。
 3. 以降は 8.3 の手順 3・4 のとおり。
+
+### 10. 最新状態（2026-12-31 JST。Sam のレビュー `bb-p0oufy` の反映の後）
+
+対象: worktree `repo/test-97`、branch `test/97-credential-manager`、PR #116。
+
+#### 10.1 受けた指示（Board の instruction `bb-p0oufy`、Sam 由来）
+
+- PR #116 の `4b9c7b6` の試験 code はレビュー済み。16 件の Red が現行の manifest の未対応で止まる事は確認済み。実装の後に全件を完走させて E2・E3 を検証する方針で良い（現時点で完了としない）。
+- 修正は 1 回だけ（下の 10.2）。余計な再 build・追加の調査はしない。
+- Development は GraphQL の `addCloseIssueReferences` で紐付ける。
+- 固定の head・PR・期待値を提出して終了する。#96 で実行するまで追加の作業はしない。
+
+#### 10.2 実施した事（commit `b20d434`。変えたのは `packages/superbash/tests/credential_manager.rs` だけ。製品の code は変えていない）
+
+- `assert_code`: 文字列の contains をやめ、`isError` と `structuredContent.code` の完全一致で判定する。protocol の誤り（transport の段の拒否）で返った時は通さない（`Out.transport`）。T-58 の生の POST の判定は別の判定のまま変えていない。
+- T-41: 登録の結果は `status=failed` と `structuredContent.code=store_failed` で判定する。`isError=true` は必須にしない（#82 との確定）。後の実行の `not_registered` は `assert_code` のまま。
+- T-38: project の登録の前に、保存の根に file が 1 つも作られていない事を足した（合成の値の検索も残した）。
+- T-40（`--sandbox`）: 葉と登録コマンドが保存の根を辿って file の読取りを試す `rootRead`（`files`・`hasSecret`）を足した。登録を 2 回（t1・t2）行い、2 回目の登録コマンドと葉は、既に在る record に対して試す。host の側で record の file が在る事を先に確かめる。読めた file が 1 つでもあれば失敗とする。
+- Development の紐付け: `addCloseIssueReferences`（`issueId` と `pullRequestIds`）で作った。読み戻しで、PR #116 の `closingIssuesReferences` に #97、Issue #97 の `closedByPullRequestsReferences`（`userLinkedOnly:true`）に `#116 OPEN develop` を確認した。8.2・9.2 の「未成立」は解消した。
+- 着手しかけていた、仮の読込みを通す調査（worktree `repo/scratch-97`）は中止した。`git worktree list` に `scratch-97` は無い。
+
+#### 10.3 検証の結果（ローカル。GitHub Actions は使っていない）
+
+- `cargo fmt --all -- --check`: 差分なし（終了コード 0）。
+- `cargo clippy -p superbash --test credential_manager -- -D warnings`: 終了コード 0。
+- `cargo test --test credential_manager`（修正の後に 1 回）: 0 passed、16 failed。出力に `unknown field` がある。止まる段は修正の前と同じ（toolset の読込み）。
+- この branch の Actions の run: `gh run list` で 0 件。
+
+#### 10.4 未検証（完了として扱わない）
+
+- 読込みより先の assert は、今回足した分も含めて 1 度も実行されていない。E2・E3 は未チェックのまま。
+- T-40 の `rootRead` は、現行の sandbox（project の scope dir を write に足す動作。3 節）では成り立たない可能性がある。その時は失敗として扱い、製品の変更はこの branch では行わない。
+- 7.3 の、仕様に明記の無い前提（`PROBE-OUT <JSON>`、記録を書く場所、U-5）は変わっていない。加えて、`structuredContent.code` と `structuredContent.status` に値が入る事を前提にしている。
+- E4: Sam の承認待ち。
+
+#### 10.5 提出する固定値
+
+- PR: #116（基点 develop）。試験 code の固定 commit は `b20d434b86264c7bfbcb8c2f70149e919d6bc277`。この節を足す commit（docs だけ）が PR の head になる。head の SHA は `git rev-parse HEAD` と `gh pr view 116 --json headRefOid` で確かめる。
+- 期待値（現時点、基点 `fcd3e4b`）: `cargo test --test credential_manager` は 0 passed、16 failed（`unknown field credentialRef`）。
+- 期待値（#96 の実装の後）: 同じ command で 16 passed、0 failed。これを確かめてから E2・E3 をチェックする。
+- この節の commit の push の後に、Board（`bb-p0oufy`）へ上の固定値を返信する。送信の成否はこの文書には書けていないので、再開の時に会話の履歴で確かめる。
+
+#### 10.6 次に再開する手順
+
+1. #96 の実装が入るまで、この branch に追加の作業はしない（指示のとおり）。
+2. #96 の実装が入った後、`cargo test --test credential_manager` を実行し、16 件を条件ごとに確かめる。試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。
+3. 全件が通った事を確かめてから、Issue #97 の E2・E3 をチェックし、Board と Sam へ報告する。
