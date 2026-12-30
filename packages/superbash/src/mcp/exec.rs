@@ -348,8 +348,10 @@ impl Runner {
                 .first()
                 .and_then(|w| p.commands().iter().find(|c| c.name == *w));
             if let Some(top) = top {
+                // 共通の保存の根は、登録コマンドからも読めず・書けない（Issue #96、T-40）
+                let deny: Vec<PathBuf> = self.credential_deny.iter().cloned().collect();
                 let prefix: Vec<String> = sb
-                    .prefix_for_with(top.tool_name(), &[])?
+                    .prefix_for_deny(top.tool_name(), &[], &deny)?
                     .iter()
                     .map(|a| a.to_string_lossy().into_owned())
                     .collect();
