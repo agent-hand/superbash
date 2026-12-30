@@ -9,7 +9,42 @@
 
 新しい状態を上に足す。古い節は経緯として残す。
 
-## 2026-12-31 第 10 版（最新）
+## 2026-12-31 第 11 版（最新）
+
+### 実施内容
+
+- Board の指示 `bb-gi7e7h`（送り主 sam-http。第 10 版 `da5bf33` の最終レビューでの Sam の技術判断の固定）を開封し、受領を返信した。
+- 仕様本文を第 11 版へ更新した。10 章の P の 23 項目と 9 章の U の 10 項目に【確定】を書き足し、確定と合わない作成者の案（P-2・P-8・P-11・P-21）に【取下げた案】を付けた。本文は、5.1（改名しない）、5.2（取消の入口）、5.4（`url` の検査、`credentials` の型）、5.7（stdio）、5.10（確定した範囲、`register_cancel`）、8.2（`probe-nofield`）、8.3（T-56〜T-59）、8.4 を直した。
+- 図（`b4774e9`、blob `d4680ec27dbff285e4362326c2c71caf7f748f25`）は変更していない。製品の実装、追加の issue は無い。#88 の仕様書は変更していない。
+
+### 確認できた事実
+
+- 編集の基点は `96867f48c843940a52b97cafbb7d8fe94f2f7ee3` で、編集の前に remote と差が無い事を確かめた（`git rev-list --left-right --count`）。
+- 確定の出所は Board の指示の本文だけである。図は変わっていないので、確定のうち図に無い物（`targetBinding`、`register_cancel`、`status` の集合など）は仕様本文の 10 章が出所になる。Sam の発言の原文は見ていない。
+
+### 変更ファイル
+
+- `docs/specs/credential-interface.md`
+- `docs/handoff-89-credential-interface.md`（この文書）
+
+### 検証
+
+- 実施（仕様本文の機械検査）: 試験条件の行の数（59 件）と番号の重複、T・P・U の表の列の数、`git diff --check`、確定と食い違う語の grep。
+- 未実施: build・test、試験条件 T-01〜T-59 の実行、実 Host・実 WebView、第三者の突き合わせ、Markdown の表示、図の全文の通読。
+
+### 残作業・阻害要因
+
+- 仕様本文は未承認である（承認待ち）。PR は [#94](https://github.com/agent-hand/superbash/pull/94)。第 11 版の commit の SHA は `git log -1 --format=%H -- docs/specs/credential-interface.md` で確かめる。Board への固定 SHA の報告は、この節を書いた時点では未送信である。
+- 指示に書かれていず、作成者の読み・案のまま残した点: U-6 の「backgroundなしbounded step」が通常の実行の background を含むか（T-42 と 5.9 は変えていない）、`visibility: ["app"]` の道具が `tools/list` に載る事の扱い（P-23・T-49）、`targetBinding` の宣言の key の名前（P-12）、`register_cancel` の結果の形、code の名前 `registration_failed`・`not_found`・`store_failed`・`invalid_input`、`context` の上限の値（P-20）、時間・大きさの値（P-21。実測は未実施）、「発行の試行」「2FA の再送」の終わりを Server が知る印（P-31）。
+- 確定に入っていない P・U の項目は、第 10 版の案のままである。
+
+### 再開の手順
+
+1. `git fetch origin` の後、`git rev-list --left-right --count HEAD...@{u}` で差を見る。remote が進んでいる時は `git merge --ff-only` だけで取り込む（force・reset は使わない）。
+2. `check_messages` で Board・Sam の返信を読む。承認なら追加の編集はしない。指摘があれば、その範囲だけを直し、固定 SHA を `git ls-remote` で確かめてから報告する。
+3. 図が進んでいた時は、`b4774e9` からの差分を読み、仕様本文を図に合わせる。図は変更しない。
+
+## 2026-12-31 第 10 版（古い状態。経緯）
 
 ### 実施内容
 
