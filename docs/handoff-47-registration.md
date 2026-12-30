@@ -1046,3 +1046,51 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 - 見込み（未確認）: #96 候補の `credential.rs` に `put_calls` が無い為、`register_v12_internal_tests.rs` の `Env::put_calls` は結合の時にそのままでは compile できない可能性が在る。旧保存先（credentialRef＋target）を見る既存試験の期待は、結合後に実測して Board へ報告する（無断で変えない）。
 - 再開手順: 1) `git -C repo/impl-47-adr rev-parse HEAD` を照合する。2) #96 担当が候補を commit して SHA を出すのを待つ。3) scratch の worktree で候補の SHA と `a868af0` を結合し、`cargo check --all-targets` → 登録の試験の順に実測する。4) 結果と固定 SHA を Board へ報告する。
 - この節の docs commit は `a868af0` の次の commit（自分自身の SHA はここに書けない）。
+
+## 2026-12-31 追記 23: Board `bb-pqrgxm` による #47 最終合成（最新。追記 22 は旧）
+
+追記 22 の「未 compile・未結合」は古い状態。この追記が最新。
+
+- 枝: `feat/47-registration-final`（新規）。worktree: `repo/impl-47-final`。基点は既存候補 `candidate/47-96-adr-0001-join` の head `1a24d0fea832bbbfe10c78a2223ea8f2a2291a51`（既存の枝は動かしていない）。
+
+### 実施した事
+
+- 合成 1: #96 最終製品（PR #152、`de827c5c2ede8201d8f763ad3068134c00b5e929`、相対 root の拒否の修正を含む）を merge。衝突なしの自動 merge（`credential.rs`・`exec.rs` は auto-merge）。merge commit `a268649d7c84977746ebb4901bb4c8e2ef851e18`（親 `1a24d0f`・`de827c5`）。
+  - 候補は `0c3c861` を既に含む。入ったのは `0c3c861..de827c5` の分だけ（重複取込なし）。
+- 合成 2: #82 承認済み試験（PR #157 merge `1a137c05efd5ff8a8d9955fcd42a4f3c58da044c`、test `098afb9`）を merge。衝突なしの自動 merge。merge commit `193380b8cd9c6713b89963e795b469bf7869bf51`（親 `a268649`・`1a137c05`）。
+  - 候補は `2a358fa` を既に含む。入ったのは `098afb9` と `27814db`（docs）だけ（重複取込なし）。
+- 手での衝突解消は無い。試験コードは手で変えていない。
+- push・PR は、この追記の commit の後に行う。PR 番号と push 後の head は、作業 dir 直下の `handoff-47-adr-join-note.md` と PR 本文に記録する（この文書には未記載）。
+
+### 確認できた事実（合成固定 SHA `193380b`）
+
+- merge の前の `ls-remote`: 候補 `1a24d0f`、`feat/96-adr-0001-credential-manager` `de827c5`、`integration/80-02-registration` `1a137c05`、`test/82-registration-adr-same-top` `27814db`（`1a137c05` の第 2 親）。
+- #82 の試験 file（`src/mcp/register_v12_internal_tests.rs`、`tests/register_v12_{input,manifest,secret,state}.rs`、`tests/fixtures`）は `1a137c05` と同一（`git diff --quiet`）。
+- `tests/` 全体の `1a137c05` との差は、#47・#96 側の 3 file の追加だけ（`credential_manager.rs`・`register_step_screen.rs`・`registration_callback_http.rs`）。
+- `cargo check --lib --bins`: exit 0（#82 の merge を commit する前の、同じ内容の tree で 1 回）。
+- 試験（`193380b`、clean な tree で 1 回だけ）: `cargo test --no-fail-fast --lib --test register_v12_input --test register_v12_manifest --test register_v12_secret --test register_v12_state`、exit 101。
+  - lib: 127 passed / 0 failed。
+  - `register_v12_manifest`: 6 / 0。`register_v12_secret`: 9 / 0。
+  - `register_v12_input`: 4 passed / 3 failed（T-44・T-45・T-47）。
+  - `register_v12_state`: 5 passed / 2 failed（T-23・T-59）。
+  - log: 作業 dir 直下の `handoff-47-final-test.log`（commit しない）。
+- 失敗の 5 本は全て、`waiting` を期待する所で `failed`／`registration_failed`。両方の試験 file の注記（callback URL を供給する入口が未定義。入口が決まるまで Red のまま）と同じ止まり方。
+- 製品側の `Events::new` は 3 か所とも `None`（`registration.rs:668`・`server.rs:1052`・`http.rs:250`）。
+
+### 未達・未検証
+
+- callback の外の 5 Red（T-23・T-44・T-45・T-47・T-59）は残したまま。#144 の URL 供給が未合意の為、新しい構造・設定は足していない。
+- 5 本が `NoCallbackUrl` の経路で止まる事は、個別には追っていない（止まり方と注記の一致、`Events::new(None)` の確認まで）。
+- 実行していない物: 上の 5 target 以外の試験 target（`credential_manager`・`register_step_screen`・`registration_callback_http`・`gitea_scope_e2e`・`exec_project_env`・`sandbox_credential_scope` など）、`cargo check --all-targets`、rustfmt、clippy。
+- この追記の commit の後の再 check・再試験はしていない（文書だけの commit）。
+- merge・Issue の Close・Actions・実秘密・本番は無し。#137・#112 の試験には触れていない。
+
+### 保全している物（消さない）
+
+- `candidate/47-96-adr-0001-join` `1a24d0f`（worktree `.scratch/t47-adr-join`）、`feat/47-adr-0001-registration` `8665150`、`feat/47-registration-with-96` `17c8370`（PR #135）、`feat/96-adr-0001-credential-manager` `de827c5`（PR #152）。
+
+### 再開の手順
+
+1. `repo/impl-47-final`（枝 `feat/47-registration-final`）で続ける。
+2. callback URL の供給（#144）が合意されたら、その実装の後に上の試験コマンドを 1 回実行し、5 Red の変化を記録する。それまで製品も試験も変えない。
+3. merge・Close は Board／Sam の指示が在るまで行わない。
