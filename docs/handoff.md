@@ -2,11 +2,64 @@
 
 作業別の引継ぎは `docs/handoff-*.md` にある。この文書は、作業別の文書を持たない作業の引継ぎを新しい順に追記する。
 
-## 2026-12-31 #88 仕様書（草案・第 5 版）: 認可用の WebView の前提と #89 の図 `835a434` の反映（S06 の途中）
+## 2026-12-31 #88 仕様書（草案・第 6 版）: password の型の再認証の入力と #89 の図 `213b38d`・`b4774e9` の反映（S06 の途中）
 
-状態（最新）: bantou-board の指示 `bb-iezway`（送り主は `sam-http`。本人 2026-12-31 00:31 の訂正）を、仕様書 `docs/specs/oauth-authorization-flow.md` に反映し、第 5 版にした。承認はされていない（S06・E06 は未完了）。#50 の実装は始めていない。文書だけの変更である。Bantou・個別の provider・製品の実装は足していない。
+状態（最新）: bantou-board の指示 `bb-ih0su2`（本人 2026-12-31 00:36 の指示）と `bb-4u124j`（00:38 の Sam の技術決定）を、仕様書 `docs/specs/oauth-authorization-flow.md` に反映し、第 6 版にした。送り主はどちらも `sam-http`。承認はされていない（S06・E06 は未完了）。#50 の実装は始めていない。文書だけの変更である。製品・個別の provider・Host の実装は足していない。
 
-対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は [#91](https://github.com/agent-hand/superbash/pull/91)。第 3 版の commit は `f99de419219c34b738148540dc12efa98c00b9d8`、第 4 版の commit は `828b22c88b839a68d898612324e8b61fddaee2bf`（PR のコメントは [issuecomment-8225852359](https://github.com/agent-hand/superbash/pull/91#issuecomment-8225852359)）。第 5 版の commit は、この節を含む commit である（SHA は PR #91 の head と、PR のコメントで確かめる）。
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は [#91](https://github.com/agent-hand/superbash/pull/91)。第 5 版の commit は `56aa03ad136d27a0432760b78e55de5078fb4f8a`。第 6 版の commit は、この節を含む commit である（SHA は PR #91 の head と、PR のコメントで確かめる）。
+
+### 実施した事
+
+1. 根拠 2.10 を足した（G15、S16〜S20）。00:36 は #88 の本文の「本人指示」の節の記載（G15）、00:38 は Sam の技術決定（S18〜S20）として書き、本人の合意としては書いていない。
+2. 6.10.13 を足した（P-HK-33〜P-HK-37）。password の型の再認証の入力は、既存の `register_submit({registrationId, stepId, values})` で受け、既存の Runner 経由で登録の葉の stdin へ渡す。別の秘密入力のサービスは作らない。値は道具の結果・画面の resource・log に出さず、memory の登録の記録の中だけに持ち、完了・失敗・取消・期限で破棄し、永続の保存に書かない。Token の手入力は無い。
+3. P-HK-37: password の欄の受付は既定で行わず、非露出の実証が済むまで配備で有効にしない。既定で断る事と切替えを持つ事は作成者の案である。
+4. P-HK-21・P-HK-22・P-HK-27 を直した（`input` の欄の `type` に `password` を足した）。
+5. 試験 T-47・T-48 を足した。合成の葉での条件で、本体の側だけである。
+6. 6.10.7 の 12（非露出が未実証である事。Host と Center の側を含む）、6.10.8 の 16（未決の事）、7.5、9 章の Q8・Q9、10 章を合わせた。
+
+### 確認できた事実
+
+- #89 の図 `b4774e9dd9570b8abba5487bb8fb1e037231706b` は branch `origin/docs/89-credential-interface-spec` にあり、`docs/specs/credential-sequence.md` の blob は `d4680ec27dbff285e4362326c2c71caf7f748f25` である。
+- 図 `b4774e9` は、型 `InputField` の `type` に `password` を足し、現行経路での履歴・ログ・非露出の成立を未実証と書く。
+- #88 の本文の先頭の節は「2026-12-31 00:38 Sam技術決定」で、Sam の技術判断であると書く（読んだ時の更新時刻は 2026-12-30T15:40:04Z）。
+
+### 変更した file
+
+- `docs/specs/oauth-authorization-flow.md`（第 6 版。921 行）
+- `docs/handoff.md`（この節）
+
+### 検証
+
+行った事: 編集 20 件は、置換前の一致が全て 1 である事を確かめてから書いた。表の列の数の不一致は 0、定義の表の中の提案 ID の重複は 0（P-HK は 37 件）、試験 ID は 48 件で重複は 0、`git diff --check` の出力は無い。
+
+行っていない事:
+
+- T-47・T-48 を含む試験は、条件を書いただけで、実行していない（実装が無い）。
+- password の非露出（Host・Center・本体・既存の Runner・通常の model の呼出しの経路）は、どれも実証していない。Bantou の code は読んでいない。
+- 図は `835a434`→`213b38d`→`b4774e9` の `credential-sequence.md` の差分を読んだ。全文は読み直していない。`213b38d`→`b4774e9` で変わった他の 2 つの file（1 つは `docs/specs/credential-interface.md`）は読んでいない。
+- 図が引く npm の CLI の source と npm の文書は読んでいない。実物の npm での認可・Token の発行は試していない。
+- 本人の会話の原文は見ていない。mermaid の描画は確かめていない。
+- 5.4・5.5 と 6.1〜6.9・7.1〜7.4（旧案）の記載は残したままである。
+
+### 残作業・阻害要因
+
+- Sam のレビューと承認（S06・E06）。指示が続いて届いているので、次の指示で版が変わり得る。
+- 未決: 6.10.8 の 1〜16。第 6 版で足したのは 16（password の欄の受付の切替えの形、再認証の要求の有無を本体が確かめる方法、値を持つ「再送に必要な期間」の範囲、classic の OTP だけの時の経路、Host と Center の側の仕組み）。
+- `credential-interface.md` の変更と、この仕様書の `put` の記載の整合は確かめていない。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-88 && git status -sb && git log --oneline -3` で、手元と PR #91 の head が同じである事を確かめる。
+2. agent-messenger の `check_messages` で、bantou-board の新しい指示を読む。指示には受領を返信する。
+3. 指示が図の新しい commit を指す時は、`git fetch origin` の後、`git diff b4774e9dd9570b8abba5487bb8fb1e037231706b <新しい commit> -- docs/specs/` で差分を読む。#88 の本文の先頭の節も読む。
+4. 仕様書を直す時は、2 章に根拠の節を足し、6.10・7.5・8 章・9 章・10 章を合わせる。置換は一致が 1 である事を確かめてから書く。
+5. この文書に新しい節を足し、commit・push の後、固定 SHA を PR #91 のコメントと Board へ出す。
+
+## 2026-12-31 #88 仕様書（草案・第 5 版）: 認可用の WebView の前提と #89 の図 `835a434` の反映（S06 の途中）（旧い状態。最新は上の節）
+
+状態（当時。今は第 6 版）: bantou-board の指示 `bb-iezway`（送り主は `sam-http`。本人 2026-12-31 00:31 の訂正）を、仕様書 `docs/specs/oauth-authorization-flow.md` に反映し、第 5 版にした。承認はされていない（S06・E06 は未完了）。#50 の実装は始めていない。文書だけの変更である。Bantou・個別の provider・製品の実装は足していない。
+
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は [#91](https://github.com/agent-hand/superbash/pull/91)。第 3 版の commit は `f99de419219c34b738148540dc12efa98c00b9d8`、第 4 版の commit は `828b22c88b839a68d898612324e8b61fddaee2bf`（PR のコメントは [issuecomment-8225852359](https://github.com/agent-hand/superbash/pull/91#issuecomment-8225852359)）。第 5 版の commit は `56aa03ad136d27a0432760b78e55de5078fb4f8a` である。
 
 ### 実施内容
 

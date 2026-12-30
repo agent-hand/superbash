@@ -1,6 +1,6 @@
 # 共通 OAuth 認可フロー 詳細仕様書
 
-- 状態: 草案・第 5 版（承認済みでは無い。第 3 版は commit `f99de419219c34b738148540dc12efa98c00b9d8`、第 4 版は commit `828b22c88b839a68d898612324e8b61fddaee2bf` である。第 4 版は指示 `bb-otbcvv` と `bb-lqe6po` により、第 5 版は指示 `bb-iezway` により直した。直した所は 2.7・2.8・2.9 に書いた。第 2 版は PR #91 の Sam のレビュー [issuecomment-8224497350](https://github.com/agent-hand/superbash/pull/91#issuecomment-8224497350) を、第 3 版は指示 `bb-1qrx0a`（#88 の本文の 2026-12-30 23:53〜23:54 の本人指示）、指示 `bb-fzi71c`（同 23:56 の本人の発言）、指示 `bb-sjngp8`（#88 の本文の節「2026-12-30 23:56 本人指摘・12/31 00:01 Sam設計案（最新）」と #89 の図 `68cdffa`）、指示 `bb-8g6fi5`（#88 の本文の先頭の節「2026-12-31 00:04 本人訂正（最優先）」と #89 の図 `ebb9795`）、指示 `bb-qrxgq0`（本人 2026-12-31 00:10 の指示と #89 の図 `c57601e`）を反映した。第 2 版で直した所は 2.5 の末尾、第 3 版で直した所は 2.6 の末尾に書いた。5 章以降は全て作成者の提案。第 3 版は、提案を不変部分と未決部分に分けた（5.6）。個別 command との協調による登録の具体形は 6.10 に書いた。既存案との差分は 6.10.6、未実証の事項は 6.10.7、決めていない事は 6.10.8 に分けた。6.1〜6.9 と 7.1〜7.4 のうち 6.10 と一致しない所は 6.10 を採る）
+- 状態: 草案・第 6 版（承認済みでは無い。第 3 版は commit `f99de419219c34b738148540dc12efa98c00b9d8`、第 4 版は commit `828b22c88b839a68d898612324e8b61fddaee2bf`、第 5 版は commit `56aa03ad136d27a0432760b78e55de5078fb4f8a` である。第 4 版は指示 `bb-otbcvv` と `bb-lqe6po` により、第 5 版は指示 `bb-iezway` により、第 6 版は指示 `bb-ih0su2` と `bb-4u124j` により直した。直した所は 2.7・2.8・2.9・2.10 に書いた。第 2 版は PR #91 の Sam のレビュー [issuecomment-8224497350](https://github.com/agent-hand/superbash/pull/91#issuecomment-8224497350) を、第 3 版は指示 `bb-1qrx0a`（#88 の本文の 2026-12-30 23:53〜23:54 の本人指示）、指示 `bb-fzi71c`（同 23:56 の本人の発言）、指示 `bb-sjngp8`（#88 の本文の節「2026-12-30 23:56 本人指摘・12/31 00:01 Sam設計案（最新）」と #89 の図 `68cdffa`）、指示 `bb-8g6fi5`（#88 の本文の先頭の節「2026-12-31 00:04 本人訂正（最優先）」と #89 の図 `ebb9795`）、指示 `bb-qrxgq0`（本人 2026-12-31 00:10 の指示と #89 の図 `c57601e`）を反映した。第 2 版で直した所は 2.5 の末尾、第 3 版で直した所は 2.6 の末尾に書いた。5 章以降は全て作成者の提案。第 3 版は、提案を不変部分と未決部分に分けた（5.6）。個別 command との協調による登録の具体形は 6.10 に書いた。既存案との差分は 6.10.6、未実証の事項は 6.10.7、決めていない事は 6.10.8 に分けた。6.1〜6.9 と 7.1〜7.4 のうち 6.10 と一致しない所は 6.10 を採る）
 - Issue: [#88](https://github.com/agent-hand/superbash/issues/88)（一覧 #80 の項目 5。実装は #50）
 - 基点: `develop` の `e4c2e3f`（この文書の「現行」は、branch `docs/88-oauth-spec` の worktree でコードを読んだ結果）
 - この文書は仕様書だけで、コード・テスト・配備の変更を含まない。
@@ -189,6 +189,32 @@ S11 の「#89 P-18」が指す物を、作成者は確かめていない。図 `
 3. 6.10.7 に 11（Host の WebView の開閉と復帰、Bantou の PR #212 の現行との食い違い）を足し、2・3 を直した。6.10.8 に 15 を足した。試験 T-46 を足した。9 章の Q5・Q9、10 章を合わせた。
 4. 5.4・5.5 の「利用者の browser」と `ui/open-link` の記載、6.1〜6.9・7.1〜7.4（旧案）の同じ記載は、第 2 版の案のまま残した。一致しない所は 6.10.12 を採る。
 5. #89 の図は参照しただけで、この branch へ取り込んでいない。共通の I/F（`begin`・`resume`、`input`・callback・照会）は変えていない。Bantou・個別の provider・製品の実装は足していない。
+
+### 2.10 2026-12-31 00:36 の本人の指示、00:38 の Sam の技術決定と、指示 `bb-ih0su2`・`bb-4u124j`（第 6 版で足した根拠）
+
+出所は 6 つである。(a) 指示 `bb-ih0su2`（bantou-board の中継。送り主は `sam-http`）。(b) #88 の本文の節「2026-12-31 00:36 本人指示（最新）」。(c) #89 の図の commit `213b38d1d37762067193cc45e0e0d3309027f558`（file の blob は `e53dd1ca80c528cf2fcf4ab0d3c86660cb2fa335`）。(d) 指示 `bb-4u124j`（同じ中継。送り主は `sam-http`）。(e) #88 の本文の先頭の節「2026-12-31 00:38 Sam技術決定（本人「早く決めて」）」。(f) #89 の図の commit `b4774e9dd9570b8abba5487bb8fb1e037231706b`（file の blob は `d4680ec27dbff285e4362326c2c71caf7f748f25`）。
+
+作成者が読んだ範囲: 図 `docs/specs/credential-sequence.md` の、`835a434` から `213b38d` への差分と、`213b38d` から `b4774e9` への差分。`213b38d` から `b4774e9` の間には、この file の他に 2 つの file の変更がある（1 つは `docs/specs/credential-interface.md`）。作成者はその 2 つを読んでいない。作成者は本人の会話の原文を見ていない。作成者は、図が引く npm の CLI の source と npm の文書を読んでいない。npm についての下の記載は、#88 の本文と図の記載を引いた物である。
+
+| 番号 | 区分 | 記載 |
+|---|---|---|
+| G15 | 【合意】（#88 の本文の節「2026-12-31 00:36 本人指示（最新）」の記載。この節は、本人の指示と Sam の整理を並べて書き、作成者は境を本文から分けられない） | npmのGranular Token発行過程を具体化する。公式ログイン（短命session token取得）→対象package/scope・権限選択→password再認証→公式Token発行API→必要時公式WebViewで2FA→Token自動取得・共通保存。password/OTP/Tokenを通常MCP引数・モデル・ログに出さない保護再認証入力と一時状態の接合は未実証、具体的な方式は確定前にレビューする。個別Token発行API・権限候補はnpm個別処理であり、共通側は保護入力・WebView・状態管理を担う。実装指示ではない。 |
+| S16 | Sam の設計案（指示 `bb-ih0su2`、#89 の図 `213b38d` の 6.4。本人の合意では無い。再認証の入力の経路の部分は、下の S18・S19 が替えた） | 図 `213b38d` は、図 `835a434` の 6.4 を「Granular Token発行（ログイン後の具体的なシーケンス）」に替えた。公式Webログインで受け取るのは短命のsession token（第1段階）で、一時状態として保持し、Granular Tokenを取得したという扱いにはしない。Granular Token発行は公式CLIの `npm token create` と同じ発行APIを使い（第2段階）、選択された権限情報に加えパスワードの再入力が必要で、2FAチャレンジが返る場合は公式の認証フローを実行する。パスワード再入力を公式ログイン画面と同じものとして黙って省略しない。ユーザーに生成済みTokenをコピーして貼り付けさせる代替は行わない。図の順序: 個別コマンドが発行のAPIを呼び、EOTP で authUrl と doneUrl がある時は `interaction`（wait は poll）を返し、Host認可WebViewで公式2FA画面を開き、完了検知後WebViewを閉じ共通Appへ自動復帰する。発行成功の時、個別コマンドが選択した対象・権限との一致を確認して `completed` を返し、共通側が保管し、一時password・OTP・session状態を破棄する。Serverはこの間のpassword等を当該登録に紐付く一時状態で扱い、成功・中断・期限切れのいずれでも破棄する。classic OTPのみ要求する場合は別の承認済み経路が確立しない限り未登録。OTP・password・Tokenはログ・モデル・通常MCPツール結果に出さない。実際のnpm認可・token発行・直接publish試験は行っていない。登録専用の保護入力・公式2FA・Granular Token受領の一連の実証を終了条件として扱う。 |
+| S17 | Sam の指示（指示 `bb-ih0su2`。「通常MCP入力へ秘密を直接渡す仕様にしない」の部分は、下の S18〜S20 が具体にした） | 本人00:36 npm再認証の具体整理指示を受けSam図213b38d 6.4へGranular Token発行APIとpassword/公式2FAの順を追加。共通側については保護再認証入力の経路と一時状態・非露出が未実証、通常MCP入力へ秘密を直接渡す仕様にしないこと、別provider処理を本体へ追加しないことだけ整合。#89はff-only、#88は図参照でよい。仕様書/試験条件だけ固定SHA再提出、製品・Host実装はしない。 |
+| S18 | Sam の技術決定（#88 の本文の先頭の節「2026-12-31 00:38 Sam技術決定（本人「早く決めて」）」の記載。本人の合意では無い。節は「これはSamの技術判断であり未実証の動作/利用者合意ADRを捏造しない」と書く） | npm再認証は個別コマンドがpassword型のinput stepを返し、共通MCP Appの登録専用 `register_submit({registrationId,stepId,values})` の既存経路を使う。新認証サービスなし。Host/Centerは値をモデル・履歴・ログに渡さず一時転送しServerはstep照合の上で個別コマンドへstdin引渡し。password/OTP等は登録完了・失敗・取消・期限時に破棄し永続保存しない。Token自動取得・手入力禁止。非露出・メモリ寿命・他step/接続への流用防止を合成試験で実証してから実運用可。これはSamの技術判断であり未実証の動作/利用者合意ADRを捏造しない。個別provider・製品実装は別指示。 |
+| S19 | Sam の設計案（#89 の図 `b4774e9` の、`213b38d` からの差分。本人の合意では無い） | 型 `InputField` の `type` に `password` を足した。再認証が必要な場合のみ個別コマンドはpassword型を要求できる。初回ログインID/passやTokenの入力定義は作らない。Host/Centerの既存登録専用経路でだけその値を転送し、表示・履歴・ログ・モデルへ出さない。既存の共通登録画面のpassword欄と登録専用 `register_submit` を採用し、別の秘密入力サービスを新設しない。npm個別コマンドが再認証input stepのpassword欄を返し、共通側はそれを表示する。既存のregister_submit（App→Host/Center→Superbash）にregistrationId/stepIdを付けて送る。通常のモデル呼出し経路からは受け付けない。現行経路で履歴・ログ・非露出が成立することは未実証のため、下記実証条件に合格するまで本番のパスワード受付を許可しない。Tokenの手入力、passwordの永続保存、新規認証サーバーは採用しない。図の順序は、登録専用経路の秘密非露出試験に合格した時だけ共通HTMLのpassword欄を表示し、そうで無い時は未登録（秘密非露出の実証未成立）とする。Serverは登録ID/stepIdの一致、再認証の要求有無を検証し、指定の登録コマンドへstdinで引き渡す。送信後UI入力値を消去し、Serverは再送に必要な期間だけ登録状態内のメモリに保持し、成功・取消・期限切れ・失敗で破棄する。パスワードはCredentialManagerの永続データに含めない。実証の条件: 合成passwordで、登録専用register_submitの送信時にHost/Center/Serverの履歴・確認表示・ログ・通常MCP応答・モデルへ混入しないこと、他のstep・接続から使えないこと、終了/取消/期限時の一時状態破棄、永続保存への混入なしを実証。 |
+| S20 | Sam の指示（指示 `bb-4u124j`） | 同一レビューの最新Sam技術決定（本人00:38『早く决めて』）。npmのpassword型再認証inputは既存登録専用register_submit({registrationId,stepId,values})で共通App→Host/Center→Server→個別Runner stdin、別秘密入力サービス新設しない。値を履歴・確認表示・ログ・モデルへ出さず、メモリ限定で成功/失敗/取消/期限時破棄、永続管理対象外。Tokenは手入力なし。実装前に合成試験条件と非露出の実証必須。最新図/Issueを共通仕様へ反映し固定SHA再提出、製品/個別provider/Host実装なし。#89 ff-only、#88図参照。 |
+
+S16・S17 と S18〜S20 は、再認証の password の入力の経路で違う。この文書は後の S18〜S20 を採る。password の型の再認証の入力は、既存の `register_submit` で受ける。別の秘密入力のサービスを作らない。これは Sam の技術決定で、本人の合意としては書かない。非露出は未実証で、この文書は成立を主張しない（6.10.7 の 12）。
+
+指示 `bb-ih0su2` と `bb-4u124j` により直した所:
+
+1. password の型の再認証の入力の扱いを書いた（6.10.13、P-HK-33〜P-HK-37）。P-HK-21・P-HK-22・P-HK-27 を直した（第 5 版までは、追加の入力に `password` の型は無かった）。
+2. 試験 T-47・T-48 を足した。合成の葉での条件で、実装の前の条件である（S20）。
+3. 6.10.7 に 12（password の非露出と破棄。Host/Center の側を含む）を足し、9 に第 6 版の注を足した。6.10.8 に 16 を足した。
+4. 7.5 の表、9 章の Q8・Q9、10 章を合わせた。
+5. npm の発行の API・権限の候補・2FA の応答・結果の検証は個別の側の事で、この文書は定義しない。本体に provider ごとの処理を足していない（S17）。共通の I/F（`begin`・`resume`、`input`・callback・照会）の種類は変えていない。変えたのは、`input` の欄の `type` に `password` を足した事だけである。
+6. #89 の図は参照しただけで、この branch へ取り込んでいない（S17・S20）。製品・個別の provider・Host の実装は足していない。
 
 ## 3. 現行の実装
 
@@ -553,9 +579,9 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 
 知らない `state` の callback は、どの記録にも結び付かないので、道具の結果には出ない（browser に 400 を返すだけ）。
 
-### 6.10 個別 command との協調による登録（第 3 版。第 4 版で 2.7 の G12・S10・S11 と、2.8 の G13・S12・S13 を足した。第 5 版で 2.9 の G14・S14・S15 を足した）
+### 6.10 個別 command との協調による登録（第 3 版。第 4 版で 2.7 の G12・S10・S11 と、2.8 の G13・S12・S13 を足した。第 5 版で 2.9 の G14・S14・S15 を足した。第 6 版で 2.10 の G15・S16〜S20 を足した）
 
-この節は、G9・G10 を条件にして、S9 の設計案を #88 の範囲（共通の側の認可結果の取得・協調と、実証の条件）で具体にする。名前と型は S9・S10・S12 の物を使う。S9・S10・S12 は Sam の設計案で、本人の合意では無い。追加の入力は 6.10.9 に書いた。Gitea・GitHub・npm の個別の定義と実装は書かない（個別の command の Issue の対象）。3 つのサービスは、共通の側が支える認可の型の出所としてだけ引く。順序の図は #89 の図 `835a434` にある。認可用の WebView の前提は 6.10.12 に書いた。この文書は図を写さない。
+この節は、G9・G10 を条件にして、S9 の設計案を #88 の範囲（共通の側の認可結果の取得・協調と、実証の条件）で具体にする。名前と型は S9・S10・S12 の物を使う。S9・S10・S12 は Sam の設計案で、本人の合意では無い。追加の入力は 6.10.9 に書いた。Gitea・GitHub・npm の個別の定義と実装は書かない（個別の command の Issue の対象）。3 つのサービスは、共通の側が支える認可の型の出所としてだけ引く。順序の図は #89 の図 `b4774e9` にある。password の型の再認証の入力は 6.10.13 に書いた。認可用の WebView の前提は 6.10.12 に書いた。この文書は図を写さない。
 
 #### 6.10.1 認可の型
 
@@ -605,7 +631,7 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 
 | ID | 提案 |
 |---|---|
-| P-HK-21 | `register_submit` が受ける `values` は、秘密で無い入力（初期の入力と、追加の入力）だけである。宣言の `screen.fields` に、Token を入れさせる欄を置かない（G7、S9）。`type` が `password` の欄を持つ宣言の扱い（読込みで断るか、欄の型を消すか）は未決である（6.10.8）。P-DEC-7 は、この項目に替える。 |
+| P-HK-21 | `register_submit` が受ける `values` は、秘密で無い入力（初期の入力と、追加の入力）である。例外は 1 つで、再認証の時の `password` の型の欄の値である（6.10.13。第 6 版で足した。S18〜S20）。宣言の `screen.fields` に、Token を入れさせる欄を置かない（G7、S9）。`type` が `password` の欄を持つ宣言の扱い（読込みで断るか、欄の型を消すか）は未決である（6.10.8）。初期の画面の宣言に、初回のログインの ID・password と Token の入力の定義を作らない（S19）。P-DEC-7 は、この項目に替える。 |
 
 #### 6.10.6 既存案との差分
 
@@ -630,7 +656,7 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 
 #### 6.10.7 未実証の事項
 
-この文書は、次のどれについても、成立を主張しない。1〜3・6〜8 は S9・S10 の 8 章が実証の条件として挙げる物、4・5 は作成者が足した物、9・10 は S12 が未確認・未検証と書く物、11 は G14・S14 が検証・実証の対象と書く物である。
+この文書は、次のどれについても、成立を主張しない。1〜3・6〜8 は S9・S10 の 8 章が実証の条件として挙げる物、4・5 は作成者が足した物、9・10 は S12 が未確認・未検証と書く物、11 は G14・S14 が検証・実証の対象と書く物、12 は S18・S19 が未実証と書く物である。
 
 1. 現行の Runner で、登録の葉を論理名から起動し、stdin で開始と再開を指定し、stdout の結果を本体の中だけに保つ事。S9 は「現行Runnerのstdout取込みを利用できるが、この内部結果の分離・非露出は未実証」と書く。
 2. 実 Host が、認可用の WebView の開閉（下の 11）・`callServerTool`・resource の読出しに対応する事（9 章の Q5）。
@@ -640,9 +666,10 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 6. callback 型（1 回）、callback 型（複数回）、照会型を、合成のサービスで通す事。
 7. 各 provider の実物の前提（Gitea の client の設定、GitHub App の設定、npm の Token の実利用の条件）。この文書の対象では無い。
 8. 個別の側が返した追加の入力の定義を、共通 App で表示し、選択し、再び送り、個別の側が選択値を検証した後で認可の URL を出す事（S10）。Gitea で要る権限と実機の対応の範囲（S10 は未検証と書く）。
-9. npm の取得方式。S12 は、`npm login` で発行されるのは 2 時間のセッション Token で、package 単位に制限された Granular Token では無いと書く。S12 は、Granular Token の発行について、生成結果を手入力させず自動で受け渡せる公式の経路は未確認で、安全な認証経路が確定し実証されるまで、この方式を登録可能として扱わないと書く。この文書も、その間、この方式の登録を成功として扱わない（P-HK-29）。登録の成功と、2FA が要る後の publish の成功は別である。S12 は、実際の npm の認可・Token の発行・直接の publish の試験を行っていないと書く。
+9. npm の取得方式。S12 は、`npm login` で発行されるのは 2 時間のセッション Token で、package 単位に制限された Granular Token では無いと書く。S12 は、Granular Token の発行について、生成結果を手入力させず自動で受け渡せる公式の経路は未確認で、安全な認証経路が確定し実証されるまで、この方式を登録可能として扱わないと書く。この文書も、その間、この方式の登録を成功として扱わない（P-HK-29）。登録の成功と、2FA が要る後の publish の成功は別である。S12 は、実際の npm の認可・Token の発行・直接の publish の試験を行っていないと書く。第 6 版の注: 図 `213b38d`・`b4774e9` の 6.4 は、Granular Token の発行について、S12 の記載を、発行の API と再認証の順序の設計案に替えた（S16、S19）。図 `b4774e9` も、実際の npm の認可・Token の発行・直接の publish の試験を行っていないと書く。未実証の事は下の 12 に書いた。
 10. GitHub の取得方式。S12 は、GitHub App の権限のカテゴリは App の登録の時に App の所有者が定義し、共通の画面の選択だけで Token の権限が変わるとはしないと書く。権限の異なる App が要るかは、S12 が検証対象と書く。既存の repository の選択と、新しい repository の作成の権限の関係は、S12 が未検証と書く。
 11. Bantou の Host の認可用の WebView。G14 は、Bantou の PR #212 の Host は現状 open-link を既定ブラウザへ送る実装であると書く。S14 は、PR #212 の `docs/design/mcp-apps-host.md` と `mcp-app-host.ts` は現時点で既定 browser を開く契約（openExternal）で、本人の WebView の設計と食い違うと書く。作成者は PR #212 を読んでいない。次のどれも実証していない。(a) Host が認可用の WebView で公式の画面を開く正規の I/F。(b) callback または照会の完了を本体が検知した後で、Host が WebView を閉じ、共通 App が次の画面へ自動で進む事。(c) 認可用の WebView から callback の endpoint へ届く事。(d) 3 つの provider の公式の画面が WebView で動く事（この文書の対象では無い）。この文書は、これらが成立するまで、`openLink` で既にできるとは扱わず、既定の browser を代りにしない。
+12. password の型の再認証の入力の非露出。S19 は、現行経路で履歴・ログ・非露出が成立することは未実証で、実証条件に合格するまで本番のパスワード受付を許可しないと書く。S18 は、非露出・メモリ寿命・他step/接続への流用防止を合成試験で実証してから実運用可と書く。次のどれも実証していない。(a) Host と Center が、`register_submit` の `values` の中の password の値を、履歴・確認の表示・通信の log・model へ出さずに本体へ転送する事。Bantou の側の事で、作成者は Bantou の code を読んでいない。(b) 本体が、値を道具の結果・画面の resource・log・stdout・stderr に出さない事。(c) 本体が、値を当該の登録の memory の記録の中だけに持ち、成功・失敗・取消・期限切れのどれでも破棄し、永続の保存に書かない事。(d) 値が、他の step・他の接続から使えない事。(e) 既存の Runner が登録の葉へ stdin で値を渡す時に、値が log と通常の command の出力へ出ない事。(f) `register_submit` が、通常の model の呼出しの経路から受け付けられない事（S19。現行の `register_submit` の公開の範囲は 3 章と #81 の仕様書にある）。この文書は、これらが成立するまで、password の欄の受付を既定で行わず、再認証が要る方式の登録を成功として扱わない（P-HK-37）。8 章の T-47・T-48 は (b)〜(d) の本体の側の条件で、(a)(e)(f) を含まない。
 
 #### 6.10.8 この節が決めない事
 
@@ -661,6 +688,7 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 13. `text` の欄で秘密を求める入力の定義の扱い（P-HK-27）。
 14. 追加の入力の欄の数と、選択肢の数の限りの値。
 15. 画面が Host に認可用の WebView の表示を求める I/F と、完了を Host が知って WebView を閉じる連携の形。Bantou の側の事である。S14 は、確認・実証してから確定すると書く。
+16. password の型の再認証の入力について、次の事。(a) password の欄の受付を有効にする切替えの形と置き場所（P-HK-37）。(b) 本体が「再認証の要求の有無」を検証する方法（S19 は Server が検証すると書くが、方法を書かない。P-HK-33）。(c) 「再送に必要な期間」の範囲（S19。何の再送かを図は書かない。P-HK-36）。(d) 2FA が classic の OTP だけを求める時の経路（S16 は、別の承認済み経路が確立しない限り未登録と書く）。(e) Host と Center の側の、値を履歴・確認の表示・log・model へ出さない仕組み。Bantou の側の事である。
 
 #### 6.10.9 追加の入力（第 4 版。2.7 の G12・S10・S11）
 
@@ -668,12 +696,12 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 
 | ID | 提案 |
 |---|---|
-| P-HK-22 | 葉が `input` を返した時、本体は `screen` の形を検査する。`fields` の各項目は `name`・`label`・`type`・`required` を持つ。`type` は `text`・`select`・`multiselect` のどれかである。`select` と `multiselect` は 1 つ以上の `options`（`value`・`label`）を持つ。`name` は重ならない。合わない時は `registration_failed` とする（P-HK-7）。合う時、本体は `stepId` を発行し、`stepId`・`screen`・`context` を記録に置き、`status` を `input` とする。 |
+| P-HK-22 | 葉が `input` を返した時、本体は `screen` の形を検査する。`fields` の各項目は `name`・`label`・`type`・`required` を持つ。`type` は `text`・`select`・`multiselect`・`password` のどれかである（`password` は第 6 版で足した。扱いは 6.10.13）。`select` と `multiselect` は 1 つ以上の `options`（`value`・`label`）を持つ。`name` は重ならない。合わない時は `registration_failed` とする（P-HK-7）。合う時、本体は `stepId` を発行し、`stepId`・`screen`・`context` を記録に置き、`status` を `input` とする。 |
 | P-HK-23 | `status` が `input` の時、道具の結果は `{registrationId, status, step}` で、`step` は `{stepId, uri}` である。`uri` は、本体が `screen` から作る画面の resource の URI である。画面は、同じ共通 App の中で、この resource を読んで表示する（S10）。本体は、`title`・`label`・`options` の文字を文字として出し、HTML・JS として解釈させない。個別 command は HTML・JS を作らない（P-HK-12）。resource は、開始の時と同じ scope の要求にだけ返す。`step` の名前と形と、resource の scope の扱いは作成者の案である（S10 は、登録 ID・stepId・共通画面取得 URI を返すと書く）。 |
 | P-HK-24 | 画面は `register_submit({registrationId, stepId, values})` で入力を返す。本体は順に確かめる。(1) scope が開始の時と同じで、`registrationId` を知っている。合わない時は `unknown_handle` である（P-HK-10 と同じ扱い）。(2) 登録の `status` が `input` で、`stepId` が今の step の物である。(3) `values` の key が `fields` にあり、`required` の項目が空で無く、`text` の値は文字列、`select` の値は `options` の `value` の 1 つ、`multiselect` の値は `options` の `value` だけの配列である。(2) か (3) に合わない時は `invalid_request` を返し、葉を起動せず、記録と step を変えない（利用者は同じ step で入れ直せる）。全て合う時、`stepId` を消費し、`resume` を追加の入力の `event` で求める（P-HK-5）。結果の形は P-HK-9 と同じである。消費した `stepId` の要求は (2) に合わない。 |
 | P-HK-25 | 本体が行うのは、表示、入力の受領、形の検査（P-HK-24 の (3)）、step の相関だけである（S11）。本体は、選択肢の意味、権限の候補、機能と権限の対応を持たず、判定しない。選択値がサービスの上で妥当かの検証、求める権限の決定、認可の URL の組立ては個別の側が行う（G12）。本体は、葉が返した認可の URL を変えず、URL の中の権限の指定を検査しない。権限の指定を省かず明示する事は個別の側の責務である（S11）。具体の権限の候補と、組織の単位の限定は未決で、この文書は決めない（6.10.8 の 11）。 |
 | P-HK-26 | 追加の入力は、`begin` と、どの `resume` の結果にも現れてよく、1 つの登録の中で複数回あってよい。1 つの登録が持つ待ちは、どの時も 1 種類である（callback、照会、追加の入力のどれか）。`input` の間も期限は進み、期限を過ぎた登録は `expired` にする（P-HK-19）。`input` の間は有効な `state` が無いので、届いた callback は 400 になる（P-HK-15、P-HK-17）。 |
-| P-HK-27 | 追加の入力の欄に、Token・password・認可 code を入れさせない（G7、P-HK-21）。`InputField` の `type` に `password` は無い。`text` の欄で秘密を求める定義を本体が見分ける方法は未決である（6.10.8 の 13）。追加の入力の `values` は、登録の記録と葉の stdin の他に出さない。 |
+| P-HK-27 | 追加の入力の欄に、Token・認可 code を入れさせない（G7、P-HK-21）。初回のログインの ID・password を入れさせる欄も作らない（S19）。`type` が `password` の欄は、再認証が要る時だけ使える（6.10.13。第 5 版までは `password` の型は無かった）。`text` の欄で秘密を求める定義を本体が見分ける方法は未決である（6.10.8 の 13）。追加の入力の `values` は、登録の記録と葉の stdin の他に出さない。 |
 
 #### 6.10.10 旧案から引き継ぐ項目（第 4 版）
 
@@ -708,6 +736,18 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 | P-HK-30 | 認可の公式の画面は、Bantou の Host の認可用の WebView で開く。全ての provider に共通の前提で、本体は provider で分けない（G14）。外部の既定の browser を代りに使わない。認可用の WebView は、画面（MCP App の sandbox の iframe）とは別の物である（S14）。 |
 | P-HK-31 | 完了の検知は本体が行う。callback 型は callback の受領と `state` の照合、照会型は照会の `resume` の結果である（6.10.1）。画面は `register_status` の結果の `status` で完了を知る（P-HK-10）。WebView を閉じる事と、共通 App へ戻す事は Host が行う。本体と個別 command は、WebView を開閉する操作を持たない。利用者の手動の復帰を、成功の条件にしない（S14）。Host が完了を知る経路は未決である（6.10.8 の 15）。 |
 | P-HK-32 | 待ちの後の結果が `input` の時、共通 App は、利用者の操作無しに追加の入力の画面へ進む（S14 の npm の例は、ログインが先で、入力が後である）。待ちと追加の入力の順序は個別の側が決め、本体は順序で分岐しない（6.10.1）。callback への応答は、秘密を含まない共通の応答に限る（S14）。 |
+
+#### 6.10.13 password の型の再認証の入力（第 6 版。2.10 の G15・S16〜S20）
+
+この節は Sam の技術決定（S18〜S20）を共通の側の条件にした物で、本人の合意では無い。非露出は未実証である（6.10.7 の 12）。本体は、npm を含むどの provider の名前でも分岐しない（S17、P-HK-28）。
+
+| ID | 提案 |
+|---|---|
+| P-HK-33 | 個別の側は、利用者の再認証が要る時だけ、`input` の `fields` に `type` が `password` の欄を返せる（S19）。本体は、その欄を共通の画面の password の入力の欄として出す。別の秘密入力のサービスと、新しい認証の server を作らない（S18、S19）。Token を入れさせる欄と、初回のログインの ID・password を入れさせる欄は作らない（G7、S19、P-HK-27）。生成済みの Token を利用者に写させて入れさせる代りの方法をとらない（S16）。欄が再認証の物かを本体が確かめる方法は未決である（6.10.8 の 16 の (b)）。 |
+| P-HK-34 | 画面は、password の欄の値を、他の追加の入力と同じ `register_submit({registrationId, stepId, values})` で返す。本体の検査は P-HK-24 と同じで、password の欄の値は文字列である。本体は、値を `resume` の追加の入力の `event` の `values` に入れ、既存の Runner 経由で登録の葉の stdin へ渡す（P-HK-5、S19）。本体は、値の中身を解釈せず、発行の要求・2FA の応答・結果の検証を行わない（S17、7.5）。再認証の後で provider の公式の画面での確認が要る時、葉は今の型の `interaction` を返し、本体は他の待ちと同じに扱う（6.10.1、P-HK-30）。 |
+| P-HK-35 | 本体は、password の欄の値を、道具の結果（text と `structuredContent`）、画面の resource、log、本体の stdout・stderr、失敗の文に出さない（S18、S20）。検査に合わない時の `invalid_request` の結果にも、値を入れない。本体は、値を memory の登録の記録の中だけに持ち、file と、資格情報の保管（`put` の向こう）に書かない。値は永続の管理の対象では無い（S20）。本体が引渡し点へ渡すのは、葉が `completed` で返した資格情報だけである（P-HK-18）。 |
+| P-HK-36 | 本体は、password の欄の値を、登録が `completed`・`failed`・`cancelled`・`expired` のどれかになった時に破棄する（S18〜S20）。本体が値を持つのは、葉へ渡すまでと、S19 が書く「再送に必要な期間」だけである。その範囲は未決である（6.10.8 の 16 の (c)）。`stepId` は 1 回で消費し、消費した `stepId` の要求と、別の scope からの要求では、値は葉へ渡らない（P-HK-24。S18 の「他step/接続への流用防止」）。 |
+| P-HK-37 | 本体は、password の欄の受付を既定で行わない。既定の時、葉が `password` の欄を持つ `input` を返すと、本体は画面を作らず、`registration_failed` とし、引渡し点を呼ばない（S19 の図の「未登録（秘密非露出の実証未成立）」）。受付を有効にする切替えを 1 つ持ち、試験は有効にできる。非露出の実証（6.10.7 の 12 の全て）が済むまで、配備で有効にしない（S19 の「本番のパスワード受付を許可しない」）。既定で断る事と切替えを持つ事は作成者の案で、切替えの形は未決である（6.10.8 の 16 の (a)）。再認証が要る方式の登録は、その間 `completed` にならない（P-HK-29）。 |
 
 ## 7. 責務と依存（S04）
 
@@ -759,11 +799,11 @@ flowchart LR
 
 | 物 | 行う事 | 行わない事 |
 |---|---|---|
-| 本体（`apps.rs`・`server.rs` と、登録の記録の新しい module） | 登録 ID と `state` の発行、登録の記録、登録の葉の起動（既存の Runner 経由）、結果の検査、callback の受領と照合、二重の起動の防止、期限、`put` の呼出し、`register_submit`・`register_status`、追加の入力の画面の生成・入力の形の検査・step の相関 | provider への HTTP、認可の URL の組立て、PKCE、code の交換、個別 command の実行コードの load・import・require、provider ごとの分岐、取得方式ごとの分岐、選択肢の意味の解釈、権限の判定、provider の公式の画面が選ばせる事の作り直し、WebView の開閉 |
+| 本体（`apps.rs`・`server.rs` と、登録の記録の新しい module） | 登録 ID と `state` の発行、登録の記録、登録の葉の起動（既存の Runner 経由）、結果の検査、callback の受領と照合、二重の起動の防止、期限、`put` の呼出し、`register_submit`・`register_status`、追加の入力の画面の生成・入力の形の検査・step の相関 | provider への HTTP、認可の URL の組立て、PKCE、code の交換、個別 command の実行コードの load・import・require、provider ごとの分岐、取得方式ごとの分岐、選択肢の意味の解釈、権限の判定、provider の公式の画面が選ばせる事の作り直し、WebView の開閉、再認証の password の中身の解釈、その値の永続の保存と、道具の結果・log への出力（6.10.13） |
 | 本体の `http.rs` | callback の route を 1 つ足す | 認証、TLS |
 | 画面（`mcp-app/register.js`。#48 の責務） | 初期の入力、追加の入力、`register_submit`、認可の URL の表示を Host に求める事（I/F は未決。6.10.8 の 15）、`register_status` の問合せ、待ち・完了・失敗の表示 | 外部への通信、Token の入力、個別 command の HTML・JS の実行 |
 | 既存の Runner | 論理 command の解決と起動（現行のまま） | — |
-| Bantou の Host（この repository の外） | 認可用の WebView の開閉、完了の後で共通 App へ戻す事（G14。未実証。6.10.7 の 11） | — |
+| Bantou の Host（この repository の外） | 認可用の WebView の開閉、完了の後で共通 App へ戻す事（G14。未実証。6.10.7 の 11）。`register_submit` の password の値を、履歴・確認の表示・log・model へ出さずに転送する事（S18〜S20。Host と Center。未実証。6.10.7 の 12） | — |
 | 個別 command の登録の葉 | `begin`・`resume` の処理。サービス固有の差分の知識（認可先、client の情報、権限の候補と選択値の検証、権限を明示した認可の URL、交換、結果の検証）を持つ（G9、G12） | 資格情報の保存・配置、保管先を選ぶ事（G3、G9）、browser・WebView・Host の操作、callback の受領、HTML・JS の生成 |
 | 資格情報の管理（共通側。#89） | `put` の向こう: 保管・識別・共有・command への受渡し | — |
 
@@ -827,6 +867,8 @@ flowchart LR
 | T-44 | P-HK-25、P-HK-27、7.5 | (a) 葉が、権限の指定の query を持たない URL の `interaction` を返す。(b) T-40〜T-43 の全ての道具の結果（text と `structuredContent`）と、本体の stdout・stderr。(c) 本体の登録の module を、合成の葉が選択肢の `value` に使った文字で探す | (a) `action` の URL は葉が返した物と同じで、本体は断らない（権限の明示は個別の側の責務で、本体は検査しない）。(b) 追加の入力の `values` の値と `context` の値を含まない。(c) 0 件 |
 | T-45 | P-HK-28・P-HK-29 | 取得方式の選択。(a) 葉は `begin` に `input`（方式の `select` の欄 1 つ）、入力の `resume` に、照会を待つ `interaction`、照会の `resume` に `completed` を返す。(b) 同じ `input` で別の値を選び、葉は入力の `resume` に `failed` と理由の文を返す。(c) 本体の登録の module を、合成の葉が方式の `value` に使った文字で探す | (a) `completed` まで進み、引渡し点は 1 回。callback の route は要求を受けない。(b) `failed`・`registration_failed`。引渡し点は呼ばれない。道具の結果に理由の文は出ない。(c) 0 件 |
 | T-46 | P-HK-30〜P-HK-32 | 待ちが先で、追加の入力が後の順序。(a) 葉は `begin` に、照会を待つ `interaction`、照会の `resume` に `input`、入力の `resume` に `completed` を返す。(b) 葉は `begin` に、callback を待つ `interaction`、callback の `resume` に `input`、入力の `resume` に `completed` を返す。(c) (b) の callback への応答の本文。Host の WebView の開閉と復帰は、合成の試験に含まない（6.10.7 の 11） | (a)(b) `register_status` の `status` は `waiting`、`input`、`completed` の順に変わり、引渡し点は 1 回。本体は順序で断らない。(c) 資格情報・認可 code・`context` を含まない |
+| T-47 | P-HK-33〜P-HK-36 | password の型の再認証の入力。受付の切替えを有効にする。合成の password は、他に現れない目印の文字にする。(a) 葉は `begin` に `input`（`select` の欄 1 つ）、入力の `resume` に `input`（`type` が `password` の欄 1 つ）、次の入力の `resume` に `completed` を返す。2 つ目の step の画面の resource を読み、`register_submit({registrationId, stepId, values})` で目印を送る。(b) (a) の全ての道具の結果（text と `structuredContent`）、画面の resource、本体の stdout・stderr と log を、目印で探す。(c) (a) の後で、保管の内容（引渡し点が受けた値と、保管の file）を目印で探す。(d) 2 つ目の step で、違う `stepId`、消費した `stepId`、別の project の接続から、目印を送る。(e) 2 つ目の step で、password の欄を空にして送る。(f) 葉が、目印を受けた `resume` に `failed` を返す形と、期限を短い値に注入して password の step の後で期限を過ぎる形と、(a) の形のそれぞれで、終った後の登録の記録を、試験用の観測点から目印で探す。Host と Center の履歴・確認の表示・通信の log・model は、合成の試験に含まない（6.10.7 の 12） | (a) 2 つ目の step の resource の HTML は password の型の入力の欄を持つ。葉が受けた 3 回目の stdin は `op` が `resume` で、`event` の `values` に目印がある。`completed` まで進み、引渡し点は 1 回。(b) 0 件。(c) 0 件。(d) 違う `stepId` と消費した `stepId` は `invalid_request`、別の project は `unknown_handle`。どれも葉は起動されず、結果に目印は無い。(e) `invalid_request`。葉は起動されない。(f) どの形でも 0 件 |
+| T-48 | P-HK-37 | 受付の切替えが既定の時。(a) 葉が `begin` に、`type` が `password` の欄を持つ `input` を返す。(b) 葉が `begin` に `input`（`text` の欄 1 つ）を返し、`fields` に無い key `password` を足した `values` で `register_submit` を送る | (a) `failed`・`registration_failed`。画面の resource は作られず、引渡し点は呼ばれない。(b) `invalid_request`。葉は起動されず、結果は送った値を含まない |
 
 #88 の本文と #50 の旧案（I7）が挙げる場合との対応: 成功 T-01、取消 T-03、期限 T-04、state 不一致 T-05・T-06、別接続 T-07、redirect・endpoint の不正 T-09・T-15。
 
@@ -841,6 +883,7 @@ flowchart LR
 | P-PD-4 | 掃除は T-04 の期限の動きに含まれる。上限は要件にしない定めで、動きを持たない。 |
 | P-HK-12 | 画面（#48）と実 Host の動きで、この表に含めない（6.10.7 の 2）。 |
 | P-HK-21、P-DEC-7 | `password` の欄を持つ宣言の扱いが未決である（6.10.8 の 6）。決まった後に試験を足す。 |
+| 6.10.7 の 12 の (a)(e)(f) | Host・Center・既存の Runner・通常の model の呼出しの経路での非露出は、実 Host を含む実証で、この表に含めない。再認証が要る欄かの検証（6.10.8 の 16 の (b)）は未決で、決まった後に試験を足す。 |
 
 画面（#48）と実 Host での確認は、この表に含めない。
 
@@ -855,8 +898,8 @@ flowchart LR
 | Q5 | 実 Host が `ui/open-link` に対応するか。第 5 版: 実 Host が認可用の WebView の開閉と復帰に対応するか（G14）。 | 確かめていない。対応しない時の画面の動き（7.2）は旧案の記載である。認可の画面は認可用の WebView で開く前提とし（6.10.12）、既定の browser を代りにしない。成立は主張しない（6.10.7 の 11）。 | #48、Bantou の Host |
 | Q6 | 道具の名前（`authorize_start`・`authorize_result`）、path（`/oauth/callback`）、`reason` の名前、期限・待ち時間・大きさの限りの値。 | 内部の技術上の案で、本人の合意では無い（2.5 の S3）。期限・待ち時間・大きさの値は要件にしない（P-PD-3、P-TX-3）。 | Sam のレビュー、実装（#50） |
 | Q7 | GitHub App の install／repo 選択の画面への遷移（I4）。 | 入れない（P-DEC-6）。 | #46 |
-| Q8 | 6.10.8 の 1〜14（`resume` で本体が発行した値を渡す項目、取消の操作、callback の URL の設定、限りの値、登録の葉へ渡す env、`password` の欄、名前の変更、`target` の対応の規則、#81 の仕様書の直し、共通 lib の支援、具体の権限の候補と組織の単位の限定、`input`・`step` の名前、秘密を求める `text` の欄、欄と選択肢の数の限り）。 | 決めない。 | Sam のレビュー、#89、#81 の仕様書 |
-| Q9 | 6.10.7 の未実証の事項。 | 成立を主張しない。T-26 以降は合成の葉での条件で、実 Host・認可用の WebView・実物の provider を含まない。 | #50 の実装と実証、#48、配備ごと |
+| Q8 | 6.10.8 の 1〜16（15 は Host の認可用の WebView の I/F、16 は password の欄の受付の切替え・再認証の検証の方法・値を持つ期間など。1〜14 は、`resume` で本体が発行した値を渡す項目、取消の操作、callback の URL の設定、限りの値、登録の葉へ渡す env、`password` の欄、名前の変更、`target` の対応の規則、#81 の仕様書の直し、共通 lib の支援、具体の権限の候補と組織の単位の限定、`input`・`step` の名前、秘密を求める `text` の欄、欄と選択肢の数の限り）。 | 決めない。 | Sam のレビュー、#89、#81 の仕様書 |
+| Q9 | 6.10.7 の未実証の事項。 | 成立を主張しない。T-26 以降は合成の葉での条件で、実 Host・Center・認可用の WebView・実物の provider を含まない。password の非露出のうち Host と Center の側は、T-47・T-48 に含まない。 | #50 の実装と実証、#48、配備ごと |
 | Q10 | Gitea・GitHub・npm の個別の定義と実装。実例の Gitea の宣言（Token の欄を持つ。4 章の D12）の直し。 | この文書の対象では無い。#89 の図（今の版は `d1a1a17`）が定義案と例を書くが、この文書は写さない。 | 個別の command の Issue（図は GitHub を #46、npm を #49 と書く） |
 | Q11 | `status` の名前 `waiting`・`input`、結果の `step`、全ての `resume` で `start` を渡す事、`reason` の名前 `registration_failed`・`unknown_handle` の使い回し。 | 作成者の案（P-HK-5、P-HK-10、P-HK-11、P-HK-20、P-HK-23）。 | Sam のレビュー |
 
@@ -875,4 +918,4 @@ Q2 と、Q6 のうち `authorize_start`・`authorize_result`・`/oauth/callback`
 | 6.8 | 設定の file を読む処理 | 無い | Q2 |
 | 7.2 | 無い | 無い | `mcp-app/register.js`（#48） |
 | 8 章 | 合成の認可先の fixture と test（`packages/superbash/tests`） | 無い | — |
-| 6.10、7.5 | `apps.rs`・`server.rs`（`register_submit` の結果の変更、`register_status` の定義と振分け、登録の葉の stdout の解釈、追加の入力の画面の生成と入力の検査）、登録の記録の新しい module、`http.rs` に callback の route、乱数と base64url。HTTP の client は足さない | 登録の葉を `begin`・`resume` に対応させる事は個別の command の Issue で、#50 の対象では無い。共通 lib は未決（6.10.8 の 10） | `mcp-app/register.js`（#48）。合成の登録の葉の fixture と test（T-26 以降）。認可用の WebView の開閉は Bantou の Host の事で、この repository の変更では無い |
+| 6.10、7.5 | `apps.rs`・`server.rs`（`register_submit` の結果の変更、`register_status` の定義と振分け、登録の葉の stdout の解釈、追加の入力の画面の生成と入力の検査、`password` の欄の受付の切替えと、値の非露出・破棄）、登録の記録の新しい module、`http.rs` に callback の route、乱数と base64url。HTTP の client は足さない | 登録の葉を `begin`・`resume` に対応させる事は個別の command の Issue で、#50 の対象では無い。共通 lib は未決（6.10.8 の 10） | `mcp-app/register.js`（#48）。合成の登録の葉の fixture と test（T-26 以降）。認可用の WebView の開閉は Bantou の Host の事で、この repository の変更では無い |
