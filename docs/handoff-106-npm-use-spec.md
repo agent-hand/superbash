@@ -541,3 +541,12 @@
 2. `cd repo/spec-106-t4 && git fetch origin && git status -sb` で、手元と remote の head が同じ事を確かめる。
 3. `gh pr view 158 --json state,headRefOid,mergeable,closingIssuesReferences` で PR の状態を読む。
 4. 追加の修正の指示が在れば、仕様書の 10.3 に箇条を足し、この文書に節を足す。
+
+### 2026-12-30T23:04Z（UTC） 最終の SHA の報告の送信と、最終の読み戻し（`bb-nao5l7`）
+
+この節が最新である。上の節の「Board への最終の SHA の報告は未送信」は、この節で古くなった。
+
+- Board（`bantou-board`）へ、`bb-nao5l7` の最終の SHA の報告を送った（`mcp__agent-messenger__send_message` の結果は `Message sent to bantou-board`、delivery は pull）。Board が読んだかは確かめていない。返信は受けていない。
+- 報告した事: PR #158、仕様書の最終の固定 SHA `fa829c06fefe20d3398203d6e5bad9c67c42cbbd`、報告の時点の PR の head `c39fd722c3719304e3c9a9ab0b57f3ca2b9c2a06`、直した説明の内容、未実施・未検証、branch の正式 link の失敗が変わっていない事。
+- この節の commit で PR の head は進む。仕様書の SHA は変わらない（この commit は引継ぎ文書だけである）。
+- 未実施・未検証、残作業・阻害要因、再開の手順は、上の節（`bb-nao5l7` の文言の修正）のままである。
