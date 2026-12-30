@@ -281,3 +281,21 @@
 - 変更した file: この引継ぎ文書だけ。製品・試験のコードは変えていない。他の枠（%9・%10）は操作していない。#413／#414 の作業はしていない。
 - 残作業: 無い。203 の 8nsmsv97 を旧会話へ戻すかは Sam の判断を待つ（戻す時は jai-tui --resume 20261230-180903-42fc3d。実行中の TUI の中での戻し方は確かめていない）。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。
+
+## 2026-12-31 保守補助 bb-85x43l（Mac eneznzta の /new と fc4wvi9t の読取り。最新の状態）
+
+この節が最新である。上の bb-ko8t78／bb-nyruxs の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-85x43l（送り主 sam-http の中継、2026-12-30T19:50:01Z）。#112 の eneznzta（peer PID 3862）を照合し、Board の旧指示・未保存・子稼働が無い時だけ、同じ cmux surface の JAI で /new を 1 度だけ実行する。fc4wvi9t（ttys026）は読取りだけで、独立の JAI セッションか重複 peer かを確かめる。新規起動・ターミナル・他枠の変更・別作業は禁止。
+- 対象の識別: peer PID 3862 の祖先は 3860 → 3805 → JAI TUI の PID 3804（起動 12/30 22:49:24 JST、ttys010、cwd /Users/koube/work/mcp-tools/superbash、jai-tui --mode auto --model claude-fable-5-2）。surface は surface:1000060021（UUID A9A57C00-05AC-40A9-A7D2-C58FB392059D）。
+- 発行前の照合（19:50:35Z、19:51:12Z〜19:51:20Z、19:51:58Z）: 会話保存 20261230-185314-302449.json は 204 turn、active=false、uncertain=false、pending 空、backgroundJobs null、サブ実行 2 件は ok。Board の指示 bb-4jqor1 と bb-70lx32 はどちらも reply 済み。子孫は messenger の MCP の連鎖だけ。入力欄は空で、画面と CPU 時間（3:06.29）は変わらなかった。file の sha256 は 2ad399e8…、turn 列の sha256 は dfc534dc9720643c…。
+- 判断を入れた点: 画面の下端は「完了」ではなく「作業は終わっていない。条件を満たす成果は確認できていない…」というハーネスの表示だった。.jai-command-runs の 3804 の分 10 件のうち 2 件は status が 0 ではない（state cancelled で status 無しが 1 件、status 2 が 1 件）が、PID は生きていない。保存が active=false で、最終報告が Board へ返信済みである事を根拠に発行した。
+- 実施: 19:51:58Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。どちらも --force なし。他の入力は無い。
+- 発行後の確認（19:52:06Z）: 画面の下端は「新しい会話」で入力欄は空。PID 3804／3862 は起動時刻が同じで生きている。子は 3805 だけ。surface の UUID・tty・cwd は同じ。
+- 旧会話の保全: 発行後も 204 turn で、turn 列の sha256 は発行前と一致した。サイズは 2067229 のまま。file の sha256 は cff99d2e… に変わった（updatedAt が 19:51:59.809Z になった）。戻す時は jai-tui --resume 20261230-185314-302449。
+- 元 worktree の保全: repo/impl-112 は発行の前後とも branch feat/112-gitea-use、head d727c69、upstream と一致、dirty 0、stash 0。
+- fc4wvi9t（読取りだけ）: peer PID 96232（messenger-client）は ttys026 にあり、親の連鎖は 96230 → 96073 → 95970。95970 は /Users/koube/.local/bin/claude --session-id 02b1c411-c821-47bb-ba80-bf2d1762cae2（起動 12/30 21:44:58 JST）。surface は surface:1000060027（UUID 5FC6D8EF-AA6D-4A1D-834F-62B1AC616BA7、題「claude」）。祖先に jai-tui は無い。JAI TUI の重複 peer ではなく、別 surface の独立した Claude Code のセッションである。誰が開いたかと今の作業内容は確かめていない。操作していない。
+- 未検証: 新しい会話の保存 file（19:52:07Z の一覧では特定できていない）。新しい会話が入力を受け付ける事（入力していない）。
+- 変更した file: この引継ぎ文書だけ。製品・試験のコードは変えていない。他の枠は操作していない。
+- 残作業: 無い。#137 の試験は Sam が直接割り当てる。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。
