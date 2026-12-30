@@ -358,11 +358,15 @@
 
 #### 14.5 commit・PR・連絡
 
-- commit の SHA、PR の番号、Board への報告の成否は、この節を書いた時点では決まっていない。`git log --oneline -3` と `gh pr list --repo agent-hand/superbash --head test/97-credential-manager-adr` で確かめる。
+- 試験 code の commit: `33ec3a14aa56a3c8a60989d855973bb9c1ec26d5`。14.1〜14.4 節と 14.6 節を足した docs の commit: `fb0e08c921e6d1a65141f02c85675dea94059ccc`。
+- PR: https://github.com/agent-hand/superbash/pull/155 （base `integration/80-06-credential-manager`、本文に `Closes #97`、#152 と旧 #116 への相互リンク）。branch は push 済み。
+- この行を足す commit（docs だけ）が PR の head になる。`gh pr view` の `headRefOid` で確かめる。
+- PR #152 の head は、指示の時点の `97b5811` から、PR の作成の時点で `5c1ed06` に進んでいた。実行は `c265dde` の上だけで、`5c1ed06` の上では未実行である。
+- Board（`l5xjc8hf`）への結果の返信は、この行の push の後に送る。送信の成否はこの文書には書けていないので、会話の履歴で確かめる。
 
 #### 14.6 次に再開する手順
 
 1. `git -C repo/test-97-adr status --short` と `git log --oneline -3` で、commit の有無を確かめる。
-2. `gh pr list --repo agent-hand/superbash --head test/97-credential-manager-adr --json number,headRefOid,baseRefName` で PR の有無を確かめる。無ければ push して、base `integration/80-06-credential-manager`、本文に `Closes #97` と旧 PR #116・PR #152 への相互リンクを入れて作る。
+2. `gh pr list --repo agent-hand/superbash --head test/97-credential-manager-adr --json number,headRefOid,baseRefName` で PR の head を確かめる（PR は作成済み。14.5 節）。もし無ければ push して、base `integration/80-06-credential-manager`、本文に `Closes #97` と旧 PR #116・PR #152 への相互リンクを入れて作る。
 3. Board（`l5xjc8hf`）へ `bb-sqg8y9` の結果（全件の合否、PR、SHA）を返信する。
 4. 製品の側が変わった時は、新しい固定 candidate の上で全件を実行し直す。期待値は弱めない。製品の code には触れない。
