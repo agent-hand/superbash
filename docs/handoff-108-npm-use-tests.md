@@ -72,6 +72,14 @@
 - Development の紐付け: push の直後も PR #127 の `closingIssuesReferences` は空だった。repository の default branch は `main`、PR #127 の base は `develop` である。同じ base の PR #133 は #111 に紐付いている（その手段は、この追記の時点で確かめていない）。紐付けは未成立のままで、完了としていない。確かめ方: `gh pr view 127 --repo agent-hand/superbash --json closingIssuesReferences`。
 - PR #127 の本文の更新、Board と Sam への報告は、この追記の後に行う（この追記の時点では未実施）。
 - PR #127 に review・check は付いていない。Actions は使っていない。
+- 2026-12-31（JST。UTC では 2026-12-30T17:45Z。上の「紐付けは未成立」より新しい状態）: Development の紐付けは成立した。#111 の引継ぎに在る手段と同じ GraphQL の `addCloseIssueReferences` を 1 回実行した（入力は Issue #108 の node ID `I_kwDOV2rQLs8AAAABuHKzXQ` と PR #127 の node ID `PR_kwDOV2rQLs8AAAABbmD_uw`）。実行の前の `closingIssuesReferences` は 0 件だった。
+  - 読み戻し: PR #127（OPEN、base `develop`、head `0c8e7e913edf388a1484a5b1892e3edc78aeea0b`）の `closingIssuesReferences` に #108 が在る。Issue #108（OPEN）の `closedByPullRequestsReferences` に #127 が在る。#108 の `ConnectedEvent` は 2026-12-30T17:45:26Z、actor `tamamushi`、subject は PR #127。
+  - 取り消しの手段: 対の入力の型 `RemoveCloseIssueReferencesInput` が schema に在る事だけを読んだ。取り消しそのものは実行していない（働く事は未確認）。
+  - Issue の state、PR の head・base は変えていない。
+- PR #127 の本文は第 2 版の結果に書き換えた（前の本文は repository の外の `/tmp/sb108-verify/pr127-body-before.md`。一時の置き場なので残る保証は無い）。紐付けの記載は、この追記の commit の後に直す。
+- Issue #108 の本文のチェック（T1〜T4・E1〜E4）は、どれも付けていない。E4 は Sam のレビューの承認が要り、未了である。
+- PR #127 は merge していない。Sam のレビューは未了。Board と Sam への報告は、この追記の commit の後に送る（この追記の時点では未送信）。
+- この追記は引継ぎ文書だけの commit で、PR の head は `0c8e7e9` より 1 つ進む。試験 file は `5d579de` から変わらない。最新の head は `gh pr view 127 --json headRefOid` で読む。
 
 ## 2026-12-31 第 1 版・試験の commit の時点（古い状態。経緯として残す）
 
