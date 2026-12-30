@@ -836,7 +836,7 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 2. `git -C repo/impl-47 diff 8b10c13 HEAD -- packages/superbash/src/mcp/registration_events.rs` で #50 との差（20 行）を読み、契約に在る部分だけを扱う。
 3. この追記の commit の push は、Board の指示か次の push と一緒に行う。
 
-## 2026-12-31 追記 17: callback の route と登録の記録の `Events` の共有（最新）
+## 2026-12-31 追記 17: callback の route と登録の記録の `Events` の共有（追記 18 が最新）
 
 対象: branch `feat/47-registration-with-96`（worktree `repo/impl-47`、PR #135 draft）。追記 16 の「残作業」のうち、#50 との接合の読み取りはこの追記で進んだ。
 
@@ -876,3 +876,43 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 1. `check_messages` で Board の返事を読む。
 2. `git -C repo/impl-47 status --short` と `git -C repo/impl-47 diff -- packages/superbash/src/mcp/http.rs` で、未 commit の変更が残っている事を確かめる。
 3. Board が認めたら `http.rs` を commit し、`cargo test --no-run --lib` の成功を確かめてから、候補の SHA を共有して push する。
+
+## 2026-12-31 追記 18: `Events` の共有の commit と push（Board `bb-ha2ts9`。最新）
+
+対象: branch `feat/47-registration-with-96`（worktree `repo/impl-47`、PR #135 draft）。追記 17 の「`http.rs` は未 commit」「Board の判断待ち」はこの追記で古い状態になった。
+
+### 実施した事
+
+- Board `bb-ha2ts9`（この 1 行は #47 の PR #135 の branch へ統合差分として commit、通常の FF push 可。#50 の PR #126 へ重複して変更しない。全件の再実行は不要）を受領した。
+- `packages/superbash/src/mcp/http.rs` の `serve_connections` の変更（+2 -1）を `a2ea36af88b703e8511d60d711a99108a3b7433e` として commit した。
+- 候補の SHA・diff・実測を Board へ共有してから、fast-forward で push した（`293bf03..a2ea36a`、4 commit: docs 3 件と `http.rs` 1 件）。強制 push はしていない。
+
+### 確認できた事実
+
+- push の後、`git ls-remote` の head は `a2ea36a`、PR #135 の head も `a2ea36a`（draft、OPEN、mergeable は UNKNOWN）。
+- `a2ea36a` で `cargo test --no-run --lib` は成功（rc=0、log は `/tmp/sb47-wire-norun.log`）。
+- commit の前、同じ内容の working tree で lib 122 件通過・0 件失敗、`registration_callback_http` 6 件通過（追記 17 の実測）。
+
+### 未検証・未確認
+
+- `ConnectionServer` の `events()` を `with_events` へ渡して同じ `Events` の受入を直接確かめる既存の試験は無い（`tests/registration_callback_http.rs` は別に作った `Events` を渡す形）。新しい試験は足していない。
+- `a2ea36a` そのものでの試験の実行（compile だけ確認）。
+- 追記 16 の未検証の項目（外の試験の全 file、`t23`・`t26`・`t59`、全体の merge、全件の受入、PR #135 の CI と mergeable）はそのまま。
+
+### 変更した file
+
+- `packages/superbash/src/mcp/http.rs`（`a2ea36a`、push 済み）。
+- この文書（この追記の commit は local だけで、push していない）。
+- 未追跡のまま: `packages/superbash/tests/` の `credential_manager.rs` と `register_v12_*.rs` 4 件。
+
+### 残作業・阻害要因
+
+- callback URL を `Events` へ供給する箇所は未決定のまま（新しい I/F・設定は推測で足さない）。
+- 最終承認版の #82 を使う全件の受入は未実施。
+- 使い捨ての worktree `.scratch/join-bb7afdox`・`.scratch/patch-only-f57` は残してある。
+
+### 再開の手順
+
+1. `check_messages` で Board の返事を読む。
+2. `git -C repo/impl-47 status --short` と `git -C repo/impl-47 log --oneline origin/feat/47-registration-with-96..HEAD` で、local だけの docs commit を確かめる。
+3. この追記の commit の push は、Board の指示か次の push と一緒に行う。
