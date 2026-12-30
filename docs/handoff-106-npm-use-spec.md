@@ -164,3 +164,40 @@
 #### 再開の手順
 
 - 16:30Z の節の「再開の手順」1〜3 と同じ。
+
+### 2026-12-30T16:40Z（UTC） Sam のレビュー（`bb-ih28tb`）の反映（第 2 版）
+
+#### 実施内容
+
+- Board（`bantou-board`）から、Sam のレビューの中継の指示 `bb-ih28tb`（対象は固定 `e6d1a86` の本文。U1〜U8 の判断、U9 以降の未確定の明示、新しい仕様の拡張の禁止、PR の Development の正式な紐付けの確認、1 回の修正の後の固定 SHA の報告）を受け取り、受領を reply した。
+- `docs/specs/npm-credential-use.md` を第 2 版にした。判断を【決定】として書き、初版の `--credential-target` の案（3.3）と registry の案 A（3.7）を取り下げ、残る点を【未確定】として 3.3・3.7・3.9・4.2・6 章・7 章・8 章に書いた。2 章（現行の棚卸し）は変えていない。
+- npm docs の 2 頁（`requiring-2fa-for-package-publishing-and-settings-modification`、`about-access-tokens`）を取得し、3.9 に引用した文を原文と比べた（2 回取得し、2 回目に引用の文を 1 つずつ見比べた）。
+- #89 の 5.10・P-2・P-12・U-6、#101 の 7 章・N-2〜N-15・O-4〜O-7、Issue #105・#107・#96・#111・#108 の本文（各の先頭の 1600 字まで）を読んだ。
+- 16:33Z の節の commit `1e6c406` は、当時 push が一時停止になっていた。この節の commit の push の前に remote の head を読み直している（結果は会話の記録に在る）。
+
+#### 確認できた事実
+
+- 置換は 43 か所で、anchor が 1 行だけに一致した時だけ書く script で行った（43 の規則のうち 43 を適用）。その後に 3.9 へ引用を 1 文足した。
+- 修正の後の読み戻し（commit の前）: `git diff --check` は終了 0、行末の空白 0、`--credential-target` の語は U-2 の【決定】を書く 2 行にだけ残る、「案 A」の語は 0 件。
+- `credential_invalid`・`credential_expired`・`target_mismatch`・`publish_failed` の語は、`packages` の下の `.rs`・`.ts` の file に 0 件だった（grep）。`CredentialErrorCode` の定義そのものとは比べていない。
+- npm docs の `about-access-tokens` は、GAT による直接 publish の終了を January 2027 と書く。#101 の O-7 の出所は 2027-02-28 を目標と書く。表記の違いは 3.9 に書いた。
+
+#### 未実施・未検証
+
+- build・test、6 章の試験の期待の実行、実の npm への要求。
+- #105・#107 の仕様書との照合（Issue の本文だけ読んだ）。
+- 第 2 版の独立の照合（サブエージェントによる読み直し）と、Markdown の表示。
+- 第 2 版の本文の Sam の承認。E3 は未了で、#106 の E3 のチェックは付けていない。
+
+#### 残作業・阻害要因
+
+- 未確定: U-1 の残り（既存の他の registry の経路を保つ方法）、U-2 の残り（Server が対象キーを確定する手段。#105・#107 との照合）、U-3（#111 が確かめる）、U-4 の残り（3.9 の (a)〜(e)）、U-8 の残り（識別子を key `code` として足してよいか）、U-9、U-11。
+- PR の Development の紐付け: この節を書く前の読取り（16:33Z）では `closingIssuesReferences` は空だった。この commit の push の後に読み直す（結果は会話の記録と Board への報告に在る。この節には書いていない）。
+- この commit の push の後に、固定 SHA を Board へ報告する予定である（この節を書いた時点では未送信）。最新の head は `gh pr view 120 --json headRefOid` で読む。
+
+#### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `gh pr view 120 --json headRefOid,closingIssuesReferences` で head と紐付けを読む。
+3. 追加の修正の指示があれば `repo/spec-106` で直す。2 章の `file:行` を変えた時は code と突き合わせ直す。
+4. E3 のチェックは、Sam の承認と固定 SHA の #111・#108 への引渡しを確かめた後にだけ付ける。

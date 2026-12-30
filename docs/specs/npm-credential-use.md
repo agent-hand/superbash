@@ -2,7 +2,7 @@
 
 - 対象: Issue [#106](https://github.com/agent-hand/superbash/issues/106)。実装は #111、独立試験は #108（#111 の本文の記載）
 - 基点: develop `585d29a`、branch `docs/106-npm-use-spec`
-- 状態: 初版。Sam の仕様レビュー前。この文書の【提案】はどれも未承認である
+- 状態: 第 2 版。Sam のレビュー（Board の指示 `bb-ih28tb` の中継。対象は固定 `e6d1a86` の本文）の判断を【決定】として反映した。反映した後の本文は Sam のレビューを受けていない。【提案】・【未確定】の所は未承認である
 - 範囲: 既存の `npm publish` の葉が、共通管理の登録済み資格情報を実行の時に受け取って使う接合だけ。登録と Token の発行（#101・#49）、共通側の保管と受渡しの実装（#89）、新しい CI の機構は含めない
 - この作業では製品 code・試験 code を変えていない。実の registry・実の秘密・実の認可は使っていない。6 章の試験はどれも未実施である
 
@@ -14,6 +14,7 @@
 | 【確定】 | #89 の文書が【確定】と書いている事。出所は #89 の 10 章の記載である |
 | 【#101】 | #101 の文書に書かれている事。その文書の中の印（【提案】・【決定】など）を併記する |
 | 【公式】 | #101 の 2.2 の照合（O-1〜O-7）の引用。この作業では原文を取り直していない。実動は確かめていない |
+| 【決定】 | Sam のレビューの判断（Board の指示 `bb-ih28tb`）。指示の文に無い細部は足していない |
 | 【提案】 | この文書が出す案（未承認） |
 | 【未確定】 | 根拠が足りず、この文書が決めない事（7 章に番号を付ける） |
 
@@ -25,6 +26,8 @@
 - #101: `docs/specs/npm-credential-registration.md`（`origin/develop` `7e0cb4f` の物。PR #114 の head `60a0a08` の同じ file と差分が無い。この branch の基点 `585d29a` には無い）。5.3、6 章、7 章、9 章（N-11〜N-13・N-15）、2.2（O-1〜O-7）
 - #101 の承認の状態: 9 章の【決定】は Board の指示 `bb-4v8ejq` による（#101 の記載）。#101 の冒頭は、Sam が `7ff2877` の本文をレビューし、登録の流れと typed credential の、合成での実装の範囲を承認した事と、決定を反映した後の本文は Sam のレビューを受けていない事を書く。この文書は #101 の【提案】を未確定として扱い、変わった時はそれに従う（U-9）
 - Issue #106・#111 の本文（2026-12-31 に `gh issue view` で読んだ）
+- Issue #105・#107・#96・#108 の本文（2026-12-31 に `gh issue view` で読んだ。各の先頭の 1600 字まで。#105・#107 の仕様書は読んでいない）
+- npm docs の `requiring-2fa-for-package-publishing-and-settings-modification`（表示の最終編集 2026-08-03）と `about-access-tokens`（同 2026-09-10）。2026-12-31 に取得した（3.9 の照合）
 - code: `packages/commands/src/npm/lib/npm.ts`、`packages/commands/src/lib/{runtime,secrets,stdin,proc,errors}.ts`、`packages/commands/tests/publish.test.js`、`packages/commands/tests/helpers/publish.js`、`packages/superbash/src/mcp/{exec,server}.rs`、`packages/superbash/src/sandbox.rs`
 
 ## 2. 現行のコマンドの棚卸し（E1）
@@ -85,25 +88,28 @@ npm の既存の操作は `npm publish` の 1 つである（#101 3 章・7.2 �
 
 - 【確定】実行の時、Server が管理キーを確定して `get` し、stdin の 1 行の JSON `{credentialRef, credentials}` で葉へ渡す（#89 5.9、P-27）。
 - 【#89 の 5.9 の【提案】】未登録・scope の誤りの時は、対象の command を起こさない。別の接続・別の対象・host の既存認証へ fallback しない。秘密を argv・env に載せない。
-- 【提案】既存の `publishPackage` の処理（対象の解決、manifest の読取り、registry の食い違いの確かめ、ping、npm の起動、結果の形、redaction）は変えずに使う。足すのは、(1) manifest の宣言、(2) 対象を指す実行引数、(3) stdin の読取りと検査、(4) npm へ Token を渡す一時の設定、(5) host の認証を npm に読ませない隔離、だけとする。
+- 【決定】登録済みの資格情報の利用は npmjs（`https://registry.npmjs.org/`）に固定する。他の registry へ送らない。host の認証へ fallback しない（U-1）。
+- 【提案】既存の `publishPackage` の処理（対象の解決、manifest の読取り、registry の食い違いの確かめ、ping、npm の起動、結果の形、redaction）は変えずに使う。足すのは、(1) manifest の宣言、(2) Server が対象キーを確定するための対象の指定（手段は未確定。U-2）、(3) stdin の読取りと検査、(4) npm へ Token を渡す一時の設定、(5) host の認証を npm に読ませない隔離、だけとする。
 - 【提案】葉は資格情報を保存しない。受け取った値は、その 1 回の実行の中だけで使う（#111 E1「個別保管なし」）。
 
 ### 3.2 manifest の宣言【提案】
 
 - `npm publish` の葉に `targetBinding: {credentialRef, targetArg}` を付ける（形は #89 第 12 版 P-12 の【確定】。npm の credential は対象を持つので `targetArg` を持つ。#101 7.1）。
 - `credentialRef` の値は、#101 の登録の宣言と同じ `npm` とする（#101 の宣言の例。`origin/develop` `7e0cb4f` の 103 行）。
-- `targetArg` は 3.3 の引数を指す。
+- `targetArg` が指す実行引数は決めていない（3.3、U-2）。葉へこの宣言を付けると、未登録の実行は葉を起こさずに止まる（4.1）。既存の他の registry の経路への影響（3.7、U-1）が決まるまで、宣言を付ける変更は固定しない。
 
 ### 3.3 対象を指す実行引数と対象キー
 
 【#101 7.3】Server は実行引数だけからは package の名前を得られないので、対象を指す実行引数が要る。
 
-【提案】
+【決定】（U-2）葉は、`package.json`・tarball から対象を読む既存の解析を持つ（2.1）。`--credential-target` などの新しい公開の引数は、この文書で決めない。対象の解決は、#105（GitHub）・#107（Gitea）と共通の方法を照合するまで未確定である。
 
-- 引数 `--credential-target <名前>` を足す（必須。名前は U-2）。値は、登録の時に選んだ対象と同じ文字列で、package の名前（`name`・`@scope/name`）か `@scope` である（#101 7.1 の【提案】の `target`）。
-- 形は #101 5.3 の登録の検査と同じ物だけを受ける（package は npm の名前の規則で小文字だけ。scope は `@` で始まり `/` を含まない）。正規化はしない（#101 7.1 の【提案】）。合わない時は使い方の誤り（終了 code は `EXIT.USAGE`）で、npm を起動しない。
-- Server は、この引数の値から `targetKey` を作る（#89 P-2・P-12）。葉は `targetKey` を作らず、保存先も知らない（#89 6 章）。
-- package 用の登録と scope 用の登録のどちらを使うかは、呼ぶ側がこの引数で指す。葉も Server も、一方が無い時に他方を探さない（別の対象へ fallback しない。#89 5.9）。
+【未確定】（決定の後に残る点。初版の引数の案は取り下げた）
+
+- Server が実行引数から `targetKey` を作る（#89 P-2・P-12）ための、対象の指定の手段。葉の既存の解析は葉の中で動くので、Server は葉を起こす前にその結果を使えない（#101 7.3 (1)）。この点をどう埋めるかは、#105・#107 との照合で決める。
+- 手段がどれでも変わらない前提（#101 7.1 の【提案】）: 対象の文字列は、登録の時に選んだ物と同じ、package の名前（`name`・`@scope/name`）か `@scope` で、#101 5.3 の登録の検査と同じ形だけを受ける。正規化はしない。
+- 葉は `targetKey` を作らず、保存先も知らない（#89 6 章）。
+- package 用の登録と scope 用の登録のどちらを使うかの決め方も、同じく未確定である。どの手段でも、葉も Server も、一方が無い時に他方を探さない（別の対象へ fallback しない。#89 5.9）。
 
 ### 3.4 実行時の受渡し（Server から葉）
 
@@ -132,7 +138,7 @@ type NpmCredentials = {
 1. `token` を読めた時点で、他の出力より先に `addSecret(token)` を呼ぶ（`runtime.ts:8`）。
 2. stdin が 1 行の JSON の object で、`credentialRef` が manifest の宣言と同じ。`credentials` が object。
 3. `kind` が `granular`、`registry` が `https://registry.npmjs.org/`、`token` が空で無い文字列、`targetType` が `package` か `scope`、`targetName` が文字列、`permission` が `read-write`、`expiresAt` が日時として読める文字列。
-4. `targetName` が `--credential-target` の値と同じ文字列。
+4. `targetName` が、Server が対象キーの確定に使った対象の文字列と同じ（葉がその文字列をどう受け取るかは 3.3 の手段による。U-2）。
 5. 期限（3.8）。
 6. 対象と package の一致: manifest の `name` が、`targetType: package` なら `targetName` と同じ、`scope` なら `targetName + "/"` で始まる（#101 7.3 (3)）。manifest を読めず `name` が null の時（`npm.ts:37-47`）は、一致を確かめられないので断る。
 7. registry（3.7）。
@@ -147,14 +153,18 @@ type NpmCredentials = {
 - host の認証を npm に読ませない隔離: npm へ渡す env から、`NPM_TOKEN`・`NODE_AUTH_TOKEN` と、`npm_config_` で始まる（大小を区別しない）名前のうち認証・設定 file・registry を指す物を除く。global の設定 file は、同じ一時の dir の空の file を指す。
 - `npm ping` には Token を渡さない（同じ隔離だけを行い、`_authToken` の無い設定で起動する）。
 - 確かめていない点（U-3）: (a) sandbox の中で一時の dir に書けるか（2.4）。(b) package の dir の `.npmrc` に同じ registry の `_authToken` がある時、npm がどちらを使うか。葉がそれを見つけた時に断る案があるが、npm の設定の優先の順を公式の source で照合していない。(c) 除く env の名前の正確な一覧。これらは、#111 の最初に、合成の npm と公式の source の照合で確かめてから固定する。確かめられない時は、この節の方法を採らない。
+- 【決定】（U-3）npm の公式の source と合成の fixture で、設定の優先の順・隔離・一時 file の消去を確かめてから固定する。担当は #111 である。
 
-### 3.7 registry【提案】（U-1 の案 A の場合）
+### 3.7 registry（U-1）
 
-- `credentials.registry` は 1 つに固定である（#101 6 章の【提案】）。葉は、常に `--registry https://registry.npmjs.org/` を npm へ渡す。scope 付きの package では、既存の `--@scope:registry=` も付ける（`npm.ts:114`）。
-- 呼ぶ側の `--registry` は、無いか、固定の registry と同じ（既存の `sameRegistry` の比べ方。`npm.ts:49-52`）時だけ受ける。違う時は使い方の誤りで、npm を起動しない。
-- `publishConfig.registry` が固定の registry と違う時は、既存の食い違いの確かめ（2.1）で断る。
-- 葉が常に `--registry` を渡すので、`pingSkipped` は常に false になる（`npm.ts:137`）。
-- 影響: 現行で `--registry` を使って行える他の registry への publish（host の `npm login` に依る物）は、この葉ではできなくなる。これを受け入れるかは U-1 である。
+- 【決定】登録済みの資格情報の利用は npmjs（`https://registry.npmjs.org/`）に固定する。他の registry へ送らない。host の認証へ fallback しない。
+- 【決定】既存の他の registry への publish の機能の廃止は承認されていない。この文書と #111 は、その経路を独断で削除しない。
+- 【提案】登録済みの資格情報を使う実行では、葉は `--registry https://registry.npmjs.org/` を npm へ渡す（`credentials.registry` は 1 つに固定である。#101 6 章の【提案】）。scope 付きの package では、既存の `--@scope:registry=` も付ける（`npm.ts:114`）。Token を載せた設定（3.6）で、他の registry を指す npm を起動しない。
+- 【提案】登録済みの資格情報を使う実行で、呼ぶ側の `--registry` が固定の registry と違う（既存の `sameRegistry` の比べ方。`npm.ts:49-52`）時、または `publishConfig.registry` が違う時は、その資格情報を使わない。初版はこれを使い方の誤りとして断る案だった。断るか、既存の経路として扱うかは、下の【未確定】による。
+- `--registry` と `publishConfig.registry` の食い違いは、既存の確かめ（2.1）のまま断る。
+- 登録済みの資格情報を使う実行では、葉が `--registry` を渡すので、`pingSkipped` は false になる（`npm.ts:137`）。
+- 既存の経路への影響: 現行の葉は、`--registry` か `publishConfig.registry` で他の registry を指し、host の `npm login` に依って publish できる（2.1、2.2）。葉に `targetBinding` を付けると、Server は実行引数の意味を見ずに、未登録の実行を葉を起こす前に `not_registered` で止める（4.1）。そのままでは、他の registry への既存の publish も止まり、承認されていない廃止と同じ結果になる。
+- 【未確定】（U-1 の残り）既存の他の registry の経路を保つ方法。初版の案 B（対象の指定が無い時は host の設定を使う）は、npmjs への publish で host の認証を使う道を残すので、上の【決定】の「fallback しない」と衝突し得る。案 C（他の registry を別の葉・別の `credentialRef` にする）は、この文書では決めない。決まるまで、#111 は既存の経路を消す・止める変更を入れない。
 
 ### 3.8 期限
 
@@ -169,8 +179,12 @@ type NpmCredentials = {
 - 【#101 7.3・公式】package の publish の既定は「2FA、または bypass 2FA 付きの granular token」である（O-5）。2FA を要る設定の package では、登録した GAT での publish に 2FA の要求が返り得る。登録の成功と publish の成功は別で、接合は未実証である（N-13）。
 - 【公式】`Require two-factor authentication and disallow tokens` の package は、token で publish できない（O-5）。
 - 【現行】葉は npm に stdin を渡さないので（2.1）、npm は OTP の入力を受け取れない。
-- 【提案】この文書は、OTP を受ける引数・画面・中継を足さない（機能の追加になるため）。2FA の要求が返った publish は失敗として返す（4 章）。Token の入力へ切り替えない（#89 5.10）。
-- 【未確定】上の組合せで、登録した GAT が実際にどの設定の package へ publish できるかは、確かめていない。Sam の判断が要る（U-4）。
+- 【決定】（U-4）2FA の要求を成功にしない。OTP の中継と権限の拡大は未決で、この文書は足さない。2FA の要求で止まった実行は失敗として返す（4 章）。失敗を返せる事を、実の publish が完了した事として扱わない。Token の入力へ切り替えない（#89 5.10）。
+- 公式の文書との照合（2026-12-31 に npm docs の 2 頁を取得し、#101 の既決と比べた。実動は確かめていない）:
+  - `requiring-2fa-for-package-publishing-and-settings-modification`: “When **bypass 2FA is disabled**: The system will check account-level and package-level settings to determine if 2FA is required”。“When **Require two-factor authentication and disallow tokens** is selected at the package level, granular access tokens cannot be used regardless of their bypass 2FA setting”。既定の設定の説明は “maintainers may also create a granular access token with bypass 2FA enabled and use that for a non-interactive publish”。O-5 の引用と食い違わない。頁の冒頭の文は “All packages now require two-factor authentication (2FA) or a granular access tokens with bypass 2FA enabled for creating and publishing packages” である。
+  - `about-access-tokens`: “The Bypass 2FA capability applies to tokens with write access and is set to false by default at token creation”（O-4 と食い違わない）。“Bypass-2FA tokens with direct-publish access are being deprecated. The ability to publish new package versions directly with a granular access token will be removed in **January 2027**”。O-7 の出所は 2027-02-28 を目標と書くので、時期の表記が違う（#101 2.2・N-15 が既に書いている違い）。
+  - #101 の既決: 登録は `bypass_2fa` を送らない（7.2）。登録の成功と publish の成功は別で、接合は未実証である（N-13）。予定は根拠と共に書き、利用への影響は #106 で扱う（N-15）。
+- 【未確定】残る課題（U-4。どれも未決）: (a) bypass の無い GAT で、既定の設定の package へ非対話の publish が通る条件。上の文は account と package の設定で 2FA の要否を決めると書くだけで、通る場合をこの作業では確かめていない。(b) `disallow tokens` の package は、登録した GAT では publish できない。(c) 2FA の要求が返った時の npm の `--json` の出力の形（失敗を分けられるか）。(d) OTP の中継、登録の側の権限の変更を行うか。(e) 直接 publish の終了の予定（O-7、上の January 2027 の文）の後に、この接合が使えるか。(a)・(c)・(e) は実の registry を使わないと確かめられず、この作業と #111・#108 の合成の試験の範囲の外である。
 
 ### 3.10 必要な権限
 
@@ -193,7 +207,7 @@ code の名前は #89 5.10 の表の物である（第 12 版で固定の名前�
 |---|---|
 | header が型に合わない | `scope_invalid` |
 | scopeId を決められない | `scope_unbound` |
-| 実行引数が宣言に合わない（`--credential-target` が無い時を含む） | `invalid_input` |
+| 実行引数が宣言に合わない（対象の指定の手段は U-2） | `invalid_input` |
 | そのキーに登録が無い（別の対象・別の project・別の接続の登録しか無い時を含む） | `not_registered` |
 | 読取ができない | `store_failed` |
 
@@ -201,20 +215,23 @@ host に `npm login` の状態があっても、結果は変わらない。
 
 ### 4.2 葉の失敗【提案】
 
-結果の JSON に、固定の `code` を足す（U-8）。`error` の文に、stdin の内容・Token を入れない。
+【決定】（U-8）新しい error の識別子は #89 の既決（小文字の固定の名前。既存の code と衝突する時は既存の名前を優先する。#89 5.10）に合わせる。既存の終了 code（0・1・2・4。2.2）と結果の契約（2.1 の成功・失敗の形）は保ち、他は変えない。
+
+【提案】下の表の `code` の列は、その識別子の案である。#89 5.10 の表の名前とは重ならない（code の `CredentialErrorCode` とは、この作業では比べていない）。既存の key と `error` の文は変えず、消さない。識別子を結果の JSON の key `code` として足す事が「結果の契約を保つ」の範囲に入るかは、指示の文からは決められないので、確認が要る（U-8 の残り）。`error` の文に、stdin の内容・Token を入れない。
 
 | 条件 | 終了 code | `code` | npm の起動 |
 |---|---|---|---|
-| `--credential-target` の形の誤り、`--registry` が固定の registry と違う、stdin が上限を超える | `EXIT.USAGE` | —（現行の使い方の誤りの形） | しない |
+| 対象の指定の形の誤り（手段は U-2）、stdin が上限を超える | `EXIT.USAGE` | —（現行の使い方の誤りの形） | しない |
+| 登録済みの資格情報を使う実行で、`--registry` が固定の registry と違う | 未確定（3.7、U-1 の残り） | 未確定 | Token を載せた設定では、しない |
 | stdin が無い・JSON で無い・型に合わない・`credentialRef` が違う（3.5 の 2・3） | 1 | `credential_invalid` | しない |
 | `expiresAt` が過ぎている | 1 | `credential_expired` | しない |
-| `targetName` と引数の不一致、package の名前との不一致、名前を読めない（3.5 の 4・6） | 1 | `target_mismatch` | しない |
+| `targetName` と対象の指定の不一致、package の名前との不一致、名前を読めない（3.5 の 4・6） | 1 | `target_mismatch` | しない |
 | `publishConfig.registry` の食い違い | 1 | 現行の error のまま | しない |
 | registry に届かない（ping） | 1 | 現行の error のまま | publish はしない |
 | npm publish が失敗（認証の拒否、権限の不足、2FA の要求、版の重複など）・時間切れ | 1 | `publish_failed` | した |
 | npm が PATH に無い | 4 | 現行のまま | できない |
 
-- 2FA の要求を他の失敗と分ける code を置くかは、npm の `--json` の失敗の出力の形を確かめていないので決めない（U-4）。
+- 2FA の要求で止まった publish は `ok:false`・終了 code 1 で返し、成功にしない（3.9 の【決定】）。他の失敗と分ける識別子を置くかは、npm の `--json` の失敗の出力の形を確かめていないので決めない（U-4）。
 - どの失敗でも、host の認証での再試行、別の対象の登録での再試行、Token の入力の要求は行わない。
 
 ## 5. 非露出
@@ -236,16 +253,17 @@ host に `npm login` の状態があっても、結果は変わらない。
 | K-02 | scope `@s` の credential、package `@s/a` | 成功。argv に `--@s:registry=` がある |
 | K-03 | scope `@s` の credential、package `@s2/a`・`a` | `target_mismatch`。ping も publish も起動しない |
 | K-04 | package `a` の credential、manifest の `name` が `b`。manifest を読めない tarball | `target_mismatch`。起動しない |
-| K-05 | `--credential-target` の値と `targetName` が違う | `target_mismatch`。起動しない |
+| K-05 | 対象の指定（手段は U-2）と `targetName` が違う | `target_mismatch`。起動しない |
 | K-06 | `expiresAt` が過去・実行の時刻と同じ | `credential_expired`。起動しない |
 | K-07 | stdin が空・JSON で無い・2 行・`credentialRef` が違う・`kind` が違う・`registry` が違う・`token` が空・`permission` が違う・`expiresAt` が読めない／無い | `credential_invalid`。起動しない。出力に stdin の内容が無い |
-| K-08 | stdin が 64 KiB を超える。`--credential-target` の形の誤り（大文字、scope に `/`）。`--registry` が他の registry | 終了 code は `EXIT.USAGE`。起動しない |
+| K-08 | stdin が 64 KiB を超える。対象の指定の形の誤り（大文字、scope に `/`。手段は U-2） | 終了 code は `EXIT.USAGE`。起動しない |
+| K-08b | 登録済みの資格情報を使う実行で、`--registry` が他の registry | 合成の Token を載せた npm が起動しない。記録した argv・env・設定 file に合成の Token が無い。終了 code と結果は U-1 の残りによる |
 | K-09 | `publishConfig.registry` が他の registry | 終了 code 1。起動しない（既存の試験と同じ） |
 | K-10 | 偽の HOME の `~/.npmrc` に別の合成の Token、env に `NPM_TOKEN`・`NODE_AUTH_TOKEN`・`npm_config_userconfig` | 正しい stdin: 偽の npm の `--userconfig` は葉の一時の file で、記録した env にそれらの名前が無い。誤った stdin・無い stdin: 起動しない（host の認証へ fallback しない） |
 | K-11 | npm が失敗し、stderr に合成の Token と `_authToken=` の行 | 終了 code 1、`publish_failed`。stdout・stderr に合成の Token が無い。一時の dir が無い |
 | K-12 | npm が時間切れ・起動できない | 終了 code 1（起動できない時は現行のまま）。一時の dir が無い |
-| K-13 | npm が 2FA の要求に当たる失敗を返す（合成の出力） | 終了 code 1。入力を求めない。Token が出ない。code は U-4 の決定による |
-| K-14 | `--dry-run` | K-01 と同じ検査を通り、argv に `--dry-run` がある |
+| K-13 | npm が 2FA の要求に当たる失敗を返す（合成の出力） | 終了 code 1、`ok:false`（成功にしない）。入力を求めない。Token が出ない。分ける識別子は U-4 による。合成の出力なので、実の registry の 2FA の動作は確かめられない |
+| K-14 | `--dry-run`（登録済みの資格情報を使う経路。U-7 の【決定】） | K-01 と同じ検査を通り、argv に `--dry-run` がある。K-03〜K-07 の条件は、`--dry-run` を付けても同じ結果になる |
 | K-15 | ping の起動 | ping の argv・env・設定 file に合成の Token が無い |
 | K-16 | K-01・K-11 の後、package の dir・cwd・偽の HOME・一時の置き場を合成の Token の値で探す | 見つからない（保存しない） |
 | K-17 | `--tag`・`--access` | 現行と同じ argv（既存の契約を保つ） |
@@ -255,35 +273,39 @@ host に `npm login` の状態があっても、結果は変わらない。
 | 番号 | 条件 | 期待 | #89 の対応 |
 |---|---|---|---|
 | K-20 | 未登録で実行。host に `npm login` の状態（偽の HOME） | `not_registered`。葉も npm も起きない | 5.9 |
-| K-21 | 対象 `a` を登録し、`--credential-target b` で実行 | `not_registered`。`a` の値は渡らない | T-34 |
+| K-21 | 対象 `a` を登録し、対象 `b` を指して実行（指し方は U-2） | `not_registered`。`a` の値は渡らない | T-34 |
 | K-22 | 別の project・別のセッションの登録だけがある | `not_registered` | T-33、T-36 |
-| K-23 | `--credential-target` 無し | `invalid_input`。葉は起きない | 5.10 |
+| K-23 | 対象の指定が無い（手段は U-2。手段によっては成り立たない条件） | `invalid_input`。葉は起きない | 5.10 |
 | K-24 | 登録の後に実行 | 葉の stdin に 1 行の JSON。`credentials` の key が 3.4 の型と同じ | T-31 |
 | K-25 | background の実行 | K-24 と同じ（U-6 に依存） | T-42 |
 | K-26 | `--sandbox` で実行 | 葉の env に `SUPERBASH_CREDENTIAL_ROOT` が無い。葉は保存の根へ書けない。一時の設定 file は作れる（U-3） | T-40 |
 
-- 既存の npm の試験（`publish.test.js:207-338`）は、`--registry` で偽の registry を指し、stdin を渡さない。U-1 の案 A では、これらの前提が変わる。直し方は試験の担当（#108）が決める。
+- 既存の npm の試験（`publish.test.js:207-338`）は、`--registry` で偽の registry を指し、stdin を渡さない。既存の他の registry の経路の廃止は承認されていない（U-1）ので、これらの試験を消す・期待を変える事は、U-1 の残りが決まるまで行わない。
+- 【決定】#111・#108 は、決定に依存しない所（既存の npm の処理、stdin の型と非露出、fixture）を先に進めてよい。
+- U-1 の残り・U-2・U-3・U-4 の残りに依る所（`targetBinding` の付与、対象の指定、K-01・K-10 の `--userconfig` の部分、K-05・K-08・K-08b・K-13・K-21・K-23・K-26）は、それぞれが決まってから固定する。
 
 ## 7. 未確定・未確認
 
 | 番号 | 内容 | 決める所 |
 |---|---|---|
-| U-1 | 固定の registry の他への publish の扱い。案 A（この文書の前提）: 葉は常に登録済みの資格情報を要り、他の registry への publish はできなくなる。案 B: 対象の引数が無い時は現行どおり host の設定を使う（#106 E2・#111 E2 の「host ログイン fallback なし」と衝突し得る）。案 C: 他の registry は別の葉・別の `credentialRef` として後の Issue で扱う | Sam |
-| U-2 | 対象を指す引数を足す事と、その名前（`--credential-target`）。`targetArg` が必須の引数を指せるかは #89 P-12 の文で確かめる | Sam、#89 |
-| U-3 | 葉から npm へ Token を渡す方法（3.6）の成立: sandbox の中の一時 file、npm の設定の優先の順、除く env の一覧（#101 N-12） | #111 の最初 |
-| U-4 | 2FA を要る package への publish（3.9、#101 N-13）。受け入れて失敗として返すか、OTP の中継を別の Issue で足すか、登録の側を変えるか。失敗を分ける code を置くか | Sam |
-| U-5 | bypass-2FA の GAT の終了の予定（O-7、#101 N-15）。この文書は bypass を使わないので、3 章の手順は変わらない。U-4 の判断の材料になる | Sam |
-| U-6 | background の実行で stdin を渡す経路（#89 U-6）。経路が無い間の `npm publish` の background の実行の扱い | #89 の実装 |
-| U-7 | `--dry-run` でも登録済みの資格情報を要る事（Server は引数の意味を見ないので、葉を分けない限り同じ扱いになる） | Sam |
-| U-8 | 結果の JSON に `code` を足す事と、その名前（4.2） | Sam |
+| U-1 | 【決定】登録済みの資格情報の利用は npmjs に固定し、他の registry へ送らず、host の認証へ fallback しない。既存の他の registry の機能の廃止は承認されていない（独断で削除しない）。残り【未確定】: 既存の経路を保つ方法（3.7）。初版の案 B は「fallback しない」と衝突し得る。案 C は決めていない | Sam |
+| U-2 | 【決定】`--credential-target` などの新しい公開の引数は、この文書で決めない。残り【未確定】: Server が対象キーを確定する手段（3.3）。#105・#107 と共通の対象の解決を照合するまで決めない。`targetArg` が何を指すかも、それによる | #105・#107 との照合、#89 |
+| U-3 | 【決定】npm の公式の source と合成の fixture で、設定の優先の順・隔離・一時 file の消去を確かめてから固定する。残り【未確認】: 3.6 の (a)〜(c)（#101 N-12） | #111 |
+| U-4 | 【決定】2FA の要求を成功にしない。失敗を返せる事を、実の publish の完了として扱わない。OTP の中継・権限の拡大は未決。残り【未確定】: 3.9 の (a)〜(e) | Sam |
+| U-5 | 【決定】廃止の予定を明示するだけとする（O-7、3.9、#101 N-15）。この文書は bypass を使わず、3 章の手順は予定で変えない | — |
+| U-6 | 【決定】background の実行で stdin を渡す経路は、#96 の共通の実装の finish gate である（着手の依存では無い）。#89 U-6 の確定は、通常の実行の background は既存の動作を保ち、資格情報を stdin で渡す、である | #96 |
+| U-7 | 【決定】登録済みの資格情報を使う経路では、`--dry-run` も同じ検査を行う（K-14） | — |
+| U-8 | 【決定】新しい error の識別子は #89 の既決に合わせ、既存の終了 code と結果の契約を保つ。他は変えない。残り: 識別子を key `code` として足す事がその範囲に入るかの確認と、名前の固定（4.2） | Sam |
 | U-9 | #101 の【提案】（`NpmCredentials` の型、`target` の形）の最終承認。変わった時は 3.3〜3.5 を合わせる | #101 |
 | U-10 | 【解決】`credentialRef` の値は `npm`（#101 の宣言。3.2） | — |
 | U-11 | 期限の確かめに余裕の時間を置くか。時計のずれの扱い | #111 |
+
+- U-9・U-11 は未確定のままである。第 2 版で、新しい仕様の拡張は足していない。
 
 ## 8. Issue の終了条件との対応
 
 | 終了条件 | この文書 | 状態 |
 |---|---|---|
 | E1 対象コマンドと公式利用条件を明記 | 2 章 | 記載した。公式の条件は #101 の照合の引用で、この作業では取り直していない |
-| E2 既存 publish 再利用、host ログイン fallback なし。登録・新 CI 機構を含めない | 3 章、4 章 | 記載した。U-1・U-3・U-4 が未確定 |
-| E3 Sam 仕様レビュー承認、固定 SHA を実装・独立テスト担当へ引渡す | 6 章 | 未承認。試験の期待は未実施 |
+| E2 既存 publish 再利用、host ログイン fallback なし。登録・新 CI 機構を含めない | 3 章、4 章 | 記載した。U-1・U-2・U-3・U-4 の残りが未確定 |
+| E3 Sam 仕様レビュー承認、固定 SHA を実装・独立テスト担当へ引渡す | 6 章 | Sam のレビューの判断（`bb-ih28tb`）を反映した。反映した後の本文の承認は受けていない。試験の期待は未実施 |
