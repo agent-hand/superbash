@@ -35,7 +35,7 @@
 ### 再開の手順
 
 1. `gh pr view 128 --repo agent-hand/superbash` で PR の状態と CI を確かめる。
-2. agent-messenger の `check_messages` で Board の続報（セッション名の確認、#103・#47 の後継の進み、App の設定の配備口の判断）を確かめる。
+2. agent-messenger の `check_messages` で Board の続報（セッション名の確認、#103・#47 の後継の進み、App の設定の配備口の判断）を確かめる。2026-12-30T16:56Z ごろ、Board へ次の 3 点の判断を頼んだ（`bb-7ovqst` への返信。この追記の時点で回答は無い）: (a) #96 の受け側（`register.credentialRef`）が `develop` に入る見込みと順番、#46 は #96 の後に merge する前提で draft のまま待つので良いか。(b) `static.test.js` 53 行目の規則に掛かる、公式の GitHub の URL の固定 URL 化の例外の可否（決まるまで葉の本番の経路への `endpoints` の配線には着手しない）。(c) JAI 側のセッション名変更の手順。
 3. 下の「旧: commit 641e8f3」の節の再開の手順 1・2 で試験の結果を再現する。
 4. static の例外が決まったら、公式の GitHub の URL を固定 URL として置き、葉の本番の経路へ `endpoints` を渡す。
 5. #103 の葉の一覧の追加差分と #47 の schema 側が入ったら取り込み、失敗 4 件の解消と server での読込みを確かめる。
