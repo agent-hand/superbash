@@ -439,3 +439,19 @@
 - 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-202507-56f626（#105）。
+
+## 2026-12-31 保守補助 bb-puv88y（#137 eneznzta の /new。最新の状態）
+
+この節が最新である。上の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-puv88y（from sam-http）。#137 eneznzta の実終了（bb-z0vgrr、05:42:29）について、既存の cmux 枠を新しい会話にする。実停止・全返信・会話保存・入力空・子の稼働なしを照合し、全て揃った時だけ同じ surface へ /new と Enter を各 1 回（強制なし）。repo/test-137、.scratch/t137-join、.scratch/t137-t3-run.log、handoff-137-stop-note.md はそのまま保全。git 操作・push・他枠への操作・新規起動はしない。受領は Board へ返信した。
+- 発行前の照合（2026-12-30T20:49:04Z〜20:49:56Z）: JAI TUI は PID 3804（起動 12/30 22:49:24、ttys010）、peer は PID 3862（起動 12/30 22:49:26）、surface の UUID は A9A57C00-05AC-40A9-A7D2-C58FB392059D（surface:1000060021、一致 1 行）。会話保存 20261230-195159-f5a320.json は 363 turn・サイズ 5536038・active=False・uncertain=False・pending 空・undelivered 無し。直接受けた instruction は bb-16906v・bb-76rn06・bb-885rxp・bb-z0vgrr の 4 件で未返信は無い。最後の turn は 20:42:29Z の assistant。backgroundJobs は 1 件（1798660708600-3804-435）で、status の file の内容は 0、記録の pid 64548 は生きていない。画面の入力欄は空、応答中の表示は無く、下端には「背景ジョブの終了・成功は未確認」の表示が在った。CPU 時間は 3:54.25 のまま、会話保存の mtime も不変。子は messenger の MCP（PID 3805、孫 3860）だけ、tty の process は 3804・73840・73841 だけ。t137・test-137 を名前に含む process は 0 件。
+- 実施: 20:49:56Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。他の入力は無い。新規起動・他枠への操作は無い。
+- 発行後の確認（20:50:03Z）: 画面の下端は「新しい会話」で入力欄は空。JAI と peer の起動時刻、surface の UUID・tty は発行前と同じ。子は PID 3805 だけ。CPU 時間は 3:54.27。list_peers（同じ cwd の範囲）に eneznzta は PID 3862、名前 SB-137-target-key-test で出ている。
+- 旧会話の保全: turn 列の sha256（d31d1160…）、turn 数 363、サイズ 5536038 は発行の前後で同じで、file の updatedAt だけが 20:49:57Z に変わった。
+- 成果の保全: repo/test-137（test/137-target-key、head 0e9754d5628fc0cf76234a755fd42a3d96f38c8e、remote の branch も同じ、作業 tree 変更無し・stash 0）、.scratch/t137-join（detached HEAD 65048354eeb4d607994ed867ff9e4378a3eee000、変更 3 file と未追跡 1 file、diff と未追跡の hash）、.scratch/t137-t3-run.log（35a51d8b…、1757 byte）、作業ディレクトリ直下の handoff-137-stop-note.md（903ab0cc…、3658 byte）は、内容・サイズ・mtime とも発行の前後で同じ。#137 の成果への git は読取りだけ（--no-optional-locks の rev-parse・status・diff・ls-files・stash list・ls-remote）で、commit・push はしていない。
+- 持ち越しの注意: #137 の旧会話の最後の報告では、T3 は 1 件成功・2 件失敗（Red）で、失敗は末尾 / 付きの URL での利用が not_registered になる 2 か所。枝 test/137-target-key 単体では compile できず、端からの登録 → 利用の通しと T4/E4 は未実施と書かれていた。
+- 未検証: PR140 の現状（head が 0e9754d である事は remote の branch の値で見ただけで、PR の画面は確かめていない）。.scratch/t137-join の target 配下の変化。新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。
+- 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-195159-f5a320（#137）。
