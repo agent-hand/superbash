@@ -168,3 +168,51 @@
 3. ttl・clock の内部 fixture を #47 が用意する判断なら、`#[cfg(test)]` だけで足す（公開 API・feature・env・CLI は足さない）。
 4. 全件の回帰と #97 の 16 件を head で 1 回実行し、固定 SHA と結果を PR に出す（push と PR は未実施）。
 5. 未追跡の写し（`tests/credential_manager.rs`、`tests/register_v12_*.rs`）は commit しない。
+
+## 2026-12-31 追記: draft PR #135、T-55 用の内部 fixture、`27191d6` での全件の実測（最新）
+
+この節が最新。上の節の「push、PR は未実施」「`0f41cf5` での全件の回帰は未実施」「ttl・clock の fixture は判断待ち」は古い状態。
+
+- branch: `feat/47-registration-with-96`（worktree `repo/impl-47`）。remote は `origin`（agent-hand/superbash）。
+- 根拠の指示: Board `bb-etfvhf`（送り主 sam-http）。受領は返信済み。
+
+### 実施内容
+
+- `feat/47-registration-with-96` を通常 push し、draft PR #135 を作った（base `integration/80-02-registration`、本文に `Closes #47` と #96 合成 `7a6f121` = `0a170c1` の merge の依存を記載）。merge・Close はしていない。
+- `27191d6`: T-55 用の `#[cfg(test)]` の内部 fixture を足した。
+  - `registration.rs`: `Registry` の時刻の取得を `now()` に集めた。試験 build だけ `skew` と `pub(crate) fn advance(&self, by)` を持つ。通常 build は `Instant::now()` のままで、`DEFAULT_TTL`（10 分）は変えていない。
+  - `server.rs`: `#[cfg(test)] pub(crate)` の `with_registration_ttl(self, ttl) -> Self`（共有の前にだけ効く）と `advance_registration_clock(&self, by)`。
+  - `register_v12_internal_tests.rs`: 接点の説明に上の 2 つを足した（本体は #82 が書く）。
+  - T-30 の timeout は既存の `with_step_timeout` に crate 内試験から届くので、足していない。
+  - 公開 API・feature・env・CLI・製品の log 機構・観測 I/F は足していない。
+
+### Board の判断（`bb-etfvhf`）
+
+- (a) T-55・T-30 に要る分だけ `#[cfg(test)]` の内部 fixture で clock・短い ttl・timeout を足す。
+- (b) 製品の log 機構は足さない。stderr の捕捉は #82/#95 側。
+- (c) T-49・T-07 は #82 側。製品に観測 I/F は足さない。
+
+### 検証の結果（実行して確認した物）
+
+- `5f486d1` で #97 を除く全件を 1 回: `register_v12_*` 以外の試験 binary は全て失敗 0。`register_v12_*` の 4 本（`2d7e4ab` の版、未追跡）は 7 通過・24 失敗。
+- fixture（commit 前の作業 tree）: build は error 0、`cargo test --lib` は 71 通過・0 失敗（`test_clock_expires_a_waiting_registration` を含む）。clippy は既存の警告 1 件（`run_registration_bounded` の引数 8 個）、fmt は差分なし。release の binary の `strings` に `advance_registration_clock`・`with_registration_ttl`・`put_calls` は 0 件（対照の `listening on` は 1 件）。
+- `27191d6` で全件（lib・bins・tests、#97 の `tests/credential_manager.rs` を含む）を 1 回: `register_v12_*` 以外は全て失敗 0。`credential_manager` は 16 通過・0 失敗。lib は 71 通過。`register_v12_*` の 4 本は 7 通過・24 失敗（input 0/7、manifest 2/4、secret 3/7、state 2/6。通過/失敗）。
+
+### 未実施・未検証
+
+- put が呼ばれない事・1 回だけ呼ばれる事、T-55 の期限、T-30 の時間切れを #82 の試験で確かめる事（#82 の crate 内試験が未着。fixture 側の単体は `test_clock_expires_a_waiting_registration` だけ）。
+- `register_v12_*` の 24 件の失敗の内訳は `27191d6` では数え直していない（数は `0f41cf5` の時と同じ）。
+- この引継ぎの commit の後の head での再実行（差は文書だけ）。
+- #50 の `Events` との接合。clippy の警告 1 件は未修正。
+- 仮の判断（`credentialRef` の無い toolset での `plan_submit` の誤りの形、`store` の target の照合）は未承認のまま。
+
+### 阻害要因
+
+- #82 の試験本体（crate 内 module と、結合試験側の直し）の到着待ち。
+
+### 再開の手順
+
+1. `check_messages` で SB-82・`bantou-board` の返信を読む。
+2. #82 の新しい SHA が来たら、未追跡の写し 4 本と `src/mcp/register_v12_internal_tests.rs` の本体を取り直し、`packages/superbash` で `cargo test --no-fail-fast --lib --bins` と全ての `--test` を 1 回実行する。#47 は試験 file を変えない。
+3. 結果と固定 SHA を PR #135 に書く。全件完走まで draft のままにし、merge・Close はしない。
+4. 未追跡の写し（`tests/credential_manager.rs`、`tests/register_v12_*.rs`）は commit しない。
