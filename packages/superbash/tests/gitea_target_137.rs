@@ -6,13 +6,14 @@
 //! - sub path の違いは別の対象である（#99 6.1 の確定 Q3）。
 //! - 秘密の値は、道具の結果と実行の記録の置き場に出ない。
 //!
-//! 見ていない事: 旧 `0a170c1` の実物の gitea は `targetBinding` を宣言していないので、stdin で資格情報を渡す経路は
-//! この file では確かめていない（合成の葉での確認は `target_key_137.rs`、stdin 不足・不正の拒否は `gitea_stdin_137.rs`）。
+//! 登録の置き方（指示 bb-885rxp）: 登録の画面・登録の葉は通さない。server と同じ `CredentialManager` へ、既存の `put` で
+//! 承認済みの型（version 1 の gitea の typed credential）の合成の credential を置く。scopeId は接続の project、
+//! credentialRef は `gitea`、targetKey は #99 6.1 の正規化した URL（末尾の `/` を落とした値。sub path は含む）である。
+//! 利用は、実物の通常の葉（`gitea repo create`）へ server が stdin の 1 行の JSON で渡す経路をそのまま通る。
+//! 端からの登録 → 利用の通しは、この file では見ない（#80 の統合で見る）。
 //!
-//! 前提と条件（2026-12-31 の実測）: `Runner::with_credentials` を使うので、#96 候補 `e7f7c5d` 以降の src が要る。
-//! 候補 `e7f7c5d` + #112 `f822b62` の葉の組合せでは、3 件とも登録の段階で終了 code 4 になり、対象キーの比較まで届かない
-//! （葉の登録が `SUPERBASH_CREDENTIAL_ROOT` を要求し、`Runner` がその env を消す。登録の宣言に `credentialRef` が無い）。
-//! これは旧 `0a170c1` の sub path の Red（旧葉が protocol と host だけで名前を作る）とは別の原因である。
+//! 前提: `Runner::with_credentials` と `targetBinding` を使うので、#96 候補 `e7f7c5d` 以降の src と、
+//! #112 `f822b62` 以降の gitea の葉（dist）が要る。
 
 mod common;
 
@@ -31,6 +32,7 @@ use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use serde_json::{Value, json};
 use superbash::config::ToolConfig;
+use superbash::credential::{CredentialManager, ScopeId};
 use superbash::mcp::exec::Runner;
 use superbash::mcp::http::bind;
 use superbash::mcp::server::{ConnectionServer, RunnerFactory};
@@ -38,7 +40,8 @@ use superbash::prepared::{Prepare, PreparedToolset, ToolsetRef};
 
 type Client = RunningService<RoleClient, ()>;
 
-const SCREEN: &str = "ui://superbash/register?command=gitea";
+/// 接続の project（header `x-superbash-project` の値）。資格情報の scopeId になる。
+const PROJECT: &str = "proj-a";
 
 fn real_node() -> PathBuf {
     std::env::split_paths(&std::env::var_os("PATH").unwrap())
@@ -64,8 +67,9 @@ impl Prepare for CommandsPrepare {
     }
 }
 
-/// 実物の commands の toolset で server を立てる。返すのは server の address と、実行の記録の置き場。
-async fn start_server(sb: &Sandbox) -> (SocketAddr, PathBuf) {
+/// 実物の commands の toolset で server を立てる。返すのは server の address、実行の記録の置き場、
+/// server と同じ共通の保存（合成の credential を置くのに使う）。
+async fn start_server(sb: &Sandbox) -> (SocketAddr, PathBuf, Arc<CredentialManager>) {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let commands = manifest.join("../commands");
     assert!(
@@ -91,6 +95,7 @@ async fn start_server(sb: &Sandbox) -> (SocketAddr, PathBuf) {
     let manager = Arc::new(superbash::credential::CredentialManager::new(Some(
         cred.clone(),
     )));
+    let shared = manager.clone();
     let factory: RunnerFactory = Arc::new(move |p: &Arc<PreparedToolset>| {
         Ok(Runner::new(p.clone(), runs.clone())
             .with_credentials(manager.clone(), Some(cred.clone())))
@@ -101,7 +106,7 @@ async fn start_server(sb: &Sandbox) -> (SocketAddr, PathBuf) {
     tokio::spawn(async move {
         let _ = bound.run_connections(server).await;
     });
-    (addr, runs_dir)
+    (addr, runs_dir, shared)
 }
 
 async fn connect(url: &str, project: &'static str) -> Client {
@@ -189,23 +194,28 @@ impl Api {
     }
 }
 
-/// 登録画面の送信で `url` に `token` を登録する。結果に値が出ない事も見る。
-async fn register(c: &Client, url: &str, token: &str, what: &str) {
-    let r = call_json(
-        c,
-        "register_submit",
-        json!({ "uri": SCREEN, "values": { "url": url, "token": token } }),
-    )
-    .await;
-    assert_eq!(
-        r["structuredContent"],
-        json!({ "ok": true, "exit_code": 0, "timed_out": false }),
-        "{what}: 登録に失敗: {r}"
-    );
-    assert!(
-        !r.to_string().contains(token),
-        "{what}: 登録の結果に token が出ている"
-    );
+/// `url` の対象に `token` を登録した状態を作る（登録の画面・登録の葉は通さない）。
+/// 共通の保存へ、既存の `put` で承認済みの型の合成の credential を置く。
+/// scopeId は接続の project、credentialRef は `gitea`、targetKey と `credentials.url` は
+/// #99 6.1 の正規化した URL（末尾の `/` を落とした値。sub path は含む）。
+async fn register(manager: &CredentialManager, url: &str, token: &str, what: &str) {
+    let target = url.trim_end_matches('/');
+    let credentials = json!({
+        "version": 1,
+        "url": target,
+        "login": "example-user",
+        "scopes": ["read:user", "write:repository", "write:user", "write:organization"],
+        "scopes_verified": true,
+        "access_token": token,
+    });
+    manager
+        .put(
+            &ScopeId::Project(PROJECT.to_string()),
+            "gitea",
+            target,
+            &credentials,
+        )
+        .unwrap_or_else(|e| panic!("{what}: 合成の credential を置けない: {e}"));
 }
 
 /// `gitea repo create --url <url>` を実行し、結果の全体を文字列で返す。
@@ -266,13 +276,13 @@ async fn t3_real_gitea_uses_only_the_token_registered_for_the_same_target() {
     const TOKEN_A: &str = "synthetic-token-137-a-71c4";
     const TOKEN_B: &str = "synthetic-token-137-b-e902";
     let sb = Sandbox::new("gitea_target_137_match");
-    let (addr, runs) = start_server(&sb).await;
+    let (addr, runs, manager) = start_server(&sb).await;
     let a = Api::start();
     let b = Api::start();
     assert_ne!(a.url, b.url);
-    let c = connect(&format!("http://{addr}/mcp?repo=acme@one"), "proj-a").await;
+    let c = connect(&format!("http://{addr}/mcp?repo=acme@one"), PROJECT).await;
 
-    register(&c, &a.url, TOKEN_A, "A の登録").await;
+    register(&manager, &a.url, TOKEN_A, "A の登録").await;
     assert!(
         a.heads().is_empty() && b.heads().is_empty(),
         "登録は API を呼ばない"
@@ -292,7 +302,7 @@ async fn t3_real_gitea_uses_only_the_token_registered_for_the_same_target() {
         "A の利用で B の API へ request が届いた"
     );
 
-    register(&c, &b.url, TOKEN_B, "B の登録").await;
+    register(&manager, &b.url, TOKEN_B, "B の登録").await;
     a.clear();
     let j = repo_create(&c, &b.url).await;
     assert_called_with(&j, &b, TOKEN_B, "B を登録・B を利用");
@@ -329,18 +339,18 @@ async fn t3_real_gitea_uses_only_the_token_registered_for_the_same_target() {
 async fn t3_real_gitea_trailing_slash_is_the_same_target_in_register_and_use() {
     const TOKEN: &str = "synthetic-token-137-n-4ab8";
     let sb = Sandbox::new("gitea_target_137_norm");
-    let (addr, runs) = start_server(&sb).await;
-    let c = connect(&format!("http://{addr}/mcp?repo=acme@one"), "proj-a").await;
+    let (addr, runs, manager) = start_server(&sb).await;
+    let c = connect(&format!("http://{addr}/mcp?repo=acme@one"), PROJECT).await;
 
     // 末尾の / 付きで登録し、無しで利用する
     let a = Api::start();
-    register(&c, &format!("{}/", a.url), TOKEN, "/ 付きの登録").await;
+    register(&manager, &format!("{}/", a.url), TOKEN, "/ 付きの登録").await;
     let j = repo_create(&c, &a.url).await;
     assert_called_with(&j, &a, TOKEN, "/ 付きで登録・/ 無しで利用");
 
     // 末尾の / 無しで登録し、付きで利用する
     let b = Api::start();
-    register(&c, &b.url, TOKEN, "/ 無しの登録").await;
+    register(&manager, &b.url, TOKEN, "/ 無しの登録").await;
     let j = repo_create(&c, &format!("{}/", b.url)).await;
     let heads = assert_called_with(&j, &b, TOKEN, "/ 無しで登録・/ 付きで利用");
     assert!(
@@ -368,11 +378,17 @@ async fn t3_real_gitea_trailing_slash_is_the_same_target_in_register_and_use() {
 async fn t3_real_gitea_sub_path_is_a_separate_target() {
     const TOKEN: &str = "synthetic-token-137-p-c35e";
     let sb = Sandbox::new("gitea_target_137_path");
-    let (addr, runs) = start_server(&sb).await;
-    let c = connect(&format!("http://{addr}/mcp?repo=acme@one"), "proj-a").await;
+    let (addr, runs, manager) = start_server(&sb).await;
+    let c = connect(&format!("http://{addr}/mcp?repo=acme@one"), PROJECT).await;
     let api = Api::start();
 
-    register(&c, &format!("{}/sub-a", api.url), TOKEN, "sub-a の登録").await;
+    register(
+        &manager,
+        &format!("{}/sub-a", api.url),
+        TOKEN,
+        "sub-a の登録",
+    )
+    .await;
 
     let j = repo_create(&c, &format!("{}/sub-b", api.url)).await;
     assert_not_registered(&j, &api, TOKEN, "sub-a を登録・sub-b を利用");
