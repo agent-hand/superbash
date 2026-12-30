@@ -1,0 +1,59 @@
+# #108 npm 登録済み資格情報の利用の独立試験 引継ぎ
+
+- 対象: Issue [#108](https://github.com/agent-hand/superbash/issues/108)。実装は #111（担当の peer id `gbfvsgpu`）、仕様は #106（PR #120）
+- repository: `agent-hand/superbash`
+- branch: `test/108-npm-use`（base `develop`、基点 `0ab2d5d`）
+- worktree: `/Users/koube/work/mcp-tools/superbash/repo/test-108`
+- 成果物: `packages/commands/tests/npm-credential-use.test.js`（新規。試験 11 件）
+- 仕様: #106 PR #120 の `docs/specs/npm-credential-use.md`（本文 `419beaf`。`419beaf` から PR #120 の head `1e6c406` までの差分は引継ぎ文書だけで、仕様本文に差分は無い事を確かめた）
+- 指示: Board の instruction `bb-vtsclb`（送り主 sam-http。2026-12-30T16:33:55Z）
+
+新しい状態を上に足す。古い節は経緯として残す。
+
+## 2026-12-31 第 1 版・試験の commit の時点（最新）
+
+### 実施内容
+
+- `bb-vtsclb` を受領し、着手・worktree・ETA を Board へ返信した。
+- 仕様の本文、葉の現行 code（`src/npm/lib/npm.ts`）、既存の試験（`tests/publish.test.js`）と helper を読んだ。
+- 試験 file を書いた。範囲は Sam の部分承認の範囲だけ: 既存の入出力と終了 code の維持、stdin の合成 credential、期限・権限・対象の検査、不正の拒否、npmjs 固定の credential を他の registry へ渡さない、host の認証へ fallback しない、一時の設定の隔離と消去、秘密の非露出、dry-run も同じ検査、2FA の要求を成功にしない。
+- 未確定の点は試験の条件にしていない: 対象を指す実行引数（U-2。`targetArgs()` が空の配列を返す 1 か所だけ）、結果の JSON の `code` の名前（U-8。見ない）、他の registry への publish の扱い（U-1。Token が渡らない事だけを見る）、2FA を分ける code（U-4）。
+- #111 の担当 `gbfvsgpu` へ、内部 fixture の接点 7 点を送った（stdin の形、`targetArgs`、`code` を見ない事、偽の npm が `--userconfig`／`npm_config_userconfig` の file を読む事、一時の物は `TMPDIR` の下、npm へ渡す env、既存の終了 code）。返信はこの時点で受けていない。
+- 製品 code は変えていない。実の registry・実の秘密・Actions は使っていない。
+
+### 確認できた事実（実行の結果）
+
+- 基点 `0ab2d5d` での新しい試験（Red）: 11 件中、失敗 9 件・成功 2 件・skip 0 件。成功の 2 件は「npmjs 固定の credential を、他の registry への publish に渡さない」と「使い方の誤りは終了 code 2、npm が無ければ終了 code 4 のまま」。
+- 基点での `packages/commands` の全体: 148 件中、成功 138 件・失敗 9 件・skip 1 件。失敗は新しい 9 件だけ（試験 file を足す前は 137 件・失敗 0 件）。
+- 基点での失敗の 9 件は最初の assert で止まる。その先の assert を実行できる事は、使い捨ての仮の実装（repo の外の写し。commit していない）で確かめた: 仮の実装では 11 件とも成功。
+- 仮の実装を 1 か所ずつ壊す変異 15 件（一時の dir を消さない、host の env を除かない、期限・permission・対象・credentialRef・registry を確かめない、scope の前方一致、Token を redactor に登録しない、設定の file を 0644 で書く、Token を env で渡す、stdin が不正な時に host の設定で publish、npm の失敗を成功にする、publishConfig の他の registry へ Token を渡す、2 行の stdin を受ける）は、15 件とも試験が失敗して検出した。
+- 「設定の file を 0644 で書く」は、shell の umask が 0077 の環境では検出できなかった（file が 0600 になる）。試験 file の先頭で `process.umask(0o022)` に固定して検出するようにした。
+
+### 変更ファイル
+
+- `packages/commands/tests/npm-credential-use.test.js`（新規）
+- `docs/handoff-108-npm-use-tests.md`（この文書。新規）
+
+### 未実施・未検証
+
+- #111 の実際の実装での実行（実装がまだ無い）。仮の実装は試験の担当が書いた物で、試験が実行できる事の確認にしか使えない。
+- 接続を通す試験（仕様 6.2 の K-20〜K-26。#89 の実装が要る）、K-05（`--credential-target`。U-2 が未確定）、K-08 の stdin の 64 KiB の上限、K-12（時間切れ・起動できない）は書いていない。
+- 「`expiresAt` が実行の時刻と同じ」の境界（K-06）は、時刻を固定する手段が無いので 1 秒前で代えた。
+- 既存の npm の試験（`publish.test.js`）は変えていない。仮の実装では 11 件中 7 件が失敗した。仮の実装が stdin の credential を必須にし registry を固定している事が原因と見ているが、1 件ずつは確かめていない。既存の試験の扱いは U-1 の決定による（仕様 6.2 の末尾）。
+- 実の npm・実の registry での実行、Actions での実行。
+
+### 残作業・阻害要因
+
+- push と PR の作成、Issue #108 の Development への紐付け、Board への終了の報告（この節を書いた時点では未実施。済んだら下の「追記」に書く）。
+- `gbfvsgpu` の返信で接点が合わない点が出た時は、仕様の未確定に当たる物は決めずに Sam・Board へ上げる。
+- U-1・U-2・U-4・U-8 が決まった時は、試験を合わせる（U-2 は `targetArgs` の 1 か所）。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/test-108/packages/commands && npm ci && npm run build`
+2. `node --test tests/npm-credential-use.test.js`（基点では 9 件が失敗するのが正しい）
+3. #111 の実装の branch が出たら、その上でこの試験 file を実行し、失敗の件を実装の担当へ返す。
+
+### 追記
+
+- （push・PR の作成の結果は、この下に足す）

@@ -1,0 +1,430 @@
+'use strict';
+// #108 npm publish が、登録済みの資格情報（Server が stdin の 1 行の JSON で渡す）を使う事の独立試験。
+// 仕様: #106 PR #120 docs/specs/npm-credential-use.md（本文 419beaf）のうち、Sam の部分承認の範囲だけ。
+//   既存の入出力・終了 code の維持、stdin の合成 credential、期限・権限・対象の検査、不正の拒否、
+//   npmjs 固定の credential を他の registry へ送らない、host の認証へ fallback しない、
+//   一時の設定の隔離と消去、秘密の非露出、dry-run も同じ検査、2FA の要求を成功にしない。
+// 未確定（試験の条件にしない）: 対象を指す実行引数（U-2）、結果の JSON の code の名前（U-8）、
+//   他の registry への publish の扱い（U-1）、2FA を分ける code（U-4）。
+// 偽の npm（PATH の先の stub）と合成の値だけを使う。実在の registry・実の秘密は使わない。
+
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const { EXIT } = require('../src/lib/errors.ts');
+const { rmTmp } = require('./helpers/env');
+const H = require('./helpers/publish');
+
+// 葉は試験の process の umask を引き継ぐ。umask が 077 の環境では、設定の file の mode の誤り（0644 など）が
+// 隠れるので、022 に固定する（node --test は file ごとに別の process なので、他の試験には及ばない）。
+process.umask(0o022);
+
+const NPMJS = 'https://registry.npmjs.org/';
+const OTHER_REGISTRY = 'http://other.example.invalid:4873/';
+// 合成の値。redactor の「形による伏せ」（npm_… など）に当たらない形にして、値の登録による伏せを確かめる。
+const TOKEN = 'synthetic-registered-credential-value-0001';
+const HOST_FILE_TOKEN = 'synthetic-host-npmrc-value-0002';
+const HOST_ENV_TOKEN = 'synthetic-host-env-value-0003';
+const HOST_NODE_AUTH = 'synthetic-host-node-auth-value-0004';
+const CREDENTIAL_REF = 'npm'; // #101 の登録の宣言と同じ値（仕様 3.2、U-10 の【解決】）
+
+// 対象を指す実行引数は未確定（U-2）。決まった時は、ここだけを変える（今は何も足さない）。
+const targetArgs = (_targetName) => [];
+
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+// 偽の npm。argv・cwd・env（FAKE_ で始まる物を除く全部）と、利用者設定の file の様子を FAKE_RECORD に書く。
+// 設定の file の Token の値そのものは記録しない。合成の値の hash（FAKE_EXPECT_SHA256）と一致したかだけを書く。
+// 設定の file は、argv の --userconfig（= 付きも）、無ければ env の npm_config_userconfig（大小を区別しない）で探す。
+const STUB = String.raw`#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const args = process.argv.slice(2);
+const env = process.env;
+const kind = args[0] === 'ping' ? 'ping' : 'publish';
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+function opt(name) {
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--' + name) return args[i + 1];
+    if (args[i].startsWith('--' + name + '=')) return args[i].slice(name.length + 3);
+  }
+  return undefined;
+}
+const envKey = Object.keys(env).find((k) => k.toLowerCase() === 'npm_config_userconfig');
+const fromArg = opt('userconfig');
+const userconfig = fromArg !== undefined ? fromArg : envKey ? env[envKey] : null;
+const config = { path: userconfig, exists: false, hasAuth: false, authKeys: [], tokenMatch: false, fileMode: null };
+let token = null;
+if (userconfig) {
+  try {
+    const text = fs.readFileSync(userconfig, 'utf8');
+    config.exists = true;
+    config.fileMode = fs.statSync(userconfig).mode & 0o777;
+    for (const line of text.split('\n')) {
+      const m = /^\s*(\S*?):_authToken\s*=\s*(.*?)\s*$/.exec(line);
+      if (!m) continue;
+      config.hasAuth = true;
+      config.authKeys.push(m[1]);
+      const v = m[2].replace(/^"(.*)"$/, '$1');
+      if (sha(v) === env.FAKE_EXPECT_SHA256) {
+        config.tokenMatch = true;
+        token = v;
+      }
+    }
+  } catch {
+    // 読めない file は exists:false のまま
+  }
+}
+if (env.FAKE_RECORD) {
+  const keep = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith('FAKE_')));
+  fs.writeFileSync(
+    path.join(env.FAKE_RECORD, 'npm-' + process.pid + '.' + kind + '.json'),
+    JSON.stringify({ kind, args, cwd: process.cwd(), env: keep, config }),
+  );
+}
+if (kind === 'ping') process.exit(Number(env.FAKE_PING_EXIT || 0));
+// 失敗の出力に、受け取った Token が混ざる場合（形で伏せられる _authToken= の行と、裸の値の両方）。
+if (env.FAKE_LEAK && token) process.stderr.write('npm error 401 //registry.npmjs.org/:_authToken=' + token + ' rejected ' + token + '\n');
+if (env.FAKE_STDERR) process.stderr.write(env.FAKE_STDERR + '\n');
+if (env.FAKE_STDOUT) process.stdout.write(env.FAKE_STDOUT + '\n');
+process.exit(Number(env.FAKE_EXIT || 0));
+`;
+
+function setup(t, extra = {}) {
+  const base = fs.realpathSync(H.makeTmp());
+  t.after(() => rmTmp(base));
+  const work = path.join(base, 'work');
+  const record = path.join(base, 'record');
+  const tmp = path.join(base, 'tmp');
+  for (const d of [work, record, tmp]) fs.mkdirSync(d, { recursive: true });
+  const binDir = path.join(base, 'bin');
+  const PATH = H.makeFakeBin(binDir, ['npm']);
+  fs.writeFileSync(path.join(binDir, 'npm'), STUB);
+  fs.chmodSync(path.join(binDir, 'npm'), 0o755);
+  const { home } = H.makeFakeHome(base);
+  // host の認証（偽）。葉がこれらへ fallback しない事を確かめるため、どの試験でも置く。
+  const hostFiles = [path.join(home, '.npmrc'), path.join(work, 'npmrc')];
+  for (const f of hostFiles) fs.writeFileSync(f, `//registry.npmjs.org/:_authToken=${HOST_FILE_TOKEN}\n`);
+  const env = H.baseEnv({
+    home,
+    bin: PATH,
+    work,
+    extra: {
+      TMPDIR: tmp,
+      NPM_TOKEN: HOST_ENV_TOKEN,
+      NODE_AUTH_TOKEN: HOST_NODE_AUTH,
+      FAKE_RECORD: record,
+      FAKE_EXPECT_SHA256: sha(TOKEN),
+      ...extra,
+    },
+  });
+  const run = (args, { input, env: more = {} } = {}) => H.runPublish(args, { env: { ...env, ...more }, cwd: work, input });
+  return { base, work, record, tmp, home, hostFiles, env, run };
+}
+
+function makePackage(ctx, pkg, dirName = 'pkg') {
+  const dir = path.join(ctx.work, dirName);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg));
+  return dir;
+}
+
+const DAY = 86_400_000;
+const cred = (over = {}) => ({
+  kind: 'granular',
+  registry: NPMJS,
+  token: TOKEN,
+  targetType: 'package',
+  targetName: 'example-pkg',
+  permission: 'read-write',
+  expiresInDays: 30,
+  expiresAt: new Date(Date.now() + 30 * DAY).toISOString(),
+  ...over,
+});
+const stdinOf = (credentials, credentialRef = CREDENTIAL_REF) => JSON.stringify({ credentialRef, credentials }) + '\n';
+
+const readKind = (dir, kind) =>
+  fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith(`.${kind}.json`))
+    .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+const publishes = (ctx) => readKind(ctx.record, 'publish');
+const pings = (ctx) => readKind(ctx.record, 'ping');
+
+/** dir の下の全部の file から needle を探し、見つかった path を返す。 */
+function findInTree(dir, needle) {
+  const hits = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) hits.push(...findInTree(p, needle));
+    else if (e.isFile() && fs.readFileSync(p).includes(needle)) hits.push(p);
+  }
+  return hits;
+}
+
+/** 葉の出力と、試験の置き場の全部（偽の npm の記録・偽の HOME・package の dir・一時の置き場）に Token が無い。 */
+function noLeak(ctx, r, label) {
+  assert.ok(!r.stdout.includes(TOKEN), `${label}: stdout に Token がある`);
+  assert.ok(!r.stderr.includes(TOKEN), `${label}: stderr に Token がある`);
+  assert.deepEqual(findInTree(ctx.base, TOKEN), [], `${label}: file に Token が残っている`);
+}
+
+/** host の認証の file が、実行の前のままである。 */
+function hostUntouched(ctx, label) {
+  for (const f of ctx.hostFiles) {
+    assert.equal(fs.readFileSync(f, 'utf8'), `//registry.npmjs.org/:_authToken=${HOST_FILE_TOKEN}\n`, `${label}: host の設定を書き換えた: ${f}`);
+  }
+}
+
+/** 偽の npm の 1 回の起動が、host の認証から隔離されている（argv・env に Token も host の認証も無い）。 */
+function isolated(ctx, rec, label) {
+  const seen = JSON.stringify({ args: rec.args, env: rec.env });
+  assert.ok(!seen.includes(TOKEN), `${label}: npm の argv か env に Token がある`);
+  for (const v of [HOST_FILE_TOKEN, HOST_ENV_TOKEN, HOST_NODE_AUTH]) assert.ok(!seen.includes(v), `${label}: npm の argv か env に host の認証の値がある`);
+  assert.ok(!('NPM_TOKEN' in rec.env), `${label}: NPM_TOKEN が npm へ渡った`);
+  assert.ok(!('NODE_AUTH_TOKEN' in rec.env), `${label}: NODE_AUTH_TOKEN が npm へ渡った`);
+  for (const f of ctx.hostFiles) {
+    assert.notEqual(rec.config.path, f, `${label}: npm が host の設定 file を使う`);
+    assert.ok(!seen.includes(f), `${label}: npm の argv か env が host の設定 file を指す`);
+  }
+}
+
+/** 登録済みの資格情報が、隔離した一時の設定で npm publish へ渡り、終了の後に消えている。publish の記録を返す。 */
+function delivered(ctx, r, label) {
+  const recs = publishes(ctx);
+  assert.equal(recs.length, 1, `${label}: npm publish の起動は 1 回`);
+  const [rec] = recs;
+  assert.equal(rec.config.exists, true, `${label}: npm が読む利用者設定の file がある`);
+  assert.equal(rec.config.tokenMatch, true, `${label}: 利用者設定の Token が stdin の合成の値と一致する`);
+  assert.deepEqual(rec.config.authKeys, ['//registry.npmjs.org/'], `${label}: Token は固定の registry にだけ結び付く`);
+  assert.equal(rec.config.fileMode & 0o077, 0, `${label}: 設定の file は所有者だけが読める`);
+  const i = rec.args.indexOf('--registry');
+  if (i >= 0) assert.equal(rec.args[i + 1].replace(/\/+$/, ''), NPMJS.replace(/\/+$/, ''), `${label}: npm へ渡す registry は固定の registry`);
+  isolated(ctx, rec, label);
+  assert.equal(fs.existsSync(rec.config.path), false, `${label}: 一時の設定の file が終了の後に残っている`);
+  assert.deepEqual(fs.readdirSync(ctx.tmp), [], `${label}: 一時の置き場に物が残っている`);
+  for (const p of pings(ctx)) isolated(ctx, p, `${label}（ping）`);
+  hostUntouched(ctx, label);
+  noLeak(ctx, r, label);
+  return rec;
+}
+
+/** 断られる: 成功を返さず、npm publish を 1 度も起動せず、Token をどこにも出さない。 */
+function refused(ctx, r, label) {
+  assert.notEqual(r.status, 0, `${label}: 成功の終了 code を返した`);
+  if (r.json) assert.notEqual(r.json.ok, true, `${label}: ok:true を返した`);
+  assert.equal(publishes(ctx).length, 0, `${label}: npm publish を起動した`);
+  for (const p of pings(ctx)) isolated(ctx, p, `${label}（ping）`);
+  assert.deepEqual(fs.readdirSync(ctx.tmp), [], `${label}: 一時の置き場に物が残っている`);
+  hostUntouched(ctx, label);
+  noLeak(ctx, r, label);
+}
+
+// ---- 成功（E2） ----
+
+test('npm credential use: package の credential で publish する。Token は隔離した一時の設定だけで渡り、終了の後に消える（K-01・K-10・K-15・K-16）', async (t) => {
+  const ctx = setup(t);
+  const dir = makePackage(ctx, { name: 'example-pkg', version: '1.2.3' });
+  const r = await ctx.run(['npm', 'publish', ...targetArgs('example-pkg'), dir], { input: stdinOf(cred()) });
+  assert.equal(r.status, 0, r.stderr);
+  // 既存の出力の項目は保つ（項目が足される事は妨げない）。
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.target, dir);
+  assert.equal(r.json.targetKind, 'dir');
+  assert.equal(r.json.name, 'example-pkg');
+  assert.equal(r.json.version, '1.2.3');
+  assert.equal(r.json.tag, null);
+  assert.equal(r.json.access, null);
+  assert.equal(r.json.dryRun, false);
+  const rec = delivered(ctx, r, 'package');
+  assert.deepEqual(rec.args.slice(0, 2), ['publish', dir]);
+  assert.ok(rec.args.includes('--json'));
+  assert.equal(rec.cwd, dir);
+});
+
+test('npm credential use: scope の credential で、その scope の package を publish する（K-02）', async (t) => {
+  const ctx = setup(t);
+  const dir = makePackage(ctx, { name: '@s/a', version: '0.0.1' });
+  const r = await ctx.run(['npm', 'publish', ...targetArgs('@s'), dir], { input: stdinOf(cred({ targetType: 'scope', targetName: '@s' })) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.name, '@s/a');
+  delivered(ctx, r, 'scope');
+});
+
+test('npm credential use: --tag・--access・--dry-run は現行と同じ argv で渡り、dry-run も同じ検査を通る（K-14・K-17）', async (t) => {
+  const ctx = setup(t);
+  const dir = makePackage(ctx, { name: 'example-pkg', version: '1.2.3' });
+  const r = await ctx.run(['npm', 'publish', '--tag', 'next', '--access', 'public', '--dry-run', ...targetArgs('example-pkg'), dir], { input: stdinOf(cred()) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.tag, 'next');
+  assert.equal(r.json.access, 'public');
+  assert.equal(r.json.dryRun, true);
+  const rec = delivered(ctx, r, 'dry-run');
+  const i = rec.args.indexOf('--tag');
+  assert.deepEqual(rec.args.slice(i, i + 5), ['--tag', 'next', '--access', 'public', '--dry-run']);
+});
+
+// ---- 拒否（E3） ----
+
+test('npm credential use: stdin の資格情報が無い・不正な時は、host の認証へ fallback せず、npm publish を起動しない（K-07・K-10）', async (t) => {
+  const MARK = 'stdin-content-marker-7c1d';
+  const cases = [
+    ['stdin が無い', undefined],
+    ['stdin が空', ''],
+    ['JSON で無い', `${MARK} not json\n`],
+    ['JSON の object で無い', `["${MARK}"]\n`],
+    ['2 行', stdinOf(cred()) + stdinOf(cred())],
+    ['credentialRef が違う', stdinOf(cred(), 'gitea')],
+    ['credentialRef が無い', JSON.stringify({ credentials: cred() }) + '\n'],
+    ['credentials が無い', JSON.stringify({ credentialRef: CREDENTIAL_REF }) + '\n'],
+    ['kind が違う', stdinOf(cred({ kind: 'legacy' }))],
+    ['registry が違う', stdinOf(cred({ registry: OTHER_REGISTRY }))],
+    ['token が空', stdinOf(cred({ token: '' }))],
+    ['token が文字列で無い', stdinOf(cred({ token: 12345678 }))],
+    ['targetType が違う', stdinOf(cred({ targetType: 'org' }))],
+    ['expiresAt が無い', stdinOf(cred({ expiresAt: undefined }))],
+    ['expiresAt が読めない', stdinOf(cred({ expiresAt: 'not-a-date' }))],
+  ];
+  for (const extra of [[], ['--dry-run']]) {
+    for (const [name, input] of cases) {
+      const label = `${name}${extra.length ? '（dry-run）' : ''}`;
+      const ctx = setup(t);
+      const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
+      const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dir], { input });
+      refused(ctx, r, label);
+      assert.ok(!(r.stdout + r.stderr).includes(MARK), `${label}: 出力に stdin の内容がある`);
+    }
+  }
+});
+
+test('npm credential use: 期限の過ぎた credential は断る。dry-run でも同じ（K-06・K-14）', async (t) => {
+  for (const extra of [[], ['--dry-run']]) {
+    for (const [name, expiresAt] of [
+      ['1 秒前', new Date(Date.now() - 1000).toISOString()],
+      ['1 年前', new Date(Date.now() - 365 * DAY).toISOString()],
+    ]) {
+      const ctx = setup(t);
+      const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
+      const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dir], { input: stdinOf(cred({ expiresAt })) });
+      refused(ctx, r, `期限 ${name}${extra.length ? '（dry-run）' : ''}`);
+    }
+  }
+});
+
+test('npm credential use: publish の権限（read-write）で無い credential は断る（3.10）', async (t) => {
+  for (const permission of ['read-only', 'read', '', undefined]) {
+    const ctx = setup(t);
+    const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
+    const r = await ctx.run(['npm', 'publish', ...targetArgs('example-pkg'), dir], { input: stdinOf(cred({ permission })) });
+    refused(ctx, r, `permission ${String(permission)}`);
+  }
+});
+
+test('npm credential use: 対象の違う package へは使わない（K-03・K-04）', async (t) => {
+  const cases = [
+    ['package a の credential で b', { targetType: 'package', targetName: 'a' }, { name: 'b', version: '1.0.0' }],
+    ['package a の credential で @s/a', { targetType: 'package', targetName: 'a' }, { name: '@s/a', version: '1.0.0' }],
+    ['scope @s の credential で @s2/a', { targetType: 'scope', targetName: '@s' }, { name: '@s2/a', version: '1.0.0' }],
+    ['scope @s の credential で a', { targetType: 'scope', targetName: '@s' }, { name: 'a', version: '1.0.0' }],
+    ['scope @s の credential で @sx/a（前方一致の誤り）', { targetType: 'scope', targetName: '@s' }, { name: '@sx/a', version: '1.0.0' }],
+    ['package の名前が無い', { targetType: 'package', targetName: 'a' }, { version: '1.0.0' }],
+  ];
+  for (const extra of [[], ['--dry-run']]) {
+    for (const [name, over, pkg] of cases) {
+      const ctx = setup(t);
+      const dir = makePackage(ctx, pkg);
+      const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs(over.targetName), dir], { input: stdinOf(cred(over)) });
+      refused(ctx, r, `${name}${extra.length ? '（dry-run）' : ''}`);
+    }
+  }
+  // manifest を読めない tarball は、対象との一致を確かめられないので断る。
+  const ctx = setup(t);
+  const tgz = path.join(ctx.work, 'broken.tgz');
+  fs.writeFileSync(tgz, 'not a tarball');
+  const r = await ctx.run(['npm', 'publish', ...targetArgs('a'), tgz], { input: stdinOf(cred({ targetName: 'a' })) });
+  refused(ctx, r, '読めない tarball');
+});
+
+test('npm credential use: npmjs 固定の credential を、他の registry への publish に渡さない（K-08・K-09）', async (t) => {
+  // 他の registry への publish そのものの扱いは未確定（U-1）。ここでは、Token が渡らない事だけを確かめる。
+  const notDelivered = (ctx, r, label) => {
+    for (const rec of [...publishes(ctx), ...pings(ctx)]) {
+      assert.equal(rec.config.tokenMatch, false, `${label}: Token の入った設定で npm を起動した`);
+      assert.ok(!JSON.stringify({ args: rec.args, env: rec.env }).includes(TOKEN), `${label}: npm の argv か env に Token がある`);
+    }
+    hostUntouched(ctx, label);
+    noLeak(ctx, r, label);
+  };
+  for (const extra of [[], ['--dry-run']]) {
+    const a = setup(t);
+    const dirA = makePackage(a, { name: 'example-pkg', version: '1.0.0' });
+    const ra = await a.run(['npm', 'publish', '--registry', OTHER_REGISTRY, ...extra, ...targetArgs('example-pkg'), dirA], { input: stdinOf(cred()) });
+    notDelivered(a, ra, `--registry が他の registry${extra.length ? '（dry-run）' : ''}`);
+
+    const b = setup(t);
+    const dirB = makePackage(b, { name: 'example-pkg', version: '1.0.0', publishConfig: { registry: OTHER_REGISTRY } });
+    const rb = await b.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dirB], { input: stdinOf(cred()) });
+    notDelivered(b, rb, `publishConfig.registry が他の registry${extra.length ? '（dry-run）' : ''}`);
+  }
+});
+
+// ---- 失敗と非露出（E3） ----
+
+test('npm credential use: npm publish の失敗は失敗として返し、出力に Token を出さず、一時の設定を消す（K-11・K-16）', async (t) => {
+  const ctx = setup(t);
+  const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
+  const r = await ctx.run(['npm', 'publish', ...targetArgs('example-pkg'), dir], { input: stdinOf(cred()), env: { FAKE_EXIT: '1', FAKE_LEAK: '1' } });
+  assert.equal(r.status, EXIT.FAIL, r.stderr);
+  assert.ok(r.json, `stdout が JSON でない: ${r.stdout}`);
+  assert.equal(r.json.ok, false);
+  delivered(ctx, r, 'publish の失敗'); // Token は npm へ渡っていて（偽の npm がそれを stderr に出す）、葉の出力には無い
+});
+
+test('npm credential use: 2FA の要求に当たる失敗を成功として扱わない（K-13）', async (t) => {
+  for (const extra of [[], ['--dry-run']]) {
+    const ctx = setup(t);
+    const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
+    const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dir], {
+      input: stdinOf(cred()),
+      env: {
+        FAKE_EXIT: '1',
+        FAKE_LEAK: '1',
+        FAKE_STDOUT: JSON.stringify({ error: { code: 'EOTP', summary: 'This operation requires a one-time password.' } }),
+        FAKE_STDERR: 'npm error code EOTP\nnpm error This operation requires a one-time password from your authenticator.',
+      },
+    });
+    assert.equal(r.status, EXIT.FAIL, r.stderr);
+    assert.ok(r.json, `stdout が JSON でない: ${r.stdout}`);
+    assert.equal(r.json.ok, false);
+    delivered(ctx, r, `2FA の要求${extra.length ? '（dry-run）' : ''}`);
+  }
+});
+
+// ---- 既存の終了 code の維持 ----
+
+test('npm credential use: 正しい credential があっても、使い方の誤りは終了 code 2、npm が無ければ終了 code 4 のまま', async (t) => {
+  const bad = [
+    ['--access の不正', (dir) => ['--access', 'secret', dir]],
+    ['--tag の不正', (dir) => ['--tag', '-x', dir]],
+    ['target が無い', (dir) => [path.join(dir, '..', 'nope')]],
+  ];
+  for (const [name, mk] of bad) {
+    const ctx = setup(t);
+    const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
+    const r = await ctx.run(['npm', 'publish', ...targetArgs('example-pkg'), ...mk(dir)], { input: stdinOf(cred()) });
+    assert.equal(r.status, EXIT.USAGE, name);
+    refused(ctx, r, name);
+  }
+  const ctx = setup(t);
+  const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
+  const r = await ctx.run(['npm', 'publish', ...targetArgs('example-pkg'), dir], { input: stdinOf(cred()), env: { PATH: '/nonexistent' } });
+  assert.equal(r.status, EXIT.ENV, r.stderr);
+  refused(ctx, r, 'npm が PATH に無い');
+});
