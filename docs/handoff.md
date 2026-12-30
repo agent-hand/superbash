@@ -2,6 +2,456 @@
 
 作業別の引継ぎは `docs/handoff-*.md` にある。この文書は、作業別の文書を持たない作業の引継ぎを新しい順に追記する。
 
+## 2026-12-31 #88 PR #91: 第 8 版の承認の後の PR 本文の更新と develop との競合の解決（指示 `bb-acfc9h`）
+
+状態（最新。#88 についてはこの節が最新で、下の第 8 版の節の「第 8 版そのものの承認は受けていない」は旧い記述）: bantou-board の指示 `bb-acfc9h` を受けた。指示は、第 8 版 `e4ca93e` を「実doc確認・Sam技術レビュー承認」と書く。本人の承認では無い。PR #91 は未 merge、Issue #88 は OPEN である。
+
+対象: branch `docs/88-oauth-spec`、worktree `repo/spec-88`、PR #91（base は `develop`）。
+
+### 実施した事
+
+- PR #91 の題を「docs(#88): 共通 OAuth 認可フローの詳細仕様書（第 8 版）」にし、本文を第 8 版の内容へ書き直した。本文の 1 行目は `Closes #88` である。
+- `origin/develop`（`fcd3e4b`）を merge した（merge commit `4ae342d`、親は `e4ca93e` と `fcd3e4b`）。競合は `docs/handoff.md` の 1 か所だけで、#88 の節と develop の #84 の節を両方残し、#81 の見出しは develop 側の文言を採った。
+- 通常の push をした（force では無い）。その後に、この節を足す文書だけの commit を 1 つ足した。
+
+### 確認できた事実
+
+- `4ae342d` の `docs/specs/oauth-authorization-flow.md` の blob は `3d7c03c` で、`e4ca93e` と同じである。
+- 競合の解決の結果は、#88 の節を除くと develop 版の `docs/handoff.md` と一致した（script で照合）。
+- `4ae342d` の時点で PR #91 は `MERGEABLE` / `CLEAN`、develop との差は 3 file（`docs/handoff-88-s01-readings.md`・`docs/handoff.md`・`docs/specs/oauth-authorization-flow.md`）、追加 1618 行、削除 0 行だった。check は 0 件だった。
+- PR #91 の `closingIssuesReferences` は空、#88 の `closedByPullRequestsReferences` も空だった（本文に `Closes #88` がある状態で）。develop 向けの PR では、open の #92・#94 も空、merge 済みの #93・#90・#87・#86 には付いていた。
+
+### 未確定・未検証
+
+- Development の紐付けが空である原因は確かめていない。merge の時に #88 が自動で閉じるかも確かめていない。
+- build と test は実行していない（文書だけ）。develop から入った code と test（#83・#85 の分）は、この枝の上で実行していない。
+- 第 8 版の節に書いた未確認の事項（#89 の仕様書との照合、現行の code の `reason` の既存の値、mermaid の描画、8 章の試験の実行）は、そのまま残っている。
+
+### 変更した file
+
+- `docs/handoff.md`（競合の解決と、この節）。仕様書と製品の code は、この作業では変更していない（develop から merge で入った file を除く）。
+
+### 残作業・再開の手順
+
+1. `gh pr view 91 --repo agent-hand/superbash --json headRefOid,mergeable,mergeStateStatus,closingIssuesReferences` で今の状態を読む。
+2. Development の紐付けが要る時は、GitHub の画面の PR #91 の Development から #88 を選ぶ（この担当は行っていない）。または merge の後に #88 を手で閉じる。どちらにするかは Sam と Board の判断を待つ。
+3. PR #91 の merge は、この担当は行わない（指示の範囲の外）。
+
+## 2026-12-31 #88 仕様書（第 8 版）: Sam の技術レビューの承認と、#89 との I/F を合わせる文面の修正（指示 `bb-w6rjub`）
+
+状態（最新）: bantou-board の指示 `bb-w6rjub`（送り主は `sam-http`）を受けた。指示は、第 7 版 `0cca90b` の正本 6.10・7.5 を「Sam技術レビューとして承認」と書き、#89 との I/F の矛盾をなくす最終 1 回の文面の修正だけを求める。その修正を仕様書 `docs/specs/oauth-authorization-flow.md` に入れ、第 8 版にした。本人の承認では無い。第 8 版そのものの承認は受けていない。試験は条件を書いただけで、実行していない。
+
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は [#91](https://github.com/agent-hand/superbash/pull/91)。第 7 版の commit は `0cca90b6772f426a6ac7f82e2e195c4facbecfd0`。第 8 版の固定 SHA は、この節を含む commit である（`git log -1 --format=%H -- docs/specs/oauth-authorization-flow.md` で確かめる）。
+
+実施内容:
+
+- 指示 `bb-w6rjub` の受領を Board へ返信した。
+- 根拠 2.12（S22）を足した。
+- `input_required` の結果を top level の `{registrationId, status, stepId, uri}` にし、入れ物 `step` をやめた。`action` を `{type: 'open', url}` にした。
+- 登録 ID・step・画面・取消を、登録を始めた HTTP の MCP の session にだけ許した。別の session と知らない登録 ID は同じ `not_found`、無効な step と値は `invalid_input` にした。
+- `register_cancel` の結果の形と終った登録での扱い、再送で要る一時の値（個別の側の `context`）、HTTP の登録だけ（session の無い要求は `scope_unbound`）、`callbackUrl`（既存の HTTP の設定の明示の値）、新しい `action` での WebView の切替えを書いた。
+- 試験の期待を合わせ（T-31・T-36・T-38・T-40〜T-42・T-47〜T-50）、T-52 を足した。
+
+読んでいない物・確かめていない事（指示は追加調査なしと書く）:
+
+- #89 の仕様書。#89 と矛盾が無くなったかは確かめていない。
+- 現行の code の `reason` の既存の値（`not_found`・`invalid_input` と衝突するか）、既存の HTTP の設定、session の扱い。
+- 6.10.1〜6.10.13 と 7.5 に残る旧い名前は、6.10.14 の前書きの読替えの注で扱った。全ての箇所を書き直してはいない。
+
+作成者の読みで足した所: 開始の `values` の検査の不一致も `invalid_input` とする事（P-HK-39）、画面の resource を別の session が読む時の断り方（P-HK-23）、「put禁止を条件」を取消の後に引渡し点を呼ばない事と読んだ事（P-HK-40）。
+
+変更 file: `docs/specs/oauth-authorization-flow.md`、`docs/handoff.md`。製品の code・test・個別の provider・Host は変更していない。
+
+検証（commit の前に行った物）: 置換は全て「一致が 1 か所」を確かめてから書いた。表の列数の不一致、試験 ID の重複、`git diff --check` を見た。未実施: mermaid の描画の確認。8 章の試験の実行（実装は #95、本体は #50）。6.10.7 の未実証の事項は、どれも実証していない。
+
+残作業と再開の手順:
+
+1. この節の commit の後で、通常の push、PR #91 へのコメント、Board への固定 SHA の報告を行う。済んだかは、PR #91 の head（`gh pr view 91 --repo agent-hand/superbash --json headRefOid`）と末尾のコメントで確かめる。
+2. 次の指示は agent-messenger の `check_messages` で読み、受領を返信してから扱う。指示は文書の反復なしと書くので、指示の無い直しはしない。
+3. 編集は `.tmp-88/` の script（今回は `edit_j.py`・`check_j.py`）と同じやり方で行う。`edit_c.py`・`edit_h.py` は前提が古く、実行しない。
+
+## 2026-12-31 #88 仕様書（草案・第 7 版）: S06 の最終レビュー（指示 `bb-458x1i`）の反映
+
+状態（第 7 版の時点。今は古い。最新は上の第 8 版の節）: bantou-board の指示 `bb-458x1i`（送り主は `sam-http`。S06 の最終レビュー。対象は第 6 版 `8fc2809`）を、仕様書 `docs/specs/oauth-authorization-flow.md` に反映し、第 7 版にした。承認はされていない（S06・E06 は未完了）。試験は条件を書いただけで、実行していない。
+
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は [#91](https://github.com/agent-hand/superbash/pull/91)。第 6 版の commit は `8fc2809a01620861a342ffffa686fc5ebbf1dc1c`。第 7 版の固定 SHA は、この節を含む commit である（`git log -1 --format=%H -- docs/specs/oauth-authorization-flow.md` で確かめる）。
+
+実施内容:
+
+- 指示 `bb-458x1i` の受領を Board へ返信した。
+- 正本を 6.10 系（6.10.1〜6.10.14）と 7.5 だけにし、6.1〜6.9、7.1〜7.4、9 章の Q2・Q6 を履歴と明記した。
+- 根拠 2.11（S21・G16）と、6.10.14（P-HK-38〜P-HK-46）を足した。内容は、公開の道具の名前（現行の `register_tool` のまま、`register_submit`・`register_status`・`register_cancel`）、`status` の名前（`input` を `input_required` に替えた）、`stepId` と `state`、callback の path `/credential/callback`、通常の MCP の経路、個別の側の分担、時間と大きさの限り、Issue の分担（#50・#47・#96・#48・#95）である。
+- P-HK-37 の独自の配備の切替え（作成者の案）を取り下げ、非露出の実証を受入の必須の条件にした。P-HK-36 の、password の値を持つ期間を S21 の記載に替えた。
+- 試験 T-48 を直し、T-49〜T-51 を足した。
+
+確認できた事実:
+
+- Issue #47・#48・#50・#95・#96 は OPEN である（題と状態だけを見た）。
+- #89 の branch `docs/89-credential-interface-spec` の、`docs/specs/` の最新の commit は `da5bf33`（題は第 10 版）である。
+
+読んでいない物・確かめていない事:
+
+- #89 の仕様書の第 10 版の本文。S21 が「#89と共有する」と書く判断が、#89 にどう書かれているか。
+- #88 の本文の 00:40 の記載（初めの 3 節までを見て、そこには無かった）。本人の会話の原文。
+- Bantou の code、npm の CLI の source と文書、現行の Runner の上限の値（この版では読み直していない）。
+
+変更 file: `docs/specs/oauth-authorization-flow.md`、`docs/handoff.md`。製品の code・test・個別の provider・Host は変更していない。
+
+検証（commit の前に行った物）: 置換は全て「一致が 1 か所」を確かめてから書いた。表の列数の不一致、提案 ID と試験 ID の重複、新しい提案 ID の 8 章での対応、`git diff --check` を見た。未実施: mermaid の描画の確認。8 章の試験の実行（実装は #95、本体は #50）。6.10.7 の未実証の事項は、どれも実証していない。
+
+作成者の案として残した所（Sam のレビューの対象）: `register_cancel` の入力・結果の形と終った登録での扱い（P-HK-40）、結果の入れ物 `step`（P-HK-39）。決めていない事: 2FA の後の再送で password の値を葉へ渡す形（6.10.8 の 17）、callback の URL の設定の置き場所、限りの具体の値。
+
+残作業と再開の手順:
+
+1. この節の commit の後で、通常の push、PR #91 へのコメント、Board への固定 SHA の報告を行う。済んだかは、PR #91 の head（`gh pr view 91 --repo agent-hand/superbash --json headRefOid`）と末尾のコメントで確かめる。
+2. Sam の承認を待つ。次の指示は agent-messenger の `check_messages` で読み、受領を返信してから反映する。
+3. 編集は `.tmp-88/` の script（今回は `edit_i.py`・`check_i.py`）と同じやり方で、一致が 1 か所で無い置換があれば書かない。`edit_c.py`・`edit_h.py` は前提が古く、実行しない。
+
+## 2026-12-31 #88 仕様書（草案・第 6 版）: password の型の再認証の入力と #89 の図 `213b38d`・`b4774e9` の反映（S06 の途中）
+
+状態（第 6 版の時点。今は古い。最新は上の第 7 版の節）: bantou-board の指示 `bb-ih0su2`（本人 2026-12-31 00:36 の指示）と `bb-4u124j`（00:38 の Sam の技術決定）を、仕様書 `docs/specs/oauth-authorization-flow.md` に反映し、第 6 版にした。送り主はどちらも `sam-http`。承認はされていない（S06・E06 は未完了）。#50 の実装は始めていない。文書だけの変更である。製品・個別の provider・Host の実装は足していない。
+
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は [#91](https://github.com/agent-hand/superbash/pull/91)。第 5 版の commit は `56aa03ad136d27a0432760b78e55de5078fb4f8a`。第 6 版の commit は、この節を含む commit である（SHA は PR #91 の head と、PR のコメントで確かめる）。
+
+### 実施した事
+
+1. 根拠 2.10 を足した（G15、S16〜S20）。00:36 は #88 の本文の「本人指示」の節の記載（G15）、00:38 は Sam の技術決定（S18〜S20）として書き、本人の合意としては書いていない。
+2. 6.10.13 を足した（P-HK-33〜P-HK-37）。password の型の再認証の入力は、既存の `register_submit({registrationId, stepId, values})` で受け、既存の Runner 経由で登録の葉の stdin へ渡す。別の秘密入力のサービスは作らない。値は道具の結果・画面の resource・log に出さず、memory の登録の記録の中だけに持ち、完了・失敗・取消・期限で破棄し、永続の保存に書かない。Token の手入力は無い。
+3. P-HK-37: password の欄の受付は既定で行わず、非露出の実証が済むまで配備で有効にしない。既定で断る事と切替えを持つ事は作成者の案である。
+4. P-HK-21・P-HK-22・P-HK-27 を直した（`input` の欄の `type` に `password` を足した）。
+5. 試験 T-47・T-48 を足した。合成の葉での条件で、本体の側だけである。
+6. 6.10.7 の 12（非露出が未実証である事。Host と Center の側を含む）、6.10.8 の 16（未決の事）、7.5、9 章の Q8・Q9、10 章を合わせた。
+
+### 確認できた事実
+
+- #89 の図 `b4774e9dd9570b8abba5487bb8fb1e037231706b` は branch `origin/docs/89-credential-interface-spec` にあり、`docs/specs/credential-sequence.md` の blob は `d4680ec27dbff285e4362326c2c71caf7f748f25` である。
+- 図 `b4774e9` は、型 `InputField` の `type` に `password` を足し、現行経路での履歴・ログ・非露出の成立を未実証と書く。
+- #88 の本文の先頭の節は「2026-12-31 00:38 Sam技術決定」で、Sam の技術判断であると書く（読んだ時の更新時刻は 2026-12-30T15:40:04Z）。
+
+### 変更した file
+
+- `docs/specs/oauth-authorization-flow.md`（第 6 版。921 行）
+- `docs/handoff.md`（この節）
+
+### 検証
+
+行った事: 編集 20 件は、置換前の一致が全て 1 である事を確かめてから書いた。表の列の数の不一致は 0、定義の表の中の提案 ID の重複は 0（P-HK は 37 件）、試験 ID は 48 件で重複は 0、`git diff --check` の出力は無い。
+
+行っていない事:
+
+- T-47・T-48 を含む試験は、条件を書いただけで、実行していない（実装が無い）。
+- password の非露出（Host・Center・本体・既存の Runner・通常の model の呼出しの経路）は、どれも実証していない。Bantou の code は読んでいない。
+- 図は `835a434`→`213b38d`→`b4774e9` の `credential-sequence.md` の差分を読んだ。全文は読み直していない。`213b38d`→`b4774e9` で変わった他の 2 つの file（1 つは `docs/specs/credential-interface.md`）は読んでいない。
+- 図が引く npm の CLI の source と npm の文書は読んでいない。実物の npm での認可・Token の発行は試していない。
+- 本人の会話の原文は見ていない。mermaid の描画は確かめていない。
+- 5.4・5.5 と 6.1〜6.9・7.1〜7.4（旧案）の記載は残したままである。
+
+### 残作業・阻害要因
+
+- Sam のレビューと承認（S06・E06）。指示が続いて届いているので、次の指示で版が変わり得る。
+- 未決: 6.10.8 の 1〜16。第 6 版で足したのは 16（password の欄の受付の切替えの形、再認証の要求の有無を本体が確かめる方法、値を持つ「再送に必要な期間」の範囲、classic の OTP だけの時の経路、Host と Center の側の仕組み）。
+- `credential-interface.md` の変更と、この仕様書の `put` の記載の整合は確かめていない。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-88 && git status -sb && git log --oneline -3` で、手元と PR #91 の head が同じである事を確かめる。
+2. agent-messenger の `check_messages` で、bantou-board の新しい指示を読む。指示には受領を返信する。
+3. 指示が図の新しい commit を指す時は、`git fetch origin` の後、`git diff b4774e9dd9570b8abba5487bb8fb1e037231706b <新しい commit> -- docs/specs/` で差分を読む。#88 の本文の先頭の節も読む。
+4. 仕様書を直す時は、2 章に根拠の節を足し、6.10・7.5・8 章・9 章・10 章を合わせる。置換は一致が 1 である事を確かめてから書く。
+5. この文書に新しい節を足し、commit・push の後、固定 SHA を PR #91 のコメントと Board へ出す。
+
+## 2026-12-31 #88 仕様書（草案・第 5 版）: 認可用の WebView の前提と #89 の図 `835a434` の反映（S06 の途中）（旧い状態。最新は上の節）
+
+状態（当時。今は第 6 版）: bantou-board の指示 `bb-iezway`（送り主は `sam-http`。本人 2026-12-31 00:31 の訂正）を、仕様書 `docs/specs/oauth-authorization-flow.md` に反映し、第 5 版にした。承認はされていない（S06・E06 は未完了）。#50 の実装は始めていない。文書だけの変更である。Bantou・個別の provider・製品の実装は足していない。
+
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は [#91](https://github.com/agent-hand/superbash/pull/91)。第 3 版の commit は `f99de419219c34b738148540dc12efa98c00b9d8`、第 4 版の commit は `828b22c88b839a68d898612324e8b61fddaee2bf`（PR のコメントは [issuecomment-8225852359](https://github.com/agent-hand/superbash/pull/91#issuecomment-8225852359)）。第 5 版の commit は `56aa03ad136d27a0432760b78e55de5078fb4f8a` である。
+
+### 実施内容
+
+- 根拠の節 2.9 を足した。G14（#88 の本文の 00:31 の本人の訂正の記載）、S14（#89 の図 `835a434269b55741f3513cdfaa2cfb51a7ff5f33`、blob `bd49537e817c76ec3088c77999a6f6835db18581`）、S15（指示 `bb-iezway`）。S14 は Sam の設計案で、本人の合意として書いていない。
+- 6.10.12（認可用の WebView。P-HK-30〜P-HK-32）を足した。認可の公式の画面は Bantou の Host の認可用の WebView で開く前提とし、外部の既定の browser を代りに使わない。完了の検知は本体、WebView を閉じる事と共通 App へ戻す事は Host である。待ちの後の追加の入力へは利用者の操作無しに進む。
+- P-HK-12 の「SDK の `openLink` で Host に開かせる」を直した。画面が Host に求める I/F は未決とした（6.10.8 の 15）。
+- 5.6 の N5、6.10.1 の callback 型の行、7.5 の表（Bantou の Host の行を足した）を合わせた。
+- 6.10.7 の 2・3 を直し、11（Host の WebView の開閉と復帰、Bantou の PR #212 の現行との食い違い）を足した。試験 T-46、9 章の Q5・Q9、10 章を合わせた。
+- 5.4・5.5 と 6.1〜6.9・7.1〜7.4（旧案）の「利用者の browser」と `ui/open-link`・`openLink` の記載は、そのまま残した。一致しない所は 6.10.12 を採ると 2.9 に書いた。
+
+### 確認できた事実
+
+- 仕様書の差分は、commit の前で 47 行の追加と 15 行の削除（`git diff --stat`）。`git diff --check` の出力は無い。
+- 検査 script の結果: 表の列の数が合わない行は 0。「ID・提案」の定義の表の中の P-HK は 32 件で、定義の無い P-HK の参照は 0。定義の表の中の ID の重複は 0。6.10.x・7.5 への参照で見出しの無い物は 0。試験の行は T-01〜T-46 の 46 行で重複は 0。提案の ID で 8 章に対応の無い物は 0。
+- 図の commit `835a434` は `origin/docs/89-credential-interface-spec` に含まれ、file の blob は指示の値と同じだった（`git rev-parse`）。
+
+### 未確定・未検証
+
+- Bantou の PR #212 とその file（`docs/design/mcp-apps-host.md`、`mcp-app-host.ts`）は読んでいない。食い違いの記載は、#88 の本文と図 `835a434` の記載を引いた物である。
+- Host の認可用の WebView の開閉・復帰、WebView からの callback の到達、3 つの provider の公式の画面の WebView での動きは、どれも実証していない（6.10.7 の 11）。
+- 図 `835a434` は、`d1a1a17` からの差分を読んだ。全文は読み直していない。
+- 指示の「#89図のff-only/参照」は、図を参照する事と読み、図をこの branch へ取り込んでいない。この読みは確かめていない。
+- 本人の会話の原文は見ていない。G14 は #88 の本文の記載による。
+- 6.10.7 の 11 項目は実証していない。6.10.8 の 15 項目は決めていない。T-26〜T-46 は条件を書いただけで、code も test も無い。
+- mermaid の図の描画は確かめていない。5.5・7.4 の図は旧い記載のままである。
+- PR #91 の題は「草案・第 1 版」のままである。
+
+### 変更 file
+
+- `docs/specs/oauth-authorization-flow.md`（第 5 版）
+- `docs/handoff.md`（この節）
+
+### 残作業・阻害要因
+
+- Sam の再レビュー待ち。指摘があれば直す。承認の後、承認済みの SHA を固定する（S07）。
+- 作業中も bantou-board の指示が続けて届いた。再開の時は、先に未読を読む。
+- #50 は、Sam の指示があるまで実装しない。
+
+### 再開の手順
+
+1. agent-messenger の `check_messages` で未読を読み、受領を返す。
+2. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-88 && git status -sb && git log --oneline -3` で head を確かめる。
+3. `gh pr view 91 --repo agent-hand/superbash --json comments,reviews` と `gh issue view 88 --repo agent-hand/superbash` で、Sam の返事と #88 の本文の今の版を読む。#89 の図の新しい commit が指示にあれば、`git diff 835a434 <SHA> -- docs/specs/credential-sequence.md` で差分を読む。
+4. 直す時は 6.10 だけを直す（6.1〜6.9 と 7.1〜7.4 は旧案）。6.10.6〜6.10.12・7.5・8 章・9 章・10 章の対応を合わせ、上の検査（列の数、ID の定義と参照、試験の ID）をし直してから commit・push し、固定の SHA を PR と bantou-board へ返す。
+
+## 2026-12-31 #88 仕様書（草案・第 4 版）: 追加の入力と #89 の図 `8d3ef6c`・`d1a1a17` の反映（S06 の途中）（旧い状態。最新は上の節）
+
+状態（当時。今は第 5 版）: bantou-board の指示 `bb-otbcvv` と `bb-lqe6po`（どちらも送り主は `sam-http`）を、仕様書 `docs/specs/oauth-authorization-flow.md` に反映し、第 4 版にした。承認はされていない（S06・E06 は未完了）。#50 の実装は始めていない。文書だけの変更である。Gitea・GitHub・npm の個別の定義と実装は足していない。
+
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は [#91](https://github.com/agent-hand/superbash/pull/91)。第 3 版の commit は `f99de419219c34b738148540dc12efa98c00b9d8`。第 4 版の commit は `828b22c88b839a68d898612324e8b61fddaee2bf` である。
+
+### 実施内容
+
+- 根拠の節 2.7 を足した。G12（#88 の本文の 00:22 の本人の指摘の記載）、S10（#89 の図 `8d3ef6cc3125dfc516814b2b32efd65d9a2f29c1`）、S11（指示 `bb-otbcvv`）。
+- 根拠の節 2.8 を足した。G13（#88 の本文の 00:25 の本人の指示の記載）、S12（#89 の図 `d1a1a173b02cbbefcb3edc724b289b53e175cad1`）、S13（指示 `bb-lqe6po`）。S10・S12 は Sam の設計案で、本人の合意として書いていない。
+- 6.10.9（追加の入力。P-HK-22〜P-HK-27）を足した。個別の側が `input` で入力の定義を返し、本体は表示、入力の受領、形の検査、step の相関だけを行う。権限の候補、選択値の検証、権限を明示した認可の URL の組立ては個別の側である。P-HK-5・6・11・16・17・19・21 を直した。
+- `resume` の入力で、本体が発行した値（`start`）と個別の側の `context` を分けた（P-HK-5）。項目の名前は図 `d1a1a17` の型に合わせた。全ての `resume` で `start` を渡す事は作成者の案である。
+- 6.10.11（個別の取得方式と公式の画面の差。P-HK-28・P-HK-29）を足した。本体は取得方式で分岐しない。安全な取得の経路が成立しない方式を、登録の成功として扱わない。
+- 6.1〜6.9 と 7.1〜7.4 の見出しに【旧案】と書いた（14 件）。6.10 が旧案から引き継ぐ項目を 6.10.10 に並べた。T-01〜T-25 は旧案の試験で、条件では無いと注を直した。
+- 6.10.7 に 8〜10 を、6.10.8 に 11〜14 を足した。7.5、8 章の T-40〜T-45、9 章の Q8・Q10・Q11、10 章を合わせた。
+
+### 確認できた事実
+
+- 仕様書の差分は、commit の前で 131 行の追加と 37 行の削除（`git diff --stat`）。`git diff --check` の出力は無い。
+- 検査 script の結果: 表の列の数が合わない行は 0。「ID・提案」の定義の表の中の P-HK は 29 件で、定義の無い P-HK の参照は 0。定義の表の中の ID の重複は 0。6.10.x・7.5 への参照で見出しの無い物は 0。試験の行は T-01〜T-45 の 45 行で重複は 0。提案の ID で 8 章に対応の無い物は 0。
+- 図の差分（`git diff 8d3ef6c d1a1a17`）は、冒頭の文、3 章の型の `resume` の 1 行と `context` の項、5 章の GitHub の例、6 章の npm の例である。
+
+### 未確定・未検証
+
+- 本人の会話の原文は見ていない。G12・G13 は #88 の本文の記載による。
+- 図が引く Gitea・GitHub・npm の公式の頁と実装は読んでいない。6.10.7 の 9・10 は、図 `d1a1a17` の記載を引いただけである。
+- 図 `d1a1a17` は、差分の全てと 2.1・3 章・8 章を読んだ。他の章の全文は読んでいない。
+- 指示 `bb-otbcvv` の「#89 P-18」が指す物は確かめていない。
+- 6.10.7 の 10 項目は実証していない。6.10.8 の 14 項目は決めていない。
+- T-26〜T-45 は条件を書いただけで、code も test も無い。
+- mermaid の図の描画は確かめていない。
+- PR #91 の題は「草案・第 1 版」のままである。
+
+### 変更 file
+
+- `docs/specs/oauth-authorization-flow.md`（第 4 版）
+- `docs/handoff.md`（この節）
+
+### 残作業・阻害要因
+
+- Sam の再レビュー待ち。指摘があれば直す。承認の後、承認済みの SHA を固定する（S07）。
+- 作業中も bantou-board の指示が続けて届いた。再開の時は、先に未読を読む。
+- #50 は、Sam の指示があるまで実装しない。
+
+### 再開の手順
+
+1. agent-messenger の `check_messages` で未読を読み、受領を返す。
+2. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-88 && git status -sb && git log --oneline -3` で head を確かめる。
+3. `gh pr view 91 --repo agent-hand/superbash --json comments,reviews` と `gh issue view 88 --repo agent-hand/superbash` で、Sam の返事と #88 の本文の今の版を読む。#89 の図の新しい commit が指示にあれば、`git diff d1a1a17 <SHA> -- docs/specs/credential-sequence.md` で差分を読む。
+4. 直す時は 6.10 だけを直す（6.1〜6.9 と 7.1〜7.4 は旧案）。6.10.6〜6.10.11・7.5・8 章・9 章・10 章の対応を合わせ、上の検査（列の数、ID の定義と参照、試験の ID）をし直してから commit・push し、固定の SHA を PR と bantou-board へ返す。
+
+## 2026-12-31 #88 仕様書（草案・第 3 版）: 本人の指示・訂正と #89 の図 `c57601e` の反映（S06 の途中）（旧い状態。最新は上の節）
+
+状態（当時。今は第 5 版）: bantou-board の指示 `bb-1qrx0a`・`bb-fzi71c`・`bb-sjngp8`・`bb-8g6fi5`・`bb-qrxgq0` を、仕様書 `docs/specs/oauth-authorization-flow.md` に反映し、第 3 版にした。承認はされていない（S06・E06 は未完了）。#50 の実装は始めていない。文書だけの変更である。Gitea・GitHub・npm の個別の定義と実装は足していない。
+
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は [#91](https://github.com/agent-hand/superbash/pull/91)。第 3 版の commit は、この節を含む commit である（SHA は PR #91 の head と、PR のコメントで確かめる）。
+
+### 実施内容
+
+- 根拠の節 2.6 を足した。G7〜G11（#88 の本文と指示の記載による本人の指示・訂正）、H1（本人の発言）、S4〜S9（Sam の指示・設計案）。S9 は #89 の図 `c57601eda14d82d72f98081b094df5249e3f3d63` で、Sam の設計案であり本人の合意では無い。
+- 5.6 を足した。不変部分 N1〜N8 と、未決としていた事項 V1〜V6 の今の扱いの表。
+- 6.10 を書いた（6.10.1〜6.10.8、P-HK-1〜P-HK-21）。共通側は command 側の code を load・import・require しない。宣言の `register.submit.command` が指す登録の葉を既存の Runner で起動し、stdin の 1 行の JSON（`begin`・`resume`）と stdout の 1 行の JSON でやり取りする。画面は `register_submit` で始め、`register_status` で状態を取る。callback 型と照会型、`state`、再開、期限を書いた。
+- 既存案との差分を 6.10.6 に、未実証の事項を 6.10.7 に、決めていない事を 6.10.8 に分けた。6.1〜6.9 と 7.1〜7.4 は第 2 版の案として残し、6.10 と一致しない所は 6.10 を採ると注を付けた。
+- 7.5（6.10 を採る時の責務と依存）、8 章の T-26〜T-39、9 章の Q8〜Q11、10 章の 6.10 の行を足した。
+
+### 確認できた事実
+
+- 仕様書の差分は、commit の前で 250 行の追加と 9 行の削除（`git diff --stat`）。`git diff --check` の出力は無い。
+- 検査 script の結果: 表の列の数が合わない行は 0。P-HK の定義は 21 件で、定義の無い P-HK の参照は 0。6.10.x・7.5 への参照で見出しの無い物は 0。試験の行は T-01〜T-39 の 39 行で重複は 0。提案の ID で 8 章に対応の無い物は 0。「ID・提案」の定義の表の中の ID の重複は 0。
+- 現行の code で、`run_scoped_stdin` は `packages/superbash/src/mcp/exec.rs` にあり、`server.rs` の 151 行目から呼ばれる（grep の結果）。
+
+### 未確定・未検証
+
+- 本人の会話の原文は見ていない。G7〜G11 は #88 の本文と指示の記載による。G11（2026-12-31 00:10）の節は、作成者が読んだ時の #88 の本文には無かった。
+- 6.10 は S9 に依る提案で、6.10.7 の 7 項目（登録の葉の stdout の分離と非露出、実 Host、実の browser からの callback の到達、sandbox での通信、model からの葉の起動、合成のサービスでの通し、各 provider の実物）は実証していない。
+- 6.10.8 の 10 項目は決めていない。
+- T-26〜T-39 は条件を書いただけで、code も test も無い。T-01〜T-25 は第 2 版の案の試験で、今は条件にしない。
+- mermaid の図の描画は確かめていない。7.4 の図は第 2 版の案のままである。
+- PR #91 の題は「草案・第 1 版」のままである。
+
+### 変更 file
+
+- `docs/specs/oauth-authorization-flow.md`（第 3 版）
+- `docs/handoff.md`（この節）
+
+### 残作業・阻害要因
+
+- Sam の再レビュー待ち。指摘があれば直す。承認の後、承認済みの SHA を固定する（S07）。
+- 作業中も bantou-board の指示が続けて届いた。再開の時は、先に未読を読む。
+- #50 は、Sam の指示があるまで実装しない。
+
+### 再開の手順
+
+1. agent-messenger の `check_messages` で未読を読み、受領を返す。
+2. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-88 && git status -sb && git log --oneline -3` で head を確かめる。
+3. `gh pr view 91 --repo agent-hand/superbash --json comments,reviews` と `gh issue view 88 --repo agent-hand/superbash` で、Sam の返事と #88 の本文の今の版を読む。#89 の図の新しい commit が指示にあれば、`git show <SHA>:docs/specs/credential-sequence.md` で全文を読む。
+4. 直す時は、6.10 と、5.6 の表・6.10.6〜6.10.8・7.5・8 章・9 章・10 章の対応を合わせ、上の検査（列の数、ID の定義と参照、試験の ID）をし直してから commit・push し、固定の SHA を PR と bantou-board へ返す。
+
+## 2026-12-30 #88 仕様書（草案・第 2 版）: PR #91 の Sam のレビューの反映（S06 の途中）（旧い状態。最新は上の節）
+
+状態（当時。今は第 3 版）: Sam のレビュー（PR #91 の [issuecomment-8224497350](https://github.com/agent-hand/superbash/pull/91#issuecomment-8224497350)、bantou-board の指示 `bb-a5y9ne`）の 5 点を、仕様書 `docs/specs/oauth-authorization-flow.md` に反映し、第 2 版にした。承認はされていない（S06・E06 は未完了）。#50 の実装は始めていない。文書だけの変更である。
+
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は [#91](https://github.com/agent-hand/superbash/pull/91)。第 2 版の commit は、この節を含む commit である（SHA は PR #91 の head と、PR のコメントで確かめる）。
+
+### 実施内容
+
+- 根拠の節 2.5 を足した（G5: 起点は `register_command`、G6: `visibility: ["app"]` を要件にしない、S1〜S3: Sam の設計・指示）。
+- 起点と順序（`register_command` → 共通 App → `authorize_start`・`authorize_result`）を 5.5・7.2・7.4 と図に書いた。引渡しの先を #89 の図の `CredentialManager.put(scopeId, credentialRef, targetKey, values)` にした（6.7）。
+- header の無い接続を一律に `scope_unbound` で断る案を撤回し、session の単位にした。型に合わない header は `scope_invalid` で断る。
+- `visibility: ["app"]` を契約・要件から外した（5.4、6.2、6.3、T-18）。
+- `redirect_uri` を client の設定の明示の値にし、待ち受けの host・port からの推測を止めた。開始の前の検査 P-CL-5 と `reason` の `redirect_invalid` を足した。
+- 600 秒・64 件・30 秒・64 KiB を要件から外した。記録の数の上限と `busy` を削った。試験は短い値を注入する。
+- 試験を直した: T-01・T-03・T-04・T-07・T-08・T-15・T-18・T-22・T-23。T-15 は `busy` の試験から `redirect_invalid` の試験に替えた。T-03 に `provider_error` を足した。
+
+### 確認できた事実
+
+- 差分は `docs/specs/oauth-authorization-flow.md` とこの文書だけ（`git status --short`）。
+- 試験の行は T-01〜T-25 の 25 行で、重複は無い。6.9 の `reason` は全て 8 章に出る。表の列の数が合わない行は無い（awk の検査）。
+- 提案の項目で 8 章に直接の出現が無いと出た P-CB-2・P-CB-7・P-DEC-4 は、「P-CB-1・2」「P-CB-5・7」「P-DEC-2・4」の並記で対応がある。
+- #89 の図 `docs/specs/credential-sequence.md` は commit `397b612344d9ab92693f4317960cc4ca6b25065a`（branch `origin/docs/89-credential-interface-spec`）で読んだ。
+
+### 未確定・未検証
+
+- レビューが挙げた図の commit `1cce9999094967d9d61832920d62aa514c2bc46f` は読んでいない（読んだのは `397b612` だけ）。
+- 本人の会話の原文は見ていない。G5・G6 は Sam のレビューの記載による。
+- #89 の図は Sam の設計で、#89 のレビューの対象である。`scopeId`・`credentialRef`・`targetKey`・`values` の具体形は #89 で確定する。
+- mermaid の図の描画は確かめていない。
+- 試験は条件を書いただけで、code も test も無い。
+
+### 変更 file
+
+- `docs/specs/oauth-authorization-flow.md`（第 2 版）
+- `docs/handoff.md`（この節）
+
+### 残作業・阻害要因
+
+- Sam の再レビュー待ち。指摘があれば直す。承認の後、承認済みの SHA を固定する（S07）。
+- #50 は、Sam の指示があるまで実装しない。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-88 && git status -sb && git log --oneline -3` で head を確かめる。
+2. `gh pr view 91 --repo agent-hand/superbash --json comments,reviews` と agent-messenger の `check_messages` で、Sam の返事を読む。
+3. 指摘があれば、仕様書の該当の節だけを直し、8 章の対応と 6.9 の `reason` を検査し直してから commit・push し、固定の SHA を PR と bantou-board へ返す。
+
+## 2026-12-30 #88 仕様書（草案・第 1 版）の作成と PR #91 の提出（S01〜S05）
+
+状態（当時。最新は上の「第 2 版」の節）: 仕様書の草案・第 1 版を書き、PR #91 を出した。Sam のレビュー待ちで、承認はされていない（S06・E06 は未完了）。#50 の実装は始めていない。文書だけの変更で、製品の完了では無い。
+
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は [#91](https://github.com/agent-hand/superbash/pull/91)（宛先 `develop`、本文に `Closes #88`）。指示の元は bantou-board の `bb-wffg1x`（Sam の指示の中継。#88 の S01 からの残作業）。担当は tmux `sb-88` の新しいセッション（旧担当とは別）。
+
+### 実施内容
+
+- S01: #88・#50・#80 の本文、#81 の仕様書、`docs/handoff-88-s01-readings.md`（旧担当の子 3 件の結果）を読み、該当のコードを読み直して、仕様書の 0〜4 章に書いた。
+- S02〜S04: 仕様書の 5〜10 章を書いた（処理の単位と配置の比較、共通 I/F の具体形、責務と依存、試験 T-01〜T-25、未確定事項 Q1〜Q7、現行との差）。5 章以降は全て作成者の【提案】。
+- S05: `docs/specs/oauth-authorization-flow.md` の 1 file を commit・push し、PR #91 を作った。#88 に証拠のコメントを出した。
+
+### 確認できた事実
+
+- 仕様書の commit は `9fe2ae65ba4fea61186f6788274a1ddba21d9935`、仕様書の blob は `2f33742262ba9ad2143599966938273245994546`、479 行。
+- PR #91 の作成の直後の読み戻し: OPEN、宛先 `develop`、head `9fe2ae6`、`mergeable` は `UNKNOWN`（GitHub の算出の前）。差分の file は `docs/handoff-88-s01-readings.md`・`docs/handoff.md`・`docs/specs/oauth-authorization-flow.md` の 3 つ。前の 2 つは引継ぎの文書。
+- この追記の commit で PR の head は 1 つ進む。変わる file は `docs/handoff.md` だけで、仕様書の blob は変わらない。
+- push の前、Actions は `enabled: false`。PR の作成の後、branch の run は 0 件。
+- 仕様書の中の検査: 試験の行は 25 で ID の重複は無い。提案の項目（P-…）は全て、8 章の試験の表か「表に出ない項目と理由」の表に出る。code fence の数は偶数。
+
+### 未確定・未検証
+
+- Sam のレビューと承認（S06）。承認済みの SHA は固定していない。
+- #88 の本文のチェックは入れていない。
+- 作成者は本人の会話の原文を見ていない（仕様書の 2.1 は #88 の本文の引用）。
+- build と test は実行していない（文書だけ）。
+- 実 Host が `ui/open-link` と URL の elicitation に対応するかは確かめていない。
+- 仕様書の mermaid の図は、GitHub の上での表示を確かめていない。
+- PR #91 の `mergeable` の確定値は読んでいない。
+- 仕様書の未確定事項 Q1〜Q7（引渡し点の先、client の設定の置き場所、`redirect_uri` の外向きの base、refresh・取消、名前と値 など）。
+- `docs/handoff-88-s01-readings.md` は旧担当が置いた原文のままで、直していない。仕様書の 3 章は、この担当がコードを読み直した結果である。
+
+### 変更 file
+
+- `docs/specs/oauth-authorization-flow.md`（新規）
+- `docs/handoff.md`（この節と、下の節の見出しの注記）
+
+### 残作業・阻害要因
+
+- S06: Sam のレビューの指摘を直し、承認済みの仕様書の SHA を固定して #88 に記録する。Sam の応答待ち。
+- #50 の実装は、承認の前に始めない。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-88`、`git fetch origin`、`git status -sb` で `origin/docs/88-oauth-spec` との差が無い事を確かめる。
+2. `gh pr view 91 --repo agent-hand/superbash --comments` でレビューの指摘を読む。
+3. 指摘は `docs/specs/oauth-authorization-flow.md` だけで直し、状態の行の版を上げる。push の前に `gh api repos/agent-hand/superbash/actions/permissions` で `enabled:false` を確かめる。
+4. 承認の後、承認のコメントの URL・固定 commit SHA・blob SHA を #88 に記録し、この文書へ追記する。merge は Sam の指示を受けてから行う。
+
+## 2026-12-30 #88 担当の切替（旧担当の中断と、新しいクリアセッションへの引継ぎ）（旧い状態。最新は上の節）
+
+状態（最新）: #88 は着手の直後で、完了した S/E は無い。旧担当（#81 を担当したセッション）は #88 の作業をここで中断・終了した。新しい履歴なしのセッションを 1 本用意したが、作業は開始させていない。残作業の割当は Sam が Board 経由で行う。
+
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は未作成。指示の元は bantou-board の `bb-do1uv9`（#88 の着手）、`bb-k01036`（Development の紐付け）、`bb-yjixtc`（担当の切替）、`bb-iwv9rc`（クリアセッションの起動手順）。切替の理由は、本人の決まり「一つのセッションに複数のタスクを出さない。クリアセッションで切り出す」。
+
+### 実施内容（旧担当）
+
+- `develop` の `e4c2e3f` から branch `docs/88-oauth-spec` と worktree `repo/spec-88` を作った。
+- `gh issue develop 88 --name docs/88-oauth-spec --base develop` で #88 の Development を紐付けた（2026-12-30T14:21Z）。
+- #50 の本文（旧案）、#80 の本文、承認済みの #81 仕様書 `docs/specs/credential-register-tool.md` の 0〜3.1 章と 7〜11 章を読んだ。書いた文書は無い。
+- S01 の読取照合を、読み取り専用の子 3 件へ委任した（manifest の宣言と生成 / MCP・HTTP・MCP App / command 実行境界と credential）。この追記の時点で結果は届いていない。
+- tmux の session `sb-88` を新しく作り、cwd `/Users/koube/work/mcp-tools/superbash` で `jai-tui --mode auto --model claude-fable-5-2` を 1 本起動した（`--resume` なし。2026-12-30 23:24:27 JST）。
+
+### 確認できた事実
+
+- この追記の前の branch: local・remote とも `e4c2e3fa65dfc550c4ef555c32d44c9dbd687e13`、未 commit の差分なし、stash なし（2026-12-30T14:25Z の読み取り）。この追記の commit で head は 1 つ進む。変わる file は `docs/handoff.md` だけ。
+- #88 の `linkedBranches` は `docs/88-oauth-spec`、#88 は OPEN（14:21Z の読み戻し）。
+- Actions は `enabled:false`、`develop` の `.github/workflows` の file は 0、branch の run は 0 件（14:21Z）。
+- 新しいセッション: tmux `sb-88`、tty `ttys004`、jai-tui の PID 9922（版 0.10.2）、agent-messenger の peer ID `a61xya2q`（client の PID 9971。親をたどると 9922 に届く）、cwd `/Users/koube/work/mcp-tools/superbash`。起動直後の画面は入力待ちの初期表示で、旧担当は何も入力していない（14:25Z）。
+- 起動の前、tmux の server は動いておらず、`sb-88` と #88 用の名前の peer は無かった。
+- #50 の本文は、責務・方式を「旧案」とし、処理の配置・I/F・token 交換などの責務の範囲は #88 で確定する、承認されていない記述を実装条件にしない、個別 provider #46 を完了条件にしない、と書いている。
+
+### 未確定・未検証
+
+- S01 は未完了。子 3 件の結果は、最初の追記（commit `1c3bed0`）の後に届いた。旧担当は内容を変えずに `docs/handoff-88-s01-readings.md` へ置いた（この節へ直接は入れていない。変更 file はこの文書と合わせて 2 つになった）。結果は未検証で、コードとの突き合わせも統合もしていない。新しい担当は、使う前に該当の行を読み直す事。
+- 子の 1 件は、`docs/specs/credential-register-tool.md` の冒頭が「草案・第3版。承認済みでは無い」と書いている、と指摘した。旧担当はこの指摘を確かめていない。
+- #50 の本文と #80 の内容を、コードと突き合わせていない。
+- 新しいセッションの名前（`set_name`）は付けていない。peer の照合は Sam が行う。
+- build・test は実施していない（文書だけ）。
+
+### 変更 file
+
+- `docs/handoff.md`（この追記だけ）
+
+### 残作業・次の 1 タスク
+
+- 次の 1 タスクは S01（#88 の本文の定義に従う。現行実装の読取照合）。新しい担当は #88 の本文と、この節を読んでから始める。
+- 書式は、承認済みの #81 仕様書（区分【合意】【Issue 記録】【現行】【提案】、根拠の表、提案と試験の対応）に揃えると、Sam のレビューと合う。
+- 旧担当は、#88 の仕様書の執筆・commit（この追記を除く）・PR の作成をしていない。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-88`、`git fetch origin`、`git status -sb` で `origin/docs/88-oauth-spec` との差が無い事を確かめる。
+2. `gh issue view 88 --repo agent-hand/superbash` で本文（S/E の定義）を読む。`gh issue develop --list 88 --repo agent-hand/superbash` で紐付けを確かめる。
+3. push の前に `gh api repos/agent-hand/superbash/actions/permissions` で `enabled:false` を確かめる。
+4. Board 経由の Sam の割当を受けてから、S01 を始める。
+
 ## 2026-12-31 #84 統合時の記録
 
 承認済み仕様書のblobを変更せず、develop上の #81・#82 の記録と #84 の履歴を両方保持して統合する。以下の #84 引継ぎの未merge表記は提出時点の記録。
