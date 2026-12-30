@@ -8,6 +8,8 @@ import path from 'node:path';
 import { normalizeUrl } from '../../lib/common.ts';
 import { EnvError, FailError, UsageError } from '../../lib/errors.ts';
 import { which, run, firstLines } from '../../lib/proc.ts';
+// 内部の口（ctx.credentialInput）がある時だけ使う。無い時の動きは上の説明のまま（host の npm の設定）。
+import { NPMJS_REGISTRY, checkCredential, makeIsolation, readCredentialInput, registerTokenSecret } from './credential.ts';
 
 const ACCESS = new Set(['public', 'restricted']);
 const TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -69,10 +71,10 @@ function parseJson(text) {
  * launchd 常駐の process は macOS のローカルネットワーク制限で社内の registry に届かない事があり、
  * その時 npm publish は retry で長く待つうえ、dry-run では失敗を握りつぶして終了 0 を返す。
  */
-async function checkReachable(npm, registry, { env, cwd, redact }) {
+async function checkReachable(npm, registry, { env, cwd, redact, extraArgs = [] }) {
   const r = await run(
     npm,
-    ['ping', ...(registry ? ['--registry', registry] : []), '--fetch-retries=0', `--fetch-timeout=${PING_FETCH_TIMEOUT_MS}`],
+    ['ping', ...(registry ? ['--registry', registry] : []), '--fetch-retries=0', `--fetch-timeout=${PING_FETCH_TIMEOUT_MS}`, ...extraArgs],
     { env, cwd, timeout: PING_PROCESS_TIMEOUT_MS },
   );
   if (!r.error && r.status === 0 && !r.timedOut) return null;
@@ -89,11 +91,16 @@ async function checkReachable(npm, registry, { env, cwd, redact }) {
  * @param {object} values 引数
  * @param {{ label: string, env, stderr, redact, cwd? }} ctx
  */
-async function publishPackage(values, ctx) {
+async function publishInner(values, ctx, session) {
   const { env, redact } = ctx;
+  // 内部の口: 共通側が stdin で渡した資格情報の文字列（公開の引数では無い。無ければ現行の動き）。
+  const credIn = ctx.credentialInput;
+  if (credIn !== undefined) registerTokenSecret(credIn, ctx.addSecret); // 他の出力より先に伏せる対象へ足す
   checkOptions(values);
   // --registry が無ければ null（npm 自身の設定のまま。--registry も scope の registry も渡さない）。
-  const registry = values.registry === undefined ? null : normalizeUrl(values.registry, '--registry').href;
+  const asked = values.registry === undefined ? null : normalizeUrl(values.registry, '--registry').href;
+  // 登録済みの資格情報を使う実行は npmjs に固定する（他の registry へ Token を送らない）。
+  const registry = credIn !== undefined ? NPMJS_REGISTRY : asked;
   const t = resolveTarget(values.target, ctx.cwd || process.cwd());
   const npm = which('npm', env);
   if (!npm) throw new EnvError('npm が PATH に無い');
@@ -119,7 +126,10 @@ async function publishPackage(values, ctx) {
   ctx.stderr.write(
     `publish: ${ctx.label}: ${name || path.basename(t.abs)}${version ? '@' + version : ''} -> ${registry || 'npm の設定の registry'}${values.dryRun ? '（dry-run）' : ''}\n`,
   );
-  const cwd = t.kind === 'dir' ? t.abs : path.dirname(t.abs);
+  let cwd = t.kind === 'dir' ? t.abs : path.dirname(t.abs);
+  let npmEnv = env;
+  let pingExtra = [];
+  let publishExtra = [];
   const base = {
     registry,
     target: t.abs,
@@ -130,6 +140,21 @@ async function publishPackage(values, ctx) {
     access: values.access ?? null,
     dryRun: values.dryRun,
   };
+  if (credIn !== undefined) {
+    // どれかに通らない時は npm ping も npm publish も起動しない。host の認証へは切り替えない。
+    const refuse = (error, code) => ({ exitCode: 1, result: { ok: false, ...base, error, ...(code ? { code } : {}) } });
+    if (asked !== null && !sameRegistry(asked, NPMJS_REGISTRY)) {
+      return refuse(`登録済みの資格情報は ${NPMJS_REGISTRY} だけに使う。指定の registry へは送らない（npm は起動していない）`);
+    }
+    const c = checkCredential(credIn, { name, now: typeof ctx.now === 'function' ? ctx.now() : Date.now() });
+    if (!c.ok) return refuse(c.error, c.code);
+    const iso = makeIsolation({ token: c.token, env });
+    session.cleanup = iso.cleanup;
+    // cwd は現行のまま（package の dir）。project の .npmrc は iso の --prefix で読ませない。
+    npmEnv = iso.env;
+    pingExtra = iso.pingArgs; // Token の無い設定
+    publishExtra = iso.publishArgs;
+  }
   // publish（dry-run 含む）の前に registry へ届くかを確かめる。届かなければ publish を走らせない。
   // --registry が無く、package が scope 付きか publishConfig.registry を持つ時、npm publish は scope の registry や
   // publishConfig の registry へ出すが、npm ping はそれを見ず npm の既定の registry だけを叩く（別の所を確かめて誤判定する）。
@@ -138,19 +163,31 @@ async function publishPackage(values, ctx) {
   if (base.pingSkipped) {
     ctx.stderr.write('publish: npm ping を省く（scope か publishConfig.registry の registry は ping で確かめられない）。publish に任せる\n');
   } else {
-    const unreachable = await checkReachable(npm, registry, { env, cwd, redact });
+    const unreachable = await checkReachable(npm, registry, { env: npmEnv, cwd, redact, extraArgs: pingExtra });
     if (unreachable) return { exitCode: 1, result: { ok: false, ...base, error: unreachable } };
   }
-  const r = await run(npm, args, { env, cwd });
+  const r = await run(npm, [...args, ...publishExtra], { env: npmEnv, cwd });
   if (r.error || r.status !== 0 || r.timedOut) {
     const why = r.timedOut ? '時間切れ' : r.error ? r.error.code || r.error.message : `npm が終了 code ${r.status}`;
     const detail = firstLines(redact(r.stderr || r.stdout));
-    return { exitCode: 1, result: { ok: false, ...base, error: redact(`npm publish が失敗: ${why}${detail ? '\n' + detail : ''}`) } };
+    return { exitCode: 1, result: { ok: false, ...base, error: redact(`npm publish が失敗: ${why}${detail ? '\n' + detail : ''}`), ...(credIn !== undefined ? { code: 'publish_failed' } : {}) } };
   }
   const out = parseJson(r.stdout);
   if (out && typeof out.name === 'string') base.name = out.name;
   if (out && typeof out.version === 'string') base.version = out.version;
   return { exitCode: 0, result: { ok: true, ...base } };
+}
+
+/** 一時の設定（登録済みの資格情報を使う時だけ作る）を、成功・失敗・時間切れ・例外のどの終わり方でも消す。 */
+async function publishPackage(values, ctx) {
+  const session = { cleanup: () => {} };
+  try {
+    // 呼ぶ側が ctx.credentialInput を渡していなければ、stdin から読む（pipe で渡された時だけ。無ければ undefined）。
+    const credentialInput = 'credentialInput' in ctx ? ctx.credentialInput : await readCredentialInput();
+    return await publishInner(values, credentialInput === undefined ? ctx : { ...ctx, credentialInput }, session);
+  } finally {
+    session.cleanup();
+  }
 }
 
 export { publishPackage };

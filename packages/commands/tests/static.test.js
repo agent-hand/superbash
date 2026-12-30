@@ -53,9 +53,23 @@ test('宛先を持たない: src/ と tools/ の code と manifest に、設定 
     /['"`]https?:\/\/[A-Za-z0-9]/, // URL の文字列（定数・組み立て）。gh の出力から拾う正規表現は除く
     /\$\{[^}]*(baseUrl|BASE_URL)[^}]*\}\/\$\{/, // Gitea の url を組み立てる
   ];
+  // 名指しの例外（#111）: 登録済みの npm の資格情報は npmjs だけに使うので、その固定値の 2 行だけを許す。
+  // 許すのは下の file の、完全に一致する行だけ（各行ちょうど 1 回）。他の file・他の行・他の書き方は今まで通り落ちる。
+  const distLines = ['var NPMJS_REGISTRY = "https://registry.npmjs.org/";', 'var AUTH_KEY = "//registry.npmjs.org/:_authToken";'];
+  const allowedLines = {
+    'src/npm/lib/credential.ts': ["const NPMJS_REGISTRY = 'https://registry.npmjs.org/';", "const AUTH_KEY = '//registry.npmjs.org/:_authToken';"],
+    'tools/npm/dist/cli.mjs': distLines,
+    'tools/npm/dist/main.mjs': distLines,
+  };
   for (const f of files) {
-    const text = fs.readFileSync(f, 'utf8').replace(/"\$schema":\s*"[^"]*"/, '');
-    for (const re of forbidden) assert.equal(re.test(text), false, `${path.relative(ROOT, f)} に ${re}`);
+    const rel = path.relative(ROOT, f).split(path.sep).join('/');
+    let text = fs.readFileSync(f, 'utf8').replace(/"\$schema":\s*"[^"]*"/, '');
+    for (const line of allowedLines[rel] || []) {
+      const lines = text.split('\n');
+      assert.equal(lines.filter((l) => l === line).length, 1, `${rel} に、名指しで許す行がちょうど 1 回ある: ${line}`);
+      text = lines.filter((l) => l !== line).join('\n');
+    }
+    for (const re of forbidden) assert.equal(re.test(text), false, `${rel} に ${re}`);
   }
   // host の設定の読み込み（github・gitea・npm の config）は無い。
   for (const d of ['lib', 'github', 'gitea', 'npm']) assert.equal(fs.existsSync(path.join(ROOT, 'src', d, 'config.ts')), false, d);
