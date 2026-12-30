@@ -1,6 +1,11 @@
 'use strict';
 // #108 npm publish が、登録済みの資格情報（Server が stdin の 1 行の JSON で渡す）を使う事の独立試験。
 // 仕様: #106 docs/specs/npm-credential-use.md の固定の第 3 版（5a86354。419beaf・ce48f5e で書き、5a86354 との差分を照合した）のうち、【決定】と個別の仕様（9.1）の範囲だけ。
+// 第 4 版（fa829c0。統合 7849731。Board の指示 bb-e8go7d）で確定した範囲だけを補正した:
+//   K-10: MCP の起動は env SUPERBASH_PROJECT_STATE が在る事で識別する（値では判定しない。3.2）。その時は stdin の不足・不正で fail closed。
+//         env の無い直接の CLI は既存の処理（host の npm の設定）を維持する（対照）。
+//   K-08b・K-09: 他の registry を指す実行は、終了 code 1 で断り、npm を 1 度も起動しない（3.7、4.2）。
+//   既存の他の registry への publish を MCP の経路でどう残すか（3.7 の【共通】routing）は未決なので、その期待は書かない。
 //   既存の入出力・終了 code の維持、stdin の合成 credential、期限・権限・対象の検査、不正の拒否、
 //   npmjs 固定の credential を他の registry へ送らない、host の認証へ fallback しない、
 //   一時の設定の隔離と消去、秘密の非露出、dry-run も同じ検査、2FA の要求を成功にしない。
@@ -33,7 +38,7 @@ const HOST_NODE_AUTH = 'synthetic-host-node-auth-value-0004';
 const PKG_FILE_TOKEN = 'synthetic-package-npmrc-value-0005';
 const CREDENTIAL_REF = 'npm'; // #101 の登録の宣言と同じ値（仕様 3.2、U-10 の【解決】）
 
-// 対象を指す実行引数は未確定（U-2）。決まった時は、ここだけを変える（今は何も足さない）。
+// 対象を指す実行引数は足さない（第 4 版 3.2・3.3。Server は対象を解決しない）。空の配列のままで、argv は変わらない。
 const targetArgs = (_targetName) => [];
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -374,18 +379,88 @@ test('npm credential use: 上限（64 KiB）を超える stdin は使い方の�
   }
 });
 
-// 【Red・未検証】stdin の無い実行（K-10 の「無い stdin」）。Board の指示 bb-99kfh6: scope に bind された登録済みの経路では fail closed。
-// #111 の code 22ee95c（PR #133 head 1b0ce08）では、葉に targetBinding が付いておらず、葉は stdin の無い起動を
-// 既存の未 bound の経路（host の npm の設定。publish.test.js の経路）として扱うので、この試験は落ちる。
-// 葉を直接起こすこの形は、bind された経路と未 bound の経路を区別できない。区別の手段は U-1 の残り・U-2 に依り、未決である。
-// 期待は弱めない。既存の未 bound の経路を消す事も求めない。手段が決まった時に、bind された経路を通す起動へ直す。
-test('npm credential use: 【Red・未検証】stdin の無い実行は、登録済みの経路では host の認証へ fallback せず、npm publish を起動しない（K-10。U-1・U-2 が未決）', async (t) => {
+// ---- MCP の起動の印（第 4 版 3.2。K-10） ----
+// Server（MCP）から起こされた事は、env SUPERBASH_PROJECT_STATE が在る事で識別する。値では判定しない（valid・missing・invalid のどれでも MCP の経路）。
+// 区別の手段が決まったので、第 3 版の時の「stdin の無い実行」の件（印の無い起動で拒否を期待していた）を、印の在る起動へ直した。期待（fail closed）は弱めていない。
+const MCP_STATES = [
+  ['valid', { SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'synthetic-project-a' }],
+  ['missing', { SUPERBASH_PROJECT_STATE: 'missing' }],
+  ['invalid', { SUPERBASH_PROJECT_STATE: 'invalid' }],
+];
+
+// 【Red の見込み】#111 の code c6797c4 の packages/commands/src/npm に、この env の語は無い（仕様 11.1 の記述）。
+// stdin の無い起動を host の npm の設定の経路として扱うなら、この件は落ちる。
+test('npm credential use: MCP の起動の印が在る時（値は valid・missing・invalid）、stdin の無い実行は fail closed で、npm を起動しない（K-10。3.2）', async (t) => {
+  for (const [state, mcpEnv] of MCP_STATES) {
+    for (const extra of [[], ['--dry-run']]) {
+      const label = `印 ${state}・stdin が無い${extra.length ? '（dry-run）' : ''}`;
+      const ctx = setup(t, mcpEnv);
+      const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
+      const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dir], { input: undefined });
+      // 4.2: stdin が無い時は終了 code 1。ping も publish も起動しない（host の認証へ fallback しない）。
+      refused(ctx, r, label, { noPing: true });
+    }
+  }
+});
+
+test('npm credential use: MCP の起動の印が在る時（値は valid・missing・invalid）、stdin の資格情報が不正なら fail closed で、npm を起動しない（K-07・K-10。3.2）', async (t) => {
+  const MARK = 'stdin-content-marker-9e2a';
+  const cases = [
+    ['stdin が空', ''],
+    ['JSON で無い', `${MARK} not json\n`],
+    ['credentialRef が違う', stdinOf(cred(), 'gitea')],
+    ['credentials が無い', JSON.stringify({ credentialRef: CREDENTIAL_REF }) + '\n'],
+    ['token が空', stdinOf(cred({ token: '' }))],
+    ['期限が過ぎている', stdinOf(cred({ expiresAt: new Date(Date.now() - 1000).toISOString() }))],
+  ];
+  for (const [state, mcpEnv] of MCP_STATES) {
+    for (const extra of [[], ['--dry-run']]) {
+      for (const [name, input] of cases) {
+        const label = `印 ${state}・${name}${extra.length ? '（dry-run）' : ''}`;
+        const ctx = setup(t, mcpEnv);
+        const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
+        const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dir], { input });
+        refused(ctx, r, label, { noPing: true });
+        assert.ok(!(r.stdout + r.stderr).includes(MARK), `${label}: 出力に stdin の内容がある`);
+      }
+    }
+  }
+});
+
+test('npm credential use: MCP の起動の印（valid）が在り、stdin の資格情報が正しい時は、隔離した一時の設定で publish する（K-01・K-10。3.2）', async (t) => {
+  const ctx = setup(t, MCP_STATES[0][1]);
+  const dir = makePackage(ctx, { name: 'example-pkg', version: '1.2.3' });
+  const r = await ctx.run(['npm', 'publish', ...targetArgs('example-pkg'), dir], { input: stdinOf(cred()) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.ok, true);
+  delivered(ctx, r, '印 valid・正しい stdin');
+});
+
+// 対照: 印の無い直接の CLI は、既存の処理（host の npm の設定を使う現行の動き。仕様 2 章・3.2）のままである。
+// 登録済みの経路の拒否を、印の無い起動へ広げていない事を確かめる（既存の publish.test.js の経路と同じ形）。
+test('npm credential use: 対照。MCP の起動の印が無い直接の CLI は、stdin が無くても既存の動き（host の npm の設定）のまま publish する（3.2）', async (t) => {
   for (const extra of [[], ['--dry-run']]) {
-    const label = `stdin が無い${extra.length ? '（dry-run）' : ''}`;
+    const label = `印が無い・stdin が無い${extra.length ? '（dry-run）' : ''}`;
     const ctx = setup(t);
+    assert.ok(!('SUPERBASH_PROJECT_STATE' in ctx.env), `${label}: 試験の環境に印がある`);
     const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
     const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dir], { input: undefined });
-    refused(ctx, r, label);
+    assert.equal(r.status, 0, `${label}: ${r.stderr}`);
+    assert.ok(r.json, `${label}: stdout が JSON でない: ${r.stdout}`);
+    assert.equal(r.json.ok, true, `${label}: ok:true で無い`);
+    assert.equal(r.json.dryRun, extra.length > 0, label);
+    const recs = publishes(ctx);
+    assert.equal(recs.length, 1, `${label}: npm publish の起動は 1 回`);
+    const [rec] = recs;
+    // 既存の動き: --registry を渡さず、npm 自身の設定のままにする。葉の一時の設定は作らない。
+    assert.deepEqual(registryArgs(rec.args), [], `${label}: npm へ --registry を渡した`);
+    assert.ok(!rec.args.some((a) => a === '--userconfig' || a.startsWith('--userconfig=')), `${label}: npm へ --userconfig を渡した`);
+    assert.equal(rec.config.path, path.join(ctx.work, 'npmrc'), `${label}: npm の利用者設定が host の物で無い`);
+    assert.equal(rec.config.tokenMatch, false, `${label}: 登録済みの Token が渡った`);
+    assert.deepEqual(fs.readdirSync(ctx.tmp), [], `${label}: 一時の置き場に物が残っている`);
+    hostUntouched(ctx, label);
+    noLeak(ctx, r, label);
+    noNewKeys(r, label);
   }
 });
 
@@ -440,28 +515,26 @@ test('npm credential use: 対象の違う package へは使わない（K-03・K-
   refused(ctx, r, '読めない tarball', { noPing: true });
 });
 
-test('npm credential use: npmjs 固定の credential を、他の registry への publish に渡さない（K-08b・K-09）', async (t) => {
-  // 他の registry への publish そのものの扱いは未確定（U-1）。ここでは、Token が渡らない事だけを確かめる。
-  const notDelivered = (ctx, r, label) => {
-    for (const rec of [...publishes(ctx), ...pings(ctx)]) {
-      assert.equal(rec.config.tokenMatch, false, `${label}: Token の入った設定で npm を起動した`);
-      assert.ok(!JSON.stringify({ args: rec.args, env: rec.env }).includes(TOKEN), `${label}: npm の argv か env に Token がある`);
-    }
-    // K-08b: Token の入った一時の設定を作って残していない。
-    assert.deepEqual(fs.readdirSync(ctx.tmp), [], `${label}: 一時の置き場に物が残っている`);
-    hostUntouched(ctx, label);
-    noLeak(ctx, r, label);
-  };
+test('npm credential use: npmjs 固定の credential を、他の registry への publish に渡さない。終了 code 1 で断り、npm を起動しない（K-08b・K-09）', async (t) => {
+  // 第 4 版 3.7・4.2 で固定: 登録済みの資格情報を使う実行で、--registry か publishConfig.registry が固定の registry と違う時は、
+  // 終了 code 1、npm ping も npm publish も起動しない、host の認証へ切り替えない。
+  // 既存の他の registry への publish を MCP の経路でどう残すか（【共通】routing）は未決で、ここでは期待にしない。
+  // refused: 終了 code 1・publish 0 回・ping 0 回・一時の置き場が空・host の設定はそのまま・Token がどこにも無い・新しい key が無い。
   for (const extra of [[], ['--dry-run']]) {
     const a = setup(t);
     const dirA = makePackage(a, { name: 'example-pkg', version: '1.0.0' });
     const ra = await a.run(['npm', 'publish', '--registry', OTHER_REGISTRY, ...extra, ...targetArgs('example-pkg'), dirA], { input: stdinOf(cred()) });
-    notDelivered(a, ra, `--registry が他の registry${extra.length ? '（dry-run）' : ''}`);
+    const labelA = `--registry が他の registry${extra.length ? '（dry-run）' : ''}`;
+    refused(a, ra, labelA, { noPing: true });
+    // K-08b: 既存の失敗の形（ok:false と error）。
+    assert.ok(ra.json, `${labelA}: stdout が JSON でない: ${ra.stdout}`);
+    assert.equal(ra.json.ok, false, `${labelA}: ok:false で無い`);
+    assert.ok(typeof ra.json.error === 'string' && ra.json.error !== '', `${labelA}: error が無い`);
 
     const b = setup(t);
     const dirB = makePackage(b, { name: 'example-pkg', version: '1.0.0', publishConfig: { registry: OTHER_REGISTRY } });
     const rb = await b.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dirB], { input: stdinOf(cred()) });
-    notDelivered(b, rb, `publishConfig.registry が他の registry${extra.length ? '（dry-run）' : ''}`);
+    refused(b, rb, `publishConfig.registry が他の registry${extra.length ? '（dry-run）' : ''}`, { noPing: true });
   }
 });
 

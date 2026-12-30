@@ -278,3 +278,42 @@
 - `.tmp-108/mutate-v4.mjs`（第 4 版の確かめへの変異 N1〜N7）は実行していない。
 - 一時の置き場を作らない基点で K-12 の件が通るかは実行していない。
 - 上の節の他の未確認（時間切れ、publish の起動だけの失敗、`expiresAt` の同時刻、K-08b の終了 code、15 件の全部の実行、K-05・6.2）はそのままである。
+
+## 第 6 版（2026-12-31。Board の指示 `bb-e8go7d`。最新の状態はこの節。上の節は古い状態）
+
+対象: worktree `repo/test-108-adr`、枝 `test/108-npm-use-adr-0001`（`6043a41` から作り、`origin/integration/80-12-3-npm-use` の `7849731` を merge した `b2a2eff` の上）。旧 PR #127 の枝 `test/108-npm-use`（`6043a41`）、#106 第 4 版 `fa829c0`、製品候補 PR #133 `c6797c4` には書いていない。
+
+### 実施した事（試験 file だけ。製品 code・manifest・dist は変えていない）
+
+- `packages/commands/tests/npm-credential-use.test.js` を、仕様 第 4 版で確定した範囲だけ補正した。15 件 → 18 件。
+- K-10（3.2）: MCP の起動の印 env `SUPERBASH_PROJECT_STATE`（値 `valid`・`missing`・`invalid`）が在る起動を足した。
+  - stdin が無い: fail closed（終了 code 1、npm ping 0 回、npm publish 0 回、host の設定はそのまま）。dry-run も同じ。旧の「【Red・未検証】stdin の無い実行」（印の無い起動で拒否を期待）は、この件へ置き換えた。期待は弱めていない。
+  - stdin が不正（空・JSON で無い・credentialRef 違い・credentials 無し・token 空・期限切れ）: 同じく fail closed。出力に stdin の内容が無い。
+  - 印 `valid` で正しい stdin: 隔離した一時の設定で publish する。
+  - 対照: 印の無い直接の CLI は、stdin が無くても既存の動き（`--registry`・`--userconfig` を渡さず host の npm の設定）で publish する。
+- K-08b・K-09（3.7・4.2）: 他の registry（`--registry`・`publishConfig.registry`）を指す実行は、終了 code 1、ping 0 回、publish 0 回、一時の置き場が空、Token がどこにも無い、を期待にした（旧は「Token が渡らない」だけ）。K-08b は `ok:false` と `error` の形も見る。
+- 既存の他の registry への publish を MCP の経路でどう残すか（3.7 の【共通】routing）は未決なので、期待を書いていない。
+- 注記 2 か所（冒頭、`targetArgs`）を第 4 版に合わせた。
+
+### 確かめた事（ローカル。合成だけ。実の npm・API・秘密・Actions は使っていない。node v24.16.0）
+
+- 試験枝だけ（#111 の製品 code が無い）: 18 件中 成功 3・失敗 15。`delivered` の「利用者設定の Token が stdin の合成の値と一致する」などで落ちる。製品 code が無い為で、枝の単独では Green にならない。
+- 合わせた写し（`/tmp/sb108-verify/adr/combo`。`git archive c6797c4 packages/commands` に、この試験 file だけを重ね、写しの中で build した物。commit していない）: 18 件中 成功 17・失敗 1。1 回実行。
+  - 失敗: 「MCP の起動の印が在る時…stdin の無い実行は fail closed」。文は「印 valid・stdin が無い: 成功の終了 code を返した」。最初の assert で止まるので、`missing`・`invalid` と dry-run の組は、この実行では見ていない。
+  - `c6797c4` の `tools/npm/dist/cli.mjs` に `SUPERBASH_PROJECT_STATE` の語は 0 件。
+  - 写しの build と commit 済みの dist の差分は 4 行で、見た 2 か所は node_modules の path の注記（symlink の為）。
+- 出力: `/tmp/sb108-verify/adr/t108-adr-current.tap`（枝だけ）・`t108-adr-combo.tap`（合わせた写し）。
+
+### 未実施・未確認
+
+- 製品の修正の候補 PR #162（`feat/111-npm-use-adr-0001`、`49fbfef`）との組合せは実行していない。Red の 1 件がそこで通るかは未確認。
+- 足した 4 件への変異の試験は行っていない。
+- `packages/commands` の全部の試験（`node --test`）は、今回は実行していない。
+- 葉への `targetBinding` の宣言（3.2）、Server 側の `not_registered`・`scope_unbound`（4.1、6.2 の K-20〜K-26）は、この試験 file の範囲に無い。
+- 第 5 版までの未確認（時間切れ、publish の起動だけの失敗、`expiresAt` の同時刻、L2 の区別）はそのままである。
+
+### 次に再開する手順
+
+1. #111 の修正の head が決まったら、その `packages/commands` の写しにこの試験 file を重ね、`node scripts/build.mjs` の後に `node --test tests/npm-credential-use.test.js` を 1 回実行し、18 件が通るかを見る。
+2. 3.7 の【共通】routing が決まったら、他の registry の MCP の経路の期待を足す。
+3. merge・Close・旧 PR #127 の扱いは Board の判断による（この作業では行っていない）。
