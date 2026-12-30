@@ -66,6 +66,9 @@ struct Memory {
 pub struct CredentialManager {
     root: Option<PathBuf>,
     memory: Arc<Mutex<Memory>>,
+    /// 試験だけの観測: `put` が呼ばれた回数（成否を問わない）。通常の build には無い。
+    #[cfg(test)]
+    put_calls: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Clone for CredentialManager {
@@ -73,6 +76,8 @@ impl Clone for CredentialManager {
         Self {
             root: self.root.clone(),
             memory: Arc::clone(&self.memory),
+            #[cfg(test)]
+            put_calls: Arc::clone(&self.put_calls),
         }
     }
 }
@@ -96,7 +101,15 @@ impl CredentialManager {
             memory: Arc::new(Mutex::new(Memory {
                 session: HashMap::new(),
             })),
+            #[cfg(test)]
+            put_calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         }
+    }
+
+    /// 試験だけの観測口: この manager（と、その `Clone`）で `put` が呼ばれた回数。
+    #[cfg(test)]
+    pub(crate) fn put_calls(&self) -> usize {
+        self.put_calls.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub fn put(
@@ -106,6 +119,9 @@ impl CredentialManager {
         target_key: &str,
         credentials: &Value,
     ) -> Result<(), CredentialError> {
+        #[cfg(test)]
+        self.put_calls
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         match scope {
             ScopeId::Session(id) => {
                 let mut mem = self
@@ -357,6 +373,19 @@ mod tests {
 
     fn mgr(dir: &Path) -> CredentialManager {
         CredentialManager::new(Some(dir.to_path_buf()))
+    }
+
+    #[test]
+    fn put_calls_counts_every_call_across_clones() {
+        let m = CredentialManager::new(None);
+        assert_eq!(m.put_calls(), 0);
+        let s = ScopeId::Session("s-count".to_string());
+        m.put(&s, "probe", "t1", &json!({"v": "synthetic"}))
+            .unwrap();
+        // 失敗する put（root の無い project）も、Clone 越しの呼出しも数える
+        let p = ScopeId::Project("p".to_string());
+        assert!(m.clone().put(&p, "probe", "t1", &json!({"v": 1})).is_err());
+        assert_eq!(m.put_calls(), 2);
     }
 
     fn files_under(root: &Path) -> Vec<PathBuf> {

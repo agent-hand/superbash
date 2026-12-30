@@ -1131,6 +1131,11 @@ impl ServerHandler for ConnectionServer {
     }
 }
 
+/// #82 の独立試験のうち、crate の内側でしか観測できない物（put の回数など）。本体は #82 が書く。
+#[cfg(test)]
+#[path = "register_v12_internal_tests.rs"]
+mod register_v12_internal_tests;
+
 #[cfg(test)]
 mod connection_tests {
     use super::*;
