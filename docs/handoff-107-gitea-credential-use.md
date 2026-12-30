@@ -406,3 +406,20 @@
 - 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-201856-074ba0（#48）。
+
+## 2026-12-31 保守補助 bb-al6t1l（#49 7pjvtqdl の /new。最新の状態）
+
+この節が最新である。上の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-al6t1l（from sam-http）。#49 7pjvtqdl の bb-ng1bzk の最終終了について、既存の同一 cmux 枠の新しい会話化だけを行う。旧会話の保存・全返信・実停止・空入力・子の稼働なしを読取りで確認し、揃った時だけ /new と Enter を各 1 回。PR131 head 1b24188、repo/impl-49、local 候補 a9be3eb・9b2f602、scratch は保全し、push しない。受領は Board へ返信した。
+- 発行前の照合（2026-12-30T20:41:28Z〜20:42:35Z）: JAI TUI は PID 29171（起動 12/31 01:03:35、ttys011）、peer は PID 29229（起動 12/31 01:03:36）、surface の UUID は A4F5B3BB-00CF-4CD0-8268-02B2A154EB8B（surface:1000060032、一致 1 行）。会話保存 20261230-201909-5eaa7d.json は 73 turn・サイズ 637235・active=False・uncertain=False・pending 空・backgroundJobs 無し・undelivered 無し。直接受けた instruction は bb-ng1bzk と bb-po48gz の 2 件で未返信は無い。最後の turn は 20:34:22Z の assistant。画面の入力欄は空、応答中の表示は無く、CPU 時間は 2:44.82 のまま、会話保存の mtime も不変。子は messenger の MCP（PID 29172、孫 29227）だけ、tty の process は 28586・28587・29171 だけ。画面の下端には「作業は終わっていない。条件を満たす成果は確認できていない…」の表示が在った。
+- 実施: 20:42:35Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。他の入力は無い。新規起動・他枠への操作は無い。
+- 発行後の確認（20:42:43Z・20:43:13Z）: 画面の下端は「新しい会話」で入力欄は空。JAI と peer の起動時刻、surface の UUID・tty は発行前と同じ。子は PID 29172 だけ。list_peers（同じ cwd の範囲）に 7pjvtqdl は PID 29229 で出ている。
+- 旧会話の保全: turn 列の sha256（e3cfd9da…）、turn 数 73、サイズ 637235 は発行の前後で同じで、file の updatedAt だけが 20:42:37Z に変わった。
+- 成果の保全: repo/impl-49（feat/49-npm-registration、head 1b2418875d23141ca81ad3b0d1ef7d95746e6b72、remote も同じ）、repo/cand-49-on-96（a9be3eb）、repo/cand-49-on-80-09（9b2f602）は、head・作業 tree（変更無し・未追跡 0・stash 0）とも発行の前後で同じ。reflog の最新は発行前の時刻（05:32:06・05:23:27・05:30:08 +0900）。.scratch/t49（18474 file、内容の照合 a267e74b…）と .scratch/t82-*49* の 6 file も同じ。push していない。
+- 照合の不一致: git worktree list 全体の hash だけが発行の前後で不一致だった（11af8d71… → c227fae3…）。#49 の 3 worktree の行は同じ。20:42:14Z 以降に HEAD の file が動いた worktree は cand-96-schema だけ（05:42:42 +0900）だった。発行前の一覧そのものは保存していないので、これが不一致の原因というのは推定である。cand-96-schema には触れていない。
+- 持ち越しの注意: #49 の旧会話の最後の報告では、正本 repo/impl-49/docs/handoff-49-npm-registration.md に bb-ng1bzk の受領・終了は未記載で、git 管理外の .scratch/t49/handoff-addendum-bb-ng1bzk.md に覚え書きが在る。登録の入口から保存までの通し、N-2、Linux・実 registry は未達のままである。#96 の schema 承認前に PR #131 は merge しない、という指示も旧会話に在る。
+- 未検証: 新しい会話の保存 file の特定（作成時刻での抽出では特定できなかった）。新しい会話が入力を受け付ける事（入力していない）。
+- 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-201909-5eaa7d（#49）。
