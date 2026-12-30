@@ -11,17 +11,27 @@ sequenceDiagram
     participant A as エージェント
     participant S as Superbash MCP / 共通処理
     participant M as コマンドmanifest
+    participant H as MCP Apps Host
     participant UI as 共通MCP App
     participant U as 利用者
     participant CM as CredentialManager
 
     A->>S: register_command({command})
-    S->>M: commandのregister宣言を取得
-    M-->>S: 入力定義、取得方式、credentialRef
-    S-->>A: 登録画面URI
-    UI->>S: resources/read(URI)
-    S-->>UI: 宣言に基づく登録画面
-    UI->>U: 入力または認可の案内
+    S->>M: commandのregister宣言の存在を確認
+    M-->>S: register宣言
+    Note over S,H: tool定義の ui.resourceUri = ui://superbash/register
+    S-->>H: tool result {uri: 動的URI}
+    H->>S: resources/read(ui://superbash/register)
+    S-->>H: 共通App HTML/JS
+    H->>UI: 共通Appをロード、tool resultを配送
+    UI->>H: readServerResource({uri: 動的URI})
+    H->>S: resources/read(動的URI)
+    S->>M: URIのcommandに対応するregister.screenを読む
+    M-->>S: title, description, fields, authorization宣言
+    S->>S: 共通HTML生成処理で画面HTMLを生成
+    S-->>H: resource contents（生成HTML）
+    H-->>UI: 生成HTML
+    UI->>U: 取得したHTMLを表示（フォーム再生成なし）
     alt 手入力
         U->>UI: 必須の資格情報を入力
         UI->>S: register_submit({uri,values})
@@ -37,6 +47,14 @@ sequenceDiagram
     S-->>UI: 登録成否
     Note over S,CM: コマンド側は資格情報を配置・保管しない
 ```
+
+### 登録画面の生成I/F（明確化）
+
+- `register_command` は引数 `{command: string}` を受け、登録定義の存在を検証して **結果に動的な画面取得URIだけ**（例: `{uri:"ui://superbash/register?command=gitea"}`）を返す。
+- 登録ツール定義の `_meta.ui.resourceUri` は固定 `ui://superbash/register`。Hostは固定URIを `resources/read` して共通App HTML/JSを起動する。
+- 共通AppのJSはtool resultの `uri` をそのままSDKの `readServerResource({uri})` でHostへ渡す。Hostが動的URIを `resources/read` する。
+- SuperbashはURI中のcommand名を解決し、そのコマンドのmanifestの `register.screen.title`、`description`、`fields[]`（`name`、`label`、`type: text/password`、`required`、`description`）を読み、サーバー側の共通レンダラーでタイトル・入力欄・登録ボタンを含むHTMLを生成する。外部認可方式では共通の認可開始ボタンを生成する（OAuth宣言の具体I/Fは#88）。コマンド独自のHTMLは置かない。
+- `resources/read` は生成済みのHTMLを返す。Appは読み取ったHTMLを表示するだけで、manifestを解析してフォームをクライアントのJSで再生成しない。入力値の送信は`register_submit({uri,values})`。
 
 ## 2. 実行時の資格情報取得と受渡し
 
