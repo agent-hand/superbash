@@ -1,6 +1,6 @@
 # tools_list 詳細仕様書
 
-- 状態: 草案・第 1 版（Sam のレビュー前。承認済みでは無い）
+- 状態: 草案・第 2 版（PR #87 の Sam のレビュー comment（対象 `0d2a7b3`）の技術判断を反映した。Sam の承認待ちで、承認済みでは無い）
 - Issue: [#84](https://github.com/agent-hand/superbash/issues/84)（一覧 #80 の項目 3。実装は #83、独立テストは #85、先行の基盤は #54）
 - 基点: `develop` の `c8b4ac5`（この文書の「現行」は、この commit のコードを読んだ結果）
 - この文書は仕様書だけで、コード・テスト・配備の変更を含まない。
@@ -12,10 +12,11 @@
 
 | 区分 | 意味 | 実装・テストの条件にできるか |
 |---|---|---|
-| 【合意】 | Issue の本文に、本人の指示として時刻つきで記録されている内容（2.1 の R 番号）。作成者は会話の原文を見ていない。原文との再照合は Sam に求める（8 章 Q0）。 | できる（Q0 の確認後） |
+| 【合意】 | Issue の本文に、本人の指示として時刻つきで記録されている内容（2.1 の R 番号）。作成者は会話の原文を見ていない。Sam がレビューで原文との一致を回答した（2.3 の J0）。 | できる |
 | 【Issue 記録】 | Issue の本文にあるが、本人の直接の指示としては記録されていない内容（2.2 の I 番号）。 | Sam の承認の後だけ |
 | 【現行】 | 基点のコードがそうなっている、という事実。確定を意味しない。 | できない |
-| 【未確定】 | 根拠が無く、この文書では決めない事（8 章の Q 番号）。 | できない |
+| 【Sam 判断】 | Sam がレビューで技術判断として示した内容（2.3 の J 番号）。本人による新しい合意では無い。 | できる（Sam がこの文書を承認した後） |
+| 【未確定】 | 根拠が無く、この文書では決めない事。第 1 版の Q1〜Q5 がこれに当たった。第 2 版では残っていない。 | できない |
 
 ## 1. 対象範囲
 
@@ -57,6 +58,19 @@ MCP の道具 `tools_list` が manifest（`.manifest/toolconfig.json`）の comm
 | I5 | register 宣言での絞り込みや動的認証判定を要求しない。未定義項目の処理は根拠なく決めない。 | #84 E02 |
 | I6 | 未合意の返却項目・既定値を勝手に追加しない。 | #84「対応関係・責務」 |
 | I7 | 「tools_listは現段階でregister宣言のあるcommandのみ。正式な全command一覧は親の後続作業。」 | #54「統合結果」 |
+
+### 2.3 Sam の技術判断（PR #87 のレビュー comment、対象 `0d2a7b3`）
+
+Sam の技術判断で、本人による新しい合意では無い。8 章の問いへの回答。ここに無い変更はしない。
+
+| 番号 | 問い | 内容（レビュー comment の引用） |
+|---|---|---|
+| J0 | Q0 | 「R1は先行基盤の返却項目・URIなし・動的判定/実行なし、R2は本人12/30 22:46の原文と一致。」 |
+| J1 | Q1 | 「4キーは維持、register未宣言で値が存在しない available/unavailable_reason は双方null（未定義を表し、false/trueを推定せずmanifestに別定義を追加しない）。既存宣言のboolean/nullはそのまま。」 |
+| J2 | Q2 | 「現行の再帰走査、親子空白連結の名前を維持し、registerによる絞り込みだけ撤廃。manifest定義要素（群・子の双方）を各1回、動的実行なし。」 |
+| J3 | Q3 | 「既存走査順を変えず、順序に新たな公開保証は加えない。」 |
+| J4 | Q4 | 「『manifestのコマンド一覧を返す』に訂正、登録可能性を説明しない。」 |
+| J5 | Q5 | 「現行の空配列を維持。」 |
 
 ## 3. 現行の実装（基点 `c8b4ac5`）
 
@@ -103,8 +117,8 @@ file は `packages/superbash/` からの相対 path。
 |---|---|---|---|---|
 | `name` | string | `Command.name`（親からの並び） | 必須 | 宣言がある |
 | `description` | string または null | `Command.description`（`Option<String>`） | 型の上は任意 | 宣言がある（省かれていれば null） |
-| `available` | boolean | `RegisterDef.available` | `register` の中では必須 | **宣言が無い**（Q1） |
-| `unavailable_reason` | string または null | `RegisterDef.unavailable_reason`（`Option<String>`） | 任意 | **宣言が無い**（Q1） |
+| `available` | boolean（`register` 未宣言の要素は null） | `RegisterDef.available` | `register` の中では必須 | 宣言が無い。null を返す（J1） |
+| `unavailable_reason` | string または null | `RegisterDef.unavailable_reason`（`Option<String>`） | 任意 | 宣言が無い。null を返す（J1） |
 
 - 【現行】`register` の形は `toolconfig.schema.json` と `RegisterDef`（`src/config.rs:76`）が定める。必須は `available` と `screen`、任意は `unavailable_reason` と `submit`。
 - 【現行】利用可否と不可理由の宣言は `register` の中にしか無い。`Command` に、`register` の外で利用可否を宣言する field は無い。
@@ -122,23 +136,26 @@ file は `packages/superbash/` からの相対 path。
 | S-07 | 【Issue 記録】 | 返却の枠は現行のまま。`structuredContent` は `{"tools":[...]}`、`content` の text は同じ JSON の文字列。 | I2 |
 | S-08 | 【Issue 記録】 | `register` を宣言した要素の 4 項目は、現行と同じ値（4 章の参照元）。 | I2 |
 | S-09 | 【Issue 記録】 | 一覧に欠落も重複も無い。 | I3 |
-| S-10 | 【未確定】 | `register` を宣言しない要素の `available`・`unavailable_reason` の値。 | Q1 |
-| S-11 | 【未確定】 | 「manifest の command の一覧」が指す要素の範囲（上の要素だけか、`subcommands[]` の下までか、群を含むか）と `name` の形。 | Q2 |
-| S-12 | 【未確定】 | 一覧の順序。 | Q3 |
+| S-10 | 【Sam 判断】 | `register` を宣言しない要素も 4 つの key を持つ。`available`・`unavailable_reason` は両方 null。null は未定義を表し、true・false を推定しない。manifest に別の宣言を足さない。`register` を宣言した要素の boolean・null は宣言値のまま。 | J1 |
+| S-11 | 【Sam 判断】 | 現行の再帰の走査（`commands[]` とその下の `subcommands[]`）を保ち、`register` による絞り込みだけを無くす。manifest が定義する要素を、群も子も、それぞれ 1 回ずつ出す。`name` は現行と同じで、親から子までの名前を空白 1 つでつないだ並び。動的な実行はしない。 | J2 |
+| S-12 | 【Sam 判断】 | 現行の走査の順を変えない。順序について新しい公開の保証は加えない。 | J3 |
+| S-13 | 【Sam 判断】 | 道具の説明文は「manifest のコマンド一覧を返す」に直す。登録できるかどうかは説明しない。 | J4 |
+| S-14 | 【Sam 判断】 | command が 1 つも無い時は、現行と同じ空の配列（`{"tools":[]}`）を返す。 | J5 |
 
 ## 6. 現行と仕様の差
 
 | 項目 | 現行 | 仕様 | #83 で要る変更 |
 |---|---|---|---|
 | 列挙の範囲 | `register` を宣言した要素だけ | `register` の有無で絞らない（S-03） | 要る |
-| `register` 未宣言の要素の利用可否 | 出ないので値が無い | 未確定（S-10） | Q1 の判断の後 |
-| 道具の説明文 | 「登録画面を持つ command の一覧を返す」 | S-03 と合わない | 文言の変更が要る（Q4） |
+| `register` 未宣言の要素の利用可否 | 出ないので値が無い | `available`・`unavailable_reason` とも null（S-10） | 要る |
+| 道具の説明文 | 「登録画面を持つ command の一覧を返す」 | 「manifest のコマンド一覧を返す」（S-13） | 要る |
+| 走査・`name` の形・順序・空の時の返却 | 再帰の走査、空白でつないだ並び、定義の順、`{"tools":[]}` | 同じ（S-11・S-12・S-14） | 無い |
 | `docs/superbash-design.md:479`・`README.md:178` | 「`register` を宣言した」と記載 | S-03 と合わない | #83 の実装と同時に直す |
 | 入力・返却の枠・URI なし | S-01・S-02・S-05・S-07 と同じ | 同じ | 無い |
 
 ## 7. 期待結果とテスト担当（#85）の確認項目
 
-合成 manifest は、次の要素を混ぜた物を使う: `register` あり・利用できる宣言の葉、`register` あり・利用できない宣言（理由つき）の葉、`register` なしの葉。Q2 の判断の後、入れ子の要素と群を加える。
+合成 manifest は、次の要素を混ぜた物を使う: `register` あり・利用できる宣言の葉、`register` あり・利用できない宣言（理由つき）の葉、`register` なしの葉。加えて、群（子を持つ要素）とその子を、`register` あり・なしの両方で混ぜる（S-11）。
 
 ### 7.1 確定している仕様に対応する項目
 
@@ -148,7 +165,7 @@ file は `packages/superbash/` からの相対 path。
 | T-02 | 正常 | 同上 | `register` なしの葉の `name` が一覧にある。 | S-03 |
 | T-03 | 正常 | 同上 | `register` ありの 2 つの葉が一覧にあり、4 項目が宣言値と一致（利用できる宣言は `available: true`・`unavailable_reason: null`、利用できない宣言は `false` と宣言した理由）。 | S-03、S-08 |
 | T-04 | 正常 | 同上 | 一覧に同じ `name` が 2 回出ない。合成 manifest の対象の要素が欠けない。 | S-09 |
-| T-05 | 正常 | 同上 | `register` ありの要素の key は `name`・`description`・`available`・`unavailable_reason` の 4 つだけ。 | S-04 |
+| T-05 | 正常 | 同上 | 全ての要素（`register` あり・なし）の key は `name`・`description`・`available`・`unavailable_reason` の 4 つだけ。 | S-04、S-10 |
 | T-06 | 正常 | 同上 | 返却の text に `ui://` を含まない。 | S-05 |
 | T-07 | 正常 | 同上 | `content` の text を JSON として読んだ値が `structuredContent` と一致。 | S-07 |
 | T-08 | 正常 | 利用できない宣言の要素を含む manifest で呼ぶ | その要素も一覧に出る（`available` の値で絞らない）。command は起動されない。 | S-03、S-06 |
@@ -157,18 +174,20 @@ file は `packages/superbash/` からの相対 path。
 
 T-10 は「含まれる」だけを確かめる。現行の `tests/apps.rs` は一覧の完全一致を見ているので、S-03 の実装の後は期待値の変更が要る。その変更は #85 の担当が行い、#83 の実装者は無断で変えない（#83 の本文）。
 
-### 7.2 未確定の判断を待つ項目
+### 7.2 Sam の判断（2.3）に対応する項目
 
-| 番号 | 内容 | 待つ判断 |
+| 番号 | 期待結果 | 仕様 |
 |---|---|---|
-| T-11 | `register` なしの要素の `available`・`unavailable_reason` の値、key の有無 | Q1 |
-| T-12 | 入れ子の葉・群が一覧に出るか、`name` の形 | Q2 |
-| T-13 | 一覧の順序 | Q3 |
-| T-14 | command が 1 つも無い manifest での返却（現行は `{"tools":[]}`。確定の根拠は無い） | Q5 |
+| T-11 | `register` なしの要素は 4 つの key を全て持ち、`available` と `unavailable_reason` が両方 null（key の欠落でも、true・false でも無い）。`register` ありの要素の boolean・null は宣言値のまま。 | S-10 |
+| T-12 | 群とその子が、`register` の有無に関わらず、それぞれ 1 回ずつ一覧に出る。子の `name` は親から子までの名前を空白 1 つでつないだ並び。command は起動されない。 | S-11 |
+| T-13 | 回帰: 現行の走査の順が変わらない（既存の fixture `register-tools` の `register` ありの要素どうしの相対順が、現行と同じ）。順序の新しい公開の保証としては扱わない。 | S-12 |
+| T-14 | command が 1 つも無い manifest では、error で無く `{"tools":[]}` を返す。 | S-14 |
 
-判断が出るまで、T-11〜T-14 を合否の条件にしない。
+T-11〜T-14 は、Sam がこの文書を承認した後に合否の条件にできる。道具の説明文（S-13）は、標準 request `tools/list` が返す `tools_list` の description で確かめられる。
 
-## 8. Sam に求める判断
+## 8. Sam に求めた判断（第 1 版の記録）
+
+Q0〜Q5 は全て Sam が回答した（2.3 の J0〜J5）。第 2 版で残る未確定事項は無い。下の表は第 1 版の問いの記録で、要件では無い。
 
 | 番号 | 問い | 現行・材料 | 作成者が決めない理由 |
 |---|---|---|---|
