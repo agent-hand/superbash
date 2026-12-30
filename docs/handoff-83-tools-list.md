@@ -99,3 +99,23 @@ cargo test --workspace
 - Board（instruction `bb-bo5hkz`）への提出報告は 2026-12-30 に送信済み。
 - 未実施: この追記の commit の後の cargo の再実行（差はこの文書だけ）。CI、実 Host での表示、実秘密・本番での確認は引き続き未実施。
 - 残作業と再開の手順は上の節のまま（Sam のレビュー待ち。統合と #83 の close は親）。
+
+## 追記 2026-12-31（2）: `323615d` での再検証（最新）
+
+直前の追記の「未実施: この追記の commit の後の cargo の再実行」は、実施済みに変わった。
+
+- 対象: `323615dbfa02e27499a176d57edfb5a9644af59c`（作業ツリーは clean、origin と一致）。検証済みの tree `9b0daf9` との差は `docs/handoff-83-tools-list.md` だけ（`git diff --name-status 9b0daf9 323615d`）。
+
+| コマンド | 結果 |
+|---|---|
+| `cargo fmt --all -- --check` | 終了 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 終了 0 |
+| `cargo test -p superbash --test tools_list` | 15 passed / 0 failed |
+| `cargo test -p superbash --test apps` | 2 passed / 0 failed |
+| `cargo test --workspace` | 30 suite、184 passed / 0 failed / 0 ignored |
+
+- この時点の PR #93: OPEN、mergeable は MERGEABLE、レビュー 0 件、コメント 0 件。Issue #83 は OPEN。agent-messenger の未読は無かった。
+- Board（instruction `bb-bo5hkz`）へ、提出報告のあと追報を 2 回送信済み（head が `323615d` へ進んだ事、`323615d` での再検証の結果）。
+- この追記（2）の commit は文書だけで、その後の cargo の再実行はしていない。再開の時は `git diff --name-status 9b0daf9 HEAD` で差がこの文書だけである事を確かめる。
+- 引き続き未実施: CI（Actions 廃止済み）、実 Host での表示、実秘密・本番での確認。
+- 残作業と再開の手順は上の節のまま（Sam のレビュー待ち。統合と #83 の close は親）。
