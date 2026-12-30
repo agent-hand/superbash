@@ -297,3 +297,26 @@
 1. `check_messages` で Board・Sam・SB-47 の返信を読む。
 2. 再実行は `rsync -a --delete --exclude target --exclude .git --exclude node_modules repo/impl-47/ .scratch/t82-synth/` の後、この branch の `register_v12_internal_tests.rs` を同じ path へ写し、`.scratch/t82-synth/packages/superbash` で `cargo test --lib register_v12_internal`。
 3. 判断が出た項目だけ外の試験を直す。未確定の項目は Red のまま残す。
+
+## 追記 2026-12-30T18:13Z: 固定 SHA の報告（最新の状態。Board 指示 bb-qrthzz）
+
+上の追記（crate 内試験の本体）の後の状態である。試験 file の変更は無い。
+
+### 確認できた事実
+
+- 試験の固定 SHA は `e492a25`。`origin/test/82-credential-register-v12` へ push し、`git ls-remote` で remote の head が同じ SHA である事を確認した。
+- PR #124 は OPEN、base `develop`、head `e492a25`、commits 7、reviews 0。mergeable は確認の時点で UNKNOWN。この追記の commit（docs だけ）で head はもう 1 件進む。
+- Board（`bantou-board`、ID `l5xjc8hf`）へ、指示 `bb-qrthzz` への reply として固定 SHA・実測・未検証の項目を送った（送信は成功。delivery: pull）。
+- SB-47（`59tl31rx`）へ、本体の path・SHA・sha256 と、合わせる時に本体を採る形で良いかの確認を送った（送信は成功。delivery: pull）。
+- Sam（`sam`、ID `wlkcok91`）へ、PR #124 に `e492a25` を足した事と判断の依頼を送った（送信は成功。delivery: pull）。
+- 判断を仰いだ点: 外の試験の `assert_put_calls` 24 か所と T-26 を、内部試験へ寄せて外から外すか、Red で残すか。
+
+### 未確認・未実施
+
+- Board・Sam・SB-47 からの返信は、この追記の時点で届いていない（`check_messages` は No new messages）。
+- PR #124 のレビューは受けていない。
+- 上の追記の「未検証・未実施」と「残作業・阻害要因」は変わらず残っている。
+
+### 再開の手順
+
+- 上の追記の「再開の手順」1〜3 と同じ。PR は作り直さない。
