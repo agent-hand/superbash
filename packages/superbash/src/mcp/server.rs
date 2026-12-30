@@ -238,6 +238,7 @@ impl SuperbashServer {
                 owner: caller.owner.clone(),
                 scope_id: caller.scope_id.clone(),
                 command: plan.command,
+                top_command: plan.top_command,
                 credential_ref,
                 input: plan.input,
             };
@@ -247,6 +248,35 @@ impl SuperbashServer {
             };
         }
         // credentialRef の宣言が無い画面は、従来の送信（成否だけを返す）のまま。
+        self.submit_plain(&plan, project).await
+    }
+
+    /// 接続元キー（header）が無い接続からの `register_submit`。
+    /// 登録処理（追加入力の再送・credentialRef を宣言した画面）は `scope_unbound` で断る。
+    /// credentialRef を宣言しない画面の従来の送信は、接続元キーを使わないので通す。
+    async fn submit_unbound(
+        &self,
+        args: &Map<String, Value>,
+        project: &ProjectScope,
+    ) -> CallToolResult {
+        if args.contains_key("registrationId") {
+            return code_result(code::SCOPE_UNBOUND);
+        }
+        match apps::plan_submit(&self.inner.commands, args) {
+            Ok(plan) if plan.credential_ref.is_none() => self.submit_plain(&plan, project).await,
+            Err(message) if !apps::has_credential_ref(&self.inner.commands) => {
+                error_result(&message)
+            }
+            _ => code_result(code::SCOPE_UNBOUND),
+        }
+    }
+
+    /// 従来の送信（credentialRef の宣言が無い画面）。成否と終了 code だけを返す。
+    async fn submit_plain(
+        &self,
+        plan: &apps::Submission,
+        project: &ProjectScope,
+    ) -> CallToolResult {
         let run = self
             .inner
             .runner
@@ -316,23 +346,16 @@ impl SuperbashServer {
         let Some(manager) = self.inner.runner.credentials() else {
             return Err(code::STORE_FAILED);
         };
-        let scope = if let Some(name) = job.scope_id.strip_prefix("project:") {
-            Scope::Project(name.to_string())
-        } else if let Some(id) = job.scope_id.strip_prefix("session:") {
-            Scope::Session(id.to_string())
-        } else {
+        // 保存の軸は接続元キーと、登録を宣言した要素の最上位 command 名だけ（ADR 0001）。
+        // `completed.target` は保存キーに使わない。MCP セッションは scope にしない。
+        let Some(name) = job.scope_id.strip_prefix("project:") else {
             return Err(code::STORE_FAILED);
         };
-        let target_key = if job.target.is_empty() {
-            crate::credential::DEFAULT_TARGET_KEY
-        } else {
-            job.target.as_str()
-        };
+        let scope = Scope::Project(name.to_string());
         manager
             .put(
                 &scope,
-                &job.credential_ref,
-                target_key,
+                &job.top_command,
                 &Value::Object(job.credentials.clone()),
             )
             .map_err(|e| e.code())
@@ -529,7 +552,8 @@ fn error_result(msg: &str) -> CallToolResult {
 }
 
 /// 登録の道具を呼んだ側を決める。header が型に合わなければ `scope_invalid`、
-/// header も MCP セッションも無ければ `scope_unbound`。
+/// header が無ければ `scope_unbound`（MCP セッションの有無に依らない。ADR 0001）。
+/// owner は登録状態の相関に使う接続（MCP セッション。無ければ scope）で、保存の scope には使わない。
 fn caller(
     context: &RequestContext<RoleServer>,
     project: &ProjectScope,
@@ -544,10 +568,8 @@ fn caller(
     let scope_id = match project {
         ProjectScope::Invalid => return Err(code::SCOPE_INVALID),
         ProjectScope::Valid(name) => format!("project:{name}"),
-        ProjectScope::Missing => match &session {
-            Some(id) => format!("session:{id}"),
-            None => return Err(code::SCOPE_UNBOUND),
-        },
+        // 接続元キーは接続の時に指定する header だけ（ADR 0001）。MCP セッションへは落とさない。
+        ProjectScope::Missing => return Err(code::SCOPE_UNBOUND),
     };
     let owner = session.unwrap_or_else(|| scope_id.clone());
     Ok(Caller { owner, scope_id })
@@ -871,6 +893,10 @@ impl ServerHandler for SuperbashServer {
             let project = project_scope(&context);
             let caller = match caller(&context, &project) {
                 Ok(caller) => caller,
+                // header が無い時も、接続元キーを使わない従来の送信だけは通す（登録処理は中で scope_unbound）。
+                Err(c) if c == code::SCOPE_UNBOUND && name == apps::REGISTER_SUBMIT => {
+                    return Ok(self.submit_unbound(&args, &project).await.into());
+                }
                 Err(code) => return Ok(code_result(code).into()),
             };
             let result = match name {

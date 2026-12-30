@@ -240,6 +240,8 @@ pub struct Submission {
     pub input: Map<String, Value>,
     /// `register.credentialRef` の宣言。無い時は登録処理（v12）を作らない。
     pub credential_ref: Option<String>,
+    /// 登録を宣言した要素の、解決済みの最上位 command の名前（共通の保存の軸。ADR 0001）
+    pub top_command: String,
 }
 
 /// `register_submit` の引数を確かめ、実行計画を作る。誤りの文に入力値は入れない。
@@ -297,6 +299,10 @@ pub fn plan_submit(commands: &[Command], args: &Map<String, Value>) -> Result<Su
         stdin,
         input: values.clone(),
         credential_ref: register.credential_ref.clone(),
+        top_command: split_seq(&name)
+            .first()
+            .map(|w| w.to_string())
+            .unwrap_or_default(),
     })
 }
 

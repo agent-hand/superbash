@@ -456,6 +456,8 @@ struct Record {
     owner: String,
     scope_id: String,
     command: String,
+    /// 登録を宣言した要素の最上位 command の名前（保存の軸。ADR 0001）
+    top_command: String,
     credential_ref: String,
     input: Map<String, Value>,
     /// 起こした登録コマンドへ渡した state（`Events::prepare_state` の値）。
@@ -606,6 +608,8 @@ pub struct NewRegistration {
     pub owner: String,
     pub scope_id: String,
     pub command: String,
+    /// 登録を宣言した要素の最上位 command の名前（保存の軸。ADR 0001）
+    pub top_command: String,
     pub credential_ref: String,
     pub input: Map<String, Value>,
 }
@@ -616,7 +620,10 @@ pub struct StoreJob {
     pub scope_id: String,
     pub credential_ref: String,
     pub command: String,
+    /// 保存の軸に使う最上位 command の名前（ADR 0001）
+    pub top_command: String,
     pub input: Map<String, Value>,
+    /// `completed.target`。保存キーには使わない
     pub target: String,
     pub credentials: Map<String, Value>,
 }
@@ -722,6 +729,7 @@ impl Registry {
             owner: new.owner,
             scope_id: new.scope_id,
             command: new.command,
+            top_command: new.top_command,
             credential_ref: new.credential_ref,
             input: new.input,
             candidate_state: Some(state),
@@ -869,6 +877,7 @@ impl Registry {
                         scope_id: rec.scope_id.clone(),
                         credential_ref: rec.credential_ref.clone(),
                         command: rec.command.clone(),
+                        top_command: rec.top_command.clone(),
                         input: rec.input.clone(),
                         target,
                         credentials,
@@ -1093,6 +1102,7 @@ mod tests {
             owner: "conn-a".into(),
             scope_id: "project:p".into(),
             command: "probe reg".into(),
+            top_command: "probe".into(),
             credential_ref: "probe".into(),
             input,
         }
