@@ -148,7 +148,6 @@ fn write_toolset(dir: &Path, record: &Path, config_file: &Path) {
             "name": name,
             "description": format!("登録を宣言する合成の command（{name}）。"),
             "tool": "reg-cli",
-            "spec": { "subcommand": name, "usage": format!("reg-cli {name}") },
             "register": {
                 "available": true,
                 "credentialRef": cred,
@@ -156,16 +155,13 @@ fn write_toolset(dir: &Path, record: &Path, config_file: &Path) {
                     "title": format!("{name} の登録"),
                     "fields": [{ "name": "target", "label": "対象", "required": true }]
                 },
-                "submit": { "command": format!("{name}-reg") }
-            }
-        })
-    };
-    let leaf = |name: &str| {
-        json!({
-            "name": name,
-            "description": format!("合成の登録コマンド（{name}）。"),
-            "tool": "reg-cli",
-            "spec": { "subcommand": name, "usage": format!("reg-cli {name}"), "in": { "options": {} } }
+                "submit": { "command": format!("{name} {name}-reg") }
+            },
+            "subcommands": [{
+                "name": format!("{name}-reg"),
+                "description": format!("合成の登録コマンド（{name}-reg）。"),
+                "spec": { "usage": format!("reg-cli {name}-reg"), "in": { "options": {} } }
+            }]
         })
     };
     let config = json!({
@@ -176,10 +172,7 @@ fn write_toolset(dir: &Path, record: &Path, config_file: &Path) {
         "commands": [
             reg("probe-direct", "probe"),
             reg("probe-pw", "probe-w"),
-            reg("probe-input", "probe-i"),
-            leaf("probe-direct-reg"),
-            leaf("probe-pw-reg"),
-            leaf("probe-input-reg")
+            reg("probe-input", "probe-i")
         ]
     });
     fs::create_dir_all(dir.join(".manifest")).unwrap();
@@ -636,7 +629,7 @@ async fn refused_calls_with_password_do_not_launch_t54() {
     match try_call(
         &env.a1,
         "superbash-command",
-        json!({ "name": "probe-pw-reg", "args": { "pw": SYNTH_PW } }),
+        json!({ "name": "probe-pw probe-pw-reg", "args": { "pw": SYNTH_PW } }),
     )
     .await
     {

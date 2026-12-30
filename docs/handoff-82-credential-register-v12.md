@@ -596,3 +596,91 @@
 2. `repo/test-82r` で `git status -sb` と `git log --oneline -3`、`git ls-remote origin refs/heads/test/82-credential-register-v12` を見て、この節の commit が push 済みか確かめる。`gh pr view 124 --json baseRefName,headRefOid,closingIssuesReferences` で PR の状態を見る。
 3. T-26 の再実行は `.scratch/t82-a2ea36a-t26/packages/superbash` で `CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target cargo test --test register_v12_state callback_wait_without_callback_url_fails_t26 -- --exact`。指示が在るまで実行しない。
 4. 戻す時は `backup/82-e8dc39a` が元の head を指している。
+
+## 2026-12-30T22:50Z の追記（bb-nrrj7m: ADR 0001 の同じ最上位への fixture 修正と、別の最上位の否定 case）
+
+この節は commit に含める。push・PR の作成・報告の結果は、この節より後の追記を見る。この節より上は古い状態（PR #124 までの経緯）で、PR #124 は `db793d641b622c795efbf532fbdc88ad09b456fa` で MERGED 済み。
+
+- worktree: `repo/test-82-adr`、branch `test/82-registration-adr-same-top`（base `origin/integration/80-02-registration` `2a358fa1690bc062dfdb7d84072da34b2e91421e`）。
+- 固定の製品候補: `candidate/47-96-adr-0001-join` `1a24d0fea832bbbfe10c78a2223ea8f2a2291a51`（`.scratch/t47-adr-join`）。製品コードは変えていない。
+
+### 実施内容
+
+- Board 指示 `bb-nrrj7m`（Sam 由来）を受領し、開始を返信した。session の名前は `SB-82-registration-adr-test`。
+- 合成の toolset の `reg(name)` を、最上位の command `{name}` の下に登録の葉 `{name}-reg` を持つ形へ変えた（`subcommands`）。`register.submit.command` は `"{name} {name}-reg"`。最上位に在った葉 `leaf("{name}-reg")` は消した。対象は `tests/register_v12_input.rs`・`register_v12_manifest.rs`・`register_v12_secret.rs`・`register_v12_state.rs`・`src/mcp/register_v12_internal_tests.rs`。
+  - 理由: 候補の `apps.rs` の `plan_submit` は、credentialRef を宣言した登録で、画面の command の最上位と `submit.command` の最上位が違うと `invalid_input` で断る（ADR 0001）。旧 fixture は画面 `probe-x` と別の最上位 `probe-x-reg` を結んでいた。
+  - 葉の argv の先頭は `{name}-reg` のままで、記録 file 名（`{sub}.jsonl`）と LEAF_JS の分岐は変えていない。
+- 通常の入口からの呼出しの名前を `probe-cb probe-cb-reg`（manifest の T-48、内部試験の T-48）と `probe-pw probe-pw-reg`（secret）へ変えた。manifest の T-49 の `tools_list` の期待の名前も `probe-cb probe-cb-reg`・`probe-direct probe-direct-reg` へ変えた（available の期待は同じ）。
+- `tests/fixtures/register_v12_baseline_e4c2e3f.json` を取り直した。差分は 1 行（`superbash-command` の `description`）。
+- 新しい否定 case: 内部試験に `register_v12_internal_adr0001_cross_top_submit_never_puts` を足した。合成の command `probe-cross`（credentialRef `probe-x`、`submit.command` は別の最上位の `probe-direct probe-direct-reg`）への開始が `invalid_input`、`registrationId` 無し、登録コマンドの起動 0 回、`put` 0 回である事を見る。
+- 旧 targetKey・session fallback の期待: 対象の 5 file を `targetKey|target_key|fallback|Scope::Session|mcp-session` で検索して 0 件。修正は無い。
+- `with_credential_root` を含む行の差分は 0 件（#137 の担当分は触っていない）。
+
+### 確認できた事実（固定候補 `1a24d0f` の写し `.scratch/t82-adr-run` での実行。最終の内容は run4）
+
+- 写しは `1a24d0f` の detached worktree に上の 6 file だけを上書きした物。実行の後に `cmp` で worktree と同じ事を見た。
+- `cargo test --no-fail-fast --lib`: 126 passed / 0 failed（新しい否定 case は ok）。
+- `register_v12_manifest`: 6 passed / 0 failed。`register_v12_secret`: 9 passed / 0 failed。
+- `register_v12_input`: 4 passed / 3 failed（T-44・T-45・T-47）。`register_v12_state`: 5 passed / 2 failed（T-23・T-59）。
+- Red の 5 件は、どれも `waiting` を期待した所で `failed` / `registration_failed`（callback 待ち。既知の外の callback の 5 件）。隠していない。期待も変えていない。
+- `rustfmt --edition 2024 --check` は exit 0。変更は試験の 6 file とこの文書だけ。
+- 記録: `.scratch/t82-adr-run4.log`・`.scratch/t82-adr-run4-lib.log`。
+
+### 未検証・未実施（この節を書いた時点）
+
+- 実行は 1 回では無い。修正の途中で複数回実行した（T-49 だけの 1 回、run3、run4 など）。最終の内容での実行は run4 の 1 回。
+- lib・`register_v12_*` の他の試験 target（`tests/apps.rs` など）は、この変更では実行していない。
+- base の `integration/80-02-registration`（`2a358fa`）の製品の上では、この試験を実行していない（そこには同じ最上位の制約が無い想定で、未確認）。
+- 外の否定 case（HTTP + MCP client）は足していない。否定 case は内部試験の 1 件だけ。
+- GitHub Actions・実秘密・実 API・本番・新規起動は使っていない。merge・close はしていない。
+
+### 残作業・阻害要因
+
+1. push（force なし）、試験だけの PR（base `integration/80-02-registration`、`Closes #82`）、`closingIssuesReferences` の読み直し。
+2. 固定 SHA・合否・残件を Board と sam へ報告。
+3. 外の 5 件（T-23・T-59・T-44・T-45・T-47）は callback URL の供給口が決まるまで Red。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `repo/test-82-adr` で `git status -sb`、`git log --oneline -3`、`git ls-remote origin refs/heads/test/82-registration-adr-same-top`、`gh pr list --head test/82-registration-adr-same-top` を見る。
+3. 再実行は `.scratch/t82-adr-run/packages/superbash` へ 6 file を写し、`CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target cargo test --no-fail-fast --test register_v12_input --test register_v12_manifest --test register_v12_secret --test register_v12_state` と `cargo test --no-fail-fast --lib`。指示が在るまで実行しない。
+
+## 2026-12-30T22:55Z の追記（bb-nrrj7m: push・PR #157 の作成の結果と、Development の紐付けの残件）
+
+この節が最新。上の 22:50Z の節は push の前の状態。この節の commit は文書だけの変更で、試験 file は `098afb9` と同じ。
+
+### 実施内容
+
+- commit `098afb9d742aa4a569b762112372bd6920a67c8f`（試験 6 file と 22:50Z の節）を `origin/test/82-registration-adr-same-top` へ通常 push した（新しい branch、force なし）。
+- 試験だけの PR #157 を作った（https://github.com/agent-hand/superbash/pull/157）。base `integration/80-02-registration`、OPEN、draft で無い。本文の 1 行目は `Closes #82`。
+- この節を足す文書だけの commit を同じ branch へ通常 push する（PR #157 の head はその commit へ進む。SHA は `git log --oneline -1` と `gh pr view 157 --json headRefOid` で見る）。
+
+### 確認できた事実（読み取り）
+
+- `gh pr view 157 --json closingIssuesReferences` は空（作成の直後と、その後の読み直しの 2 回）。repo の default branch は `main` で、PR の base は `integration/80-02-registration`。
+- Issue #82 の timeline に、PR #157 からの `cross-referenced`（2026-12-30T22:46:41Z）が在る。Issue #82 は OPEN。
+- Issue #82 の `linkedBranches` は `test/82-credential-register` と `test/82-credential-register-v12`（`db793d6`）の 2 つ。`test/82-registration-adr-same-top` は入っていない。
+- PR #124 は MERGED、head `db793d641b622c795efbf532fbdc88ad09b456fa`、`closingIssuesReferences` に #82 が在る。PR #124 の timeline には `connected`（2026-12-30T16:44:39Z、actor `tamamushi`）が在る。PR #157 の timeline は `committed` だけ。
+- PR #135 は OPEN、head `17c83707ab5e3d2e42b7c7efa9ec36d6ec40a330`。触っていない。local の `backup/82-e8dc39a` は残っている。
+- `gh issue develop` の help に、既に在る branch を Issue へ紐付ける option は見当たらない（`--name` は新しく作る branch の名前）。
+
+### 未検証・未実施
+
+- PR #157 と Issue #82 の Development の正式な紐付け（`closingIssuesReferences` に #82 が出る状態）は未達。本文の `Closes #82` と `cross-referenced` だけが在る。PR #157 を merge した時に #82 が自動で閉じるかは未確認。
+- 既に在る branch・PR を API から Issue へ紐付ける方法は試していない（方法を確認できていない）。PR #124 の `connected` がどの操作で付いたかは未確認。
+- 22:50Z の節の「未検証・未実施」はそのまま（base `2a358fa` の上での実行なし、他の試験 target の実行なし、外の否定 case なし）。
+- merge・close・GitHub Actions・実秘密・本番・新規起動はしていない。
+
+### 残作業・阻害要因
+
+1. Development の紐付け: PR #157 の画面の Development から Issue #82 を選ぶ操作（人の手）か、別の方法の指示が要る。Board と sam へ判断を仰ぐ。
+2. 外の callback の 5 件（T-23・T-59・T-44・T-45・T-47）は Red のまま。callback URL の供給口が決まれば取り直す。
+3. Sam のレビューと合流の結果待ち。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `repo/test-82-adr` で `git status -sb`、`git log --oneline -3`、`gh pr view 157 --json state,headRefOid,closingIssuesReferences` を見る。
+3. 紐付けの方法の指示が在れば、その操作の後に `closingIssuesReferences` を読み直して、この文書へ結果を足す。
+4. 再実行の手順は 22:50Z の節と同じ。指示が在るまで実行しない。

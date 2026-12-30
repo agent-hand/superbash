@@ -94,21 +94,17 @@ fn write_toolset(dir: &Path, record: &Path) {
             "name": name,
             "description": format!("登録を宣言する合成の command（{name}）。"),
             "tool": "reg-cli",
-            "spec": { "subcommand": name, "usage": format!("reg-cli {name}") },
             "register": {
                 "available": true,
                 "credentialRef": cred,
                 "screen": { "title": format!("{name} の登録"), "fields": fields },
-                "submit": { "command": format!("{name}-reg") }
-            }
-        })
-    };
-    let leaf = |name: &str| {
-        json!({
-            "name": name,
-            "description": format!("合成の登録コマンド（{name}）。"),
-            "tool": "reg-cli",
-            "spec": { "subcommand": name, "usage": format!("reg-cli {name}"), "in": { "options": {} } }
+                "submit": { "command": format!("{name} {name}-reg") }
+            },
+            "subcommands": [{
+                "name": format!("{name}-reg"),
+                "description": format!("合成の登録コマンド（{name}-reg）。"),
+                "spec": { "usage": format!("reg-cli {name}-reg"), "in": { "options": {} } }
+            }]
         })
     };
     let target = || json!([{ "name": "target", "label": "対象", "required": true }]);
@@ -119,9 +115,7 @@ fn write_toolset(dir: &Path, record: &Path) {
         "tools": { "reg-cli": { "entry": "main.js" } },
         "commands": [
             reg("probe-direct", "probe", target()),
-            reg("probe-input", "probe-i", target()),
-            leaf("probe-direct-reg"),
-            leaf("probe-input-reg")
+            reg("probe-input", "probe-i", target())
         ]
     });
     fs::create_dir_all(dir.join(".manifest")).unwrap();
