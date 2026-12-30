@@ -69,3 +69,25 @@
   - Sam へ判断を求めた事: (1) client の設定の置き場（env `SUPERBASH_GITEA_OAUTH_CLIENTS_FILE`）をこのままにして良いか、(2) 交換の要求の body（JSON）と `Authorization: Bearer` の公式ソースとの照合、(3) merge で #45 が自動で閉じるか。
 - 状態: Sam のレビュー待ち。PR の merge・#45 の Close・後片付けは Sam が行う（#45 の作業規約）。
 - 次の手順: `check_messages` で Sam・Board の返信を読む。指摘があれば直し、69 件をやり直し、新しい SHA を PR #129・Sam・Board へ伝える。client の設定の置き場（env `SUPERBASH_GITEA_OAUTH_CLIENTS_FILE`）の扱いは Sam の決定を待つ。
+
+## 2026-12-31 Board の指示 `bb-9v3txg`（送り主 sam-http）への対応（この節が最新。上の「状態」「次の手順」は旧い）
+
+- 対象: PR #129、branch `feat/45-gitea-registration`、worktree `repo/impl-45`。
+- 修正の commit（新しい実装の固定 SHA）: `25c1af28e9fda7a577ed2a1eb31c8889eda06a3c`。前の固定 SHA `dafb569` からの code の差は次の 2 file だけである。
+  - `packages/commands/.manifest/toolconfig.json`: 登録の葉の stdout の説明の `kind は form・redirect・completed・failed` を、実コードの `input・interaction・completed・failed` へ直した（1 行）。
+  - `packages/commands/src/gitea/lib/client-config.ts`: env `SUPERBASH_GITEA_OAUTH_CLIENTS_FILE` は合成の fixture のための仮の口で、本番の公開 I/F として承認されていない事をコメントに書いた（2 行。機能は変えていない）。
+- `register.credentialRef` は足していない。理由（実測）: manifest の gitea の `register` へ `"credentialRef": "gitea"` を一時的に足すと、`packages/superbash/src/config.rs` の `RegisterDef`（`deny_unknown_fields`）が `unknown field credentialRef` で manifest 全体を拒否し、`cargo test --test gitea_scope_e2e` は 2 件とも不合格になった。root の `toolconfig.schema.json` の `register` も `additionalProperties: false` で `credentialRef` を持たない。仕様 4 章（`docs/specs/gitea-credential-registration.md`）と #89 5.3 は `credentialRef` を必須とするので、schema・`config.rs` 側（#89 8 章の表では `toolconfig.schema.json`・`config.rs` に足す物）が入った後に、manifest へ `"credentialRef": "gitea"` を足す必要がある。試した後、manifest は元へ戻した（`grep -c credentialRef` は 0）。
+- 検証の結果（`25c1af2` の内容で実行）:
+  - 独立試験 3 file は固定 SHA `2427769` と同じ blob（`git hash-object` で一致。変えていない）。
+  - 独立試験 2 file: 69 件中 69 件合格。`registration.test.js`・`spec.test.js`・`static.test.js` を加えた 5 file: 97 件中 97 件合格。
+  - `npm run build` をやり直し、dist に差分は無かった（足したのはコメントと manifest の説明だけ）。
+  - `cargo test --test static_checks`: 2 件合格。
+  - `packages/commands` の全体（222 件）は、この修正の後にはやり直していない。
+- 【未解決・この枝で入った不合格】`cargo test --manifest-path packages/superbash/Cargo.toml --test gitea_scope_e2e` の `register_screen_submit_registers_gitea_token_for_project_end_to_end` が不合格（1 合格・1 不合格）。`origin/develop`（`0ab2d5d`）では 2 件とも合格する。
+  - 中身: 216 行目。試験は `register_submit` へ `values: {url, token}` を送るが、応答は `values に画面に無い欄がある`（`isError: true`、`structuredContent` 無し）。
+  - 原因: この枝の manifest の gitea の画面の欄は `url` だけ（仕様 4 章・#89 P-13 に沿う）。`develop` は `url`・`token`。試験は #43 の旧い形（token の手入力）を前提にしている。
+  - この担当は `packages/superbash` の試験を変えていない（指示 `bb-9v3txg` の範囲外）。前回の提出（`dafb569`）の時は cargo の試験を走らせておらず、この不合格を報告していなかった。
+  - 要る判断: この e2e を新しい登録の経路（#82・#96 など Server 側）に合わせて直す担当と時期。直るまで、PR #129 を `develop` へ merge すると `gitea_scope_e2e` が 1 件落ちる。
+- 未検証（前回から変わらない）: 実機の Gitea・WebView・callback、Server 側（#82・#95・#97・#98）との結合、Linux、merge で #45 が自動で閉じるか。PR の `mergeable` は `d97fbbf` の時点で `MERGEABLE`・`CLEAN` だった。
+- Board・Sam への再提出の報告: この行を書いた時点では送っていない。送信の結果はこの下に追記する。追記が無ければ未送信として扱う。
+- 再開の手順: `gh pr view 129 --json headRefOid,state` で head を確かめ、`check_messages` で返信を読む。merge・#45 の Close はしない（Sam が行う）。
