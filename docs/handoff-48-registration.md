@@ -9,7 +9,9 @@
 ## 状態（最新: 2026-12-31 01:45 JST ごろ）
 
 - 共通 App（`register.js`・`register.html`）の書き直し、独立レビューの指摘の反映、表示の要求の method の変更を終え、手元の検証は合格した（下の「検証」）。
-- この追記の時点では commit・push・PR は未実施。この追記の直後に行う。PR の番号と SHA は、作成の後にこの節へ追記する（追記が無ければ、未作成として扱う）。
+- commit `b5b92be`（実装と文書）を `origin/feat/48-registration-app` へ push し、`develop` 宛ての PR #122（https://github.com/agent-hand/superbash/pull/122 、本文に `Closes #48`）を作成した（2026-12-31 01:50 JST ごろ）。この追記自体は、その後の別の commit である。
+- Development の紐付けは未確認: PR の作成直後の `gh pr list --json closingIssuesReferences` は空だった。`gh pr view 122 --repo agent-hand/superbash --json closingIssuesReferences` で確かめ、空のままなら Sam・Board へ報告して手での紐付けを仰ぐ。
+- Board（`bb-kth1ox`）への PR と SHA の報告は、この追記の時点では未実施。
 - Issue の終了条件は満たしていない: #98 の試験は Sam のレビュー前で、承認の後の全件完走が終了条件である。
 
 ### 旧い状態（2026-12-31 01:30 JST ごろ。上が最新）
