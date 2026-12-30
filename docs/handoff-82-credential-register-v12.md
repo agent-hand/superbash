@@ -155,3 +155,26 @@
 ### 再開の手順（上の手順 2 を置き換える）
 
 - `gh pr view 124 --json state,reviews,closingIssuesReferences` で PR の状態を確かめる。PR は作り直さない。
+
+## 追記 2026-12-30T16:50Z: 提出の報告（最新の状態）
+
+上の追記で「未実施」とした Board・Sam への提出の報告は済んだ。
+
+### 確認できた事実
+
+- PR #124 の head は `059715d`（commit 2 件、OPEN）。この追記の commit でもう 1 件増える。
+- Board（agent-messenger の `bantou-board`、ID `l5xjc8hf`）へ、指示 `bb-96q4z4` への reply として提出の報告を送った（送信は成功。delivery: pull）。
+- Sam（agent-messenger の `sam`、ID `wlkcok91`）へ、同じ内容の報告を送った（送信は成功。delivery: pull）。
+- 報告で判断を仰いだ点は 4 つ: (1) `closingIssuesReferences` が空で、merge 時に #82 が自動で閉じるか未確認。(2) 書いていない T 番号の割当て。(3) ignored 6 件と `assert_put_calls` の、試験から調べる口。(4) timeout 注入の入口（`ppciv1nu` の決定待ち）。
+
+### 未確認・未実施
+
+- Board・Sam・`ppciv1nu` からの返信は、この追記の時点で届いていない（`check_messages` は No new messages）。
+- PR #124 のレビューは受けていない。
+- 「残作業」の 2〜4 は変わらず残っている。
+
+### 再開の手順
+
+1. agent-messenger の `check_messages` で、Board・Sam・`ppciv1nu` の返信を読む。
+2. `gh pr view 124 --json state,reviews,headRefOid` で PR の状態を確かめる。PR は作り直さない。
+3. 返信の判断に沿って、上の「残作業」2〜4 を進める。
