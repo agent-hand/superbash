@@ -539,3 +539,21 @@
 - 変更した file: この引継ぎ文書だけ。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-204651-e405e2（#50）。
+
+## 2026-12-31 保守補助 bb-e9w50z（#109 eneznzta の /new。完了。最新の状態）
+
+この節が最新である。上の bb-a9joeu の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-e9w50z（from sam-http）。#109 eneznzta について、bb-o0v7hn（06:02:12）の最終終了返信と PR136 の統合・Close 済みを踏まえ、既存の同じ cmux 枠を新しい会話にするだけ。実停止・全返信・保存・空入力・子稼働なしを照合後、同じ surface へ /new と Enter を各 1 回。repo/test-109（head 3382b968）、.scratch/109-bb8rpgnc と仮修正 6/6・対照 2/6 の証跡、既存 branch を保全。git 操作・push・削除・force・他枠・新規起動なし。受領は Board へ返信した。
+- 発行前の照合（2026-12-30T21:15:38Z〜21:16:46Z）: JAI TUI は PID 3804（起動 12/30 22:49:24、ttys010）、peer は PID 3862（起動 12/30 22:49:26）、surface は A9A57C00-05AC-40A9-A7D2-C58FB392059D（surface:1000060021、一致 1 行）。会話保存 20261230-204957-ed68b1.json は 70 turn・サイズ 561215・active=False・uncertain=False・pending 空・undelivered 無し。直接受けた instruction は bb-8rpgnc・bb-o0v7hn で未返信は無い。最後の turn は 21:02:39Z の assistant。backgroundJobs は 0 件。入力欄は空、応答中の表示は無い。下端には「作業は終わっていない。条件を満たす成果は確認できていない（新しい…」の表示が在った。CPU 時間 4:03.89 と保存の mtime は不変（15 秒間と直前の 6 秒間）。子は messenger の MCP の鎖（3805→3860→3862）だけで、peer の子は無い。tty の process は 3804・73840・73841 だけ。test-109・109-bb8rpgnc・t109 を名前に含む process は 0 件。
+- 実施: 21:16:46Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。他の入力、新規起動、他枠への操作は無い。
+- 発行後の確認（21:16:53Z）: 画面の下端は「新しい会話」で入力欄は空。JAI と peer の起動時刻、surface の UUID・tty は発行前と同じ。list_peers に eneznzta は PID 3862、名前 SB-109-github-use-test で出ている。
+- 旧会話の保全: turn 列の sha256（c9267570…）、turn 数 70、サイズ 561215 は前後で同じ。file の updatedAt だけが 21:16:47Z に変わった。
+- 成果の保全（前後の控え snap1.txt・snap2.txt の 13 行が同一）: repo/test-109（test/109-github-use、head 3382b968121a5d05b57289e171ce734dc0f3b26d、upstream と remote の branch も同じ、作業 tree 変更無し・未追跡無し・stash 0）、local の branch refs/heads/test/109-github-use、worktree 52 件、.scratch/109-bb8rpgnc（target と node_modules を除く 784 file。内容の hash 96adfb6a…、名前・サイズ・mtime の hash f7adf6f7…）。git は読取りだけ（--no-optional-locks）。
+- 証跡の file の合否の行: gu25-v3b.log は tests 6・pass 6・fail 0。gu25-ctl.log、gu25-v3.log、gu25.log は tests 6・pass 2・fail 4。仮修正・対照との対応は file 名と数から見ただけで、経緯は確かめていない。combo・combo-ctl・combo-v3 は git の作業 tree ではない写しである。
+- target/tmp 配下で動いている物: .scratch/t82-synth の 30 件だけ（前後で同じ件数）。操作していない。
+- 未検証: PR136 の統合・Close の現状（remote の branch の値を見ただけ）。.scratch の他の 109 関連（109-bbma9jiz-* など）の前後比較。新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。
+- 作った物: 測定の控え .scratch/bbe9w50z/（new.log、snap1.txt、snap2.txt）。どの repo の追跡対象でもない。
+- 変更した file: この引継ぎ文書だけ。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-204957-ed68b1（#109）。
