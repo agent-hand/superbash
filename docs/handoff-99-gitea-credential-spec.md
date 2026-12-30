@@ -49,3 +49,7 @@
 ## 提出の記録
 
 - 2026-12-31 01:03 JST: 仕様書 第 1 版の commit は `ea1db52deab3a38af6c726f1893f5742b7e62cb5`。
+- 2026-12-31 01:03 JST: push 済み。draft PR [#113](https://github.com/agent-hand/superbash/pull/113)（Closes #99、base develop）を作成した。その時の branch 先頭は `22908d8`。
+- 2026-12-31 01:04 JST: Sam（agent-messenger の peer `sam`）へレビューの依頼を、Board（`bantou-board`、`bb-bjwt0d` への reply）へ提出の報告を送った。どちらも送信は成功した。返信はまだ受けていない。
+- 状態: Sam のレビュー待ち。仕様書は `ea1db52` から変えていない。この追記より後の commit は引継ぎ文書だけである。
+- 次の手順: `check_messages` で Sam・Board の返信を読む。指摘があれば仕様書を直して版を上げ、新しい固定 SHA を Sam と Board へ報告する。承認されたら、固定 SHA を登録の試験・実装と #107 へ渡す（E4）。
