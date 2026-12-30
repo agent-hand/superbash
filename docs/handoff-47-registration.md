@@ -216,3 +216,31 @@
 2. #82 の新しい SHA が来たら、未追跡の写し 4 本と `src/mcp/register_v12_internal_tests.rs` の本体を取り直し、`packages/superbash` で `cargo test --no-fail-fast --lib --bins` と全ての `--test` を 1 回実行する。#47 は試験 file を変えない。
 3. 結果と固定 SHA を PR #135 に書く。全件完走まで draft のままにし、merge・Close はしない。
 4. 未追跡の写し（`tests/credential_manager.rs`、`tests/register_v12_*.rs`）は commit しない。
+
+## 2026-12-31 追記 2: `action` と `retryAfterMs` の確定仕様への修正（最新）
+
+この節が最新。1 つ上の節の「再開の手順」は有効。上の節の「remote の head は `e61c04c`」は古い状態。
+
+- branch: `feat/47-registration-with-96`（worktree `repo/impl-47`）。draft PR #135。
+- 根拠の指示: Board `bb-aydt8q`（送り主 sam-http）。受領は返信済み。
+
+### 実施内容
+
+- `e190954`（`packages/superbash/src/mcp/registration.rs` だけ）:
+  - `View::to_json` の `action` を `{type: "open", url}` にした（`docs/specs/credential-interface.md` の 256 行・668 行の記述と同じ形）。
+  - `RETRY_AFTER_MIN_MS` を 1,000、`RETRY_AFTER_MAX_MS` を 30,000 にした（以前は 1 と 10 分の仮の値）。範囲の外は登録失敗のまま（丸めない）。
+  - lib の試験 2 件を足した（`retry_after_is_limited_to_one_to_thirty_seconds`、`view_action_is_an_open_action_with_the_url`）。
+- callback は触っていない。`server.rs` の `callback_url` は今も Host header から組み立てている（P-HK-14 と不整合のまま）。#50 の `Events::callback_url` への接続は、#50 担当の固定差分を親が後で統合する（`bb-aydt8q`）。#47 は callback 関連の実装を増やさない。
+
+### 検証の結果（実行して確認した物）
+
+- commit 前の同じ内容の作業 tree で全件（lib・bins・tests、#97 の 16 件を含む）を 1 回: `register_v12_*` 以外の試験 binary は全て失敗 0。lib は 73 通過・0 失敗。`credential_manager` は 16 通過・0 失敗。`register_v12_*` の 4 本（`2d7e4ab` の版、未追跡）は 7 通過・24 失敗（input 0/7、manifest 2/4、secret 3/7、state 2/6。通過/失敗）。
+- fmt は差分なし。clippy は既存の警告 1 件（`run_registration_bounded` の引数 8 個）。
+
+### 未実施・未検証
+
+- `retryAfterMs` の 1〜30 秒を共通側の範囲として書いた仕様書の行は見つけていない（`npm-credential-registration.md` の N-6 は provider 側の丸め）。根拠は Board の指示だけ。範囲の外を丸めるか失敗にするかは確認していない（現状は失敗）。
+- `e190954` の commit の後の head での再実行と、release の binary の確認。
+- PR #135 の Development リンク（`closingIssuesReferences` が空）。付け方は調査中。
+- callback の Host header 推測の解消（#50 の統合待ち）。
+- 上の節の未検証の項目（#82 の試験本体待ち）はそのまま。
