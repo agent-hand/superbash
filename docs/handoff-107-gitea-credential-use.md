@@ -455,3 +455,20 @@
 - 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-195159-f5a320（#137）。
+
+## 2026-12-31 保守補助 bb-ru1s66（#106 7pjvtqdl の /new。最新の状態）
+
+この節が最新である。上の bb-puv88y の節は、これより前の別の単一作業の記録である。
+
+- 指示: Board の指示 bb-ru1s66（from sam-http）。#106 7pjvtqdl の作業終了報告（bb-hqwhzq）と、PR120 の統合・#106 の Close を受けて、既存の同じ cmux 枠を新しい会話にする。実終端・全返信・会話保存・空入力・子の稼働なしを照合し、全て揃った時だけ /new と Enter を各 1 回。repo/spec-106・旧 branch・引継ぎ控えは保全し、削除・push・他枠の変更はしない。受領は Board へ返信した。
+- 発行を見送った時点（2026-12-30T20:54:18Z〜20:54:41Z）: 画面に「応答中」の表示が在り、会話保存の mtime が進んでいたので発行しなかった。
+- 発行前の照合（20:55:06Z〜20:56:46Z）: JAI TUI は PID 29171（起動 12/31 01:03:35、ttys011）、peer は PID 29229（起動 12/31 01:03:36、29171 → 29172 → 29227 → 29229）、surface の UUID は A4F5B3BB-00CF-4CD0-8268-02B2A154EB8B（surface:1000060032、一致 1 行）。会話保存 20261230-204237-520f86.json は 54 turn・サイズ 363026・active=False・uncertain=False・pending 空・backgroundJobs 0 件・undelivered 無し。直接受けた instruction は bb-hqwhzq の 1 件で未返信は無い。最後の turn は 20:54:08Z の assistant。.jai-command-runs の PID 29171 の跡は 14 件で、status の無い物・pid が生きている物は 0 件。画面の入力欄は空、応答中の表示は無く、45 秒の観測で画面は同じ。下端には「作業は終わっていない。条件を満たす成果は確認できていない（新し…」の表示が在った（続きは画面の幅で切れていて読めていない）。CPU 時間は 2:50.42 のまま、会話保存の mtime も不変。子は messenger の MCP の系列（29172 → 29227 → 29229）だけ、tty の process は 28586・28587・29171 だけ。spec-106 を名前に含む process は 0 件。
+- 実施: 20:56:46Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。他の入力は無い。新規起動・他枠への操作は無い。
+- 発行後の確認（20:56:53Z）: 画面の下端は「新しい会話」で入力欄は空。JAI と peer の起動時刻、surface の UUID・tty は発行前と同じ。子は PID 29172 だけ。CPU 時間は 2:50.43。
+- 旧会話の保全: turn 列の sha256（6b5b19cd…）、turn 数 54、サイズ 363026 は発行の前後で同じで、file の updatedAt だけが 20:56:47Z に変わった。
+- 成果の保全: repo/spec-106（docs/106-npm-use-spec、head 4aafdaf35e9947db2b88f24bc06e7b15a6401c21、local の branch・追跡の ref・remote の branch も同じ、作業 tree 変更無し・stash 0）、repo/spec-106/docs/handoff-106-npm-use-spec.md（fe3ef01b…、39226 byte）、.scratch/sb106_handoff_append.md（b1842169…、5434 byte）、.scratch/sb106_handoff_append2.md（be31828c…、2954 byte）、.tmp-108/docs_handoff-106-npm-use-spec.md（3aa9f590…、4875 byte）は、内容・サイズ・mtime とも発行の前後で同じ。#106 の成果への git は読取りだけ（--no-optional-locks の rev-parse・status・stash list・ls-remote）で、commit・push・削除はしていない。
+- 持ち越しの注意: #106 の旧会話の最後の報告では、引継ぎの 20:53Z 節（commit 4aafdaf）は branch docs/106-npm-use-spec にだけ在り base integration/80-12-3-npm-use には入っておらず、base へ入れるかは Board に指示を求めている、と書かれていた。PR の head 242ce85 と branch の head 4aafdaf は別である。
+- 未検証: PR120 の MERGED と Issue #106 の CLOSED（#106 の旧会話の 20:53:56Z の出力で見ただけで、この作業では確かめていない）。下端の表示の全文と、それが指す内容。新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。
+- 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-204237-520f86（#106）。
