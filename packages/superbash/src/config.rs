@@ -79,7 +79,8 @@ pub struct Command {
 }
 
 /// 葉が使う資格情報の宣言。`credentialRef` は登録の宣言（`register.credentialRef`）と同じ名前で結ぶ。
-/// `targetArg` は、対象（targetKey）を決める実行引数の名前。
+/// `targetArg` は既存の宣言として読むだけで、保存先の決定には使わない（ADR 0001）。
+/// 保存の軸は接続元キーと解決済みの最上位 command 名だけ。
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TargetBinding {
@@ -175,8 +176,10 @@ pub fn split_seq(name: &str) -> Vec<&str> {
 /// 並びの名前を引いた結果。
 #[derive(Debug)]
 pub enum Resolved<'a> {
-    /// 葉。`head` は argv の頭（上の要素の `spec.subcommand` と、上の要素より下の名前）
+    /// 葉。`top` は解決で実際に通った最上位の要素。
+    /// `head` は argv の頭（上の要素の `spec.subcommand` と、上の要素より下の名前）
     Leaf {
+        top: &'a Command,
         node: &'a Command,
         head: Vec<&'a str>,
     },
@@ -210,7 +213,7 @@ pub fn resolve<'a>(commands: &'a [Command], words: &[&str]) -> Resolved<'a> {
     if node.is_group() {
         Resolved::Group(node)
     } else {
-        Resolved::Leaf { node, head }
+        Resolved::Leaf { top, node, head }
     }
 }
 
