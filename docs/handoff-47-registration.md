@@ -1000,3 +1000,11 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 - この節の docs commit は `9e6b92f` の次の commit で、同じ branch へ push する（自分自身の SHA はここに書けない。再開手順 1 の照合で確かめる）。
 - push 直後の PR #135 は OPEN・draft、base `integration/80-02-registration`、mergeable は UNKNOWN だった（push 前は MERGEABLE）。CI は見ていない。
 - Board `bb-z6tojx` へ終了報告（修正・固定 SHA・試験件数・Closes #47・残件）を返信し、session の summary を更新した。draft 解除と callback 仕様の確定は Board の指示待ち。
+
+### PR #135 の本文の更新（追記 20 の続き 2。2026-12-31）
+
+- 上の「push の結果」の節の docs commit は `c48cc84f26504a9f41ad72201fb6f95b9d5bd152`。push 後の origin と PR #135 の head がこの SHA で一致する事を確かめた。Board へは head の SHA の訂正（`9e6b92f` → `c48cc84`）を返信した。
+- その後の読み取りで、PR #135 は OPEN・draft、mergeable は MERGEABLE、mergeStateStatus は CLEAN、checks は 0 件、closingIssuesReferences は [47] だった。
+- PR #135 の本文の末尾に「追記: 追加入力の画面の修正（Board `bb-z6tojx`、`a96c13e`）」の節を足した（修正の内容、実測の件数、未達）。既存の本文は変えていない。読み戻しで `a96c13e` の記載を確かめた。
+- この節の docs commit は `c48cc84` の次の commit（自分自身の SHA はここに書けない。再開手順 1 の照合で確かめる）。code と試験 file の変更は無い。
+- Board からの新しい返信は、この時点では無い。
