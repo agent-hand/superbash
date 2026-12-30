@@ -645,3 +645,42 @@
 1. `check_messages` で Board・Sam の返信を読む。
 2. `repo/test-82-adr` で `git status -sb`、`git log --oneline -3`、`git ls-remote origin refs/heads/test/82-registration-adr-same-top`、`gh pr list --head test/82-registration-adr-same-top` を見る。
 3. 再実行は `.scratch/t82-adr-run/packages/superbash` へ 6 file を写し、`CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target cargo test --no-fail-fast --test register_v12_input --test register_v12_manifest --test register_v12_secret --test register_v12_state` と `cargo test --no-fail-fast --lib`。指示が在るまで実行しない。
+
+## 2026-12-30T22:55Z の追記（bb-nrrj7m: push・PR #157 の作成の結果と、Development の紐付けの残件）
+
+この節が最新。上の 22:50Z の節は push の前の状態。この節の commit は文書だけの変更で、試験 file は `098afb9` と同じ。
+
+### 実施内容
+
+- commit `098afb9d742aa4a569b762112372bd6920a67c8f`（試験 6 file と 22:50Z の節）を `origin/test/82-registration-adr-same-top` へ通常 push した（新しい branch、force なし）。
+- 試験だけの PR #157 を作った（https://github.com/agent-hand/superbash/pull/157）。base `integration/80-02-registration`、OPEN、draft で無い。本文の 1 行目は `Closes #82`。
+- この節を足す文書だけの commit を同じ branch へ通常 push する（PR #157 の head はその commit へ進む。SHA は `git log --oneline -1` と `gh pr view 157 --json headRefOid` で見る）。
+
+### 確認できた事実（読み取り）
+
+- `gh pr view 157 --json closingIssuesReferences` は空（作成の直後と、その後の読み直しの 2 回）。repo の default branch は `main` で、PR の base は `integration/80-02-registration`。
+- Issue #82 の timeline に、PR #157 からの `cross-referenced`（2026-12-30T22:46:41Z）が在る。Issue #82 は OPEN。
+- Issue #82 の `linkedBranches` は `test/82-credential-register` と `test/82-credential-register-v12`（`db793d6`）の 2 つ。`test/82-registration-adr-same-top` は入っていない。
+- PR #124 は MERGED、head `db793d641b622c795efbf532fbdc88ad09b456fa`、`closingIssuesReferences` に #82 が在る。PR #124 の timeline には `connected`（2026-12-30T16:44:39Z、actor `tamamushi`）が在る。PR #157 の timeline は `committed` だけ。
+- PR #135 は OPEN、head `17c83707ab5e3d2e42b7c7efa9ec36d6ec40a330`。触っていない。local の `backup/82-e8dc39a` は残っている。
+- `gh issue develop` の help に、既に在る branch を Issue へ紐付ける option は見当たらない（`--name` は新しく作る branch の名前）。
+
+### 未検証・未実施
+
+- PR #157 と Issue #82 の Development の正式な紐付け（`closingIssuesReferences` に #82 が出る状態）は未達。本文の `Closes #82` と `cross-referenced` だけが在る。PR #157 を merge した時に #82 が自動で閉じるかは未確認。
+- 既に在る branch・PR を API から Issue へ紐付ける方法は試していない（方法を確認できていない）。PR #124 の `connected` がどの操作で付いたかは未確認。
+- 22:50Z の節の「未検証・未実施」はそのまま（base `2a358fa` の上での実行なし、他の試験 target の実行なし、外の否定 case なし）。
+- merge・close・GitHub Actions・実秘密・本番・新規起動はしていない。
+
+### 残作業・阻害要因
+
+1. Development の紐付け: PR #157 の画面の Development から Issue #82 を選ぶ操作（人の手）か、別の方法の指示が要る。Board と sam へ判断を仰ぐ。
+2. 外の callback の 5 件（T-23・T-59・T-44・T-45・T-47）は Red のまま。callback URL の供給口が決まれば取り直す。
+3. Sam のレビューと合流の結果待ち。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `repo/test-82-adr` で `git status -sb`、`git log --oneline -3`、`gh pr view 157 --json state,headRefOid,closingIssuesReferences` を見る。
+3. 紐付けの方法の指示が在れば、その操作の後に `closingIssuesReferences` を読み直して、この文書へ結果を足す。
+4. 再実行の手順は 22:50Z の節と同じ。指示が在るまで実行しない。
