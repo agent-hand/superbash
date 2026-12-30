@@ -31,7 +31,10 @@
 - 確認した（コマンドの結果、03:45 JST ごろ。引継ぎの commit `ab2163b` の push と PR 本文の更新の後の読み戻し）: PR #121 は draft・OPEN・base `integration/80-12-2-gitea-use` で、本文の 1 行目は `Closes #107`、本文に第 3 版の固定 SHA がある。`mergeable` は `UNKNOWN` だった（push の直後。その後の値は、この追記の時点では見ていない）。Issue #107 の `linkedBranches` に `docs/107-gitea-use-spec` があり、`closedByPullRequestsReferences` に PR #121 がある。PR #121 の `closingIssuesReferences` は #107 である。Issue #107 は OPEN で、T1〜T3・E1・E2 はチェック済み、E3 は未チェックである。`cef9506` から後、仕様書の file に差は無い（`git diff --stat` が空）。
 - Board（`bb-qp91h8` への reply）と Sam への第 3 版の提出の報告は、commit `3a99078` の push の後に送信した（道具の結果は 2 件とも送信済み。相手が読んだ事は確かめていない）。報告には、5.6 の表の抜けを足すかの判断の依頼を入れた。その読み戻し（push の約 8 秒後）でも、PR #121 の `mergeable` は `UNKNOWN`、`reviewDecision` は空、Issue #107 の紐付けは上と同じだった。
 - 確認した（node の実行）: 仕様書 4.2 の (b)(c) の記述（host の小文字化、既定の port の除去、既定でない port の保持、末尾の `/` の除去、path の大文字の保持、`/a/../b`→`/b`、`%2F`・`%7E` の保持、IDN の punycode、IPv6 の形、中身の無い `?`・`#` の通過）は、実行の結果と合った。
-- 独立照合は取れていない: URL の正規化と既存の試験の一覧（5.6）の照合を、資料を貼って道具なしのサブエージェントに頼んだが、中断して報告は途中までだった。途中までの報告のうち「`%7E` は `~` になる」は、上の node の実行（`%7E` のまま残る）と食い違い、誤りと判断した。5.6 の照合（照合 B）の報告は得ていない。
+- 独立照合は取れていない: URL の正規化と既存の試験の一覧（5.6）の照合を、資料を貼って道具なしのサブエージェントに頼んだが、中断して報告は途中までだった。途中までの報告のうち「`%7E` は `~` になる」は、上の node の実行（`%7E` のまま残る）と食い違い、誤りと判断した。5.6 の照合（照合 B）の報告は得ていない。（この行は第 3 版の提出の時点の状態である。その後に届いた報告は次の 3 行）
+- 提出の後に届いた独立照合の報告（道具なしのサブエージェント 1 件。資料は依頼の本文に貼った物だけで、実行はせず WHATWG の知識からの導出である）。仕様書には反映していない（仕様書の file は `cef9506` のまま）。
+- 照合 A（URL の正規化。19 件の入力）: 17 件は、親の node v24.16.0 の実行と同じ結果だった。食い違いは 2 件で、報告は「`%7E` は `~` になる」「host の末尾の dot は消える」としたが、node の実行ではどちらも残った（`/%7Euser`、`git.example.com.`）。実行の結果を採り、仕様書 4.2 と 8 章の記述は変えていない。報告の他の指摘: `normalizeUrl` に「host が空なら断る」（#99 6.1 の規則 2）に当たる明示の検査は無く、`https:///` は parser の失敗で断られる（node の実行でも断られた）。#99 6.1 の「query・fragment があれば断る」を入力の文字列で見るか解析後の値で見るかは、6.1 の文面だけでは決まらない。
+- 照合 B（5.6 の表）: 表に行が無い gitea に関わる試験として `publish.test.js:72`・`:88`・`:102`・`:114`・`:141`・`:169` と、`citty.test.js`・`module.test.js`・`static.test.js`・`helpers/publish.js` を挙げた。影響の見込みは、`:102` が「受ける」、`:72`・`:114`・`:141`・`:169` が「受けない」、`:88` と 4 つの file は「資料からは判断できない」である（名前から言える範囲）。表の行が畳んで落とした期待として、`:512` の不正な URL の `EXIT.USAGE`・409 の status 1・要求の数、`:537` の 307 の status 1 と別の server への要求 0、`:549` の authorization と `--url` 無しの `EXIT.USAGE`、`:584` の「url を返さなければ null」、`:606` の個別の対応（`SUPERBASH_CREDENTIAL_ROOT` 無し、`STATE=missing`→`scope_unbound`、`invalid`・`bad name`→`scope_invalid`、登録後の status 0、`proj-b` の `not_registered`）、`:654` の中の利用の検査を挙げた。`spec.test.js` の `:77` より後が未確認である事も「1:1」に足りない点とした。
 - 親の読取りで分かった 5.6 の抜け（仕様書には未反映）: `publish.test.js:102` は、gitea の 2 つの葉の終了 code 4 の説明が `gh` を含まず `git` を含む事を検査する。5.6 の表には `exitcodes.test.js:43` の行はあるが、`publish.test.js:102` の行は無い。`publish.test.js:72`・`:88`・`:169`、`citty.test.js`・`module.test.js`・`static.test.js` の gitea を含む試験も 5.6 の表に行が無い（新しい仕様の影響を受けるかは判断していない）。第 3 版は Sam の判断の最小追記に限ったので、5.6 は変えていない。
 - 確認していない: build・test・Actions、実物の Gitea への接続、実物の認可と秘密の操作。#89 の P-2・P-12・U-4 の本文（第 3 版では読み直していない。番号は指示の本文による）。`0a170c1` の後の #96 の変更。
 
@@ -169,3 +172,21 @@
 - 第 3 版: 仕様書の固定 SHA `cef9506be4bd0e21b91d5c9f07a18082b2659445`。draft PR #121（base は `integration/80-12-2-gitea-use`）。Sam の最終の読み戻し用。PR の head は、この引継ぎ文書の commit で先へ進む（仕様書の file は `cef9506` から変えていない）。
 - 第 2 版: 仕様書の固定 SHA `832f5551e8a44347c37902496b51f7b35ac1ce52`。draft PR #121（base は `integration/80-12-2-gitea-use`）。Sam の再レビュー用。PR の head は、この引継ぎ文書の commit で先へ進む（仕様書の file は `832f555` から変えていない）。
 - 第 1 版: 仕様書の固定 SHA `bd911f899c440935ba7cb03d78f2d1167553b413`。draft PR #121。PR の head は、この引継ぎ文書の commit で先へ進む（仕様書の file は `bd911f8` から変えていない）。
+
+## 2026-12-31 最終レビューの反映と E3 のチェック（最新の状態）
+
+この節が最新である。上の「第 3 版の提出」の節の「E3 は未完了」「5.6 の抜けは判断待ち」は、この節より前の状態である。
+
+- 対象: branch `docs/107-gitea-use-spec`、worktree `repo/spec-107`、draft PR #121（base `integration/80-12-2-gitea-use`）。
+- 指示: Board の指示 `bb-7hhrou`（Sam の最終レビューの要約）。第 3 版 `cef9506` の承認、5.6 への 1 行の追記と回帰の維持の明記、E3 のチェック、読み戻し、終了報告。レビューの原文は読んでおらず、指示の本文だけが根拠である。
+- 実施した事:
+  - 仕様書 `docs/specs/gitea-credential-use.md` の 5.6 の表に `publish.test.js:102`（gitea の 2 つの葉の終了 code 4 の説明の検査）の 1 行を足した。「表に行が無い既存の試験は、回帰として維持する（期待を変えない）」の 1 文を足した。版の行と 7 章の E3 の行を承認済みの記述に直した。commit `3313574ac1f5881a12bfee1262621c643e8ade3c`（push 済み）。
+  - Issue #107 の E3 をチェックした（本文の差は E3 の 1 か所だけである事を diff で確かめた）。
+  - PR #121 の本文の固定 SHA・独立照合・5.6 の 3 行を直した。
+- 仕様書の固定 SHA: `3313574ac1f5881a12bfee1262621c643e8ade3c`。Sam が承認した第 3 版は `cef9506be4bd0e21b91d5c9f07a18082b2659445` で、その後の差は上の追記だけである。`3313574` 自体を Sam が読み戻した事は確かめていない。
+- 読み戻しで確かめた事（この追記の commit の前。head は `3313574`）: PR #121 は draft・OPEN、base は `integration/80-12-2-gitea-use`、本文の 1 行目は `Closes #107`、closing の対象は #107。Issue #107 は OPEN で、Development に branch `docs/107-gitea-use-spec` と PR #121 が紐付く。T1〜T3・E1〜E3 は全てチェック済み。PR #121 の `mergeable` は `UNKNOWN` だった。
+- 変更した file: `docs/specs/gitea-credential-use.md`、この引継ぎ文書。製品・試験のコードは変えていない。
+- 検証: `git diff --check`、差分の読み戻し、5.6 の表の列数（全行 7）。build・test・Actions・実物の Gitea への接続は行っていない（文書だけの変更）。
+- 途中の失敗: Issue・PR の編集のコマンドが 1 回、`sh` の構文の誤り（`<( )`）で編集の前に止まった。編集は行われておらず、同じ内容を別の形でやり直して成功した。
+- 残作業: draft の解除と merge は Sam が行う（この担当は行わない）。固定 SHA の実装・独立テスト担当への引渡しは、PR #121 の本文とこの文書に書いた所までで、相手が受け取った事は確かめていない。5.6 の他の指摘（上の照合 B）は、指示により仕様書へ入れていない。
+- 再開の手順: 新しい指示が無ければ作業は無い。指示が来た時は、`git -C repo/spec-107 status` と `gh pr view 121 --json headRefOid,isDraft,state,baseRefName` で状態を読み、仕様書を変える時は固定 SHA を PR #121 の本文とこの文書で更新する。編集前の本文の退避は `/tmp/issue107-body-before-e3.md` と `/tmp/pr121-body-before-v3b.md`（一時の場所で、残る保証は無い）。
