@@ -1,6 +1,8 @@
 # Gitea 個別登録フロー詳細仕様
 
-対象: [#99](https://github.com/agent-hand/superbash/issues/99)（#80 項目 8。Gitea 個別側だけ）。第 1 版、2026-12-31。
+対象: [#99](https://github.com/agent-hand/superbash/issues/99)（#80 項目 8。Gitea 個別側だけ）。第 2 版、2026-12-31。
+
+- 版: 第 1 版は commit `ea1db52`。第 2 版（この版）は、第 1 版のケース点検（読取りだけのサブエージェント。範囲を縮める前の版を対象にした）の結果のうち、登録の側に当たる物を反映した。新しい調査・仕様の追加は無い。直した所: 5.3 の 2（空の時の `reason`）・4（照合の相手）・`code_verifier` の出力先、5.5 の禁止の対象、8 章の `true` の instance の記述と否定条件の 2 つ目、G-17、G-23、G-30〜G-34 の追加（本文に既にある振る舞いの条件）、付録 A の A-03〜A-05 の前提。
 
 - 範囲: 登録のフロー、登録の結果の `credentials` の型と `target`、期限と refresh、登録の時に要る権限まで（#99 の本文、Board の指示 `bb-bjwt0d`、送り主 sam-http）。通常のコマンドが登録済みの資格情報を使う側の詳細は [#107](https://github.com/agent-hand/superbash/issues/107) の仕様で決める。この文書は、その接点（6 章・7 章）と、#107 へ渡す調査の根拠（付録 A）だけを持つ。
 - 基準図: [credential-sequence.md `b4774e9`](https://github.com/agent-hand/superbash/blob/b4774e9dd9570b8abba5487bb8fb1e037231706b/docs/specs/credential-sequence.md)（以下「図」）の 2〜4 章・7 章。
@@ -200,14 +202,14 @@ sequenceDiagram
 入力: `event.values.features`（文字列の配列）、`context`（5.2 の値）、`start`（`registrationId`・新しい `state`・`callbackUrl`）。
 
 1. `features` が文字列の配列で、1 つ以上あり、全て 5.2 の選択値である事。違えば `failed`（`invalid_scope_selection`）。Server も候補との一致を検査する（#89 P-29）が、個別コマンドは自分でも検査する。
-2. scope を決める。**scope が空の認可 URL を作らない**（E2）。和集合が空になる時は `failed` とし、`interaction` を返さない。OIDC の scope（`openid` など）だけの要求もしない。`all` と `public-only` は要求しない。
+2. scope を決める。**scope が空の認可 URL を作らない**（E2）。和集合が空になる時は `failed`（`invalid_scope_selection`）とし、`interaction` を返さない。OIDC の scope（`openid` など）だけの要求もしない。`all` と `public-only` は要求しない。
 3. PKCE の `code_verifier`（推測の難しい値）と `code_challenge`（`S256`）を作る。
-4. client の設定を引き直し、5.1 の 4・5 を再び確かめる。
+4. client の設定を引き直し、5.1 の 4・5 を再び確かめる。5 の照合の相手は `start.callbackUrl` である（`context` に `callbackUrl` は無い）。合わない時の `reason` は 5.1 と同じである。
 5. 認可 URL を作る: `<base>/login/oauth/authorize?client_id=…&redirect_uri=…&response_type=code&scope=<空白でつないだ scope>&state=<start.state>&code_challenge=…&code_challenge_method=S256`。
 6. `{kind:"interaction", url, wait:{type:"callback"}, context:{v:1, base, scopes, code_verifier, redirect_uri}}` を返す。
 
 - `url` は、正規化した `base` に `/login/oauth/authorize` を足した物だけである。これが、Gitea の「provider の正規の URL」（#89 P-21）である。scheme は `base` と同じ（`http` もあり得る）。
-- `code_verifier` は `context` に入れる。`context` は Server の memory だけに置かれ、UI へ出ない（図 3 章）。個別コマンドは process をまたいで状態を持たない。
+- `code_verifier` は `context` に入れる。`context` 以外（stderr、`failed` の `reason`、log、`completed` の `credentials`）に出さない。`context` は Server の memory だけに置かれ、UI へ出ない（図 3 章）。個別コマンドは process をまたいで状態を持たない。
 
 ### 5.4 `resume`（`event.type: callback`）
 
@@ -242,7 +244,7 @@ sequenceDiagram
 | `client_secret` | 任意 | confidential client の時だけ |
 
 - 不足の時は `failed` を返す。Token の入力へ fallback しない。host の `git credential`・環境変数の token へ fallback しない。
-- 設定の値を、`completed` の `credentials`・`context`・出力に入れない（`client_id` と `redirect_uri` は認可 URL に出る）。
+- `client_secret` を、`completed` の `credentials`・`context`・出力に入れない。`client_id` と `redirect_uri` は認可 URL に出る値で、`redirect_uri` は `context` にも入れる（5.3）。`instance` は `target`・`credentials.url` と同じ値である（6.2）。
 - Application の登録（Gitea の画面・API の操作）は、設定する人が行う。登録コマンドは Application を作らない。
 
 【未確定】設定の置き場と、設定する手順（Q1）。図は「登録済みclient設定」とだけ書く。#88 P-HK-13 は、引き方を個別の command の事とする。public client（PKCE だけ）と confidential client のどちらを標準にするか（Q2）。
@@ -335,12 +337,12 @@ sequenceDiagram
 - refresh が失敗した時、`refresh_token` が無い時、取り直した後も 401 の時は、失敗とする。結果は再登録が要る事を示す。成功として扱わない。他の認証へ fallback しない。
 - refresh には client の設定（5.5）が要る。実行の時に設定が無ければ失敗とする。
 
-【未確定】（Q8）上の案は、`INVALIDATE_REFRESH_TOKENS=false`（既定）の instance で、refresh token の期限（既定 730 時間）まで動く。`true` の instance では、1 回目の refresh で保存済みの refresh token が無効になり、葉は新しい値を保存できないので、2 回目から失敗する。これを解くには、実行の時に更新した資格情報を共通側へ返す I/F が要るが、#89 に無い。この文書は共通 I/F を足さない。決まるまで、`true` の instance では 1 時間ごとの再登録になる。
+【未確定】（Q8）上の案は、`INVALIDATE_REFRESH_TOKENS=false`（既定）の instance で、refresh token の期限（既定 730 時間）まで動く。`true` の instance では、1 回目の refresh で保存済みの refresh token が無効になり、葉は新しい値を保存できないので、2 回目から失敗する。これを解くには、実行の時に更新した資格情報を共通側へ返す I/F が要るが、#89 に無い。この文書は共通 I/F を足さない。決まるまで、`true` の instance では、保存済みの access token の期限（instance の設定による。既定は 3600 秒）が切れた後、refresh で動くのは 1 回の実行だけで、その次の実行から再登録が要る。
 
 否定条件（してはならない事）:
 
 - scope を省いた認可 URL、OIDC の scope だけの認可 URL を作らない。
-- Token・password の入力欄を作らない。入力の値を `credentials` に入れて `completed` を返さない。
+- Token・password の入力欄を作らない。入力された値を token として `credentials` に入れて `completed` を返さない（`access_token` は 5.4 の交換で得た値だけである。`url` は入力を 6.1 で正規化した値で、これは入れる）。
 - client の設定が無い時に、他の取得方法へ fallback しない。
 - 版を確かめられない instance、`1.23.0` より前の instance を登録しない（Q4）。
 - 登録コマンドが保存・配置をしない。葉が保存先を読まない。
@@ -372,19 +374,24 @@ sequenceDiagram
 | G-14 | `features`=[]、`features`=[`admin`]、`features` が文字列（各 1 件） | どれも `failed`（`invalid_scope_selection`）。`interaction` を返さない | 5.3 |
 | G-15 | G-10〜G-13 の全ての `url` | `scope` の query が空で無い。`all`・`public-only`・`openid` を含まない。`url` は `<base>/login/oauth/authorize` で始まる | 5.3、8 |
 | G-16 | G-10 の `begin` と `resume` で `state` が違う値 | 認可 URL の `state` は `resume` の `start.state` | 5.1、5.3 |
-| G-17 | `resume`（callback、`code` あり）。認可先は token を返す | `completed`。`target` は正規化した URL。`credentials` は 6.2 の型で、`scopes` は G-10 の要求と同じ。認可先が受けた交換の要求の `code_verifier` は、認可 URL の `code_challenge` に対応し、`redirect_uri` は認可 URL と同じ文字列 | 5.4、6.2 |
+| G-17 | G-10 の続きの `resume`（callback、`code` あり）。認可先は token を返し、`GET /api/v1/user` は 200 で `login` は文字列 | `completed`。`target` は正規化した URL。`credentials` は 6.2 の型で、`scopes` は G-10 の要求と同じ。認可先が受けた交換の要求の `code_verifier` は、認可 URL の `code_challenge` に対応し、`redirect_uri` は認可 URL と同じ文字列 | 5.4、6.2 |
 | G-18 | callback の `params` に `error=access_denied` | `failed`（`authorization_denied`）。交換の要求を送らない | 5.4 |
 | G-19 | callback の `params` に `code` も `error` も無い | `failed`（`callback_invalid`） | 5.4 |
 | G-20 | 交換が 400 を返す。交換の応答に `access_token` が無い（各 1 件） | `failed`（`exchange_failed`） | 5.4 |
 | G-21 | 交換は成功し、`GET /api/v1/user` が 401 | `failed`（`verification_failed`）。`completed` を返さない | 5.4 |
 | G-22 | `resume`（`event.type: poll`） | `failed`（`invalid_input`） | 5.4 |
-| G-23 | G-01〜G-22 の全ての stdout・stderr | 合成の token・`code_verifier`・client secret の値が、`completed` の `credentials` と `context` 以外に出ない。`failed` の `reason` は 5.6 の語だけ | 5.4、5.6 |
+| G-23 | G-01〜G-22・G-28 の全ての stdout・stderr | 合成の token の値は `completed` の `credentials` だけにある。`code_verifier` の値は `interaction` の `context` だけにある。client secret の値はどこにも無い。`failed` の `reason` は 5.6 の語だけ | 5.3、5.4、5.5、5.6、6.2 |
 | G-24 | G-17 の間の登録コマンドの file の書込み | 無い | 5.4、6.3 |
 | G-25 | `url` が `https://H/`、`https://H:443`、`HTTPS://h`（H は同じ host） | `target` はどれも同じ値 | 6.1 |
 | G-26 | `url` が `http://H` と `https://H`、`https://H` と `https://H/gitea` | それぞれ別の `target` | 6.1 |
 | G-27 | `begin` の後に client の設定を消し、`resume`（input、`features`=[`release`]） | `failed`（`client_config_missing`）。`interaction` を返さない | 5.3 |
 | G-28 | 設定に `client_secret` がある（confidential client）。`resume`（callback、`code` あり） | 交換の要求に client secret がある。`completed` の `credentials` に client secret の値が無い | 5.4、5.5、6.2 |
 | G-29 | 交換の応答に `expires_in` と `refresh_token` が無い | `completed`。`credentials` に `expires_at` と `refresh_token` が無い | 5.4、6.2 |
+| G-30 | 設定に `client_id` が無い | `failed`（`client_config_missing`）。`input` を返さない | 5.1 |
+| G-31 | `resume`（input）で、設定の `redirect_uri` が `start.callbackUrl` と 1 字違う | `failed`（`callback_mismatch`）。`interaction` を返さない | 5.3 |
+| G-32 | callback の `params` に `error` と `code` の両方がある | `failed`（`authorization_denied`）。交換の要求を送らない | 5.4 |
+| G-33 | 交換は成功し、`GET /api/v1/user` が 200 で `login` が文字列で無い | `failed`（`verification_failed`）。`completed` を返さない | 5.4 |
+| G-34 | `url` が `http://H:80` と `http://H`、`https://H/gitea//` と `https://H/gitea` | それぞれ同じ `target` | 6.1 |
 
 実機でしか確かめられない事（この文書の試験条件の外。未実施）: 3.2 の scope で各操作が実際に通る事、Host の WebView で Gitea の認可の画面が開く事、callback が Server に届く事。
 
@@ -446,9 +453,9 @@ sequenceDiagram
 |---|---|---|---|
 | A-01 | 実行: `credentials.url` と違う `--url` で `gitea release create` | 失敗。認可先へ token を送らない | A.1 |
 | A-02 | 実行: `scopes` が `read:user write:repository` の資格情報で `gitea repo create` | 失敗（scope の不足、再登録が要る）。認可先へ何も送らない | A.1 |
-| A-03 | 実行: `scopes` が G-11 の資格情報で、owner が本人の `gitea repo create` | `GET /user`、`POST /user/repos` を呼び、成功 | A.1 |
-| A-04 | 実行: `expires_at` が過去で `refresh_token` がある。認可先は refresh に応じる | refresh を 1 回行い、新しい token で API を呼び、成功。file を書かない | 8 |
-| A-05 | 実行: `expires_at` が過去で `refresh_token` が無い。refresh が 400 を返す（各 1 件） | 失敗（再登録が要る）。API を古い token で呼ばない | 8 |
+| A-03 | 実行: `scopes` が G-11 の資格情報で、owner が本人の `gitea repo create`。`expires_at` は未来で、合成の認可先は `GET /user`・`POST /user/repos` に正常に応じる | `GET /user`、`POST /user/repos` を呼び、成功 | A.1 |
+| A-04 | 実行: `expires_at` が過去で `refresh_token` がある。認可先は refresh に応じ、新しい token での API は成功する | refresh を 1 回行い、新しい token で API を呼び、成功。file を書かない | 8 |
+| A-05 | 実行: `expires_at` が過去で `refresh_token` が無い。`expires_at` が過去で `refresh_token` があり、refresh が 400 を返す（各 1 件） | 失敗（再登録が要る）。API を古い token で呼ばない | 8 |
 | A-06 | 実行: API が 401 を返し、refresh の後も 401 | 失敗。refresh は 1 回だけ | 8 |
 | A-07 | 実行: stdin が空、`credentialRef` が `gitea` で無い、`version` が 2（各 1 件） | 失敗。認可先へ何も送らない。`git credential fill` を呼ばない | A.1 |
 | A-08 | 実行: `expires_at` は未来。API が 1 回目に 401 を返し、認可先は refresh に応じ、新しい token では成功する | refresh を 1 回行い、新しい token で API を呼び直し、成功。file を書かない | 8 |
