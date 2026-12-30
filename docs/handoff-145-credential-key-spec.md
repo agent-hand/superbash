@@ -4,7 +4,7 @@
 - worktree: `repo/spec-145`
 - 指示の経路: bantou-board の中継（送り主 sam-http）。`bb-b4zl10`・`bb-8ry20n`・`bb-usno9e`・`bb-wy42vu`・`bb-z2r4xu`・`bb-ftw6wm`
 
-## 2026-12-31 の状態（初稿の提出の時点。最新は末尾の「追記 2」）
+## 2026-12-31 の状態（初稿の提出の時点。最新は末尾の「追記 4」）
 
 ### 実施した内容
 
@@ -44,7 +44,7 @@
 3. Q-1〜Q-5 の決定が届いたら、ADR へ追記し（本人の発言の時刻と引用を付ける）、`credential-key.md` の 1.3 と 4 章を更新する。
 4. その後に、4.1 の仕様書の修正へ進む（指示が出てから）。
 
-## 2026-12-31 追記 2（最新。上の節の「未確認」と「次に再開する手順」の 2 を置き換える）
+## 2026-12-31 追記 2（上の節の「未確認」と「次に再開する手順」の 2 を置き換える）
 
 ### 実施した内容
 
@@ -84,7 +84,7 @@
 3. 指示が出たら、4.1 の仕様書の修正へ進む。
 4. 余力が在れば、上の「未確認（残り）」を読み取りで埋める。
 
-## 2026-12-31 追記 3（最新。指示 `bb-n621dy`・`bb-71np8q`）
+## 2026-12-31 追記 3（指示 `bb-n621dy`・`bb-71np8q`）
 
 ### 実施した内容
 
@@ -108,3 +108,25 @@
 1. `gh pr list --head docs/145-credential-key-spec --state all` で PR の有無と番号を確かめる。
 2. `gh pr view <PR> --json closingIssuesReferences` と `gh issue view 145 --json closedByPullRequestsReferences` で双方の参照を確かめる。
 3. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+
+## 2026-12-31 追記 4（最新。追記 3 の「実施した内容」の 3 と「次に再開する手順」を置き換える）
+
+### 実施した内容
+
+1. 第 2 稿と追記 3 を commit `99fe0d8` として push した（push の後に fetch し、local と remote の SHA の一致を確かめた）。
+2. PR #148 を作った（https://github.com/agent-hand/superbash/pull/148 。base `develop`、head `docs/145-credential-key-spec`、本文の先頭は `Closes #145`）。PR の file は docs の 3 file だけである。
+3. 作成の直後は、PR の `closingIssuesReferences` と Issue #145 の `closedByPullRequestsReferences` がどちらも空だった。GraphQL `addCloseIssueReferences` を 1 回実行した後は、PR の側が `[145]`、Issue の側が `[148]` になった（`gh pr view 148 --json closingIssuesReferences` と `gh issue view 145 --json closedByPullRequestsReferences` で読んだ）。
+
+### 未確認・未完了
+
+- Issue #145 への branch の link: `createLinkedBranch` の応答は `linkedBranch: null` で、PR の作成の後に読んだ `linkedBranches` も空だった。迂回はしていない。未確認のままである。
+- Sam・本人のレビューは未実施。PR は merge していない。
+- build・試験は実行していない（docs だけの追加のため）。
+- 追記 3 の「未確認」（grep の出力で切れた行の後ろ、npm の `credentialRef` の定数の値、`t58` の期待、Issue #96 の最新の本文）は残っている。
+
+### 次に再開する手順
+
+1. `mcp__agent-messenger__check_messages` で Board の返信（レビューの結果、branch の link の扱い）を読む。
+2. レビューの指摘は、同じ branch へ追加 commit で直す（PR #148 に載る）。
+3. 未決定の点（再登録、異なる command 間の共有、header が無い時の挙動、値の形式、葉の宣言の名前）の決定が届いたら、ADR へ本人の発言の時刻と引用を付けて追記し、`docs/specs/credential-key.md` を更新する。
+4. 旧い仕様書の本文の修正は、指示が出てから着手する。
