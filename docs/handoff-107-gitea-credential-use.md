@@ -351,3 +351,20 @@
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-165306-456a71（#47）、jai-tui --resume 20261230-200509-47150e（#82）。
 - Board への報告（追記）: bb-cjahma の受領の返信は 2026-12-30T20:16Z に送信済み。完了報告は、上の記録を push した後（HEAD 35b3488 の後）に bantou-board（l5xjc8hf）へ送信し、「Message sent」の結果を得た。Board からの応答は未確認である。
+
+## 2026-12-31 保守補助 bb-n5up3k（#110 a11c6iq4 の /new。最新の状態）
+
+この節が最新である。上の bb-cjahma の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-n5up3k（Sam 由来）。終了済みの #110 a11c6iq4 だけを読取りで照合し、条件が揃った時だけ既存 surface へ /new と Enter を各 1 回発行する。新規起動・強制・他枠の操作はしない。
+- 発行前の照合（2026-12-30T20:22:46Z〜20:25:06Z）: JAI TUI は PID 95929（起動 12/31 03:29:39、ttys006、cwd /Users/koube/work/mcp-tools/superbash）、peer は PID 95988（95929 の曾孫。間は 95930・95986）、surface の UUID は 063E1EF8-2403-4166-88D5-4D9B69AF8E9A（surface:1000060002、tty=ttys006 の一致は 1 行、表題は「~/work/business」）。会話保存 20261230-191626-7a0712.json は 402 turn・active=False・uncertain=False、直接受けた instruction 7 件に未返信は無く bb-z8olkk は返信済み、undelivered は無い。画面の入力欄は空、CPU 時間は 1:29.19 のまま、保存 file の mtime も不変、子は messenger の MCP（PID 95930、孫 95986）だけ。
+- 発行前に個別に確かめた 2 点: (1) handoff の pending は空でなく（1230 文字）、中身は「サブ実行 2018 … 完了=true」の依頼文 1 件だった。最後の turn は assistant の応答で、本文がサブ実行 2018 の結果に答えており、道具の呼出しは無かった。(2) backgroundJobs 4 件は .jai-command-runs の status が全て 0、記録された pid（13745・26662・64529・67086）の生存は無い。ただし state の file は「running」のままで、画面の下端にも「背景ジョブの終了・成功は未確認」の表示が在った。
+- 実施: 20:25:06Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。他の入力は無い。
+- 発行後の確認（20:25:13Z）: 画面の下端は「新しい会話」で入力欄は空。JAI と peer の起動時刻は発行前と同じ。surface の UUID・tty は同じ。子は 95930 だけ。
+- 旧会話の保全: turn 列の sha256 は発行の前後で同じ（370d630e…）。turn 数 402 とサイズ 5532624 も同じで、updatedAt だけが 20:25:07Z に変わった。
+- 成果の保全（発行の前後で同じ）: repo/test-110（test/110-gitea-use、head 29b1f29、upstream と同じ、追跡 file の変更なし、stash 0）、remote の test/110-gitea-use と refs/pull/139/head は 29b1f29、candidate/110-server-tests は local・remote とも 2fe260b。未追跡の repo/test-110/.scratch/keep と pr-110-body.md（9 file、照合 4425366a…）、局所の引継ぎ補遺 .scratch/keep/handoff-110-addendum-bb-z8olkk.md（9e987be1…）、docs/handoff-110-gitea-use-test.md（b70e62d2…）、scratch の worktree 3 つ（cand-110 2fe260b、t110-on-112 f822b62、t110-on-96 0a170c1。status と diff の照合）。
+- 持ち越しの注意: #110 の旧会話の最後の応答には、docs/handoff-110-gitea-use-test.md は更新しておらず（commit すると PR #139 の head が動くため）、最新の状況は未追跡の補遺にだけ在り、追記を入れるかどうかは Board に指示を求めている、と書かれていた。この判断は未決のままである。補遺は remote に無い。
+- 未検証: 新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。
+- 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
+- 残作業: 無い。次の割当は Sam が行う。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。#110 の旧会話へ戻す時は jai-tui --resume 20261230-191626-7a0712。
