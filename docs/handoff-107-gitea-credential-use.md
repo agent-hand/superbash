@@ -206,3 +206,18 @@
 - 変更した file: この引継ぎ文書だけ。
 - 残作業: 無い。次の Issue は Sam が別に割り当てる。
 - 再開の手順: 指示が来た時は、`mcp__agent-messenger__check_messages` で本文を読み、受領を Board へ返す。`eneznzta` の状態を見る時は `ps -p 3804,3862` と `cmux read-screen --surface A9A57C00-05AC-40A9-A7D2-C58FB392059D --lines 8` を使う（読取りだけ）。
+
+## 2026-12-31 保守補助 bb-duw152・bb-9qgg5n（最新の状態）
+
+この節が最新である。上の bb-cnnbmk の節は、この節より前の状態である。
+
+- 指示: Board の指示 bb-duw152（送り主 sam-http の中継）。203 の peer 8nsmsv97（jai-203-sam PID 1519377、peer PID 1519428、SSH Host proa1706 の tmux pane %8）を read-only で照合し、条件が全て実測できた時だけ /new と Enter を 1 回発行する。Mac の無名 peer zo57q86f（PID 89500）が空きの JAI TUI かを read-only で照合する。続く指示 bb-9qgg5n で、/new は未発行なら発行しない事になった。
+- 203 pane %8: /new も Enter も発行していない。入力は一切していない。
+- 203 の実測（read-only。2026-12-30T18:59:18Z・19:00:03Z・19:01:03Z の 3 回）: 下端は 3 回とも「応答中」「委任1/20 実行中1」。PID 1519377 の CPU 時間は 06:15:56 から 06:16:07 に増えた。セッション file 20261230-180903-42fc3d.json は 19:00:50Z に更新。画面の本文には、#411 の停止と Board（bb-aocnkj）への終了報告の送信済み、子 A（run 120186）は停止手段が無く未停止、とあった。PID 1519377（pts/2、jai-203-sam:0.0）と peer PID 1519428 は 12/28 06:11 UTC の起動のまま生きている。
+- Mac の実測（read-only）: zo57q86f の PID 89500 は messenger-client で、親の JAI TUI は PID 73634（ttys007、cwd /Users/koube/work/tools/jai、12/24 05:21:04 JST 起動、--model claude-fable-5-2 --resume 20261223-202104-a2f479）。cmux は window:1000060000、workspace:1000060000（題 claude）、pane:1000060003、surface:1000060003（題 claude --model fable）。surface の UUID: BFF894E3-068A-47D1-805E-0BF20788F415 
+- Mac の空きの根拠（19:00:17Z と 19:01:04Z）: 画面は「完了」で入力欄は空。CPU 時間は 4:23.02 のまま。子は messenger の MCP だけ。会話の保存は 1245 turn、最終更新 2026-12-30T08:15:46Z、active=false、pending 空、uncertain=false。最後の応答は「現在の作業: なし。#382 の実装は割当の確定待ち」。読取りの範囲では空きに見える。
+- 未確認: 203 の子 A がいつ止まるか。Mac 枠の #382 の割当の待ちが今も有効か。Mac 枠への入力はしていないので、入力を受け付けるかは確かめていない。
+- 行っていない事: 新規の起動、pane・surface への入力、他の枠の操作、設定・秘密の操作、強制停止、製品・試験のコードの変更。#412 は扱っていない。
+- 変更した file: この引継ぎ文書だけ。
+- 残作業: 203 の /new は保留（bb-9qgg5n）。再開は Sam・Board の指示を待つ。
+- 再開の手順: 指示が来たら check_messages で本文を読み、受領を Board へ返す。203 を見る時は ssh proa1706 で ps -p 1519377,1519428 と tmux capture-pane -p -t %8 を読む。下端が「完了」で入力欄が空、セッション file の handoff が active=false・pending 空、子 run が全て終了、を実測できた時だけ発行の可否を Board へ問う。
