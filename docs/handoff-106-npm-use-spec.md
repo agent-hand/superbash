@@ -499,3 +499,45 @@
 - 報告した事: PR #158、仕様書の固定 SHA `60b3d6e0b57e753e85c8c0738ce618fcc58594bf`、報告の時点の PR の head `89f89244d9dbdb74c9b5ae3714fe45123e75d1d2`、直した 4 点、未実施・未検証、branch の正式 link の失敗、routing に残る未決定。
 - この節の commit で PR の head は進む。仕様書の SHA は変わらない（この commit は引継ぎ文書だけである）。
 - 未実施・未検証、残作業・阻害要因、再開の手順は、上の節（`bb-87btgt` の修正）のままである。
+
+### 2026-12-30T23:03Z（UTC） 再レビューによる文言の修正（`bb-nao5l7`。`SUPERBASH_PROJECT_STATE` の説明）
+
+この節が最新である。上の `bb-87btgt` の 2 つの節は、この修正の前の状態である。
+
+- 仕様書の最終の固定 SHA: `fa829c06fefe20d3398203d6e5bad9c67c42cbbd`（`docs/specs/npm-credential-use.md` だけの変更）。
+- 指示: Board の `bb-nao5l7`（送り主 sam-http）。受領は返信した。
+- 対象: branch `docs/106-npm-use-t4-credential-key`、worktree `repo/spec-106-t4`、PR #158（base `integration/80-12-3-npm-use`）。
+
+実施した事:
+
+- 仕様書の 3.2、10.3（表の 4 行目と末尾の箇条）、11.1（「stdin の無い起動」の行）の、`SUPERBASH_PROJECT_STATE` の説明だけを直した。
+  - 直す前: 「印が無い・不正の時の拒否」と書いていた（現行の共通の契約と合わない）。
+  - 直した後: env が在る事で MCP の起動を識別する（値が `missing`・`invalid` でも MCP の経路）。その時は stdin の不足・不正で fail closed、host の認証へ fallback しない。env 自体が無い直接の CLI は既存の処理を維持する。Server の側は header が無い・型に合わない時に葉を起こさない。
+- 他の節は変えていない。既存の他の registry の routing は未決のままで、廃止も実装もしていない。
+
+確認できた事実:
+
+- 表の列数の不一致は 0、`git diff --check` は 0 である。
+- 合わせた先: #107 の利用仕様の第 4 版（PR #151、MERGED、head `f85629e`）の U-2（48・253・267〜269 行）を読んだ。
+- 統合枝 `d4aadb6` の `packages/commands/src/gitea/lib/gitea.ts:32` は、env が `undefined` でない事で経路を分けている（grep の 1 行を読んだだけ）。
+- #111 の `packages/commands/src/npm` に、`SUPERBASH_PROJECT_STATE` の語は 0 件である（前の節の grep）。
+
+未実施・未検証:
+
+- #96 の実装の本体は読んでいない。統合枝の `packages/superbash/src/mcp/exec.rs:285` が env を置く行である事は grep で見たが、条件なしで常に置くかは確かめていない。
+- 実装・試験の変更と再走、build、Actions、merge、Close、追加の PR、実の npm への要求は行っていない（指示の範囲の外）。
+- この修正の後の本文は、Sam のレビューを受けていない。
+- Board への最終の SHA の報告は、push の読み戻しの後に送る（この節を書いた時点では未送信）。
+
+残作業・阻害要因:
+
+- Sam の確認と、統合枝への統合（担当の外）。
+- branch の正式 link の失敗（`bb-87btgt` の節のとおり。Board の判断待ち）。
+- routing に残る事: 宣言を付けた後に、既存の他の registry への publish を残す手段（仕様書の 3.7、10.2）。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+2. `cd repo/spec-106-t4 && git fetch origin && git status -sb` で、手元と remote の head が同じ事を確かめる。
+3. `gh pr view 158 --json state,headRefOid,mergeable,closingIssuesReferences` で PR の状態を読む。
+4. 追加の修正の指示が在れば、仕様書の 10.3 に箇条を足し、この文書に節を足す。
