@@ -132,3 +132,54 @@
 - PR の本文に `Closes #108` を書いたが、作成の直後の `closingIssuesReferences` は空だった。Development の紐付けは、この追記の時点で未確認である。確かめ方: `gh pr view 127 --repo agent-hand/superbash --json closingIssuesReferences`。
 - #97 の PR #116 は head `550b5079fdec4584ccc0d74e0e9d30747ea5b562` のままで、変えていない。
 - `gbfvsgpu` の返信は、この追記の時点で受けていない。Board への終了の報告は、この追記の後に行う。
+
+## 2026-12-31（JST。UTC では 2026-12-30T17:47Z より後） 第 3 版: Board 指示 `bb-6nwqtc` の最小の補正
+
+上の第 2 版の節より新しい状態である。第 2 版の節の「Board と Sam への報告は未送信」は古い。第 2 版の終了報告（指示 `bb-99kfh6`）は Board と Sam へ送信済みで、その返答が指示 `bb-6nwqtc`（Sam 由来、Board の中継）である。
+
+- 対象: branch `test/108-npm-use`、worktree `repo/test-108`、PR #127。
+
+### 指示の要点（`bb-6nwqtc`）
+
+- 無 stdin（K-10）の Red と、U-1・U-2 が未決である扱いは正しい。13 件中 12 件の成功は部分成果として採用で、E4 の完了では無い。
+- 最小の独立試験の補正を 1 回だけ行う。`refused()` に 3.5 の拒否での ping 0 回、`delivered()` に 3.7 の registry の明示固定と、ping に Token が無い事。
+- `.npmrc` の優先の順は再試験せず、#111 の実 npm の証拠を引用するだけ。
+- #111 の code は変えない。K-10 の Red と未決の期待を弱めない。範囲を広げない。U-1・U-2 の設計は足さない。
+- PR の base を `integration/80-12-3-npm-use` に変え、Development の既存リンクを読み戻す。
+
+### 実施した内容
+
+- 試験 file `packages/commands/tests/npm-credential-use.test.js` だけを変えた（commit `a96116c0a44f38269a65b897984bcb939e0a0421`。`5d579de` からの差は 24 行の追加・10 行の削除）。
+  - `refused()` に任意の指定 `noPing` を足した。指定した時は `npm ping` の起動が 0 回である事を検査する。指定したのは、stdin の空・不正（K-07）、期限（K-06）、権限（3.10）、対象の不一致（K-03・K-04）、読めない tarball の 5 か所。
+  - 指定していない所: 【Red・未検証】の無 stdin の試験（期待は変えていない）と、使い方の誤り・npm が無い時の試験。
+  - `delivered()` の registry の検査を「引数があれば」から必須に直した。`npm publish` の argv に `--registry` が 1 つ以上あり、その全部が npmjs である事を検査する（`--registry <値>` と `--registry=<値>` の両方の形）。
+  - `delivered()` で、`npm ping` の設定に `_authToken` が無い事（`hasAuth` が false、`tokenMatch` が false）を検査する。
+  - `.npmrc` の試験の注釈に、偽の npm の試験は優先の順を証明しない事と、#111 の引継ぎ（PR #133 head `1b0ce08` の `docs/handoff-111-npm-use.md`）の実 npm の証拠の引用を書いた。試験は足していない。
+- PR #127 の base を `develop` から `integration/80-12-3-npm-use` に変えた（`gh pr edit 127 --base`）。
+- #111 の worktree・製品 code は触っていない。Actions・実の秘密・実の publish・本番は使っていない。
+
+### 確認できた事実
+
+- 実行（ローカル、node v24.16.0、偽の npm と合成の値だけ）: `1b0ce08` の tree を repository の外（`/tmp/sb108-verify/v3`）へ写し、試験 file だけ差し替えた。実行した試験 file は `a96116c` の物と同じである（`cmp` で比べた）。
+  - この試験 file: 13 件中 成功 12・失敗 1。失敗は【Red・未検証】の無 stdin の 1 件だけ（`stdin が無い: 成功の終了 code を返した`）。
+  - `packages/commands` の全体: 150 件中 成功 148・失敗 1（同じ 1 件）・skip 1。
+- push は fast-forward（`667b3d4..a96116c`）。force は使っていない。
+- 読み戻し（base の変更の後）: PR #127 は OPEN、base `integration/80-12-3-npm-use`、その時の head は `a96116c`。変わる file は 2 件（この引継ぎ文書と試験 file）。`closingIssuesReferences` に #108 が在る。Issue #108（OPEN）の `closedByPullRequestsReferences` に #127 が在る。#108 の `ConnectedEvent` は 2026-12-30T17:45:26Z の 1 件のままで、`DisconnectedEvent` は無い。
+- origin の `integration/80-12-3-npm-use` と `develop` は、どちらも `0ab2d5d` である（base の変更の前後に読んだ）。
+
+### 未検証・未実施
+
+- この版で足した検査（ping 0 回、registry の明示、ping に `_authToken` 無し）への変異の確認はしていない。足した検査が誤った実装を落とす事は確かめていない。
+- 基点 `0ab2d5d` での、この版の試験 file の実行はしていない。
+- 実の npm での `.npmrc` の優先の順は、自分では確かめていない（#111 の証拠の引用だけ）。
+- 無 stdin（K-10）の条件は確かめられていない（Red のまま）。U-1 の残り・U-2 は未決で、別のレビューで決まる。
+- 第 2 版の節の未検証の項目（K-08 の 64 KiB、K-05・K-08b・K-12・K-20〜K-26 など）は、そのまま残る。
+- Issue #108 の本文のチェック（T1〜T4・E1〜E4）は付けていない。E4 は未了である。
+- PR #127 は merge していない。review・check は付いていない。
+
+### 残作業・再開の手順
+
+1. `gh pr view 127 --json state,baseRefName,headRefOid,reviewDecision,closingIssuesReferences` で今の状態を読む。この追記は引継ぎ文書だけの commit で、PR の head は `a96116c` より 1 つ進む。試験 file の固定 SHA は `a96116c` である。
+2. `check_messages` で Board・Sam の返答を読む。この版の終了報告は、この追記の commit の後に送る（この追記の時点では未送信。送ったかは会話の記録か Board の側で確かめる）。
+3. U-1 の残り・U-2 が決まった時は、無 stdin の試験を bind された経路を通す起動へ直す（`targetArgs` と起動の形）。期待は弱めない。
+4. `integration/80-12-3-npm-use` への合流は Sam が行う。
