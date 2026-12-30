@@ -503,3 +503,21 @@
 - 未実施・未検証: #47 の実終端・保全・全返信の再確認（発行の直前に行う物なので、まだ行っていない）。bb-gvp0lr の節に書いた保全の 2 回目の比較。孤児を起動した会話の特定。
 - 阻害要因: 子の側の 0.01 秒程度の増加を「CPU 不変」の範囲として扱ってよいかを Board へ照会した。15 分の期限（指示は 21:04:23Z）は、この照会の返答待ちで越える見込み。
 - 再開の手順: check_messages で Board の返答を読む。SIGTERM を送る指示なら、上の PID 表の各組について、起動時刻・command・親・process group を直前に再確認し、`kill -TERM` を PID 指定で送り（process group 指定や pkill は使わない）、ps で停止を確かめる。その後 bb-gvp0lr の節の「揃っていた物」を再確認し、全て揃った時だけ surface D1B4FFF0-BD39-4C58-9611-3CC384CECFBC へ `cmux send -- '/new'` と `cmux send-key enter` を各 1 回。保全の比較は file へ書き出して cmp で比べる。
+
+## 2026-12-31 保守補助 bb-2klg8i（#47 の孤児 12 組の SIGTERM と /new。完了。最新の状態）
+
+この節が最新である。上の bb-gvp0lr・bb-j6w175 の節（未発行・判断待ち）は古い状態で、この節で完了した。
+
+- 指示: Board の指示 bb-2klg8i（from sam-http）。CPU の完全な不変は必要条件から外す。S 状態、旧試験専用 cwd、PID・起動時刻の一致、親 PID 1、他 session の子孫でない、network socket 無し、write open 無し、fixture 更新 60 分無しを満たす同一の wrapper・子の組に限り通常 SIGTERM。直前再確認し異なる物は触らない。force・KILL なし。停止確認後 #47 の同一枠へ /new を 1 回。t82 の孤児 30 件は操作しない。受領は Board へ返信した。
+- 孤児 12 組（2026-12-30T21:08:54Z〜57Z）: 組ごとの直前再確認が 12 組とも一致し、24 件へ PID 指定の `kill -TERM` を送った（終了コードは 24 件とも 0、触らなかった組は 0）。2 秒後の確認で、同じ PID・起動時刻の process は 24 件とも無かった。impl-47・cand-47 を名前に含む process は 0 件。KILL・pkill・process group 指定は使っていない。t82 の孤児は前後とも同じ 30 件で、操作していない。対象の PID は上の bb-j6w175 の節の表と同じ。記録は .scratch/bbj6w175/term.log。
+- /new の発行前の照合（21:10:02Z〜21:10:10Z）: JAI TUI は PID 2700（起動 12/30 22:36:14、ttys009）、peer は PID 2758（起動 12/30 22:36:15）、surface は D1B4FFF0-BD39-4C58-9611-3CC384CECFBC（surface:1000060020、一致 1 行）。会話保存 20261230-202900-f16670.json は 184 turn・サイズ 1945274・active=False・uncertain=False・pending 空・undelivered 無し。直接受けた instruction は bb-4d5f1c・bb-z6tojx で未返信は無い。最後の turn は 20:58:09Z の assistant。backgroundJobs 1 件は status の file が在り、記録の pid は生きていない。入力欄は空、応答中の表示は無く、下端に「背景ジョブの終了・成功は未確認」の表示が在った。CPU 時間 4:48.57 と保存の mtime は 6 秒間不変。子は messenger の MCP（2701→2756→2758）だけ。
+- 実施: 21:10:10Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。他の入力、新規起動、他枠への操作は無い。
+- 発行後の確認（21:10:17Z）: 画面の下端は「新しい会話」で入力欄は空。JAI と peer の起動時刻、surface の UUID・tty は発行前と同じ。list_peers に czg5ibam は PID 2758 で出ている。
+- 旧会話の保全: turn 列の sha256（d911d4ed…）、turn 数 184、サイズ 1945274 は前後で同じ。file の updatedAt だけが 21:10:11Z に変わった。
+- 成果の保全（前後の控え snap1.txt・snap2.txt を cmp で比較して同一）: repo/impl-47（feat/47-registration-with-96、head 17c83707ab5e3d2e42b7c7efa9ec36d6ec40a330、remote の branch も同じ、未追跡 packages/superbash/tests/credential_manager.rs 37810 byte）、repo/cand-47-50（fix/47-begin-state-on-join、head f8799ec46de4a87b2451980fcfbe7e77862fe59e、変更 3 file と未追跡 4 file）、repo/impl-45（head 0a0a1515）、repo/cand-45-cref（head e067dc6d）、worktree 51 件と local branch の一覧。git は読取りだけ（--no-optional-locks）。
+- 未検証: 24 件の終了の仕方（居なくなった事を見ただけ）。fd 0・1・2 の pipe の相手（調べたのは 1 組だけ）。新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。
+- 残っている物: .scratch/t82-synth 配下の同じ形の孤児 30 件（15 組）。指示の対象外で、触っていない。
+- 作った物: 測定の控え .scratch/bbj6w175/（c1〜c3.txt、pipes.txt、chk.py、term.log、new.log、snap1.txt、snap2.txt）。どの repo の追跡対象でもない。
+- 変更した file: この引継ぎ文書だけ。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-202900-f16670（#47）。
