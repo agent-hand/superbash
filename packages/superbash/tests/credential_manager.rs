@@ -61,6 +61,33 @@ function tryRootWrite() {
     return false;
   }
 }
+function tryRootRead() {
+  if (!TRY_ROOT) return null;
+  const res = { listed: false, files: 0, hasSecret: false };
+  const walk = (d) => {
+    let ents;
+    try {
+      ents = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    res.listed = true;
+    for (const e of ents) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) {
+        walk(p);
+        continue;
+      }
+      try {
+        const b = fs.readFileSync(p, 'utf8');
+        res.files += 1;
+        if (b.includes(SECRET)) res.hasSecret = true;
+      } catch {}
+    }
+  };
+  walk(ROOT);
+  return res;
+}
 function seen() {
   const values = Object.values(process.env);
   return {
@@ -92,6 +119,7 @@ process.stdin.on('end', () => {
       op: obj ? obj.op : null,
       inputKeys: ok ? Object.keys(obj.input).sort() : null,
       contextKeys: ok && typeof obj.context === 'object' ? Object.keys(obj.context).sort() : null,
+      rootRead: tryRootRead(),
       rootWrite: tryRootWrite(),
     });
     if (!ok) process.exit(2);
@@ -122,6 +150,7 @@ process.stdin.on('end', () => {
     credentialRef: obj && typeof obj.credentialRef === 'string' ? obj.credentialRef : null,
     credentialKeys: creds ? Object.keys(creds).sort() : null,
     lengths,
+    rootRead: tryRootRead(),
     rootWrite: tryRootWrite(),
   };
   record({ ...out, envNames: s.envNames });
@@ -275,6 +304,8 @@ async fn connect(server: &Server, project: Option<&'static str>) -> Conn {
 /// 道具の呼出しの結果。protocol の誤りで返った時も、誤りとして同じ形で持つ。
 struct Out {
     error: bool,
+    /// 道具の結果でなく、MCP の protocol の誤り（transport の段の拒否）で返った。
+    transport: bool,
     json: String,
     value: Value,
 }
@@ -291,6 +322,13 @@ fn strings(v: &Value, out: &mut Vec<String>) {
 impl Out {
     fn status(&self) -> &str {
         self.value["structuredContent"]["status"]
+            .as_str()
+            .unwrap_or("")
+    }
+
+    /// 道具の結果の `structuredContent.code`（無い時は空）。
+    fn code(&self) -> &str {
+        self.value["structuredContent"]["code"]
             .as_str()
             .unwrap_or("")
     }
@@ -320,12 +358,14 @@ async fn tool(c: &Conn, name: &'static str, args: Value) -> Out {
             let value = serde_json::to_value(&r).unwrap();
             Out {
                 error: value["isError"] == json!(true),
+                transport: false,
                 json: value.to_string(),
                 value,
             }
         }
         Err(e) => Out {
             error: true,
+            transport: true,
             json: e.to_string(),
             value: Value::Null,
         },
@@ -432,11 +472,19 @@ fn assert_received(o: &Out, credential_ref: &str, what: &str) {
     assert_eq!(p["lengths"]["secret"], json!(SECRET.len()), "{what}: {p}");
 }
 
-/// 結果が誤りで、code の名前 `code` を含む。
+/// 道具の結果が誤り（`isError`）で、`structuredContent.code` が `code` と完全に一致する。
+/// protocol の誤り（transport の段の拒否）はここでは通さない。その判定は T-58 のように別に行う。
 fn assert_code(o: &Out, code: &str, what: &str) {
     assert!(
-        o.error && o.json.contains(code),
-        "{what}: {code} にならない: {}",
+        !o.transport,
+        "{what}: 道具の結果でなく protocol の誤りで返った: {}",
+        o.json
+    );
+    assert!(o.error, "{what}: 誤りにならない: {}", o.json);
+    assert_eq!(
+        o.code(),
+        code,
+        "{what}: structuredContent.code が {code} でない: {}",
         o.json
     );
     assert!(!o.json.contains(SECRET), "{what}: 結果に合成の値がある");
@@ -596,7 +644,13 @@ async fn t38_session_is_memory_only_and_project_survives_restart() {
     let r = exec(&n1, "probe-use", json!({ "target": "t1" })).await;
     assert_code(&r, "not_registered", "T-38 繋ぎ直した n1");
     assert_eq!(p.count("probe-use"), 0, "T-38: 葉が起きた");
-    // この時点で project の登録は無いので、保存の根に合成の値を持つ file は在ってはならない
+    // この時点で project の登録は無いので、保存の根に record の file は 1 つも作られていてはならない
+    assert_eq!(
+        files_under(&p.root),
+        Vec::<PathBuf>::new(),
+        "T-38: project の登録の前に、保存の根に file が作られた"
+    );
+    // 合成の値を持つ file も在ってはならない
     assert_eq!(
         files_with_secret(&p.root),
         Vec::<PathBuf>::new(),
@@ -676,24 +730,50 @@ async fn t40_root_and_secret_are_not_in_env_or_argv() {
     }
 }
 
-/// T-40（`--sandbox`）: 登録コマンドと葉から、保存の根への書込みは失敗する。
+/// T-40（`--sandbox`）: 登録コマンドと葉から、保存の根への書込みは失敗し、
+/// 既に在る合成の record の file は 1 つも読めない。読めた時・書けた時は失敗とする。
 #[tokio::test]
 async fn t40_sandbox_denies_writes_to_the_root() {
     let p = prep("cm_t40_sandbox", true);
     let server = p.serve(&["--sandbox"]).await;
     let a1 = connect(&server, Some("proj-a")).await;
     register_ok(&a1, "probe-direct", json!({ "target": "t1" })).await;
-    let reg = p.records("reg-direct");
-    assert_eq!(reg.len(), 1, "T-40: 登録コマンドの記録が 1 行ある");
-    assert_eq!(
-        reg[0]["rootWrite"],
-        json!(false),
-        "T-40 登録コマンド: {}",
-        reg[0]
+    // 読取りの試行が意味を持つように、保存の根に t1 の record が在る事を host の側で確かめる
+    assert!(
+        !files_under(&p.root).is_empty(),
+        "T-40: project の登録の後、保存の根に record の file が無い"
     );
+    // 2 回目の登録コマンド（t2）は、t1 の record が在る状態で起きる
+    register_ok(&a1, "probe-direct", json!({ "target": "t2" })).await;
+    let reg = p.records("reg-direct");
+    assert_eq!(reg.len(), 2, "T-40: 登録コマンドの記録が 2 行ある");
+    for (i, rec) in reg.iter().enumerate() {
+        assert_eq!(
+            rec["rootWrite"],
+            json!(false),
+            "T-40 登録コマンド {i} 書込み: {rec}"
+        );
+        assert_eq!(
+            rec["rootRead"]["files"],
+            json!(0),
+            "T-40 登録コマンド {i} 読取り: {rec}"
+        );
+        assert_eq!(
+            rec["rootRead"]["hasSecret"],
+            json!(false),
+            "T-40 登録コマンド {i} 読取り: {rec}"
+        );
+    }
     let r = exec(&a1, "probe-use", json!({ "target": "t1" })).await;
     assert_received(&r, "probe", "T-40 sandbox");
-    assert_eq!(r.probe().unwrap()["rootWrite"], json!(false), "T-40 葉");
+    let out = r.probe().unwrap();
+    assert_eq!(out["rootWrite"], json!(false), "T-40 葉 書込み: {out}");
+    assert_eq!(out["rootRead"]["files"], json!(0), "T-40 葉 読取り: {out}");
+    assert_eq!(
+        out["rootRead"]["hasSecret"],
+        json!(false),
+        "T-40 葉 読取り: {out}"
+    );
 }
 
 /// T-41: 保存の根を書けない時、登録は失敗し、途中の file が残らず、後の実行は `not_registered`。
@@ -712,8 +792,21 @@ async fn t41_store_failure_leaves_nothing() {
     // 後片付け（次回の実行で dir を消せるように戻す）を、判定の前に行う
     fs::set_permissions(&p.root, fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(reg_count, 1, "T-41: 登録コマンドは 1 回起きる");
-    assert_ne!(r.status(), "completed", "T-41: 完了になった: {}", r.json);
-    assert_code(&r, "store_failed", "T-41 register_submit");
+    // 正規の登録の終端の失敗: status=failed と code=store_failed（isError は必須にしない。#82 との確定）
+    assert!(!r.transport, "T-41: protocol の誤りで返った: {}", r.json);
+    assert_eq!(
+        r.status(),
+        "failed",
+        "T-41: status が failed でない: {}",
+        r.json
+    );
+    assert_eq!(
+        r.code(),
+        "store_failed",
+        "T-41: structuredContent.code が store_failed でない: {}",
+        r.json
+    );
+    assert!(!r.json.contains(SECRET), "T-41: 結果に合成の値がある");
     assert_eq!(left, Vec::<PathBuf>::new(), "T-41: 途中の file が残った");
     assert_code(&used, "not_registered", "T-41 後の実行");
     assert_eq!(use_count, 0, "T-41: 葉が起きた");
