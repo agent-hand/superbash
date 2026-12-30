@@ -63,9 +63,62 @@
 - PR #136 は OPEN、draft で無い、`statusCheckRollup` は空。Actions の run は 0 件。
 - 作業はここで止めている。次は「再開の手順」の 2 から。
 
+### 追記2（2026-12-31。この節が最新。commit 後の再実行と PR #134 の head での実行）
+
+上の「検証」の「commit の後の再実行はしていない」と、「未実施・未確認」の「PR #134 の head に対する試験の実行」は古い状態。次のとおり実施した（local、各写しの `packages/commands` で `node --test`。写しは `.scratch/109-final-20261231-025705/`、worktree の外）。
+
+| 対象 | tests | pass | fail | skipped |
+|---|---|---|---|---|
+| `git archive 134b3e1` の clean な写し（葉は gh を起動する旧実装） | 161 | 131 | 29 | 1 |
+| PR #134 の head `71e8a0cfd64607fc68293e2d0af34d912d00a22c` の `packages/commands` に、`134b3e1` の試験 5 file を重ねた写し | 161 | 160 | 0 | 1 |
+
+- clean な写しの失敗 29 件の題名は、commit 直前の作業 tree の結果と同じ（`github-use.test.js` 26 件、`exitcodes.test.js` 2 件、`publish.test.js` 1 件）。
+- PR #134 は `tests/exitcodes.test.js` を自分でも変えている。上の写しでは、その file を `134b3e1` の版で上書きした。PR #134 の版の試験 file との差の中身は読んでいない。
+- PR #134 は実行の時点で OPEN・draft。head が進めば、この結果は当てはまらない。
+- 実行の時点で `check_messages` は新着無し、PR #136 の reviews・comments は 0 件。Sam の承認は未受領で、E4 は未完了のまま。
+- PR #136 の本文の「PR #134 の head に対しては実行していない」の行は、この追記の commit の後に置き換える。成否は PR の本文で確かめる。
+
 ### 再開の手順
 
 1. `cd /Users/koube/work/mcp-tools/superbash/repo/test-109`、`git status -sb`、`git log --oneline -3` を確かめる（試験は `134b3e1`、その上は文書だけ）。
 2. `check_messages` と `gh pr view 136 --repo agent-hand/superbash --json headRefOid,reviews,comments,isDraft` で現状を読む。
 3. 指摘があれば同じ branch へ commit を足す（force push はしない。承認済みの期待は Sam の承認無しに変えない）。
 4. Sam の承認を受けたら、承認済みの固定 SHA を #52 の担当へ引き渡し（Issue #52 か PR #134 へコメント）、Issue #109 の E4 をチェックする。merge・close は親の Sam。
+
+### 追記3（2026-12-31。この節が最新。Board の指示 `bb-ma9jiz` による試験の補強）
+
+指示（Sam 由来、Board の中継）: #52 の製品に触れず、独立の test code だけを 1 回修正し、#52 の固定 head との合成の全件を 1 回実行し、PR #136 の Development を `addCloseIssueReferences` で link して両側を読み戻し、固定 SHA と結果を提出して終了する。
+
+変更は `packages/commands/tests/github-use.test.js` だけ。試験の commit は `aa8ca2c110835a9bd4920b2292232bd0dc509ef8`（Sam の承認はまだ無い。前の固定 SHA `134b3e1` はこの commit で置き換わる）。
+
+- GU-25（2 本）: 今回作った draft の DELETE をちょうど 1 回必須にした（宛先の host・path・Authorization も見る）。既存の release（id 77）・tag を消さない事、今回の draft が残っていない事、`error` に HTTP status（422）がある事、応答の body（合成の目印の文字列）が stdout・stderr に無い事を確かめる。
+- GU-25（追加 1 本）: 明示の `--draft` で 2 つ目の asset の添付が失敗した時、DELETE は 0 回で、その release は draft のまま残る。
+- GU-12: 複数行の JSON の事例を 2 つ足した（整形した 1 つの object、正しい 1 行の後に別の行）。終了 code 4、request は 0 回。
+- GU-31（追加、token の形ごとに 1 本）: 応答の message の中で token の前の詰め物を 0〜520 文字、5 文字刻みで動かし、token の 6 文字の断片が出力に無い事を確かめる。切り詰めの位置は試験では固定していない。
+- 注記: `account.type` の 2 つの値、request の JSON のキー、公開への更新（PATCH で `draft: false`）、後始末の形は、公式資料の応答例・既存の gh の source・合成の server で確かめた物を採っており、実際の GitHub での実証は未確定、と試験 file に書いた。
+
+検証（local、1 回）:
+
+| 対象 | tests | pass | fail | skipped |
+|---|---|---|---|---|
+| PR #134 の head `71e8a0cfd64607fc68293e2d0af34d912d00a22c` の `git archive` の写しに、この worktree の `tests/` を重ねた物（`packages/commands` で `node --test`、node v24.16.0） | 164 | 163 | 0 | 1 |
+
+- 写しは `.scratch/109-bbma9jiz-run-20261231-030021/`（worktree の外）、記録は同じ dir の `all.log`。
+- 実行は commit の前の作業 tree の試験で行った。commit した file は同じ内容。commit の後の再実行はしていない。
+- この実行の前に 1 回、shell の変数の書き誤りで止まった（構文確認だけ通り、`node --test` は実行されていない）。
+- GU-12、GU-25 の 3 本、GU-31 の 4 本は合格。
+
+古くなった記載: 上の「未実施・未確認」の「GU-25 の後始末の request の有無（行うなら今回の draft だけ）」は古い。今は DELETE 1 回を必須にしている。
+
+未実施・未確認（追記3 の時点）:
+
+- 補強後の試験を、葉が旧実装（gh を起動）の clean な写しで実行していない。
+- GU-24 の実際の時間切れ、UQ-1・UQ-6、GU-15・GU-16（指示により試験しない）。
+- 実際の GitHub での実証（実 API は使っていない）。
+- PR #134 の版の `exitcodes.test.js`・`publish.test.js` と、こちらの版の差の中身は読んでいない（写しではこちらの版で上書きした）。
+- PR #134 の head が `71e8a0c` から進めば、上の結果は当てはまらない。
+- Sam の承認は未受領。E4 は未完了。
+
+この commit の後に行う操作（結果はここに書けない）: PR #136 と Issue #109 の `addCloseIssueReferences` による link と両側の読み戻し、Board への `bb-ma9jiz` の reply、`sam-http` への報告。成否は PR・Issue の現状と次の追記で確かめる。
+
+再開は上の「再開の手順」のとおり。固定 SHA は `aa8ca2c110835a9bd4920b2292232bd0dc509ef8` と読み替える。
