@@ -29,7 +29,7 @@
 
 - 確認した（コマンドの結果）: 仕様書の commit は `cef9506`。push 直後の remote の branch の head は同じ SHA だった。`git diff --check` は終了 code 0。第 2 版からの差分（`git diff -U0`）を読み戻し、上の「変えた所」だけである事を見た。
 - 確認した（コマンドの結果、03:45 JST ごろ。引継ぎの commit `ab2163b` の push と PR 本文の更新の後の読み戻し）: PR #121 は draft・OPEN・base `integration/80-12-2-gitea-use` で、本文の 1 行目は `Closes #107`、本文に第 3 版の固定 SHA がある。`mergeable` は `UNKNOWN` だった（push の直後。その後の値は、この追記の時点では見ていない）。Issue #107 の `linkedBranches` に `docs/107-gitea-use-spec` があり、`closedByPullRequestsReferences` に PR #121 がある。PR #121 の `closingIssuesReferences` は #107 である。Issue #107 は OPEN で、T1〜T3・E1・E2 はチェック済み、E3 は未チェックである。`cef9506` から後、仕様書の file に差は無い（`git diff --stat` が空）。
-- Board・Sam への作業終了の報告は、この追記の push の後に送る（この追記の時点では未送信）。
+- Board（`bb-qp91h8` への reply）と Sam への第 3 版の提出の報告は、commit `3a99078` の push の後に送信した（道具の結果は 2 件とも送信済み。相手が読んだ事は確かめていない）。報告には、5.6 の表の抜けを足すかの判断の依頼を入れた。その読み戻し（push の約 8 秒後）でも、PR #121 の `mergeable` は `UNKNOWN`、`reviewDecision` は空、Issue #107 の紐付けは上と同じだった。
 - 確認した（node の実行）: 仕様書 4.2 の (b)(c) の記述（host の小文字化、既定の port の除去、既定でない port の保持、末尾の `/` の除去、path の大文字の保持、`/a/../b`→`/b`、`%2F`・`%7E` の保持、IDN の punycode、IPv6 の形、中身の無い `?`・`#` の通過）は、実行の結果と合った。
 - 独立照合は取れていない: URL の正規化と既存の試験の一覧（5.6）の照合を、資料を貼って道具なしのサブエージェントに頼んだが、中断して報告は途中までだった。途中までの報告のうち「`%7E` は `~` になる」は、上の node の実行（`%7E` のまま残る）と食い違い、誤りと判断した。5.6 の照合（照合 B）の報告は得ていない。
 - 親の読取りで分かった 5.6 の抜け（仕様書には未反映）: `publish.test.js:102` は、gitea の 2 つの葉の終了 code 4 の説明が `gh` を含まず `git` を含む事を検査する。5.6 の表には `exitcodes.test.js:43` の行はあるが、`publish.test.js:102` の行は無い。`publish.test.js:72`・`:88`・`:169`、`citty.test.js`・`module.test.js`・`static.test.js` の gitea を含む試験も 5.6 の表に行が無い（新しい仕様の影響を受けるかは判断していない）。第 3 版は Sam の判断の最小追記に限ったので、5.6 は変えていない。
