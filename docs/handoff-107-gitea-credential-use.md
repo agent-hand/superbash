@@ -472,3 +472,17 @@
 - 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-204237-520f86（#106）。
+
+## 2026-12-31 保守補助 bb-gvp0lr（#47 czg5ibam の /new。未発行・Board の判断待ち。最新の状態）
+
+この節が最新である。上の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-gvp0lr（from sam-http）。#47 czg5ibam の最終報告 bb-4d5f1c（05:57:48）の後の実終端・会話保存・全返信・空入力・子稼働なしを照合し、揃った場合だけ同じ cmux surface へ /new と Enter を各 1 回。PR135 の最終 17c83707、旧 #45 の作業を含む全 worktree・branch、未追跡の credential_manager.rs と scratch は保全。git 操作・push・削除・新規起動・他枠の変更はしない。受領は Board へ返信した。
+- 結果: /new と Enter は発行していない。2026-12-30T21:01:34Z の前提確認は NG（command に impl-47 または cand-47 を含む process が 24 件）。
+- 揃っていた物（21:01:34Z〜21:01:52Z）: JAI TUI は PID 2700（起動 12/30 22:36:14、ttys009）、peer は PID 2758（起動 12/30 22:36:15）、surface は D1B4FFF0-BD39-4C58-9611-3CC384CECFBC（surface:1000060020、一致 1 行）。会話保存 20261230-202900-f16670.json は 184 turn・サイズ 1945274・active=False・uncertain=False・pending 空・undelivered 無し。直接受けた instruction は bb-4d5f1c・bb-z6tojx で未返信は無い。最後の turn は 20:58:09Z の assistant。backgroundJobs は 1 件（1798664087971-2700-435）で status の file の内容は 0、記録の pid は生きていない。.jai-command-runs の PID 2700 の分 13 件のうち status の file が無い物が 2 件（1798647429645-2700-99 の pid 51869、1798647676590-2700-102 の pid 62974）在るが、その pid と process group に生きている process は無かった。入力欄は空、応答中の表示は無く、下端に「背景ジョブの終了・成功は未確認」の表示が在った。CPU 時間 4:48.56 と会話保存の mtime は不変。JAI 2700 の子孫は messenger の MCP（2701 → 2756 → 2758）だけ。
+- 揃っていない物（21:02:12Z〜21:02:55Z）: 24 件は 12 組（親が PID 1 の `node …/wrapper/run.js probe-bad-reg {}` と、その子の `node …/tools/reg-cli/main.js probe-bad-reg`）。repo/impl-47/target/tmp/v12-state-t30-timeout 配下が 9 組（起動 12/31 02:47〜03:38 JST）、repo/cand-47-50/target/tmp/v12-state-t30-timeout 配下が 3 組（起動 03:53〜04:02 JST）。どの jai-tui の子孫でもない。15 秒間 CPU 時間は不変で全て S。調べた 2 件（12498・14887）に待受 port は無く、cwd は各 target/tmp/v12-state-t30-timeout。どの会話が起動したかは確かめていない。
+- 保全（発行前の 1 回だけ実測）: repo/impl-47 は feat/47-registration-with-96、head 17c83707ab5e3d2e42b7c7efa9ec36d6ec40a330、remote の branch も同じ、未追跡は packages/superbash/tests/credential_manager.rs（5eb5b1d5…、37810 byte）だけ。repo/cand-47-50 は fix/47-begin-state-on-join head f8799ec4（変更 3 file と未追跡 4 file）。repo/impl-45 は 7310f642、repo/cand-45-cref は e067dc6d でどちらも変更無し。git の worktree は 49 件を数えた。旧会話の turn 列の sha256（d911d4ed…）は 2 回の実測で同じ。
+- 未実施・未検証: 保全の 2 回目の比較（command の末尾が sh の構文エラーで実行されなかった。`<( )` を sh で使ったため）。孤児 24 件を起動した会話の特定。PR135 の画面。
+- 行っていない事: /new・Enter の発行、process の停止、git の書込み・push・削除（この引継ぎ文書の commit と push を除く）、新規起動、他枠への操作。
+- 阻害要因: 孤児 24 件を「子稼働なし」の「子」に含めるかが指示から読み取れない。Board へ (1) 含めずに発行してよいか、(2) 含めるなら停止は誰が行うか、を照会した。
+- 再開の手順: check_messages で Board の返答を読む。発行する指示なら、前提確認（上の「揃っていた物」の各項目と、Board が決めた孤児の扱い）をやり直し、全て揃った時だけ surface D1B4FFF0-… へ `cmux send -- '/new'` と `cmux send-key enter` を各 1 回。前後で保全の比較を行う（diff は file へ書き出して比べ、`<( )` は使わない）。旧会話へ戻す時は jai-tui --resume 20261230-202900-f16670（#47）。
