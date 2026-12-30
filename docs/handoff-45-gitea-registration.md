@@ -145,3 +145,23 @@
 - この追記の commit で PR #129 の head は `fd6b101` から 1 つ進む（文書だけ。manifest・code は `e817932` と同じ。SHA は `git log -1` で見る）。candidate `e067dc6` は動かしていない。
 - 訂正（`mergeable` の読み直しの結果と新しい head）は、この commit と push の後に Board と Sam へ送る。その送信の結果はこの文書に書いていない。再開の時は `check_messages` と相手の返信で確かめ、確かめられなければ未送信として扱う。
 - 状態・再開の手順は、上の `bb-gfcj20` の節のままである。
+
+## 2026-12-31 Board の指示 `bb-tc2d0c`（送り主 sam-http）への対応（この節が最新。上の `bb-gfcj20` の節の「状態」「再開の手順」は旧い）
+
+- 指示の要点: #45 の個別完了処理だけ。PR #129 の head `7310f64` と candidate `e067dc6` を保全・照合し、candidate の manifest の 1 行を PR #129 の枝へ取り込む。統合枝との merge の可否と schema を照合する。#102 の 69 件は再実行しない。製品の余計な変更・既存の試験の編集はしない。merge・#45 の Close は Sam。
+- 前提（実測）: 統合枝 `origin/integration/80-08-gitea-registration` の先頭は `5606f8a19e4d2a405367174fb78fe1ec0fa50ecd`（PR #142 の merge。PR #142 は MERGED）。`97670e4` からの差分は `packages/superbash/src/config.rs`（21 行の追加）と `toolconfig.schema.json`（1 行の追加）だけ。schema の `register.credentialRef` は任意の文字列（`minLength: 1`）。
+- 保全（実測）: 作業の前、`origin/feat/45-gitea-registration` は `7310f642624b180f439c661f1f7f6711f7078dd3`、`origin/candidate/45-credential-ref` は `e067dc6de7498ce1bab22a3c660872dc78c7bc7e`。candidate の枝と worktree `repo/cand-45-cref` は動かしていない。
+- 取込み（実測）: scratch の worktree（`.scratch/t45-cref-pick`、detached）で `7310f64` の上へ `e067dc6` を cherry-pick した commit が `5eac1f6cc67a7e9dbc4091ee3242bf1631008b38`。`7310f64` との差分は `packages/commands/.manifest/toolconfig.json` の 1 行の追加（gitea の `register` に `"credentialRef": "gitea"`）だけ。`git diff --check` は指摘無し。`credentialRef` を持つ `register` は gitea の 1 つだけ。枝 `feat/45-gitea-registration` は `git merge --ff-only 5eac1f6` で進めた。
+- 統合枝との merge の可否（実測）: `5eac1f6` へ `5606f8a` を `git merge --no-commit --no-ff` で試すと、衝突無し（tree `808e370444d97f7f718792b1255f035e35656c60`）。試した後 `git merge --abort` で戻した。merge の commit は作っていない。
+- JSON Schema での照合（実測。Python の `jsonschema` 4.26.0、Draft 7）:
+  - `5eac1f6` 単体（この枝の旧い `toolconfig.schema.json`）: エラー 1（`commands[3].register` に `credentialRef` は許されない）。
+  - `5eac1f6` と `5606f8a` の試し merge の木: エラー 0。
+  - 対照（`7310f64` の manifest × 統合枝の schema）: エラー 0。
+- 注意: この枝は統合枝より 9 commit 後ろで、枝だけの木には PR #142 の schema・`config.rs` が無い。枝だけの木では旧い schema が manifest を拒否する（上のエラー 1。旧い `config.rs` の `unknown field` は `bb-gfcj20` の節の実測で、今回は測り直していない）。manifest が通るのは統合枝と merge した木である。統合枝をこの枝へ merge する事はしていない。
+- 独立試験の blob（実測。`git rev-parse <rev>:<path>`）: `tests/gitea-registration-flow.test.js`（`fab25f6`）、`tests/gitea-registration-negative.test.js`（`141dc38`）、`tests/helpers/gitea-registration.js`（`d21dae0`）は、`7310f64`・`e067dc6`・`8a1c005`・`2427769`・`5606f8a` で同じ。
+- 製品の code の同一性（実測）: 69 件を実行した head `7db2835` と `5eac1f6` の差分（`docs` を除く）は、manifest の 1 行だけ。
+- していない事: 69 件の再実行（指示による）、`cargo test`（`gitea_scope_e2e` を含む。merge した木での `config.rs` の受理は code を読んだだけで、実行していない）、他の試験、既存の試験の編集、製品の他の変更、統合枝の merge、PR #129 の merge、#45 の Close、実 Host・共通保存の通し（#80 の統合管理）。Actions・実秘密・実認可・本番の変更は無い。
+- この節を足す commit で head は `5eac1f6` から 1 つ進む（文書だけ。SHA は `git log -1` で見る）。push と PR #129 の読み戻し、Board・Sam への報告は、この commit の後に行う。その結果はこの文書に書いていない。再開の時は `git ls-remote origin refs/heads/feat/45-gitea-registration`、`gh pr view 129 --json baseRefName,headRefOid,state,isDraft,mergeable,mergeStateStatus,closingIssuesReferences`、`check_messages` で確かめ、確かめられなければ未実施として扱う。
+- 片付け: `.scratch/t45-cref-pick` は `git worktree remove` で消す。`.scratch/pylib-sb45`（`jsonschema`）、`.scratch/sb45-validate.py`、`/tmp/sb45-*` は照合用で、消してよい。`.scratch/venv-sb45` は作成に失敗した残りで、消してよい。
+- 状態: この担当の作業は `bb-tc2d0c` の範囲で終了。Sam の判断待ち（PR #129 の merge、#45 の Close）。
+- 再開の手順: 上の 3 つの確認の後、Sam の指示を待つ。merge した木で確かめる時は、detached の scratch で `git merge origin/integration/80-08-gitea-registration` を行い、`cargo test --test gitea_scope_e2e` と 69 件（`node --test tests/gitea-registration-flow.test.js tests/gitea-registration-negative.test.js`）を走らせる。
