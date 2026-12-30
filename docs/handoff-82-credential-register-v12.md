@@ -515,3 +515,84 @@
 1. `check_messages` で Board・Sam の返信を読む。
 2. `repo/test-82r` で `git status -sb` と `git log --oneline -3` を見て、この節の commit が push 済みか確かめる。
 3. 再実行は `.scratch/t82-merge-final/packages/superbash` で `CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target` を付けて行う（先に、この branch の上記の file を同じ path へ写す）。state を再実行するのは、callback URL の入口が決まった後だけ。
+
+## 2026-12-30T19:58Z の追記（bb-mwvlyj・bb-zcl1hw: 提出済み、e8dc39a 固定。この節は未 commit）
+
+この節が最新。上の 19:55Z の節は一つ前の状態。この節は作業 tree（`repo/test-82r`）にだけ在り、commit・push していない（Board 指示 `bb-zcl1hw` で PR #124 の head を `e8dc39a` に固定する為）。
+
+### 実施内容
+
+- commit `e8dc39ae66dea3f43a1e4f866f695f3573e8ec12` を通常 push した（`d99ffdf..e8dc39a`、local = remote）。PR #124（https://github.com/agent-hand/superbash/pull/124）の head は `e8dc39a`、OPEN、draft で無い、base `develop`、checks の報告なし、mergeable は UNKNOWN（push 直後の読み取り）。
+- Board（`bb-q97tvs` の reply）と Sam へ最終レビューの提出を報告した（どちらも送信済み）。
+- Board 指示 `bb-mwvlyj`（#47 PR135 head `293bf03ff84657f17991138f8f5c95ccb808d737` との照合）を受領し、読み取りだけで差分を照合した。
+- Board 指示 `bb-zcl1hw` を受領し返信した: 外の 6 件は Red のまま残す。callback 供給の決めは推測しない。条件の削除・弱化はしない。再実行不要。`e8dc39a` 固定で Sam のレビューへ引き渡す。`293bf03` との差が在っても新規試験は要らない。
+
+### 確認できた事実（読み取りだけ）
+
+- `293bf03` は `origin/feat/47-registration-with-96` に在る。`f8799ec` は祖先、`a32aa4e5` は祖先で無い。
+- `f8799ec..293bf03` の差は `docs/handoff-47-registration.md` と `src/mcp/register_v12_internal_tests.rs` の 2 file。
+- `src/mcp/register_v12_internal_tests.rs` の blob は `293bf03` = `d99ffdf` = `e8dc39a`（`dcee48ec263f`）。
+- merge-base `0ab2d5d` からの #95（`a32aa4e5`）の変更 5 file と #47（`293bf03`）の変更 18 file の重なりは 0 件。
+- 実測に使った作業 tree（`.scratch/t82-merge-final`）と `293bf03` の差: `src` は #95 の内部試験 2 file（`registration_events_internal_tests.rs`・`registration_expiry_internal_tests.rs`）の追加だけ。`tests` は `common/mod.rs`（実測側は `e8dc39a`・`d99ffdf` と同一 blob `74a4801f3402`、`293bf03` と `a32aa4e5` は `cd6fde3328a2`）と #95 の `registration_events.rs`・`registration_expiry.rs`。`293bf03` に `register_v12_*` の試験 file は無い。
+- `293bf03` の製品側の `Events::new` は http.rs 250 行・registration.rs 661 行・server.rs 1039 行で `None` を渡す。
+
+### 未検証・未実施
+
+- `293bf03` の上では試験を実行していない（Board の判断で不要）。上の差分照合だけ。
+- 外の T-23・T-26・T-59・T-44・T-45・T-47 は Red のまま。callback URL の供給口は未定義で、試験の側では作っていない。
+- 登録処理の記録の中身（`Record.secrets`）は未観測。これは内部の秘密の未観測で、実 Host での確認が未達である事とは別の項目。実 Host での確認も行っていない。
+- E5 は Sam のレビューと合流の結果待ち。
+- この節は未 commit。remote の引継ぎ文書は 19:55Z の節までで、push 済み・提出報告済みの事実は remote に載っていない。
+
+### 残作業・阻害要因
+
+1. Sam のレビューと合流の結果を待つ。
+2. callback URL の設定口（`bb-mv8dx1`）が決まれば、外の 6 件を取り直す。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `repo/test-82r` で `git status -sb` を見る。この文書だけが未 commit の変更として残っている（` M docs/handoff-82-credential-register-v12.md`）。head 固定が解かれた後、次の commit に併せて載せる。
+3. 再実行は `.scratch/t82-merge-final/packages/superbash` で `CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target` を付けて行う。指示が在るまで実行しない。
+
+## 2026-12-30T20:10Z の追記（bb-tuod7q: Sam の最終レビュー指摘対応。T-26 の stub 廃止）
+
+この節は commit に含める。上の 19:58Z の節（それまで未 commit）も同じ commit に併せて載せる。この節の後の push・PR の変更・報告の結果は、この節より後の追記を見る。
+
+### 実施内容
+
+- Board 指示 `bb-tuod7q`（Sam 由来）を受領し返信した。session の名前を `SB-82-test-review-fix`、概要を `#82 test/82-credential-register-v12 repo/test-82r` にした。
+- 元の head `e8dc39ae66dea3f43a1e4f866f695f3573e8ec12` を local の branch `backup/82-e8dc39a` に残した（push していない）。未 commit だった 19:58Z の節は `.scratch/t82-handoff-local-1958Z.patch`（47 行）に保全した。
+- `packages/superbash/tests/register_v12_state.rs`: 常に false を返す stub `disable_callback_url` と、その `assert!` を削除した。T-26 は既存の起動経路（`Env::new` の `start_server`）のまま `begin` を 1 回呼び、起動 1 回・`rec[0].startHasCallbackUrl == false`・`failed` / `registration_failed`・`action` 無しを直接確かめる。差分は +6 / -12 行。T-26 の他の assert と、T-23・T-59 の条件は変えていない。注記の comment 2 か所を現状に合わせた。
+- 製品コード・設定・起動 flag は変えていない。試験 file 1 つと、この文書だけの変更。
+
+### 確認できた事実
+
+- `grep -c 'disable_callback_url('` は 0（残るのは、廃止を説明する comment の 1 行だけ）。`rustfmt --edition 2024 --check` は exit 0。
+- `a2ea36af88b703e8511d60d711a99108a3b7433e`（#47 の候補、`repo/impl-47` に在る）の製品側の `Events::new` は http.rs 250 行・registration.rs 661 行・server.rs 1039 行で `None` を渡す。registration.rs 708〜713 行は `callbackUrl` を任意として `start` へ入れる。
+- 差分試験（1 回だけ）: `git archive a2ea36a` の隔離の写し `.scratch/t82-a2ea36a-t26` に、この branch の `tests/register_v12_state.rs`（変更後）だけを写し、`cargo test --test register_v12_state callback_wait_without_callback_url_fails_t26 -- --exact --nocapture` を実行した。結果は 1 passed / 0 failed / 6 filtered out（1.37 秒）。出力は `.scratch/t82-t26-a2ea36a.txt`。
+- この写しの `tests/common/mod.rs` は `a2ea36a` の物（blob `cd6fde3328a2`）で、この branch の物（`74a4801f3402`）では無い。state の試験は compile も実行も通った。
+- `a2ea36a` に `register_v12_*` の試験 file は無い。
+- PR #124 は、この節を書いた時点で OPEN、draft で無い、base `develop`、head `e8dc39a`、mergeable は MERGEABLE、`closingIssuesReferences` に #82 が在る。
+- remote の `integration/80-02-registration` と `develop` は、どちらも `0ab2d5d92ca344707c5a59c65c941515d960fe63`。`a2ea36a` は `integration/80-02-registration` の祖先で無い。
+
+### 未検証・未実施（この節を書いた時点）
+
+- 実行したのは T-26 の 1 件だけ。state の他の 6 件、input・manifest・secret・内部試験は、この変更の後は再実行していない（指示は T-26 だけを 1 回）。
+- 外の T-23・T-59・T-44・T-45・T-47 は Red のまま（19:55Z の固定差分での実測。`a2ea36a` の上では実行していない）。callback URL の供給口は未定義で、試験の側では作っていない。
+- この branch の `tests/common/mod.rs` と `a2ea36a` の製品の組合せでは T-26 を実行していない。
+- push、PR #124 の本文の更新、base の `integration/80-02-registration` への変更、Sam・Board への報告は、この節を書いた時点で未実施。
+- 登録処理の記録の中身（`Record.secrets`）は未観測。実 Host での確認も行っていない。GitHub Actions・実秘密・実 API は使っていない。
+
+### 残作業・阻害要因
+
+1. 通常 push（force なし）、PR #124 の本文の更新と base の変更、`closingIssuesReferences` の読み直し。
+2. 固定 SHA と T-26 の実測を Sam のレビューと Board へ返す。
+3. callback URL の設定口（`bb-mv8dx1`）が決まれば、外の 5 件を取り直す。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `repo/test-82r` で `git status -sb` と `git log --oneline -3`、`git ls-remote origin refs/heads/test/82-credential-register-v12` を見て、この節の commit が push 済みか確かめる。`gh pr view 124 --json baseRefName,headRefOid,closingIssuesReferences` で PR の状態を見る。
+3. T-26 の再実行は `.scratch/t82-a2ea36a-t26/packages/superbash` で `CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target cargo test --test register_v12_state callback_wait_without_callback_url_fails_t26 -- --exact`。指示が在るまで実行しない。
+4. 戻す時は `backup/82-e8dc39a` が元の head を指している。

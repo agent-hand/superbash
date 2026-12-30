@@ -270,12 +270,6 @@ fn status(r: &CallToolResult) -> String {
     sc(r)["status"].as_str().unwrap_or("").to_string()
 }
 
-/// 未確定: `begin` に `callbackUrl` を渡さない登録処理を、試験から作る方法（仕様 344・584 行）。
-/// 方法が決まるまで false を返す。
-fn disable_callback_url(_env: &Env) -> bool {
-    false
-}
-
 /// 結果のどこにも、目印の文字列が無い。
 fn assert_absent(what: &str, r: &CallToolResult, needles: &[&str]) {
     let all = serde_json::to_string(r).unwrap();
@@ -462,7 +456,8 @@ async fn begin(env: &Env, command: &str) -> CallToolResult {
 
 // 固定差分での確認（2026-12-30、Board 指示 bb-q97tvs）: #47 の候補 f8799ec と #95 の a32aa4e5 を merge した tree（5594784）に、
 // この branch の試験を重ねて 1 回だけ実行した。この file の T-23・T-59 は、下の T-13 の手順で `probe-cb` が待機中に成らず
-// failed / registration_failed で止まる。T-26 は `disable_callback_url` が false を返すので止まる。
+// failed / registration_failed で止まる。T-26 は、その時点では常に false を返す stub（`disable_callback_url`）で止まっていた。
+// その stub は廃止した（Board 指示 bb-tuod7q）。T-26 は実際の `begin` の記録と結果を直接確かめる。
 // 理由: 外から起動した server へ callback URL を供給する入口が未定義。f8799ec の製品側の `Events::new` は全て None を渡し、
 // a32aa4e5 の main.rs・cli.rs・http.rs・server.rs にも供給口は見つからない。試験の側で入口を作る事（新しい製品 API）はしない。
 // 同じ条件のうち crate 内の fixture で見える範囲は、crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる:
@@ -470,7 +465,8 @@ async fn begin(env: &Env, command: &str) -> CallToolResult {
 // `register_v12_internal_callback_wait_without_callback_url_fails_t26`・
 // `register_v12_internal_t59_other_connection_cancel_never_puts`・
 // `register_v12_internal_callback_wait_with_callback_url_waits`。
-// 外の 3 件（T-23・T-26・T-59）の条件は削っていない。入口が決まるまで Red のまま残す。
+// 外の T-23・T-59 の条件は削っていない。入口が決まるまで Red のまま残す。T-26 の条件（起動 1 回・`startHasCallbackUrl` が false・
+// failed / registration_failed・action 無し）も削っていない。
 
 /// T-13 の手順: a1 で `probe-cb` を開始する。結果は待機中。登録 ID を返す。
 async fn begin_callback_wait(env: &Env, what: &str) -> String {
@@ -534,11 +530,9 @@ async fn cancel_after_callback_wait_is_cancelled_t23() {
 /// T-26: callback URL を渡していない登録処理で、登録コマンドが `wait: callback` を返すと `failed`。
 #[tokio::test]
 async fn callback_wait_without_callback_url_fails_t26() {
+    // 既存の起動経路（`Env::new` の `start_server`）のまま `begin` を 1 回呼ぶ。設定・起動 flag は足さない。
+    // `callbackUrl` が渡っていない事は仮定せず、登録コマンドが受けた `begin` の記録（`startHasCallbackUrl`）で確かめる。
     let env = Env::new("v12-state-t26").await;
-    assert!(
-        disable_callback_url(&env),
-        "T-26: callbackUrl を渡さない登録処理を作る方法が無い"
-    );
     let r = begin(&env, "probe-cb").await;
     let rec = records(&env.record, "probe-cb-reg");
     assert_eq!(rec.len(), 1, "T-26: 登録コマンドの起動が 1 回で無い");
