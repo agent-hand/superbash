@@ -113,7 +113,7 @@ impl EventError {
     /// 固定の code（値・理由の文は入らない）。
     pub fn code(&self) -> &'static str {
         match self {
-            EventError::NotFound => "registration_not_found",
+            EventError::NotFound => "not_found",
             EventError::Cancelled => "cancelled",
             EventError::Expired => "expired",
             EventError::NoCallbackUrl
