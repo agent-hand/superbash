@@ -9,7 +9,62 @@
 
 新しい状態を上に足す。古い節は経緯として残す。
 
-## 2026-12-31 第 4 版: ADR 0001・credential-key.md による補正と PR #154 の提出（bb-ietvkj。T4/E4。最新）
+## 2026-12-31 第 4 版の承認の反映と、PR #154 と #105 の close 参照の追加（bb-qqhmbl。最新）
+
+- branch: `docs/105-github-use-t4-credential-key`
+- worktree: `/Users/koube/work/mcp-tools/superbash/repo/spec-105-t4`
+- PR: [#154](https://github.com/agent-hand/superbash/pull/154)（base `integration/80-12-1-github-use`）
+
+### 実施内容
+
+- Board の指示 `bb-qqhmbl`（送り主 sam-http の中継）を開封し、受領を返信した。
+- 指示の記載: `80a9f382` の ADR による補正を Sam が確認した。PR #134 の `github.ts` 73〜88 行の `credentialRef`・owner・`account.type`・`features` の葉の側の検証と一致する。GU-15・GU-36〜GU-39 の管理の軸と既存の拒否の区分は妥当である。仕様を承認する。第 4 版の冒頭の「Sam のレビュー未実施」の表記と E4 の表を承認済みに更新する（本文の仕様は変えない）。GU-39 は、独立の合成（#137）で他の top の拒否が `not_registered` と観測されている事と、実際の GitHub の結合が未である事を区別する。既存の #109 の葉の試験と結合試験を区別する。PR #154 から #105 への公式の `addCloseIssueReferences` を 1 回行い、双方を読み戻す。権限の拒否を迂回しない。merge・Close は Sam が行う。製品の変更と試験の再走はしない。
+- 仕様本文の 5 行を更新した（commit `a29227d`。5 行の追加、5 行の削除）。変えたのは状態と試験の区別の記述だけで、仕様は変えていない。
+  - 4 行（冒頭の第 4 版の行）: Sam の承認済みに直した。
+  - 342 行（GU-39 の結果の欄）: #137 の合成の葉の試験での観測と、実物の `github` の葉と Server の結合が未である事を分けた。
+  - 359 行（8.4 の末尾の注記）: #109 の葉の試験、#137 の共通の独立試験、実物の葉と Server の結合試験の 3 つを区別した。
+  - 386 行（9 章の T4/E4 の行）: Sam の承認済みに直した。
+  - 503 行（12.3 の GU-36〜GU-39 の行）: GU-39 の観測と結合の区別を足した。
+- GraphQL の `addCloseIssueReferences`（issueId `I_kwDOV2rQLs8AAAABuHKd6g`、pullRequestIds `PR_kwDOV2rQLs8AAAABbrYJrA`）を 1 回実行した。応答は `issue{number:105,state:OPEN}` で、終了 code は 0 だった。
+
+### 確認できた事実
+
+- Sam が承認した仕様本文は `80a9f38214485b897c0c6f7800b851c60e8a436b` である。承認の後の状態の更新を含む仕様本文の固定 SHA は `a29227d7aaabcb148ae3f4b01be3fa478d0810f8`（`git log -1 --format=%H -- docs/specs/github-credential-use.md`）。この後の commit は引継ぎ文書だけを変える。
+- mutation の直後の読み戻し（1 回の GraphQL の読取り）:
+  - Issue #105: `state: OPEN`。`closedByPullRequestsReferences` は PR #117（MERGED）と PR #154（OPEN）。`linkedBranches` は `docs/105-github-use-spec` と `docs/105-github-use-t4-credential-key`。
+  - PR #154: `state: OPEN`、`isDraft: false`、`mergeable: MERGEABLE`、base `integration/80-12-1-github-use`、`closingIssuesReferences` は Issue #105（OPEN）。その時点の head は `08eb12d90a7c0aa74216326000d179f5dea71fdc`。
+- mutation の前の読取りでは、PR #154 の `closingIssuesReferences` は空だった。
+- #137 の独立試験は読んだだけで、実行していない。PR #153 は読んだ時点で OPEN の draft、head は `1d8befcee18a0e20b712d795bbcb97d5ecc4f6a9`、base は `integration/80-06-credential-manager` だった。
+  - `target_key_137.rs` 608〜610 行: 同じ接続元で別の最上位 command の葉の background に、`not_registered` を期待として持つ。
+  - `credential_scope_137_seed.rs` 485〜495 行: 別の最上位 command 名（`credprobe2`）への供給が無い事を見て、`not_registered` は観測として出す（code は期待に入れていない）。
+  - どちらも合成の葉で、実物の `github` の葉は通らない。
+
+### 変更ファイル
+
+- `docs/specs/github-credential-use.md`（commit `a29227d`）
+- `docs/handoff-105-github-use-spec.md`（この文書。この節の追記と、下の節の見出し）
+- 製品コード・試験コードは変えていない。
+
+### 検証
+
+- 実施: 置換が各 1 か所に当たる事の確認（外れた時は何も書かない一時スクリプト）。`git diff --check` の終了 code 0。変更の hunk が 4・342・359・386・503 行の 5 つである事。古い表記（「第 4 版の本文への Sam のレビューは、提出の時点で受けていない」「と見込むが」）の検索が 0 件である事。変えた表の行の区切りの数（342 行 6、386 行 4、503 行 5）。close 参照の双方の読み戻し。
+- 未実施: build・test の実行。#137 の試験の実行（読んだだけ）。実物の `github` の葉と Server の結合試験。実際の GitHub への通信。GitHub の画面での Markdown の表示の確認。
+- 行っていない事: 製品・試験コードの変更、試験の再走、Actions、実 API（GitHub の Issue・PR の読取りと上の mutation 1 回を除く）、PR の merge、Issue の Close。
+
+### 残作業・阻害要因
+
+- PR #154 の merge と #105 の Close は Sam が行う。
+- PR #154 の本文は提出の時点のままで、「第 4 版の本文への Sam のレビューは、提出の時点で受けていない」と、固定 SHA `80a9f38` が書いてある。指示の範囲が docs 2 件なので、本文は変えていない。
+- 下の節の「残作業・阻害要因」のうち、close 参照が空である点と Sam のレビューが未である点は、この節で解消した。ほか（葉の宣言の差をどの Issue で行うか、Server 経由の GU の結合、UQ-6 と ADR 0001 D4・D1 の未確定、`.pr-105-t4-body.md`）は残っている。
+
+### 次に再開する手順
+
+1. `gh pr view 154 --repo agent-hand/superbash --json state,baseRefName,mergeable,headRefOid,closingIssuesReferences` で PR の状態を読む。
+2. Board の未読があれば `check_messages` で読み、受領を返す。
+3. 紐付けを戻す時は、`removeCloseIssueReferences` に上の 2 つの ID を渡す。
+4. 追加の修正の指示が来た時だけ、worktree `repo/spec-105-t4` で直し、固定 SHA を更新して、この文書に節を足す。
+
+## 2026-12-31 第 4 版: ADR 0001・credential-key.md による補正と PR #154 の提出（bb-ietvkj。T4/E4。古い状態。上の節が最新）
 
 - branch: `docs/105-github-use-t4-credential-key`（基点 `integration/80-12-1-github-use` の `e6a7746a86183c9f727033015aeee1e775a6d519`。`gh issue develop 105` で #105 に紐付けて作った）
 - worktree: `/Users/koube/work/mcp-tools/superbash/repo/spec-105-t4`
