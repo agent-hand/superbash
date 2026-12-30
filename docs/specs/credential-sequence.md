@@ -1,60 +1,118 @@
-# クレデンシャルのシーケンス
+# クレデンシャル登録・受渡し仕様案
 
-対象: [#89](https://github.com/agent-hand/superbash/issues/89)。2026-12-30 23:56 の本人指摘を反映した設計案。固定I/F名・型はレビュー対象。2026-12-31 00:04 本人訂正：**共通基盤から個別コマンドの実行コードを直接読み込むことは禁止。**旧「宣言だけで登録し、個別コマンドを呼ばない」案は撤回する。
+対象: [#89](https://github.com/agent-hand/superbash/issues/89) / [#88](https://github.com/agent-hand/superbash/issues/88)。2026-12-31 00:10 本人指示に基づき、現行実装と実際の3サービスの認可経路を照合して再設計した。以下は具体的な設計案であり、未実証の接合を完成済みまたはADR合意済みとはしない。公開・配備を含まない。
 
-対象は資格情報の取得・登録・実行時の受渡しのみ。**起点は `register_command`（現行名 `register_tool`）。** Tokenは利用者に手入力させない。個別コマンドは資格情報の取得先ごとの知識・処理を持つが、保存・配置はSuperbash共通側の責務とする。
+## 1. 現行実装と設計の差
 
-## 1. 初期設定画面と登録フロー
+基点: [6d378b9](https://github.com/agent-hand/superbash/tree/6d378b94b292487f7e3e12cc8d7a552a47c43ffc)。
+
+| 現行 | 今回必要な変更 |
+|---|---|
+| [apps.rs](https://github.com/agent-hand/superbash/blob/6d378b94b292487f7e3e12cc8d7a552a47c43ffc/packages/superbash/src/mcp/apps.rs#L193-L258) の `plan_submit` は manifest の `register.submit.command` を葉として解決し、固定argsと1行JSONのstdinを組み立てる | ファイルパス・実装コードの直読みをせず、この論理コマンド指定を再利用して登録開始・継続を呼び分ける |
+| [server.rs](https://github.com/agent-hand/superbash/blob/6d378b94b292487f7e3e12cc8d7a552a47c43ffc/packages/superbash/src/mcp/server.rs#L142-L166) は `run_scoped_stdin` を1回呼び成否だけ返す | 登録専用の構造化応答をServer内だけで解釈し、次の画面と継続処理へ接続する |
+| [register.js](https://github.com/agent-hand/superbash/blob/6d378b94b292487f7e3e12cc8d7a552a47c43ffc/packages/superbash/mcp-app/register.js) は共通Appで画面HTMLを受け、安全なDOMへ変換し、submit後に結果テキストを表示 | 同じ共通Appに初期入力・認可待ち・完了/失敗の表示切替を追加。個別コマンドのHTMLやJSは実行しない |
+| [wrapper/run.js](https://github.com/agent-hand/superbash/blob/6d378b94b292487f7e3e12cc8d7a552a47c43ffc/packages/superbash/wrapper/run.js) は論理コマンドを解決し、shellなしで起動 | 既存Runner経由を維持。Superbash本体への個別コードの読込み・import・requireは禁止 |
+| [toolconfig.json](https://github.com/agent-hand/superbash/blob/6d378b94b292487f7e3e12cc8d7a552a47c43ffc/packages/commands/.manifest/toolconfig.json) はGiteaにURL/Token手入力欄、GitHub/npmに登録定義なし | Token手入力欄を廃止し、各コマンドが取得方法を実装する |
+
+## 2. 共通登録の状態遷移
+
+**HTMLの中から個別コマンドを呼ばない。** HTMLはMCP Appの標準SDKでサーバーへ要求を届けるだけ。初期画面の内容はサーバーがmanifestから生成する。現行のDOMの安全な表示処理はprovider別画面定義の生成ではない。個別コマンドにHTML/JSを生成・実行させない。
 
 ```mermaid
 sequenceDiagram
-    participant A as エージェント
-    participant S as Superbash共通処理
-    participant K as 個別コマンド
-    participant H as MCP Apps Host
-    participant UI as 共通MCP App
+    participant A as Agent
+    participant S as Superbash MCP Server
+    participant UI as 共通MCP App / Host
     participant U as 利用者
+    participant R as 既存Runner
+    participant K as 個別コマンド
+    participant P as 外部認可サービス
     participant CM as CredentialManager
 
-    A->>S: register_command({command})
-    S->>S: manifestのregister宣言を確認（コードの直読みなし）
-    S-->>H: tool result {uri: 動的URI}
-    H->>S: resources/read(ui://superbash/register)
-    S-->>H: 共通App HTML/JS
-    H->>UI: 共通Appを起動、tool resultを配送
-    UI->>H: readServerResource({uri: 動的URI})
-    H->>S: resources/read(動的URI)
-    S->>S: manifestのregister.screenから共通HTML生成
-    S-->>H: 生成HTML
-    H-->>UI: 生成HTML
-    UI->>U: 初期設定画面を表示
-    U->>UI: 接続先URLなどを入力、登録開始
-    UI->>S: register_submit({uri,values})
-    S->>S: 初期入力を検証、登録処理を開始
-    S->>K: コマンド実行I/Fで beginRegistration(input)
-    K->>K: 接続先固有の検査・認可方法の決定
-    K-->>S: RegistrationStep
-    loop 外部認可等の追加処理が必要な間
-        S->>UI: 次の操作（認可画面URLなど）
-        UI->>U: 共通操作で認可画面を開く
-        U->>H: 外部認可サービスで承認
-        H-->>S: 認可戻り値（共通受領経路）
-        S->>K: コマンド実行I/Fで completeRegistration(result,context)
-        K->>K: 固有のコード交換・結果検証
-        K-->>S: RegistrationStep
+    A->>S: register_command({command})（現行 register_tool）
+    S-->>UI: 共通App + 動的画面URI
+    UI->>S: readServerResource(uri)
+    S-->>UI: manifestから生成した初期画面HTML
+    U->>UI: 初期設定入力・登録開始
+    UI->>S: callServerTool(register_submit, uri, values)
+    S->>S: 入力検証・登録ID作成・接続元/対象commandを固定
+    S->>R: submit.commandを起動（stdin: begin, input, context）
+    R->>K: 子プロセス内でbeginRegistrationを実行
+    K-->>R: 1行JSONのRegistrationStep
+    R-->>S: 検証済みの内部応答へ
+    loop 取得途中
+        S-->>UI: 登録ID、認可画面URL、待機状態
+        UI->>P: HostのopenLinkで公式認可画面を開く
+        U->>P: ログイン・公式画面で承認
+        alt OAuth等のcallback型
+            P->>S: ブラウザ経由の登録済みcallback URL
+            S->>S: state照合、登録IDに結果を保存
+        else npm型の完了照会
+            Note over P,S: callbackは来ない
+        end
+        UI->>S: register_status({registrationId})
+        S->>R: 条件成立時のみ再起動（stdin: resume, event, context）
+        R->>K: completeRegistration(event,context)
+        K-->>S: Runner経由の次のRegistrationStep
     end
-    alt 資格情報取得成功
-        S->>CM: put(scopeId,credentialRef,targetKey,credentialValues)
+    alt complete
+        S->>CM: put(scopeId,credentialRef,targetKey,credentials)
         CM-->>S: 保存成功
-        S-->>UI: 登録完了
-    else 取得失敗または保存失敗
-        S-->>UI: 登録失敗
+        S-->>UI: completed（資格情報の値は返さない）
+        UI->>U: 登録完了表示
+    else failed / cancelled / expired
+        S-->>UI: failed / cancelled / expired（秘密なし）
     end
 ```
 
-認可戻り値の受領は論理的な共通経路を示す。ブラウザ・Host・callbackの具体的な経路は #88。個別コマンドにブラウザやHostを直接制御させず、保存先も渡さない。
+### 2.1 UI／HostとServerの契約
 
-### 宣言と個別処理の接合案
+- `register_command` は今回の設計上の名称、現行 `register_tool` は固定UI URI `ui://superbash/register` と動的画面URIを返す。その既存経路を維持し、名前変更は別途整合する。
+- `register_submit({uri,values})` は初期非秘密入力だけを受け、登録IDを作って開始。登録結果は `{registrationId,status,action?}`。actionには利用者に開かせるURLだけを入れる。秘密値・認可コード・内部contextは出さない。
+- 共通Appは `app.callServerTool()` の戻り値で画面表示を更新する。公式外部認可URLは、ユーザー操作により `app.openLink({url})` でHostに開かせる。iframe内への外部サイト埋込みや親DOMの操作を前提にしない。
+- `register_status({registrationId})` は共通Appの待機中に登録状態を取得する。Server側でcallbackが到着、または個別コマンドが指定する照会時刻に達した時だけ、次の登録処理を起動する。UIが閉じた場合は有効期限で処理を終了。期限・照会頻度は #88 の実証で決め、無制限の待機は行わない。
+- 外部認可サービスがブラウザを戻す先は、実環境のブラウザから到達可能な、対象OAuth Appへ事前登録したSuperbashのHTTP callback endpointとする。候補ルート `GET /credential/callback` は現行未実装。Mac上のlocalhostやHostのiframeから直接戻るという仮定は禁止。callback応答は「元の登録画面に戻る」の共通HTMLのみ。UI側はstatusで完了を知る。
+- callback到達経路が用意できない対象でcallback型を成功扱いしない。npmのように外部callback不要の方式はそのまま進める。
+
+根拠: [MCP Apps App API](https://apps.extensions.modelcontextprotocol.io/api/classes/app.App.html)・[公式仕様](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx)。
+
+## 3. 個別コマンドを実行するI/F
+
+Superbashは既存manifestの `register.submit.command` が指す登録専用コマンドをRunnerで起動する。実行コードのファイルパスは登録側manifestに指定しない。普通のMCPツール呼出しから内部資格情報や途中状態にアクセスさせない。既存public command一覧のフィルタ仕様は変更しない。
+
+各登録用コマンドの実行プロセスが、stdinの操作から内部の `beginRegistration`／`completeRegistration` を呼び分ける。これは個別コマンド内部のメソッドであり、SuperbashがJSコードを直接importするI/Fではない。
+
+```ts
+type RegistrationRequest =
+  | { op: "begin"; input: Record<string, string>; context: StartContext }
+  | { op: "resume"; event: { type: "callback"; params: Record<string, string> }
+                           | { type: "poll" }; context: unknown };
+
+type RegistrationStep =
+  | { kind: "interaction"; url: string;
+      wait: { type: "callback" } | { type: "poll"; retryAfterMs: number };
+      context: unknown }
+  | { kind: "pending"; retryAfterMs: number; context: unknown }
+  | { kind: "completed"; target: string; credentials: Record<string, unknown> }
+  | { kind: "failed"; reason: string };
+
+// individual command internal methods:
+interface CredentialRegistration {
+  beginRegistration(input: Record<string, string>, context: StartContext): Promise<RegistrationStep>;
+  completeRegistration(event: RegistrationRequest & { op: "resume" }): Promise<RegistrationStep>;
+}
+type StartContext = { registrationId: string; state: string; callbackUrl?: string };
+```
+
+- Serverが登録ID/stateを推測困難な値として発行し、開始した接続元・対象コマンド・設定と紐付ける。callback状態は使い捨て。次のcallbackが必要ならServerが新しいstateを発行して継続contextに渡す。provider固有検証（PKCEなど）は個別処理側で実施する。
+- 登録専用の子プロセスは型付きの1行JSONをstdinで受け、1行JSONをstdoutへ返す。個別の認可状態・TokenはServerの保護された登録状態にだけ保持し、ログ、Host、MCP結果、通常コマンド出力へ流出させない。Serverはexit code／timeout／出力サイズ／schemaを検査し、異常時は秘密を含まないエラーに変換する。現行Runnerのstdout取込みを利用できるが、この内部結果の分離・非露出は未実証。
+- callbackのURL・state・接続元と対象commandの照合、処理の二重実行防止、期限、取消は共通側。providerへのHTTPアクセス・認可URL構成・client情報の解決・認可結果取得/検証は個別側。
+- `context` は再起動可能な個別処理の途中状態であり、Serverが保管する。UIへは渡さない。登録時に個別コマンドが資格情報を保存・配置することは禁止。
+- `target` は個別側が確認した接続対象の識別値。Serverは元の入力および登録定義に対応することを確認し、scopeId・credentialRef・targetKeyのキーを決定する。別接続・別対象への資格情報の流用は禁止。
+
+## 4. Gitea
+
+### 4.1 初期画面・呼出し定義案
 
 ```json
 {
@@ -62,86 +120,147 @@ sequenceDiagram
   "register": {
     "available": true,
     "credentialRef": "gitea",
-    "targetFields": ["url"],
     "screen": {
       "title": "Gitea接続",
-      "fields": [
-        {"name":"url","label":"Gitea URL","type":"text","required":true}
-      ]
-    }
+      "fields": [{"name":"url","label":"Gitea URL","type":"text","required":true}]
+    },
+    "submit": {"command":"gitea credential register","args":{"stdinJson":true}}
   }
 }
 ```
 
-- `screen` は初期画面のみ。SuperbashがHTMLを生成し、共通MCP AppはそのHTMLを表示する。Tokenや認可コードの手入力欄は作らない。
-- manifestに実行コードのファイルパス・モジュール参照は記述しない。Superbashは既存のコマンド実行境界を通じ、対象コマンドへ登録操作を要求する。コードの直接読み込み・import・requireは行わない。具体的な操作の指定・入出力方式はレビュー対象。登録操作はMCPクライアントやモデルから直接呼ぶ公開ツールではない。
-- 固有認可先、必要な登録済みOAuth Applicationの情報、サービスごとの処理はhandlerが持つ。共通基盤へGitea専用の処理を追加しない。
+既存の論理コマンド名とstdinJsonを利用する。内部の登録モードを置換する設計案であり、直接の実装コードパスは禁止。
 
-### 個別コマンドとの共通I/F案
-
-```ts
-type RegistrationStep =
-  | { type: "authorize"; url: string; context: unknown }
-  | { type: "completed"; credentials: Record<string, unknown> }
-  | { type: "failed"; reason: string };
-
-interface CredentialRegistrationHandler {
-  beginRegistration(input: Record<string, string>): Promise<RegistrationStep>;
-  completeRegistration(result: unknown, context: unknown): Promise<RegistrationStep>;
-}
-```
-
-- `beginRegistration` は初期設定から資格情報取得処理を開始する。ユーザーの操作が必要なら、その操作内容（例: 認可URL）を共通側に返す。
-- Superbashは途中状態を当該登録処理に紐付けて保持し、共通の画面・遷移・結果受領を行う。認可結果・状態の検証と安全な引渡しは #88 にて具体化する。contextや秘密をMCPクライアントへ返さない。
-- `completeRegistration` は認可の戻り値および途中状態を受け、固有処理を進め、必要に応じて次の操作、最終資格情報、または失敗を返す。
-- 成功した資格情報を実際に保管するのは共通側の `CredentialManager`。handlerは保存先を選ばない。共通側が保管に成功した場合だけ登録完了とする。
-
-### Giteaの具体例
-
-1. Gitea URLを初期設定画面で入力する。
-2. SuperbashがGitea handlerの `beginRegistration({url})` を呼ぶ。
-3. Gitea handlerが入力されたインスタンスを確認し、当該インスタンスのOAuth Application設定を解決し、Giteaの認可先等を組み立てて `authorize` を返す。Client ID等が未設定なら失敗を返す。URLだけでOAuth Applicationが自動登録されるとは仮定しない。
-4. Superbashは共通UI/Hostでその認可画面へ遷移、認可結果を受領する。
-5. SuperbashがGitea handlerの `completeRegistration` を呼ぶ。handlerは共通OAuth支援を利用しつつ、当該インスタンス固有の交換・結果処理でTokenを取得し、結果として資格情報を共通側へ返す。
-6. Superbashが接続元と対象URLの組み合わせを管理キーとする保護保管を行う。利用者はTokenを入力しない。
-
-公式の認可・交換先の根拠: [Gitea OAuth2 Provider](https://docs.gitea.com/development/oauth2-provider/)。Gitea固有の実装・Client ID取得方法の確定は個別対応の範囲。
-
-## 2. 利用時の資格情報取得と受渡し
+### 4.2 beginRegistration 内部
 
 ```mermaid
 sequenceDiagram
-    participant S as Superbash共通処理
-    participant M as コマンドmanifest
-    participant CM as CredentialManager
-    participant K as 個別コマンド
-
-    Note over S: 対象command・実行引数・接続contextは取得済み
-    S->>M: credentialRefとtargetBindingを取得
-    M-->>S: 参照定義
-    S->>S: scopeIdとtargetKeyを確定
-    S->>CM: get(scopeId,credentialRef,targetKey)
-    alt 登録済み
-        CM-->>S: CredentialValues
-        S->>K: 既存Runnerで対象entryを起動、stdinで資格情報を渡す
-        Note over K: 保存先の選択・検索・配置はしない
-    else 未登録
-        CM-->>S: NOT_REGISTERED
-        Note over S: 別接続・別対象にfallbackしない
+    participant S as Superbash
+    participant G as Gitea個別コマンド
+    participant C as 登録済みclient設定
+    S->>G: beginRegistration({url}, {state,callbackUrl,...})
+    G->>G: URL・対象インスタンスを検証
+    G->>C: 対象インスタンスのOAuth Application設定を参照
+    alt 登録済み設定とcallback URIあり
+        C-->>G: client ID・許可済みcallback設定
+        G->>G: PKCE challengeとverifierを生成
+        G->>G: インスタンス固有の認可URLを構成
+        G-->>S: interaction(url, wait=callback, context)
+    else 設定未登録・callback不一致
+        G-->>S: failed(client設定不足)
     end
 ```
 
-## 3. 共通契約（設計案）
+Gitea OAuth Applicationの登録およびredirect URIの一致が必要という事実を省略しない。URL入力だけでClient IDを生成できるとはしない。対象インスタンスに対するclient設定の取得経路が無い場合は未登録。個別コマンドが保持する設定知識は資格情報の保存先とは別である。
 
-| 項目 | 責務 |
-|---|---|
-| 登録入口 | `register_command({command})` が動的URIを返し、固定 `ui://superbash/register` で共通Appを起動する |
-| 画面 | 共通側がmanifestの初期入力定義よりHTMLを生成。共通Appは受信HTMLを表示 |
-| 個別登録I/F | 共通側が既存コマンド実行境界を通じて `beginRegistration` / `completeRegistration` を要求する。コードの直読み禁止 |
-| 共通認可 | 画面遷移、認可結果受領、状態管理及び標準処理の支援は共通側。provider固有の判断はhandler |
-| 管理キー | `(scopeId, credentialRef, targetKey)` を共通側で決定 |
-| scopeId | 明示指定された `X-Superbash-Project` ごとに共有、未指定時はMCPセッション単位に分離 |
-| 保管 | 共通CredentialManagerのみ。個別handler・commandが保管先を指定・参照しない |
-| 実行時渡し方 | 既存Runnerのentry起動、stdinの1行JSON `{credentialRef,credentials:{…}}`。argvやモデルへの秘密値出力はしない |
+**その後:** callback受領後、個別コマンドは `/login/oauth/access_token` でcode交換、当該インスタンスの資格情報であることを検証して `completed(target=url,credentials)` を返す。Tokenの手入力は禁止。根拠: [Gitea OAuth2 Provider](https://docs.gitea.com/development/oauth2-provider/)。
 
-ここでは個別コマンドと共通基盤の接合を定義する。製品実装指示ではない。詳細型、エラー、認可callback経路と実装整合は #88・#89 のレビューで確定する。
+## 5. GitHub
+
+### 5.1 初期画面・呼出し定義案
+
+```json
+{
+  "name": "github",
+  "register": {
+    "available": true,
+    "credentialRef": "github",
+    "screen": {
+      "title": "GitHub App 接続",
+      "fields": []
+    },
+    "submit": {"command":"github credential register","args":{"stdinJson":true}}
+  }
+}
+```
+
+対象組織・リポジトリは公式GitHub App画面で選択する。初期画面にPAT、Token、認可コード入力は置かない。登録コマンドは現行にないため #46 の個別実装対象。
+
+### 5.2 beginRegistration 内部
+
+```mermaid
+sequenceDiagram
+    participant S as Superbash
+    participant G as GitHub個別コマンド
+    participant C as GitHub App設定
+    S->>G: beginRegistration({}, {state,callbackUrl,...})
+    G->>C: 登録済みApp slug/client ID・setup/callback設定を参照
+    alt 設定有効
+        C-->>G: App設定
+        G->>G: 公式インストールURL（App slug・state）を構成
+        G-->>S: interaction(url, wait=callback, context)
+    else App設定不足
+        G-->>S: failed(App設定不足)
+    end
+```
+
+**その後:** 今回は「インストール後、別途ユーザー認可」の構成案を採る。公式画面の組織・repo選択後にsetup callbackを受け、installation_idを一時保持する。次にGitHub AppのユーザーOAuth認可へ誘導し、codeからユーザーaccess tokenを得る。ユーザーaccess tokenで当該installationと許可repoをAPIから照合し、成立した対象だけを `completed` とする。単なるinstallation_idを信頼しない。必要なAppのsetup URLとOAuth callback URLは事前登録。自動ユーザー認可を有効にする構成なら別フローになるため混ぜない。App自身のinstallation tokenが必要なAPIは、App鍵等の準備・更新方式が別途必要である。根拠: [共有URL](https://docs.github.com/en/apps/sharing-github-apps/sharing-your-github-app)、[setup URLの検証注意](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/about-the-setup-url)、[ユーザーToken取得](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)。
+
+## 6. npm
+
+### 6.1 初期画面・呼出し定義案
+
+```json
+{
+  "name": "npm",
+  "register": {
+    "available": true,
+    "credentialRef": "npm",
+    "screen": {"title":"npmjs.com 接続","fields":[]},
+    "submit": {"command":"npm credential register","args":{"stdinJson":true}}
+  }
+}
+```
+
+今回の対象はnpmjs.com（固定の公式registry）。別registry対応は合意外。登録コマンドは現行にないため #49 の個別実装対象。
+
+### 6.2 beginRegistration 内部
+
+```mermaid
+sequenceDiagram
+    participant S as Superbash
+    participant N as npm個別コマンド
+    participant P as registry.npmjs.org
+    S->>N: beginRegistration({}, context)
+    N->>P: POST /-/v1/login
+    P-->>N: loginUrl, doneUrl
+    N->>N: URLの正当性・接続先を確認
+    N-->>S: interaction(loginUrl, wait=poll, context=doneUrl等)
+```
+
+**その後:** npmはブラウザからSuperbashへのOAuth callbackを前提としない。共通Appの状態確認に応じ個別コマンドが `doneUrl` へGET。202ならretry-afterを反映した `pending`、200かつTokenがあれば検証して `completed`。TokenはServerだけに返し保存。手入力・legacy passwordログインへのfallbackは行わない。公式npm実装: [npm-profile lib/index.js](https://github.com/npm/npm-profile/blob/main/lib/index.js#L55-L127)。[公式ブラウザ認証案内](https://docs.npmjs.com/accessing-npm-using-2fa/)。
+
+Webログインで得たTokenが目的のpublish操作に利用できること・寿命・2FA要件は別途確かめる。登録成功だけで非対話publish成功を保証しない。実publishは試験として勝手に行わない。根拠: [npm publishingの2FA](https://docs.npmjs.com/requiring-2fa-for-package-publishing-and-settings-modification/)。
+
+## 7. 共通管理と実行時受渡し
+
+```mermaid
+sequenceDiagram
+    participant S as Superbash
+    participant CM as CredentialManager
+    participant R as 既存Runner
+    participant K as 個別コマンド
+    S->>S: 接続contextと実行引数から管理キーを確定
+    S->>CM: get(scopeId,credentialRef,targetKey)
+    alt 登録済み
+        CM-->>S: credentialValues
+        S->>R: 通常コマンド起動、stdinに資格情報
+        R->>K: 実行時利用
+    else 未登録
+        CM-->>S: NOT_REGISTERED
+    end
+```
+
+管理キーは `(scopeId, credentialRef, targetKey)`。明示 `X-Superbash-Project` は既存合意の共有キー、指定なしはMCPセッション単位を案とする。個別側は対象の検証・利用を担当し、保存・配置・検索はServerの共通CredentialManagerのみ。必要なコマンドへ安全なstdin経由で資格情報を渡す。
+
+## 8. 確定前の実証条件
+
+以下は既存#88/#89の仕様レビュー・後続テストの合否条件候補。現時点で外部認可の実動や個別実装完了を主張しない。
+
+- [ ] 現行Runnerで3種の合成登録コマンドを論理名から起動し、開始と継続をstdinで指定、stdoutの型付き応答をServer内へだけ保持。直接コード読込みなし。
+- [ ] MCP Appで初期画面→公式リンクを開く→認可待ち→完了/失敗の遷移。実Bantou HostのopenLink/Server tool/リソースI/Fと、実ブラウザからのcallback到達が成立する。
+- [ ] Gitea型callback・GitHub型複数callback・npm型pollingを各合成サービスで通す。別接続/state不一致、重複、期限/取消、不正Token、callback未到達を試験。正しい結果だけ共通保管。
+- [ ] Token・code・途中状態・stderrなどを通常MCP応答、モデル、ログ、別接続へ露出させない。Appから送る初期入力はTokenなし。
+- [ ] 取得結果の保管・別接続分離・対象コマンドへの受渡しを検証。各provider実物の前提（Gitea client設定、GitHub App設定、npm Token実利用条件）も証拠として明記する。
+
+この文書の目的は包括的な登録I/F・画面遷移の仕様を確立すること。provider固有の実装、実認可、公開・本番配備は別途。
