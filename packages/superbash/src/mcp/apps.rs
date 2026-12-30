@@ -1,6 +1,7 @@
 //! MCP Apps の画面の提供（Issue #54）。
 //!
-//! - 道具 `tools_list`: 登録画面を宣言した command の名前・概要・利用可否・不可理由（宣言値）を返す。
+//! - 道具 `tools_list`: manifest の command の一覧（名前・概要・利用可否・不可理由。宣言値）を返す。
+//!   `register` の宣言の有無で絞らない（Issue #83、仕様 `docs/specs/tools-list.md`）。
 //! - 道具 `register_tool`: command の名前を受け取り、画面を取る URI だけを返す。
 //! - resource `ui://superbash/register`: 共通 App（公式 App SDK と `mcp-app/register.js`）。
 //! - resource `ui://superbash/register?command=<名前>`: command の画面定義から superbash が作る HTML。
@@ -42,7 +43,7 @@ fn object(value: Value) -> Map<String, Value> {
 pub fn tools_list_tool() -> Tool {
     Tool::new(
         TOOLS_LIST,
-        "登録画面を持つ command の一覧を返す。各要素は name（command の名前）・description（概要）・available（利用できるか）・unavailable_reason（利用できない理由。利用できる時は null）。値は toolset の宣言どおりで、実行も認証の判定もしない。name を register_tool の command に渡す。",
+        "manifest のコマンド一覧を返す。各要素は name（command の名前。群の下の要素は、親から子までの名前を空白 1 つでつないだ並び）・description（概要）・available（利用できるかの宣言）・unavailable_reason（利用できない理由の宣言）。値は manifest の宣言どおりで、宣言の無い値は null（未定義）。実行も認証の判定もしない。",
         Arc::new(object(json!({
             "type": "object",
             "properties": {},
@@ -96,26 +97,21 @@ pub fn register_submit_tool() -> Tool {
 
 // ---- 宣言を引く ----
 
-fn collect<'a>(
-    command: &'a Command,
-    prefix: &str,
-    out: &mut Vec<(String, &'a Command, &'a RegisterDef)>,
-) {
+fn collect<'a>(command: &'a Command, prefix: &str, out: &mut Vec<(String, &'a Command)>) {
     let name = if prefix.is_empty() {
         command.name.clone()
     } else {
         format!("{prefix} {}", command.name)
     };
-    if let Some(register) = &command.register {
-        out.push((name.clone(), command, register));
-    }
+    out.push((name.clone(), command));
     for child in &command.subcommands {
         collect(child, &name, out);
     }
 }
 
-/// 登録画面を宣言した要素（並びの名前・要素・宣言）。定義の順。
-fn entries(commands: &[Command]) -> Vec<(String, &Command, &RegisterDef)> {
+/// manifest が定義する全要素（並びの名前・要素）。定義の順の深さ優先で、群も子も各 1 回。
+/// `register` の宣言の有無では絞らない。
+fn entries(commands: &[Command]) -> Vec<(String, &Command)> {
     let mut out = Vec::new();
     for command in commands {
         collect(command, "", &mut out);
@@ -148,12 +144,14 @@ pub fn call_tools_list(commands: &[Command], args: &Map<String, Value>) -> CallT
     }
     let tools: Vec<Value> = entries(commands)
         .into_iter()
-        .map(|(name, command, register)| {
+        .map(|(name, command)| {
+            // register を宣言しない要素の利用可否・不可理由は null（未定義。true・false を推定しない）
+            let register = command.register.as_ref();
             json!({
                 "name": name,
                 "description": command.description,
-                "available": register.available,
-                "unavailable_reason": register.unavailable_reason,
+                "available": register.map(|r| r.available),
+                "unavailable_reason": register.and_then(|r| r.unavailable_reason.as_deref()),
             })
         })
         .collect();
@@ -175,7 +173,11 @@ pub fn call_register_tool(commands: &[Command], args: &Map<String, Value>) -> Ca
         return error_result("command（string）が必要");
     };
     let Some((name, _)) = find(commands, name) else {
-        let names: Vec<String> = entries(commands).into_iter().map(|e| e.0).collect();
+        let names: Vec<String> = entries(commands)
+            .into_iter()
+            .filter(|(_, command)| command.register.is_some())
+            .map(|(name, _)| name)
+            .collect();
         return error_result(&format!(
             "登録画面の無い command: {}。登録画面を持つ command: [{}]",
             name.trim(),
@@ -582,7 +584,9 @@ mod tests {
             list.structured_content.unwrap(),
             json!({ "tools": [
                 { "name": "alpha", "description": "A", "available": false, "unavailable_reason": "未登録" },
-                { "name": "grp leaf", "description": null, "available": true, "unavailable_reason": null }
+                { "name": "grp", "description": null, "available": null, "unavailable_reason": null },
+                { "name": "grp leaf", "description": null, "available": true, "unavailable_reason": null },
+                { "name": "plain", "description": null, "available": null, "unavailable_reason": null }
             ]})
         );
 

@@ -476,7 +476,7 @@ command を実行する道具は 1 つ: `superbash-command`（登録画面の道
 
 | 道具 | 引数 | 結果 |
 |---|---|---|
-| `tools_list` | 無し（あれば error） | `{"tools":[{name, description, available, unavailable_reason}]}`。`register` を宣言した要素だけ。`available`・`unavailable_reason` は宣言値で、superbash は判定も実行もしない。URI は含めない |
+| `tools_list` | 無し（あれば error） | `{"tools":[{name, description, available, unavailable_reason}]}`。manifest が定義する要素（`commands[]` とその下の `subcommands[]`。群も子も各 1 回）を、`register` の宣言の有無で絞らずに返す。`name` は親から子までの名前を空白 1 つでつないだ並び。`available`・`unavailable_reason` は宣言値で、`register` を宣言しない要素は両方 null（未定義）。superbash は判定も実行もしない。URI は含めない。詳細は `docs/specs/tools-list.md` |
 | `register_tool` | `command`（並びの名前。必須。他の引数は error） | `{"uri":"ui://superbash/register?command=<percent-encode した並びの名前>"}` だけ（text も同じ URI）。未指定・`register` の無い名前・無い名前は error |
 
 - 道具の meta: `register_tool` だけが共通 App の固定 URI `ui://superbash/register` を指す。
