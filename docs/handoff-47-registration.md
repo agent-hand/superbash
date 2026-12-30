@@ -1009,7 +1009,7 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 - この節の docs commit は `c48cc84` の次の commit（自分自身の SHA はここに書けない。再開手順 1 の照合で確かめる）。code と試験 file の変更は無い。
 - Board からの新しい返信は、この時点では無い。
 
-## 2026-12-31 追記 21: Board `bb-4d5f1c` による `Record.secrets` の破棄の直接証跡（最新）
+## 2026-12-31 追記 21: Board `bb-4d5f1c` による `Record.secrets` の破棄の直接証跡（旧。最新は追記 22）
 
 - 指示: callback の 5 Red は再実行しない（#50 で供給元を整理中）。`Record.secrets` の失敗・取消・期限・完了時の破棄の直接証跡を出す。既存試験に無ければ実装側 test を 1 本だけ足し、その test だけ 1 回実行する。fmt 差分 3 か所は整形する。draft 解除と merge はしない。
 - 確認した事実: 直接確かめる既存試験は無かった。`src/mcp/register_v12_internal_tests.rs` の T-55 の注記に「`Record.secrets` は crate 内試験からも読めないので確かめていない」と在り、`src` の中で `secrets` を含む行は `registration.rs` の製品側とこの注記だけだった。
@@ -1024,3 +1024,25 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 - 実行した command: `cargo test --lib mcp::registration::tests::terminal_states_discard_record_secrets -- --exact`。
 - code の commit: `6e9ba65c45e5d9a4812132bec56f46b8baa628e3`（test 1 本と整形）。この節の docs commit はその次の commit。
 - clippy（`--all-targets`、1 回）: `registration.rs` を指す位置は「」。
+
+## 2026-12-31 追記 22: Board `bb-yoz93i` による ADR 0001 の登録側の対応（最新。未 compile・未結合）
+
+- 対象: worktree `repo/impl-47-adr`、枝 `feat/47-adr-0001-registration`（基点 `17c83707`）。旧 PR #135 の worktree `repo/impl-47`（枝 `feat/47-registration-with-96`、head `17c83707`、未 commit の docs 追記と untracked の `packages/superbash/tests/credential_manager.rs`）は触っていない。
+- 指示の要点: caller の header 無し／不正を `scope_unbound`／`scope_invalid` へ戻し session fallback を廃止。`store` は接続元と top-level の command 名を `put(scope, command_name, credentials)` へ渡し、`completed.target` を保存キーに使わない。初期 `input.target` 比較は増設しない。未 compile の時は差分証跡と原因を明示し、#96 候補の提供後に結合する。
+- code の commit: `a868af01bc2fa0bd2dfdee3cb4889e12ef3789d9`（local のみ。push していない）。変更は 3 file（+59 / -17）。
+  - `src/mcp/server.rs`: `caller` は header 無しで `scope_unbound` を返す（MCP セッションへ落とさない）。owner は従来どおり MCP セッション（無ければ scope）。`store` は `project:` の scope だけを受け、`put(&scope, &job.top_command, credentials)` を呼ぶ。`session:` の scope と `DEFAULT_TARGET_KEY`／`completed.target` の保存キーは `store` から除いた。header 無しの `register_submit` は `submit_unbound` へ回し、credentialRef を宣言しない画面の従来の送信だけを通す（登録処理は `scope_unbound`）。
+  - `src/mcp/apps.rs`: `Submission.top_command`（URI の名前の先頭の語）を追加。
+  - `src/mcp/registration.rs`: `top_command` を `NewRegistration`・`Record`・`StoreJob` に通した。相関（owner／state／registrationId／stepId）と秘密破棄の処理は変えていない。
+- 確認できた事実:
+  - `cargo fmt --check` は差分 0 件、`git diff --check` は exit 0。
+  - 基点単体の `cargo check --all-targets` は失敗。error は 1 件で `server.rs:356` の E0061（`put` は 4 引数、渡しているのは 3 引数）。原因は、この枝の `src/credential.rs` が旧 I/F（`put(scope, credential_ref, target_key, credentials)`）のままである事。
+  - #96 候補の新 I/F（`put(scope, command_name, credentials)`／`get(scope, command_name)`、`ScopeId` は `Project` だけ）は、worktree `repo/impl-96-adr`（枝 `candidate/96-adr-0001-command-key`、head `e7f7c5d9`）の未 commit 差分（`config.rs`・`credential.rs`・`mcp/apps.rs`・`mcp/server.rs`）にしか無く、固定 SHA が無い。この時の `git diff` の sha256 の先頭は `a4e2a65d69ad6165`。
+  - 候補の枝と基点の merge-base は `0a170c1f`。候補の枝には `registration.rs`・`registration_events.rs`・`register_v12_internal_tests.rs` が無い（基点から見て 64 commit 分の差）。
+- 残している物（この枝では変えていない）:
+  - `store` の先頭の「仮」の `input.target` と `completed.target` の比較（既存。増設も削除もしていない。扱いは Board の判断待ち）。
+  - 実行側の `get(&scope, &b.credential_ref, &target_key)`（`server.rs` 471 行付近）と `credential_scope` の `Scope::Session`（634 行付近）。#96 担当の範囲。
+  - 試験 file・fixture は変えていない。
+- 未実施・未検証: compile の成功、全ての試験の実行（`store` の変更後は 1 件も実行していない）、#96 候補との結合、clippy、push、PR、CI。
+- 見込み（未確認）: #96 候補の `credential.rs` に `put_calls` が無い為、`register_v12_internal_tests.rs` の `Env::put_calls` は結合の時にそのままでは compile できない可能性が在る。旧保存先（credentialRef＋target）を見る既存試験の期待は、結合後に実測して Board へ報告する（無断で変えない）。
+- 再開手順: 1) `git -C repo/impl-47-adr rev-parse HEAD` を照合する。2) #96 担当が候補を commit して SHA を出すのを待つ。3) scratch の worktree で候補の SHA と `a868af0` を結合し、`cargo check --all-targets` → 登録の試験の順に実測する。4) 結果と固定 SHA を Board へ報告する。
+- この節の docs commit は `a868af0` の次の commit（自分自身の SHA はここに書けない）。
