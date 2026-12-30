@@ -835,3 +835,44 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 1. `check_messages` で Board の返事を読む。
 2. `git -C repo/impl-47 diff 8b10c13 HEAD -- packages/superbash/src/mcp/registration_events.rs` で #50 との差（20 行）を読み、契約に在る部分だけを扱う。
 3. この追記の commit の push は、Board の指示か次の push と一緒に行う。
+
+## 2026-12-31 追記 17: callback の route と登録の記録の `Events` の共有（最新）
+
+対象: branch `feat/47-registration-with-96`（worktree `repo/impl-47`、PR #135 draft）。追記 16 の「残作業」のうち、#50 との接合の読み取りはこの追記で進んだ。
+
+### 実施した事
+
+- #50（local の `8b10c13`）と HEAD の差を読んだ。`registration_events.rs` の #47 の側の追加は `Next::Idle`・`Phase::Idle` と `issue_state`。
+- 製品の起動の経路は `main.rs` の `ConnectionServer::new` → `http::serve_connections` の一本で、`main.rs` に `with_events` の呼び出しは無い。
+- `serve_connections` は、`bind` と `ConnectionServer::new` がそれぞれ作った `Events::new(None)` を使っていて、callback の route と登録の記録が別の `Events` を見ていた（`8b10c13` も同じ形）。
+- `packages/superbash/src/mcp/http.rs` の `serve_connections` で `bind(host, port).await?.with_events(server.events().clone())` を呼ぶ形へ変えた（注釈 1 行と 1 行の置き換え）。API と設定の追加は無い。
+
+### 確認できた事実
+
+- 変更が working tree に在る状態で、`cargo test --no-fail-fast --lib --test registration_callback_http` は lib 122 件通過・0 件失敗・0 件除外、`registration_callback_http` 6 件通過（log は `/tmp/sb47-wire-test3.log`）。
+- `cargo fmt --check` の `http.rs` への指摘は 0 件。`src/mcp/mod.rs` 3 行と `src/mcp/registration.rs` 953・1007 行への指摘は、今回触っていない file の物で、直していない。
+- 途中、検査のコマンドの誤りで `git stash` が走り、変更が一度 stash へ退避された。stash の中身（`842ebf1` の上、`http.rs` だけ）を確かめてから `git stash pop` で戻した。stash は空。その間の 2 回目の試験結果は変更なしの tree の物で、検証には使っていない。
+
+### 未検証・未確認
+
+- `serve_connections` が同じ `Events` を共有する事を直接確かめる試験は無い（`serve_connections` を呼ぶのは `main.rs` 86 行だけ）。
+- callback URL が `Events` へ供給されない今の状態では、この変更の前後で挙動の差は観測していない。
+- 追記 16 の未検証の項目（外の試験の全 file、`t23`・`t26`・`t59`、全体の merge、全件の受入、PR #135 の CI）はそのまま。
+
+### 変更した file
+
+- `packages/superbash/src/mcp/http.rs`（未 commit。取り消しは `git -C repo/impl-47 checkout -- packages/superbash/src/mcp/http.rs`）。
+- この文書（local の docs commit。push していない）。origin の head は `293bf03` のまま。
+- 未追跡のまま: `packages/superbash/tests/` の `credential_manager.rs` と `register_v12_*.rs` 4 件。
+
+### 残作業・阻害要因
+
+- `http.rs` の変更を commit・push するかは Board の判断待ち。
+- callback URL を `Events` へ供給する箇所は未決定のまま。
+- 使い捨ての worktree `.scratch/join-bb7afdox`・`.scratch/patch-only-f57` は残してある。
+
+### 再開の手順
+
+1. `check_messages` で Board の返事を読む。
+2. `git -C repo/impl-47 status --short` と `git -C repo/impl-47 diff -- packages/superbash/src/mcp/http.rs` で、未 commit の変更が残っている事を確かめる。
+3. Board が認めたら `http.rs` を commit し、`cargo test --no-run --lib` の成功を確かめてから、候補の SHA を共有して push する。
