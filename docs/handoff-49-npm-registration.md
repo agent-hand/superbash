@@ -1,6 +1,59 @@
 # 引継ぎ: #49 npm の資格情報登録・Granular Token 発行フローの実装
 
-## 2026-12-31 T1 の `register` 宣言を足す（Board 指示 `bb-k8x2zt`。最新）
+## 2026-12-31 PR #131 の base を統合先へ合わせ、candidate で確定 schema と照合する（Board 指示 `bb-po48gz`。最新）
+
+状態: 製品 code・manifest・dist・試験は変えていない。この節の作業で変えたのは、PR #131 の base（`develop` → `integration/80-09-npm-registration`）と、この文書だけである。追加の実装は不要と判断した（要素 `npm` の `register` 宣言は `42e886d` で実装済みで、#96 の schema に合う）。この節より下は、それより前の記録である。
+
+- 指示: Board `bb-po48gz`（送り主 sam-http、2026-12-30T20:22Z）。PR #131 と worktree `repo/impl-49` を保全して引継ぐ。#104 は PR #125 で統合先へ merge 済み（merge `575a3032`）。統合先は `integration/80-09-npm-registration`。
+- 固定 SHA: PR #131 の head は、この節の追記の前で `26f7742126f10d119ef7366fcccb5c3eaf127097`（製品の最後の変更は `42e886d`）。統合先 `575a3032bb9580b2c77b7dbff49c0ad93de94b9e`。#96 の head `0a170c1f2bb71b0354c7715d0dc18bd3e555a4b7`（PR #132、base `develop`、OPEN）。独立試験の固定 `3a62f0a`。
+
+### 照合の結果
+
+| 対象 | 結果 |
+|---|---|
+| 独立試験の 3 file の blob（`npm-register.test.js` `fce60bb`、`helpers/npm-register.js` `ab284ba`、`helpers/npm-register-guard.mjs` `741a348`） | `3a62f0a`・#104 head `c1bd772`・統合先 `575a303`・PR head `26f7742` で同じ。`repo/impl-49` での 21 件の再実行はしていない（同一 source のため） |
+| manifest の `npm.register`（`available: true`、`credentialRef: "npm"`、`screen.fields` は空、`submit.command: npm credential register`、`args.stdinJson: true`） | #96 head `0a170c1` の schema の `register` が受ける key の範囲に収まる。初期画面に Token・password の欄は無い |
+| `fb19024..0a170c1` の `toolconfig.schema.json`・`packages/superbash/src/config.rs` | 差分無し |
+| 統合先 `575a303` の schema・`config.rs` | `origin/develop` `0ab2d5d` と差分無し。`credentialRef` を持たない。`origin/integration/*` のどの branch の schema にも `credentialRef` は無い。#96 は統合先の祖先ではない |
+| PR head の manifest 対 統合先の schema（`.scratch/t49/validate.cjs`。自作で ajv ではない） | 不合格 1 件（`$.commands[1].register: additional property credentialRef`） |
+| PR head を統合先へ merge する時の衝突（`git merge-tree` の旧形式） | 衝突の印 0。統合先の側で merge-base `3a62f0a` から変わった file は `docs/handoff-104-npm-registration-tests.md` だけ |
+
+### candidate での合成検査（local だけ。push していない）
+
+- worktree `repo/cand-49-on-96`、branch `candidate/49-npm-register-on-96`、head `a9be3eb4aad2d243df8ac4f46bd8867f9aabc159`。#96 head `0a170c1` へ PR head `26f7742` を `git merge --no-ff` した物で、衝突は無かった。schema・`config.rs` の blob は `0a170c1` と同じ、manifest の blob は `26f7742` と同じ、試験 3 file の blob は `3a62f0a` と同じ。
+- 消す時: `git -C repo/develop worktree remove ../cand-49-on-96` と `git -C repo/develop branch -D candidate/49-npm-register-on-96`。
+
+| 対象（macOS、node v24.16.0、local。全て合成） | 結果 |
+|---|---|
+| manifest の全体 対 candidate の schema（`validate.cjs`） | 合格 |
+| `packages/superbash` の `cargo test --no-fail-fast` | 全 target 失敗 0（`gitea_scope_e2e` は 2 件中 2 成功） |
+| `node --test tests/npm-register.test.js` | 21 件中 成功 21・失敗 0 |
+| `packages/commands` 全体の `node --test`（`node_modules` 無し） | 113 件中 成功 109・skip 1・失敗 3。3 file（`argv`・`citty`・`publish`）が `Cannot find module 'citty'`。#96 head 単独の worktree `repo/impl-96` でも同じ 3 file が失敗する（92 件中 成功 88・skip 1・失敗 3） |
+| 同（`repo/impl-49/packages/commands/node_modules` への一時の symlink。citty 0.2.2、esbuild 0.28.2） | 158 件中 成功 157・skip 1・失敗 0 |
+
+- 一時の symlink の下で `node scripts/build.mjs` をやり直すと、dist の 8 file に 2 行ずつの差分が出た。差分は bundle された citty の path の comment 行（`// node_modules/citty/...` → `// ../../../impl-49/packages/commands/node_modules/citty/...`）で、symlink が原因である。symlink は消し、dist は `git checkout -- packages/commands/tools` で commit 済みの状態へ戻した。candidate の中に実の `node_modules` を入れた build の再現性は確かめていない。
+
+### 外部の変更
+
+- PR #131 の base を `develop` から `integration/80-09-npm-registration` へ変えた（`gh pr edit 131 --base`）。戻す時は `gh pr edit 131 --base develop`。読み戻し: state OPEN、head `26f7742`（変更無し）、`mergeable` MERGEABLE、`mergeStateStatus` CLEAN、`closingIssuesReferences` に #49、Issue #49 の側の `closedByPullRequestsReferences` に #131、Issue は OPEN。PR の差分は 13 file。Actions の check は無い。
+- PR #131 の本文は変えていない。本文の「入れる順」の節は base が `develop` の時の記述のままである。
+- していない事: PR #131 の merge、Issue #49 の close・本文の編集、candidate の push、`src/`・manifest・dist・試験の変更、実の registry への要求、実の認可・発行、Actions の実行。
+
+### 統合の finish gate と未達（成功として扱わない）
+
+- 統合先 `integration/80-09-npm-registration` は #96 の schema・`config.rs` を含まない。PR #131 を今の統合先へ入れると、schema の照合は不合格で、`RegisterDef` が `credentialRef` を拒む見込みである（PR の branch 単独では `gitea_scope_e2e` の 2 件が失敗した。統合先へ merge した tree での `cargo test` は走らせていない）。#96 を統合先（またはその上流）へ先に入れる順が要る。扱いは Sam の判断を仰ぐ。
+- 登録の入口から共通の CredentialManager への保存までの通し（`register_submit` → 葉 `npm credential register` → 保存）は未検証。candidate で確かめたのは、manifest を読めて既存の試験が通る事までである。
+- N-2（発行の成功の応答の key）は未確定のまま。fixture `res.issueOk` は変えていない。
+- Linux での実行、実の registry・認可・2FA・publish は未実施。
+
+### 再開の手順（この節が最新）
+
+1. `check_messages` と `gh pr view 131 --repo agent-hand/superbash --json baseRefName,headRefOid,state,mergeable` で、新しい指示と PR の状態を読む。
+2. #96 が統合先へ入ったら、統合先へ PR head を merge した tree で `cd packages/superbash && cargo test --no-fail-fast`、`cd packages/commands && node --test`（`node_modules` が要る）、`node ../../.scratch/t49/validate.cjs <schema> <manifest>` をやり直す。
+3. PR #131 の本文の「入れる順」の節を新しい base に合わせるかは、Sam の指示を受けてから行う。
+4. 通しの試験と N-2 は、指示を受けてから確かめる。実装者は承認済みの独立試験を変えない。merge と Issue の close は Sam が行う。
+
+## 2026-12-31 T1 の `register` 宣言を足す（Board 指示 `bb-k8x2zt`。上の節より前の記録）
 
 状態: 要素 `npm` に仕様 4 章の `register` 宣言を足した。変更は `packages/commands/.manifest/toolconfig.json` の 1 file（15 行の追加、1 行の置換）と、この文書だけである。製品 code（`src/`）、dist、試験は変えていない。この節より下は、宣言を足す前（head `893b638`）の記録である。
 
@@ -47,7 +100,7 @@
 - Board（`bb-k8x2zt` の reply）と Sam への報告は、この追記の push の後に送る。送信の結果は、この文書に記録していない。
 - していない事: PR #131 の merge、Issue #49 の close、`src/`・dist・試験の変更、`register.ts` の comment の変更、Actions の実行。
 
-### 再開の手順（この節が最新。下の節の手順 3 は実施済み）
+### 再開の手順（`bb-k8x2zt` の時点の記録。最新は文頭の節。下の節の手順 3 は実施済み）
 
 1. `check_messages` と `gh pr view 131 --repo agent-hand/superbash` で、新しい指示と PR の状態を読む。
 2. #96（PR #132）が develop へ入ったら、この branch へ develop を取込み（または統合の担当が行う）、`cd packages/superbash && cargo test --no-fail-fast` と `cd packages/commands && node --test` を走らせる。
