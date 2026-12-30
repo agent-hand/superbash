@@ -399,7 +399,21 @@
             }
           ]
         }
-      ]
+      ],
+      "register": {
+        "available": true,
+        "credentialRef": "npm",
+        "screen": {
+          "title": "npmjs.com 接続",
+          "fields": []
+        },
+        "submit": {
+          "command": "npm credential register",
+          "args": {
+            "stdinJson": true
+          }
+        }
+      }
     },
     {
       "name": "github",

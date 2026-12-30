@@ -1,6 +1,50 @@
 # 引継ぎ: #49 npm の資格情報登録・Granular Token 発行フローの実装
 
-## 2026-12-31 再割当の後、保全 worktree を引継ぎ、検証して PR を提出する（最新）
+## 2026-12-31 T1 の `register` 宣言を足す（Board 指示 `bb-k8x2zt`。最新）
+
+状態: 要素 `npm` に仕様 4 章の `register` 宣言を足した。変更は `packages/commands/.manifest/toolconfig.json` の 1 file（15 行の追加、1 行の置換）と、この文書だけである。製品 code（`src/`）、dist、試験は変えていない。この節より下は、宣言を足す前（head `893b638`）の記録である。
+
+- 指示: Board `bb-k8x2zt`（送り主 sam-http、2026-12-30T17:18Z）。T1 の登録の入口を今この branch に足し、#96 の固定 `fb19024` の schema で照合し、今の develop での不合格は統合の finish gate と明記する。
+- 足した宣言: `available: true`、`credentialRef: "npm"`、`screen`（title `npmjs.com 接続`、`fields` は空）、`submit`（command `npm credential register`、`args.stdinJson: true`）。仕様 `docs/specs/npm-credential-registration.md` 4 章の JSON と key・値が同じである。初期画面に password・Token の欄は無い。manifest の中の `credentialRef` は 1 か所。
+
+### 検証（2026-12-31、macOS、node v24.16.0、local。全て合成。実の registry・実認可は無い）
+
+| 対象 | 結果 |
+|---|---|
+| 変更後の manifest の全体 対 #96 固定 `fb19024` の `toolconfig.schema.json`（repo の外の検査 script `.scratch/t49/validate.cjs`。自作で、ajv ではない） | 合格 |
+| `npm.register` 対 `fb19024` の `#/definitions/register` | 合格 |
+| `npm.register` 対 この branch の schema（`origin/develop` `0ab2d5d` と差分無し） | 不合格 1 件（`additional property credentialRef`） |
+| `node --test tests/npm-register.test.js`（固定 `3a62f0a` の独立試験。試験の 3 file の blob は `3a62f0a` と同じ） | 21 件中 成功 21・失敗 0 |
+| `packages/commands` 全体の `node --test` | 158 件中 成功 157・skip 1・失敗 0 |
+| `node scripts/build.mjs` のやり直し | dist の差分無し |
+| この branch の `packages/superbash` の `cargo test --no-fail-fast` | `gitea_scope_e2e` の 2 件が失敗。他の target は失敗 0 |
+| `fb19024` の写し（config・schema・試験は `fb19024`、manifest・tools・`packages/commands/package.json` はこの worktree の変更後）の `cargo test --no-fail-fast` | 全 target 失敗 0（`gitea_scope_e2e` は 2 件中 2 成功） |
+| 変更前 `893b638` の写しの `cargo test --no-fail-fast` | 全 target 失敗 0 |
+
+- `gitea_scope_e2e` の 2 件の失敗の文言: `unknown field credentialRef, expected one of available, unavailable_reason, screen, submit`。この branch の `config.rs` の `RegisterDef`（`deny_unknown_fields`）が `credentialRef` を持たないためである。`fb19024` の `RegisterDef` は `credential_ref`（rename `credentialRef`）を持つ。
+- #96 の branch `feat/96-credential-manager` の head は読んだ時点で `595853e`。`fb19024` はその祖先で、`fb19024..595853e` の間に `toolconfig.schema.json` と `packages/superbash/src/config.rs` の差分は無い。#96 は develop へ未 merge（PR #132 OPEN）。
+- PR #131 に Actions の check は無い（`gh pr checks 131` は no checks reported）。
+
+### 統合の finish gate（この branch 単独では満たせない）
+
+- この branch は、#96（PR #132）が develop へ入るまで、schema の照合が不合格で、`gitea_scope_e2e` の 2 件が失敗する。#131 を #96 より先に develop へ入れると、manifest の読込みが失敗する。入れる順は #96 → #49。
+- 入れた後に確かめる事: 統合後の tree で `cargo test`、`node --test`、schema の照合をやり直す。
+
+### 未検証（成功として扱わない）
+
+- 登録の入口から共通の CredentialManager への保存まで（`register_submit` → 葉 `npm credential register` → 保存）の通し。`fb19024` の写しで確かめたのは、変更後の manifest を読めて既存の試験が通る事までで、npm の登録を通す試験は走らせていない。
+- N-2（発行の成功の応答の key）: 実の根拠は未確定のまま。fixture `res.issueOk` は変えていない。実機は未達。
+- 実の registry への要求、実の認可・発行・2FA、実 publish、Linux での実行。
+- `register.ts` 5 行目の comment（npm CLI 12.2.3・npm-profile 13.0.2・npm-registry-fetch 20.0.1）は前の担当の照合の記録で、今の担当は 12.2.3 を読んでいない。今の担当が読んだのは、手元の npm 11.13.0 の同梱物（npm-profile 12.0.1、npm-registry-fetch 19.1.1）で、OTP が header `npm-otp` である事と、`token create` の body に otp の key が無い事である。comment は変えていない。
+
+### 再開の手順（この節が最新。下の節の手順 3 は実施済み）
+
+1. `check_messages` と `gh pr view 131 --repo agent-hand/superbash` で、新しい指示と PR の状態を読む。
+2. #96（PR #132）が develop へ入ったら、この branch へ develop を取込み（または統合の担当が行う）、`cd packages/superbash && cargo test --no-fail-fast` と `cd packages/commands && node --test` を走らせる。
+3. 登録の入口から保存までの通しと N-2 は、指示を受けてから確かめる。実装者は承認済みの独立試験を変えない。
+4. merge と Issue の close は Sam が行う。この担当はしない。
+
+## 2026-12-31 再割当の後、保全 worktree を引継ぎ、検証して PR を提出する（宣言を足す前の記録）
 
 状態: 実装（`edb6b8c`）は前の担当（peer `c33zffho`。撤収済み）が commit 済み。今の担当（peer 名 `SB-49-npm-registration`）は、Board の指示 `bb-jh3ltd`（送り主 sam-http）で引継ぎ、製品 code と試験は変えていない。この節の作業で足したのは、この文書だけである。Issue #49 は OPEN。T1 の manifest の `register` 宣言は未実装（下の「残作業」）。
 
