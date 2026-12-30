@@ -247,21 +247,46 @@ struct Prep {
     record: PathBuf,
     /// server が決める保存の根（HOME/.local/state/superbash/credentials）
     root: PathBuf,
+    /// `--sandbox` の試験の時だけ持つ、一時の dir の持ち主（`Prep` の終了の時に撤収する）
+    _tmp: Option<TmpDir>,
+}
+
+/// この試験が自分で作った一時の dir。終了の時（失敗の時も含む）に、その dir だけを消す。
+struct TmpDir(PathBuf);
+
+impl Drop for TmpDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 /// `--sandbox` の試験の記録の dir。sandbox の既定の write（一時の dir）に入る `/tmp` の下の、
 /// この試験だけの場所にする。test の置き場（target の下）は sandbox の write に入らず、
 /// 葉の記録が 0 行になるためである。保存の根は test の置き場に残す（write に入れない）。
-fn sandbox_record_dir(name: &str) -> PathBuf {
-    let d = Path::new("/tmp")
-        .join("superbash-test-97")
-        .join(name)
-        .join("record");
-    if d.exists() {
-        fs::remove_dir_all(&d).unwrap();
+///
+/// 既に在る dir は使わず、消しもしない。`create_dir` で新しく作れた一意の dir だけを使い、
+/// 返す `TmpDir` がその dir を撤収する（同時に走る試験と衝突せず、残置もしない）。
+fn sandbox_record_dir(name: &str) -> (TmpDir, PathBuf) {
+    use std::os::unix::fs::DirBuilderExt;
+    let pid = std::process::id();
+    for n in 0..100u32 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .subsec_nanos();
+        let top = Path::new("/tmp").join(format!("superbash-test-97-{name}-{pid}-{nanos}-{n}"));
+        match fs::DirBuilder::new().mode(0o700).create(&top) {
+            Ok(()) => {
+                let own = TmpDir(top);
+                let d = own.0.join("record");
+                fs::create_dir(&d).unwrap();
+                return (own, d);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => panic!("一時の dir {} を作れない: {e}", top.display()),
+        }
     }
-    fs::create_dir_all(&d).unwrap();
-    d
+    panic!("一意の一時の dir を作れない");
 }
 
 fn prep(name: &str, try_root: bool) -> Prep {
@@ -269,7 +294,7 @@ fn prep(name: &str, try_root: bool) -> Prep {
     let dir = sb.dir("credential-tools");
     let home = sb.root.join("home");
     let root = credential_root_from(None, Some(home.as_os_str())).expect("保存の根を決められない");
-    let record = if try_root {
+    let (tmp, record) = if try_root {
         // 前提: 保存の根が一時の dir の中だと、sandbox の既定の write に入り、書込みの拒否を確かめられない
         let real = sb.root.canonicalize().unwrap().join("home");
         for t in ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"] {
@@ -279,9 +304,10 @@ fn prep(name: &str, try_root: bool) -> Prep {
                 root.display()
             );
         }
-        sandbox_record_dir(name)
+        let (own, d) = sandbox_record_dir(name);
+        (Some(own), d)
     } else {
-        sb.dir("record")
+        (None, sb.dir("record"))
     };
     write_toolset(&dir, &record, &root, try_root);
     Prep {
@@ -289,6 +315,7 @@ fn prep(name: &str, try_root: bool) -> Prep {
         dir,
         record,
         root,
+        _tmp: tmp,
     }
 }
 
