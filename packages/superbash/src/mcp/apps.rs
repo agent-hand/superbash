@@ -20,6 +20,10 @@ pub const TOOLS_LIST: &str = "tools_list";
 pub const REGISTER_TOOL: &str = "register_tool";
 /// 画面の送信を受ける道具（app-only。model には見せない）。
 pub const REGISTER_SUBMIT: &str = "register_submit";
+/// 登録処理の状態を読む道具（app-only）。
+pub const REGISTER_STATUS: &str = "register_status";
+/// 登録処理を取り消す道具（app-only）。
+pub const REGISTER_CANCEL: &str = "register_cancel";
 /// 共通 App の固定 URI。
 pub const REGISTER_URI: &str = "ui://superbash/register";
 /// MCP Apps の HTML の MIME。
@@ -84,15 +88,47 @@ pub fn register_submit_tool() -> Tool {
             "type": "object",
             "properties": {
                 "uri": { "type": "string" },
-                "values": { "type": "object", "additionalProperties": { "type": "string" } }
+                "registrationId": { "type": "string" },
+                "stepId": { "type": "string" },
+                "values": { "type": "object", "additionalProperties": true }
             },
-            "required": ["uri", "values"],
+            "required": ["values"],
             "additionalProperties": false
         }))),
     )
     .with_meta(MetaObject(object(json!({
         "ui": { "resourceUri": REGISTER_URI, "visibility": ["app"] }
     }))))
+}
+
+fn registration_id_tool(name: &'static str, description: &'static str) -> Tool {
+    Tool::new(
+        name,
+        description,
+        Arc::new(object(json!({
+            "type": "object",
+            "properties": { "registrationId": { "type": "string" } },
+            "required": ["registrationId"],
+            "additionalProperties": false
+        }))),
+    )
+    .with_meta(MetaObject(object(json!({
+        "ui": { "resourceUri": REGISTER_URI, "visibility": ["app"] }
+    }))))
+}
+
+pub fn register_status_tool() -> Tool {
+    registration_id_tool(
+        REGISTER_STATUS,
+        "登録処理の現在の状態を返す。registrationId には register_submit が返した値を渡す。結果は状態と画面に出せる値だけで、秘密は返さない。",
+    )
+}
+
+pub fn register_cancel_tool() -> Tool {
+    registration_id_tool(
+        REGISTER_CANCEL,
+        "登録処理を取り消す。registrationId には register_submit が返した値を渡す。終端の登録処理は変えずに現在の状態を返す。",
+    )
 }
 
 // ---- 宣言を引く ----
@@ -197,6 +233,10 @@ pub struct Submission {
     pub command: String,
     pub args_json: String,
     pub stdin: Vec<u8>,
+    /// 検査済みの初期入力（登録処理の `begin` の `input`）。
+    pub input: Map<String, Value>,
+    /// `register.credentialRef` の宣言。無い時は登録処理（v12）を作らない。
+    pub credential_ref: Option<String>,
 }
 
 /// `register_submit` の引数を確かめ、実行計画を作る。誤りの文に入力値は入れない。
@@ -252,7 +292,28 @@ pub fn plan_submit(commands: &[Command], args: &Map<String, Value>) -> Result<Su
         command: words.join(" "),
         args_json: Value::Object(submit.args.clone()).to_string(),
         stdin,
+        input: values.clone(),
+        credential_ref: register.credential_ref.clone(),
     })
+}
+
+/// `register.credentialRef` を宣言した command が 1 つでもあるか（登録処理の道具を一覧に出す条件）。
+pub fn has_credential_ref(commands: &[Command]) -> bool {
+    entries(commands).into_iter().any(|(_, node)| {
+        node.register
+            .as_ref()
+            .is_some_and(|register| register.credential_ref.is_some())
+    })
+}
+
+/// 送信先の command（空白 1 つでつないだ並び）の固定引数。宣言が無ければ `{}`。
+pub fn submit_args_json(commands: &[Command], command: &str) -> String {
+    entries(commands)
+        .into_iter()
+        .filter_map(|(_, node)| node.register.as_ref()?.submit.as_ref())
+        .find(|submit| split_seq(&submit.command).join(" ") == command)
+        .map(|submit| Value::Object(submit.args.clone()).to_string())
+        .unwrap_or_else(|| "{}".to_string())
 }
 
 /// 送信の結果。成否と終了 code だけを返す（command の出力は返さない）。

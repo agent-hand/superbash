@@ -3,6 +3,7 @@
 pub mod cli;
 pub mod config;
 pub mod consumer;
+pub mod credential;
 pub mod fetch;
 pub mod generate;
 pub mod manifest;
