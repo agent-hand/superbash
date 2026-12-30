@@ -241,6 +241,13 @@ impl Events {
         random_state().map(Some)
     }
 
+    /// `begin` の context に渡す state（`StartContext` は state が必須）。callback URL が無くても出す。
+    /// `prepare_state` と同じく、この時点では有効でない。callback URL が無い時は、`open` が
+    /// `Wait::Callback` を `NoCallbackUrl` で拒むので、有効にならない。
+    pub fn issue_state(&self) -> Result<String, EventError> {
+        random_state()
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Record>> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }

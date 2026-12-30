@@ -697,18 +697,19 @@ impl Registry {
     }
 
     /// 登録処理を作り、`begin` の起動を返す。state と callback URL は `Events` だけから取る
-    /// （callback URL が無設定なら、どちらも渡さない）。
+    /// （state は必ず渡す。callback URL は設定が在る時だけ渡す）。
     pub fn create(&self, new: NewRegistration) -> io::Result<Job> {
         let id = random_hex()?;
         let state = self
             .events
-            .prepare_state()
+            .issue_state()
             .map_err(|e| io::Error::other(e.code()))?;
         let now = self.now();
+        // `StartContext`: registrationId と state は必須、callbackUrl だけ任意。
         let mut start = Map::new();
         start.insert("registrationId".into(), json!(id));
-        if let (Some(state), Some(url)) = (&state, self.events.callback_url()) {
-            start.insert("state".into(), json!(state));
+        start.insert("state".into(), json!(state));
+        if let Some(url) = self.events.callback_url() {
             start.insert("callbackUrl".into(), json!(url));
         }
         let request = json!({ "op": "begin", "input": new.input, "context": start });
@@ -723,7 +724,7 @@ impl Registry {
             command: new.command,
             credential_ref: new.credential_ref,
             input: new.input,
-            candidate_state: state,
+            candidate_state: Some(state),
             resumed: false,
             step_id: None,
             screen: None,
