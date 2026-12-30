@@ -387,3 +387,22 @@
 - 残作業: 無い。次は Sam が #106 の仕様レビュー対応を割り当てる。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。#45 の旧会話へ戻す時は jai-tui --resume 20261230-201353-e1e722。
 - 追記（2026-12-30T20:30Z 頃）: bb-634p6b の完了報告を Board（bantou-board）へ送信した（send_message の結果は「Message sent to bantou-board」）。Board からの返信は未確認。list_peers（20:29Z）に czg5ibam は PID 2758 で出ていた。その Summary は PR129 head 7db28357 のままで、実際の head 7310f64 と異なる（変更していない）。
+
+## 2026-12-31 保守補助 bb-nv35lz・bb-alyoek（#48 59tl31rx の /new。最新の状態）
+
+この節が最新である。上の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-nv35lz（#48 59tl31rx を照合し、条件が揃った時だけ /new と Enter を各 1 回）と bb-alyoek（未発行なら実終端・未返信なしを照合して 1 回だけ実施、発行済みなら二度送らない。repo/impl-48 の local の doc-only 最新 0a895d7 は保全）。どちらも受領を Board へ返信した。
+- 待ち: 2026-12-30T20:31:45Z〜20:37:59Z は画面が「応答中」、会話保存 20261230-201856-074ba0.json が active=True、CPU 時間も増えていたので、読取りだけで待った。20:38:26Z と 20:38:41Z に停止（active=False、応答中の表示なし、CPU 時間 7:48.01 のまま）を 2 回続けて確認した。
+- 発行前の照合（20:39:21Z〜20:39:29Z）: JAI TUI は PID 2846（起動 12/30 22:38:41、ttys022）、peer は PID 2908、surface の UUID は 3FB8DBC5-C3D2-4F22-A706-D7266B4AD6CF（surface:1000060024）。会話保存は 118 turn・active=False・uncertain=False・pending 空・backgroundJobs 無し・undelivered 無し。直接受けた instruction は bb-k7i2aw と bb-68uzbm の 2 件で未返信は無い。画面の入力欄は空で下端は「完了」、子は messenger の MCP（PID 2847、孫 2905）だけ、tty の process は 2846・44580・44581 だけ。
+- 実施: 20:39:29Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。他の入力は無い。二度目は送っていない。
+- 発行後の確認（20:39:36Z）: 画面の下端は「新しい会話」で入力欄は空。JAI と peer の起動時刻、surface の UUID・tty は発行前と同じ。list_peers（同じ cwd の範囲）に 59tl31rx は PID 2908 で出ている。
+- 旧会話の保全: turn 列の sha256（1245e6af…）、turn 数、サイズ（1205905）は発行の前後で同じで、file の updatedAt だけが変わった。
+- 成果の保全: repo/impl-48（feat/48-registration-app）は head 0a895d7、origin 6cba220 より 6 commit 先（180411a・6be3a20・4034ae5・4a9ef5d・b7bf6d7・0a895d7、全て未 push）、作業 tree の変更無し、stash 無し。remote は 6cba220 のまま。.scratch/sb48-join（7 file）と worktree の一覧も発行の前後で同じ。push していない。
+- 報告: bb-nv35lz と bb-alyoek の完了報告を Board へ送信した（send_message の結果はどちらも「Message sent to bantou-board」）。Board からの返信は未確認。
+- bb-jxr481 について: この会話の保存の照合で未返信と出たが、該当箇所（turn 449）は他の枠（#47）の会話保存を走査した出力の引用で、本文も #47 宛ての判断回答だった。この会話宛ての指示ではないと判断した（turn 453 以降の全文は読んでいない）。
+- 持ち越しの注意: #48 の旧会話の最後の報告では、追加入力の送信の結合、callback 待ちの結合、実 Bantou Host での受入、2 度目の独立レビューなどが未達のままである。list_peers の 59tl31rx の summary は「#47 feat/47-registration-state repo/impl-47」のままで、変えていない。
+- 未検証: 新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。
+- 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-201856-074ba0（#48）。
