@@ -81,6 +81,17 @@ function assertNoCall(r, server, code, label) {
   assert.match(r.json.error, FAIL_FORM, label);
 }
 
+// 固定した値の根拠（bb-ma9jiz）: account.type の 2 つの値（Organization・User）、request の JSON のキー、公開への更新（PATCH で draft: false）、
+// 後始末（今回作った draft だけを DELETE）は、GitHub の公式資料の応答例・既存の gh の source・合成の server で確かめた物を採っている。
+// 実際の GitHub（外部）での実証は未確定。UQ-1・UQ-6、GU-15・GU-16、GU-24 の実際の時間切れは試験していない。
+
+// F-5 の失敗で合成の server が返す応答の body。error・stderr に入ってはならない（HTTP status・固定の文・asset の basename だけ）。
+const F5_MARKS = ['body-marker-f5', 'marker_code_f5'];
+const F5_BODY = { message: 'Validation Failed body-marker-f5', errors: [{ code: 'marker_code_f5', message: 'detail body-marker-f5' }] };
+const assertNoF5Body = (r) => {
+  for (const s of F5_MARKS) assert.ok(!(r.stdout + r.stderr).includes(s), 'F-5 の error・stderr に応答の body がある: ' + s);
+};
+
 // ---- 8.2 現行の契約の維持 ----
 
 for (const [kind, tokens] of Object.entries(G.TOKENS)) {
@@ -250,6 +261,8 @@ test('GU-12 stdin が 5.3 に合わなければ終了 code 4 で、request は 0
     'accessToken が文字列で無い': G.stdinOf(edit((c) => (c.accessToken = 12345))),
     'account.type が固定の値で無い': G.stdinOf(edit((c) => (c.account.type = 'Bot'))),
     'account.type が無い': G.stdinOf(edit((c) => delete c.account.type)),
+    '複数行の JSON（整形した 1 つの object）': JSON.stringify({ credentialRef: 'github', credentials: G.credentials() }, null, 2),
+    '複数行（正しい 1 行の後に別の行）': G.stdinOf(G.credentials()).replace(/\r?\n$/, '') + '\n{}\n',
   };
   for (const [label, input] of Object.entries(cases)) {
     const repo = await run(['repo', 'create', ORG + '/x'], { input });
@@ -404,7 +417,7 @@ test('GU-24 接続できない宛先・切断は終了 code 1', async (t) => {
 
 for (const [label, failOn] of [['2 つ目の asset の添付', (q) => G.kindOf(q) === 'upload:b.zip'], ['公開への更新', (q) => G.kindOf(q) === 'publish']]) {
   test('GU-25 部分失敗（' + label + 'が失敗）: 終了 code 1、欄は増えず、後始末は今回の draft だけ', async (t) => {
-    const handler = (q) => (failOn(q) ? { status: 422, body: { message: 'Validation Failed' } } : undefined);
+    const handler = (q) => (failOn(q) ? { status: 422, body: F5_BODY } : undefined);
     const existing = [{ id: 77, owner: ORG, repo: 'repo', tag_name: 'v0.9.0', name: 'old', body: '', target_commitish: 'main' }];
     const { run, server, work } = await ghSetup(t, { handler, existing });
     writeAssets(work);
@@ -421,16 +434,44 @@ for (const [label, failOn] of [['2 つ目の asset の添付', (q) => G.kindOf(q
       assert.ok(!k.includes('publish'), '公開への更新は 0 回');
       assert.ok(r.json.error.includes('b.zip'), 'error に失敗した asset の basename');
     }
-    for (const q of mutating(server).filter((x) => x.method === 'DELETE')) {
-      assert.equal(q.path.toLowerCase(), '/repos/' + ORG + '/repo/releases/' + draftId, '今回の draft 以外を消そうとした');
-    }
-    assert.deepEqual(server.state.otherDeletes, []);
+    assert.ok(r.json.error.includes('422'), 'error に HTTP status: ' + r.json.error);
+    assertNoF5Body(r);
+    // 後始末（UQ-7）: 今回作った draft だけを、ちょうど 1 回 DELETE する。既存の release・tag は消さない。
+    const deletes = mutating(server).filter((x) => x.method === 'DELETE');
+    assert.equal(deletes.length, 1, '後始末の DELETE は 1 回: ' + k.join(','));
+    assert.equal(deletes[0].host, G.API_HOST);
+    assert.equal(deletes[0].path.toLowerCase(), '/repos/' + ORG + '/repo/releases/' + draftId, '今回の draft 以外を消そうとした');
+    assertAuth(deletes[0], G.TOKENS.shaped.access);
+    assert.deepEqual(server.state.otherDeletes, [], 'tag・ほかの物を消そうとした');
     assert.ok(server.state.releases.has(77), '既存の release を消した');
     assert.equal(server.state.releases.get(77).tag_name, 'v0.9.0');
-    const left = server.state.releases.get(draftId);
-    assert.ok(!left || left.draft === true, '失敗したのに公開の状態で残った');
+    assert.ok(!server.state.releases.has(draftId), '今回作った draft が残っている');
   });
 }
+
+test('GU-25 部分失敗（明示の --draft、2 つ目の asset の添付が失敗）: 終了 code 1、その release を消さない', async (t) => {
+  const handler = (q) => (G.kindOf(q) === 'upload:b.zip' ? { status: 422, body: F5_BODY } : undefined);
+  const existing = [{ id: 77, owner: ORG, repo: 'repo', tag_name: 'v0.9.0', name: 'old', body: '', target_commitish: 'main' }];
+  const { run, server, work } = await ghSetup(t, { handler, existing });
+  writeAssets(work);
+  const r = await run(['release', 'create', '--draft', '--assets', 'a.zip,b.zip', ORG + '/repo', 'v1.0.0'], { input: G.stdinOf(G.credentials()) });
+  assert.equal(r.status, EXIT.FAIL, r.stderr);
+  assert.equal(r.json.ok, false);
+  assert.ok(Object.keys(r.json).every((key) => REL_KEYS.includes(key) && key !== 'url'), '欄が増えた: ' + Object.keys(r.json).join(','));
+  assert.match(r.json.error, FAIL_FORM);
+  assert.ok(r.json.error.includes('b.zip'), 'error に失敗した asset の basename');
+  assert.ok(r.json.error.includes('422'), 'error に HTTP status: ' + r.json.error);
+  assertNoF5Body(r);
+  const k = kinds(server);
+  assert.deepEqual(k.slice(0, 2), ['create', 'upload:a.zip']);
+  assert.equal(server.state.created.length, 1, 'release の作成は 1 回');
+  assert.ok(!k.includes('publish'), '公開への更新は 0 回');
+  assert.deepEqual(mutating(server).filter((x) => x.method === 'DELETE'), [], '明示の --draft の release を消そうとした');
+  assert.deepEqual(server.state.otherDeletes, []);
+  const left = server.state.releases.get(server.state.created[0]);
+  assert.ok(left && left.draft === true, '明示の --draft の release は draft のまま残る');
+  assert.ok(server.state.releases.has(77), '既存の release を消した');
+});
 
 test('GU-26 どの失敗でも gh・git を起動せず、環境変数の token で再試行しない', async (t) => {
   let reply = { status: 401, body: { message: 'Bad credentials' } };
@@ -479,6 +520,25 @@ for (const [kind, tokens] of Object.entries(G.TOKENS)) {
       assert.ok(r.json.error.includes('403'));
       assert.ok(r.json.error.includes('denied for'), '応答の message を伏せた上で error に残していない（5.7 の F-2・F-3）: ' + r.json.error);
       assert.ok(!r.json.error.includes(tokens.access) && !r.json.error.includes(tokens.refresh));
+    }
+  });
+
+  test('GU-31 応答の message の切り詰めの境界に token が跨っても、断片を残さない（token は ' + kind + '）', async (t) => {
+    // 切り詰めの位置を試験は知らないので、token の前の詰め物の長さを 5 文字刻みで動かし、どの位置の境界にも token を跨がせる。
+    let message = '';
+    const { run } = await ghSetup(t, { tokens, handler: () => ({ status: 403, body: { message } }) });
+    const windows = (s, n = 6) => Array.from({ length: Math.max(0, s.length - n + 1) }, (_, i) => s.slice(i, i + n));
+    const needles = [...windows(tokens.access), ...windows(tokens.refresh)];
+    const input = G.stdinOf(G.credentials({ tokens }));
+    for (const args of [['repo', 'create', ORG + '/x'], ['release', 'create', ORG + '/repo', 'v1']]) {
+      for (let pad = 0; pad <= 520; pad += 5) {
+        message = 'denied for ' + 'p'.repeat(pad) + ' ' + tokens.access + ' ' + tokens.refresh + ' tail';
+        const r = await run(args, { input });
+        assert.equal(r.status, EXIT.FAIL, r.stderr);
+        assert.ok(r.json.error.includes('403'));
+        const out = r.stdout + r.stderr;
+        for (const w of needles) assert.ok(!out.includes(w), args[0] + ' / 詰め物 ' + pad + ' 文字: token の断片が出力にある');
+      }
     }
   });
 
