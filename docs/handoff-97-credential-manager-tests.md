@@ -241,7 +241,7 @@
 2. #96 の担当が、PR #116 の head の `credential_manager.rs` で 16 件を実行し、全件が通った事を確かめてから、Issue #97 の E2・E3 をチェックする。
 3. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
 
-### 12. 最新状態の追補（2026-12-31 02:21 JST の後。11 節の後に行った連絡と cmux の操作）
+### 12. 旧: 連絡と cmux の操作の結果（最新は 13 節。2026-12-31 02:21 JST の後。11 節の後に行った連絡と cmux の操作）
 
 11 節の試験 code・検証の結果は変わっていない。11.5 で「この文書には書けていない」とした 2 点の結果をここに記す。この節が最新である。
 
@@ -271,3 +271,49 @@
 1. `git log --oneline -3` と `gh pr view 116 --repo agent-hand/superbash --json headRefOid` で head を確かめる。
 2. agent-messenger の未読を読み、Board・#96 からの追加の指示が無いかを確かめる。
 3. 以後は 11.6 の 2・3 のとおり。
+
+### 13. 最新状態（2026-12-31 JST。T-40 の記録先を一意の一時 dir にした後。この節が最新）
+
+対象: worktree `repo/test-97`、branch `test/97-credential-manager`、PR #116。11 節・12 節は旧い状態の記録として残す。
+
+#### 13.1 受けた指示（Board の instruction `bb-j5e0an`、Sam 由来）
+
+- `07f156d` の記録先の変更は正しいが、`sandbox_record_dir` が固定の `/tmp/superbash-test-97/<name>/record` を `remove_dir_all` しており、同時の試験の衝突と残置の恐れがある。
+- 一意の一時 dir を使い、自身が作った dir だけを終了の時に撤収する最小の修正にする。他の 15 件・保存の根の禁止の期待値・製品の code は変えない。
+- T-40 の 2 件を 1 回確かめ、固定 SHA を出して #96 へ渡し、担当を終える。`/new` は依頼済みの 1 回だけ（12 節のとおり実施済み。追加の送信はしていない）。
+
+#### 13.2 実施した事（commit `9a39d959b49e986d373c0cf255caf38b4c22847a`。変えたのは `packages/superbash/tests/credential_manager.rs` だけ）
+
+- `sandbox_record_dir` は、`/tmp/superbash-test-97-<name>-<pid>-<nanos>-<n>` を mode 0700 の `create_dir` で新しく作る。既に在る時は別の名前で作り直す（最大 100 回）。既に在る dir は使わず、消しもしない。その下に `record` を作る。
+- 足した `TmpDir` が `Drop` でその dir だけを消す。`Prep` の `_tmp` に持たせたので、試験の終了の時（panic の時も含む）に撤収する。
+- `try_root=false` の 15 件は `_tmp` が `None` で、記録の dir は `target/tmp/<name>/record` のまま。assert の期待値は 1 つも変えていない。
+- 差分: `git diff 07f156d 9a39d95 -- packages/superbash/tests/credential_manager.rs` は 39 行の追加、12 行の削除。`550b507` からは 56 行の追加、1 行の削除。
+
+#### 13.3 検証の結果（ローカル、macOS の手元 1 台、sandbox-exec。GitHub Actions は使っていない）
+
+- 実測の tree: `repo/impl-96`（`feat/96-credential-manager`、実行の時の HEAD は `595853e159607967aec5fde1879f2755717494da`）。未追跡の `packages/superbash/tests/credential_manager.rs` を修正版で上書きした（上書きの前は `07f156d` の版と一致、上書きの後は `9a39d95` の版と一致）。追跡 file は変えていない。#96 の担当（`lymwgw0b`）の「上書き可」の連絡を受け、`repo/impl-96` を cwd に持つ cargo・rustc が無い事を確かめてから行った。
+- `cargo test -p superbash --test credential_manager t40_ -- --nocapture`（1 回）: 2 passed、0 failed、14 filtered out。`t40_root_and_secret_are_not_in_env_or_argv` と `t40_sandbox_denies_writes_to_the_root`。
+- 残置: 実行の前後とも `/tmp/superbash-test-97-cm_*` は 0 個。
+- `cargo fmt --all -- --check`（`repo/test-97`）: 差分なし。`cargo clippy -p superbash --test credential_manager -- -D warnings`: `repo/test-97` と `repo/impl-96` の tree のどちらも終了コード 0。
+- 旧い版が残した `/tmp/superbash-test-97`（中身が `cm_t40_sandbox` だけである事を確かめた）と、cmux の画面の写し `/tmp/superbash-test-97-screen.txt` を消した。
+
+#### 13.4 未検証（完了として扱わない）
+
+- 修正版（`9a39d95`）での 16 件の全件の実行はしていない（指示のとおり、T-40 の 2 件だけ）。#96 の担当の「16 件とも通過」の報告は `07f156d` の版の物である。
+- 同時に走る試験との衝突が起きない事、panic の時の撤収は、code の作りからの見込みで、実測は無い。
+- Linux（bwrap）での T-40 は未実行。
+- Issue #97 の E2・E3 は未チェック。E4 は Sam の承認待ち。
+
+#### 13.5 提出する固定値と連絡
+
+- 試験 code の固定 commit: `9a39d959b49e986d373c0cf255caf38b4c22847a`。
+- この節を足す commit（docs だけ）が PR #116 の head になる。`git rev-parse HEAD` と `gh pr view 116 --repo agent-hand/superbash --json headRefOid` で確かめる。
+- `bb-5avhfm`（`/new` の結果）と `bb-j5e0an` の受領は、Board（`l5xjc8hf`）へ返信した（応答は `Message sent`。相手が読んだ事は確かめていない）。
+- `bb-j5e0an` の結果の Board への返信と、#96 への新しい固定 SHA の連絡は、この節の push の後に送る。送信の成否はこの文書には書けていないので、会話の履歴で確かめる。
+
+#### 13.6 次に再開する手順
+
+1. `git log --oneline -3` と `gh pr view 116 --repo agent-hand/superbash --json headRefOid` で head を確かめる。
+2. agent-messenger の未読を読み、Board・#96 からの追加の指示が無いかを確かめる。指示が無ければ、この担当の作業は無い（担当は終了）。
+3. #96 の担当が `9a39d95` の `credential_manager.rs` で 16 件を実行し、全件が通った事を確かめてから、Issue #97 の E2・E3 をチェックする。
+4. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
