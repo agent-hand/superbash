@@ -115,3 +115,25 @@
 - Board・Sam への報告: この commit と push の後に送る。送信の結果はこの文書に書いていない。再開の時は `check_messages` と相手の返信で確かめ、確かめられなければ未送信として扱う。
 - 状態: Sam の判断待ち（`register.credentialRef` を足す時期、`gitea_scope_e2e` の扱い、client の設定の置き場、merge）。merge・#45 の Close はしていない。
 - 再開の手順: `gh pr view 129 --json baseRefName,headRefOid,state,mergeable` で base と head を確かめ、`check_messages` で返信を読む。`credentialRef` を足す時は、統合枝に schema・`config.rs` が入った事を `git show origin/integration/80-08-gitea-registration:toolconfig.schema.json | grep -c credentialRef` で確かめてから、manifest を直し、69 件と `cargo test --test gitea_scope_e2e` を走らせる。
+
+## 2026-12-31 Board の指示 `bb-gfcj20`（送り主 sam-http）への対応（この節が最新。上の `bb-l6kerj` の節の「状態」「再開の手順」は旧い）
+
+- 指示の要点: `e817932` から専用の枝 `candidate/45-credential-ref` を切り、`register.credentialRef: gitea` の 1 箇所だけを足す。#96 の確定 schema を scratch で併せて照合する。PR #129 の head は壊さない。PR は追加しない。`gitea_scope_e2e` の旧い期待は書き換えない。client の設定は足さない。69 件は再実行しない。merge・#45 の Close は Sam の判断で保留。
+- 前の節の後の事実: Board（`bb-l6kerj` の reply）と Sam への報告は送信できた（道具の結果は `Message sent`）。その後に `bb-gfcj20` が届き、受領の reply も送信できた。
+- candidate（実測）: 枝 `candidate/45-credential-ref`、worktree `repo/cand-45-cref`、SHA `e067dc6de7498ce1bab22a3c660872dc78c7bc7e`。親は `e817932a48a5b111b7eb8c4f979b7c5d7d4fc0a4`。差分は `packages/commands/.manifest/toolconfig.json` の 1 行の追加だけ（gitea の `register` の `available` の次の行に `"credentialRef": "gitea"`）。通常の push で origin にある（`git ls-remote` で同じ SHA）。この枝を head にした PR は 0 件。
+- 他の宣言の不変（実測）: manifest を JSON として読み、`register.credentialRef` を除いて `e817932` の manifest と比べると同じ。`credentialRef` を持つ `register` は gitea の 1 つだけ。`git diff --check` は指摘無し。`Gitea接続` を含む file は manifest だけで、別の生成元は見つからなかった（`packages`・`scripts` の grep）。
+- JSON Schema での照合（実測。Python の `jsonschema`、Draft 7）:
+  - candidate の manifest × #96 の schema（`origin/feat/96-credential-manager`、`0a170c1`）: エラー 0。
+  - `e817932` の manifest × #96 の schema: エラー 0。
+  - candidate の manifest × 旧い schema（`e817932` の `toolconfig.schema.json`）: エラー 1（`commands[3].register` に `credentialRef` は許されない）。
+  - `e817932` の manifest × 旧い schema: エラー 0。
+- `config.rs` での受理（実測。`cargo test --test gitea_scope_e2e`）:
+  - #96 の木（`0a170c1`、detached の scratch）に candidate の manifest を置く: `unknown field` は出ない。1 合格・1 不合格。不合格は `register_screen_submit_registers_gitea_token_for_project_end_to_end`（`values に画面に無い欄がある`）。
+  - 同じ木に `e817932` の manifest を置く（対照）: 同じ 1 合格・1 不合格、同じ message。不合格は `credentialRef` に依らない。
+  - candidate の木そのもの（旧い `config.rs`）: 2 件とも不合格（`unknown field credentialRef`）。この 1 行は、schema・`config.rs` が入る前の PR #129 へは取り込めない。
+- していない事: 69 件の再実行（指示による。candidate の上でも走らせていない）、`gitea_scope_e2e` の書換え（#110・#137 の担当との境界）、client の設定の追加、PR の追加、merge、#45 の Close。#96 の木での確認は `gitea_scope_e2e` の 2 件と JSON Schema だけで、#96 の他の試験は走らせていない。
+- PR #129: base は `integration/80-08-gitea-registration`、OPEN、`MERGEABLE`。head は、この節を足す文書だけの commit で `e817932` から 1 つ進む（manifest・code は `e817932` と同じ。SHA は `git log -1` で見る）。candidate はこの commit を含まない。
+- 片付け: scratch `.scratch/t45-cref-on-96` は `git worktree remove --force` で消した。`repo/cand-45-cref` は残してある。`/tmp/sb45-*` は照合用の一時 file で、消してよい。
+- Board・Sam への最終報告: この commit と push の後に送る。送信の結果はこの文書に書いていない。再開の時は `check_messages` と相手の返信で確かめ、確かめられなければ未送信として扱う。
+- 状態: この担当の作業は `bb-gfcj20` の範囲で終了。Sam の判断待ち（#96 の合流の後の 1 差分の取込み、merge、#45 の Close）。
+- 再開の手順（#96 が統合枝へ入った後）: `git show origin/integration/80-08-gitea-registration:toolconfig.schema.json | grep -c credentialRef` が 0 で無い事を確かめる。`repo/impl-45` で `git cherry-pick e067dc6` を行い、差分が manifest の 1 行だけである事を確かめる。69 件（`node --test tests/gitea-registration-flow.test.js tests/gitea-registration-negative.test.js`）と `cargo test --test gitea_scope_e2e` を走らせ、通常の push を行い、Board と Sam へ報告する。candidate を捨てる時は `git push origin --delete candidate/45-credential-ref`、`git worktree remove repo/cand-45-cref`、`git branch -D candidate/45-credential-ref`。
