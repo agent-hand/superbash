@@ -59,7 +59,7 @@
 3. D-1 が決まったら、仕様の 4・5・9 章の【提案】を決定に合わせて書き直し、D-7 の文面の修正は指示が出てから着手する。
 4. merge は Sam が行う。この担当は merge しない。
 
-## 2026-12-31 追記 1（最新。PR の作成と、Development の紐付けの状態）
+## 2026-12-31 追記 1（追記 2 より古い。PR の作成と、Development の紐付けの状態）
 
 上の「初稿の提出の時点」の節は PR の作成の前の状態である。この節が最新である。
 
@@ -90,3 +90,38 @@
 2. PR の側の紐付けは、指示が出た方法で行う。指示が無ければ触らない。
 3. 指摘は同じ branch へ追加 commit で直す（PR #150 に載る）。
 4. merge は Sam が行う。この担当は merge しない。
+
+## 2026-12-31 追記 2（最新。Sam の内容レビューを受けた第 2 版）
+
+- 指示: Board `bb-5yznrc`（送り主 sam-http）。PR #150 `d1ea803` の内容レビュー。案 A の「他の tool が `client_secret` を読める」は受け入れられないリスクで、第一の推しから外す。B（本体が保護して持ち、登録の葉だけへ渡す）を提案として具体化する。本人への方針の確認は送信済みで、未承認。実秘密の置き場・新しい env は決めない。docs だけ。
+
+### 実施した内容
+
+1. `docs/specs/oauth-client-config-supply.md` を第 2 版にした。冒頭に第 2 版の行を足し、2.5（登録専用の経路の実装）を足し、4 章以降を書き直した。2.1〜2.4・3 章は変えていない（`git diff` の削除行で確かめた）。
+2. 4 章: A を第一の推しから外し、B を第一の推しにした。5 章: 保持（本体）と解決（個別の resolver）の区別、契約 CB-1〜CB-14、流れの図。6 章: #144 との境界。7 章: 受入条件の候補 CS-1〜CS-9。8 章: 未決 D-1〜D-13、未確定 U-1〜U-8。9 章: 実装タスクへの対応。
+3. 2.5 の行番号は `origin/feat/47-registration-with-96`（`17c8370`）を `git grep`・`git show` で照合して直した。
+4. 初めに 2.5 と U-8 へ「#89 の P-23 は未決」と書いたが、誤りだった。`credential-interface.md` 678 行の P-23 は【確定】である（通常の入口からは `RegistrationRequest` を stdin に渡さない。葉の呼出しを断る案は取り下げ）。2.5・CB-4・U-8 を直した。
+
+### 確認できた事実
+
+- 登録の要求は `Registry::create`（`registration.rs` 701 行）・`resume`（525 行）が組む。葉は `run_step` の `run_registration_bounded`（`server.rs` 277 行）で起こされる。登録の経路へ入るのは `credential_ref` が在る時だけ（`server.rs` 236 行）。
+- 読取りの拒否は `credential_deny`・`prefix_for_deny`（`exec.rs` 307〜310 行、351〜354 行）。登録の起動にも付く。`--sandbox` が無い時は付かない（`main.rs` 66〜68 行）。
+- PR #150 と Issue #149 の相互参照: 第 2 版の push の前の読み戻しで、`gh pr view 150` の `closingIssuesReferences` は `[149]`、Issue #149 の `closedByPullRequestsReferences` は `[150]` だった。両方向が出ているので、`addCloseIssueReferences` をもう一度は実行していない。
+
+### 検証
+
+- 実施: `git diff --check`（出力なし）、見出しと 2.5 の読み戻し、行番号の照合。
+- 未実施: build、試験、mermaid の描画の確認、独立の点検、実際の認可。5 章は提案で、実装して確かめた物は無い。
+
+### 残作業・阻害要因
+
+- B は未承認である。本人の決定（8.1 の D-1・D-3〜D-13）と Sam の再レビューを待つ。
+- 未確定は仕様書 8.2 の U-1〜U-8。特に U-5（読取りの拒否が足した path に効くか）、U-6（80-08・80-07 の統合 branch に `run_registration_bounded` が無い）、U-7（`Record` の書出しと本体の出力の網羅）。
+- #88・#99・#100 の全文は読み直していない。
+
+### 再開の手順
+
+1. `repo/spec-149` で `git status`・`git log --oneline -3` を見る。
+2. `gh pr view 150 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences` で PR の状態を見る。
+3. Board・Sam の返事を `check_messages` で読む。決定が来たら、8.1 の該当の行と 5 章を直し、同じ branch へ追加の commit を積む。merge はしない。
+4. 作業用の file は `scratch-149/`（worktree の外。commit しない）。
