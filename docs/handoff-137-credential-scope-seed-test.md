@@ -191,3 +191,22 @@
 
 1. issue #137 または PR #153 の画面の Development 欄から、PR #153 を issue #137 へ手で連結する（権限のある人の操作。Board へ依頼済みかは Board への報告で確かめる）。
 2. 連結の確認: `gh pr view 153 --json closingIssuesReferences` に 137 が出る事。
+
+### issue #137 との連結が付いた（2026-12-31 追記。bb-tan1ch。最新。上の「未達」は古い状態）
+
+- Board の指示 bb-tan1ch に従い、GraphQL の `addCloseIssueReferences(issueId, pullRequestIds)` を 1 回実行した（issue #137、PR #153）。エラーなしで返った。
+- 読み戻しで双方を確認した。
+  - PR #153 の `closingIssuesReferences`: 137
+  - issue #137 の `closedByPullRequestsReferences`: PR #140（OPEN）と PR #153（OPEN、draft）
+- 実行時の PR #153 の head は `d8b3235`。この追記の commit で head は進む（文書だけ）。
+- `createLinkedBranch` は再試行していない。`gh issue develop --list 137` の linked branch は付けていない。
+- PR #153 は OPEN・draft のまま。merge・Close はしていない。issue #137 は OPEN。
+- PR #140（head `0e9754d`、OPEN）は変更していない。製品と試験の code は変更していない。
+- Red 2 件（`exec_project_env::relative_credential_root_is_refused_before_launch`、`gitea_stdin_137::a_missing_or_invalid_stdin_is_refused_without_host_fallback`）は維持している。
+
+### 残作業と次に再開する手順（最新）
+
+1. 連結の手順は不要になった（上の「次に再開する手順（連結）」は古い状態）。
+2. #112/#47/#96 の合流後に、`gitea_stdin_137` と `gitea_scope_e2e` を実施する。
+3. 候補の API が base `integration/80-06-credential-manager` へ入った後に、`test/137-credential-scope-testonly` を rebase し、試験 5 file を再実行する。
+4. 未実施: Linux・CI での実行、複数回の実行。
