@@ -190,3 +190,19 @@
 - 途中の失敗: Issue・PR の編集のコマンドが 1 回、`sh` の構文の誤り（`<( )`）で編集の前に止まった。編集は行われておらず、同じ内容を別の形でやり直して成功した。
 - 残作業: draft の解除と merge は Sam が行う（この担当は行わない）。固定 SHA の実装・独立テスト担当への引渡しは、PR #121 の本文とこの文書に書いた所までで、相手が受け取った事は確かめていない。5.6 の他の指摘（上の照合 B）は、指示により仕様書へ入れていない。
 - 再開の手順: 新しい指示が無ければ作業は無い。指示が来た時は、`git -C repo/spec-107 status` と `gh pr view 121 --json headRefOid,isDraft,state,baseRefName` で状態を読み、仕様書を変える時は固定 SHA を PR #121 の本文とこの文書で更新する。編集前の本文の退避は `/tmp/issue107-body-before-e3.md` と `/tmp/pr121-body-before-v3b.md`（一時の場所で、残る保証は無い）。
+
+## 2026-12-31 #107 の終了と、保守準備 `bb-cnnbmk`（最新の状態）
+
+この節が最新である。上の「最終レビューの反映と E3 のチェック」の節の「draft・OPEN」は、この節より前の状態である。
+
+- 指示: Board の指示 `bb-cnnbmk`（送り主 `sam-http` の中継）。#107 の最終提出 `3313574`・PR #121 `90db846` は Sam が読み戻して承認済み、旧仕事は終了、draft の解除と merge はこの担当は行わない。次の単一の保守準備として、完了済みの peer `eneznzta`（JAI PID 3804、peer PID 3862、cmux surface `A9A57C00-05AC-40A9-A7D2-C58FB392059D`）を read-only で照合し、条件が全て合う時だけ `/new` と Enter を 1 度発行する。
+- PR #121 の状態（2026-12-30T18:53Z の読み戻し）: MERGED、draft では無い、head は `90db846`。解除と merge はこの担当は行っていない。
+- 照合で確かめた事（読取りだけ）: PID 3804 は `jai-tui`（ttys010）、PID 3862 は messenger-client で peer `eneznzta` の PID と一致。surface の tty は ttys010。会話の保存 `20261230-175939-8430b5.json` は 319 turn、最後は `bb-vd7xxs` の終了報告（18:47:41Z）、handoff の `pending` は空、`active=false`、`uncertain=false`。CPU 時間は 3 秒間増えず、入力欄は空。3804 の子は messenger の MCP（PID 3805 の下）だけ。3804 が起こした実行の process は全て終了済み。
+- 照合で確かめられなかった事: 画面の下端の「背景ジョブの終了・成功は未確認」の文言の出所（jai-tui の実体からは見つからなかった）。handoff の `backgroundJobs` の 3 件は全て process が終了済みで status は 0、`checkInvalidated=True` だったので、古い表示と判断して進めた。
+- 実施した事: 2026-12-30T18:53:13Z に `cmux send --surface <S> -- '/new'`（exit 0）、入力欄が `/new` である事を読んだ後、`cmux send-key --surface <S> enter`（exit 0）。各 1 度だけ。`--force` は使っていない。
+- 発行の後の実測: PID 3804・3862 は起動時刻が同じまま生きている（22:49:24・22:49:26 JST の起動）。peer `eneznzta` は broker に残っている（PID 3862、Last seen 18:53:27Z）。画面は「新しい会話」で入力欄は空。旧会話の file は 319 turn のまま、18:53:14Z に保存された。
+- 未確認: 新しい会話のセッション file は見つかっていない（最初の入力まで作られない仕組みかは確かめていない）。peer `eneznzta` の summary は旧作業（#50）のままである。
+- 行っていない事: 新規の起動、tmux、他の surface の操作、強制停止、製品・試験のコードの変更。
+- 変更した file: この引継ぎ文書だけ。
+- 残作業: 無い。次の Issue は Sam が別に割り当てる。
+- 再開の手順: 指示が来た時は、`mcp__agent-messenger__check_messages` で本文を読み、受領を Board へ返す。`eneznzta` の状態を見る時は `ps -p 3804,3862` と `cmux read-screen --surface A9A57C00-05AC-40A9-A7D2-C58FB392059D --lines 8` を使う（読取りだけ）。
