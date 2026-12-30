@@ -1,6 +1,6 @@
 # 資格情報の管理キーの最小仕様（初稿）
 
-- 状態: 第 2 稿（2026-12-31。指示 `bb-n621dy` を受けて 1.4 節・2 章の G-3・4.5〜4.7 節を訂正・追加した。指示 `bb-wp7d2j` を受けて 4.8 節を追加した。レビュー前。Sam・本人の確認は未実施）
+- 状態: 第 3 稿（2026-12-31。指示 `bb-rshnce` の差戻しを受けて、0 章・1.3 節・4.6〜4.8 節・5 章を訂正し、旧い仕様書 6 file の冒頭に優先の注記を足した。第 2 稿までの経緯: 指示 `bb-n621dy` を受けて 1.4 節・2 章の G-3・4.5〜4.7 節を訂正・追加した。指示 `bb-wp7d2j` を受けて 4.8 節を追加した。レビュー前。Sam・本人の確認は未実施）
 - 対象 Issue: #145
 - 基点: `origin/develop` 0ab2d5d
 - 上位の決定: [ADR 0001](../adr/0001-credential-connection-source-key.md)（D1〜D4）
@@ -13,7 +13,7 @@
 - 【未決定】本人の合意を確認するまで決めない点。この文書は案も選ばない。
 - 【未確認】この文書の作成で読んでいない・確かめていない点。
 
-この文書は製品の実装を変更しない。旧い仕様書の本文もこの文書では書き換えない（4 章は修正対象の一覧だけである）。
+この文書は製品の実装を変更しない。旧い仕様書の本文の行は書き換えない（4 章は修正対象の一覧である）。ただし第 3 稿で、4.1 節の 6 file の冒頭に、ADR 0001 とこの文書を優先する注記を 1 つずつ足した（指示 `bb-rshnce` の (5)）。旧い仕様書の、保存キーに対象の軸を足す行と、セッション単位の scope へ fallback する行は、決定の前の履歴であり、固定の契約として扱わない。
 
 ## 1. 最小契約
 
@@ -41,11 +41,11 @@
 【未決定】（D4）
 
 - Q-1: 同じコマンドの再登録の扱い（置換か拒否か）。
-- Q-2: 異なるコマンド間での資格情報の共有。
+- Q-2: 異なるコマンド間での資格情報の共有。決定が出るまで共有は足さない。呼んだ command が同じでない時の既存の拒否を維持する（4.6 節）。
 
 【未決定】（D1 が決めていない点）
 
-- Q-3: ヘッダーが無い時の挙動。
+- Q-3: ヘッダーが無い時の挙動。新しい決定はしない。既存の拒否（`scope_unbound`・`scope_invalid`）を維持し、セッション単位の scope へ fallback しない（4.5・4.6 節）。
 - Q-4: 値の形式の制約。
 
 ### 1.4 「コマンド」の単位（Q-5 の訂正。2026-12-31、指示 `bb-n621dy`）
@@ -179,8 +179,8 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 |---|---|---|
 | 18 | `pub const DEFAULT_TARGET_KEY` | 削除する（D3） |
 | 24 | `pub enum ScopeId { Session(String), Project(String) }` | `Session` は D2 と矛盾する。header が無い時は現行の `scope_unbound` を変えないので、`Session` は修正対象である |
-| 115 | `put(scope, credential_ref, target_key, credentials)` | `target_key` を除く（D3） |
-| 152 | `get(scope, credential_ref, target_key)` | `target_key` を除く（D3） |
+| 115 | `put(scope, credential_ref, target_key, credentials)` | `put(scope, command_name, credentials)` にする（D3。下の「保存キーの command 名」） |
+| 152 | `get(scope, credential_ref, target_key)` | `get(scope, command_name)` にする（同上） |
 
 呼ぶ側（同じ branch の `packages/superbash/src/mcp/server.rs`）:
 
@@ -188,7 +188,28 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 - 421〜448 行: 葉の `targetArg` から `target_key` を決める処理を除き、`get` を 2 つの引数で呼ぶ。
 - 319〜322 行: `session:` の scopeId の分岐（D2）。
 
-【未決定】資格情報を受け取る葉の宣言の名前と形（今の `targetBinding`）。`targetArg` を除く事は D3 から言えるが、残す宣言の名前は ADR 0001 に無い。この文書は決めない。
+**保存キーの command 名**（指示 `bb-rshnce` の (1)。第 2 稿の「`target_key` だけを除く」は、任意の `credentialRef` が別の保存の軸になり得るので訂正した）
+
+- #96 の内部の I/F は、`put(scope, command_name, credentials)` と `get(scope, command_name)` である。
+- `command_name` は、呼ぶ側が解決したトップレベルの command 名である（`gitea`・`github`・`npm`。葉の名前ではない）。登録と実行は同じ名前を使う。
+- 【事実】同じ branch の `packages/superbash/src/config.rs` 189〜215 行の `resolve` は、語の並びの先頭（190 行）で、トップレベルの `Command` を名前で引く（193 行）。トップレベルの名前は、この既存の解決から取る。新しい解決の規則は足さない。
+- 【事実】`packages/superbash/src/mcp/server.rs` 237〜243 行は、`NewRegistration` の `command` に `plan.command` を、`credential_ref` に plan の `credential_ref` を渡す。`plan.command` が submit の葉である事は Board の記載（`bb-rshnce`）で、この文書の作成者は `plan_submit` の中を読んでいない（【未確認】）。登録の側は、葉の名前をそのまま保存キーに使わず、既存の `resolve`・`split_seq`（`config.rs` 171 行）で得るトップレベルの名前を使う。
+- 異なる command 間の共有は足さない。呼んだ command が同じでない時の既存の拒否（1.4 節の `credentials.ts` 264 行）を維持する。
+
+**manifest の宣言と stdin**（指示 `bb-rshnce` の (2)）
+
+- 新しい manifest の I/F は作らない。既存の `register.credentialRef` と、葉の `targetBinding.credentialRef` は、接続と資格情報の要否の宣言として、現時点では維持する。
+- 除くのは、`targetArg` による保存先の選択だけである。
+- `credentialRef` の値は、トップレベルの command 名と同じ値である現行の個別の宣言を使う。任意の `credentialRef` で別の command の資格情報を参照しない。
+- 宣言の名前の変更と新しい共有は別の判断で、この文書は決めない。
+- stdin の既存の形 `{credentialRef, credentials}` は、名前を増やさずに維持する。
+
+**対象・scope・登録の相関**（指示 `bb-rshnce` の (3)）
+
+- `completed.target` は認可対象の内容だけである。保存にも lookup にも使わない。
+- 既存の個別の側の、認可対象と権限の検証は維持する。共通の側に provider 固有の比較は足さない。
+- header が無い時・型に合わない時の既存の拒否を維持するので、`Scope::Session` での保存は廃止する。
+- 登録の相関に使う owner・registrationId・登録の state は、保存キーとは別の物で、この廃止の対象に入れない。
 
 ### 4.7 独立試験（T3）の名前と引数
 
@@ -198,10 +219,21 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 | 同 | 275・339・378 | `t3_real_gitea_uses_only_the_token_registered_for_the_same_target`・`t3_real_gitea_trailing_slash_is_the_same_target_in_register_and_use`・`t3_real_gitea_sub_path_is_a_separate_target` | 対象ごとの別レコードが前提で、D3 と矛盾する。対象が合わない時の失敗の形は使用時検証で、個別仕様の範囲である（この文書は決めない） |
 | `credential_manager.rs`（`origin/test/97-credential-manager`） | 635・891 | `t34_other_target_is_not_registered`・`t57_target_key_comes_from_the_returned_target` | 対象ごとの別レコードが前提で、D3 と矛盾する |
 | 同 | 659・674・692 | `t36_session_scope_is_per_session`・`t37_session_and_project_do_not_cross`・`t38_session_is_memory_only_and_project_survives_restart` | セッション単位の scope が前提で、D2 と矛盾する |
-| 同 | 647 | `t35_unit_is_credential_ref` | 異なる葉の間の共有を期待する。D4 の決定を待つ |
+| 同 | 647 | `t35_unit_is_credential_ref` | 同じトップレベルの command の中の葉どうしは、同じ資格情報を受け取る（管理キーが同じなので、共有ではなく同一である）。異なるトップレベルの command は従来どおり分ける。試験の名前と期待は、この単位（`command_name`）へ再設定する |
 | 同 | 905 | `t58_no_header_and_no_session_is_scope_unbound` | 条件に「MCP セッションも無い」を含む。期待が変わるかは【未確認】 |
 | 同 | 162・175 | helper `leaf(name, options, binding)`・`registrable(name, credential_ref, fields, submit)` | `binding` の中の `targetArg` を除く |
 | `target_key_137.rs`（`origin/test/137-target-key`） | 143 | helper `leaf(name, options, binding)` | 同上 |
+
+この表の変更は、既存の試験の期待を弱める物ではない。ADR 0001 による契約の変更に合わせた、期待の再設定である（指示 `bb-rshnce` の (4)）。
+
+#137 の独立試験の新しい場合（S1〜S7）。Board の記載による分類は次の 4 つである。S1〜S7 の本文と、番号ごとの対応は、この文書の作成者は読んでいない（【未確認】）。
+
+| 分類（Board の記載） | 期待（この文書の 1 章・4.6 節から言える範囲） |
+|---|---|
+| 同じキーで別の session | 同じ接続元キー・同じ command なら、session が変わっても同じ資格情報を受け取る（D2） |
+| 異なるキー | 接続元キーが違えば、別の資格情報である。他のキーの資格情報は受け取らない |
+| 複数の対象が共存できない事 | 同じ接続元キー・同じ command の資格情報は一件で、対象ごとの別レコードは無い（D3）。2 つ目の登録が置換か拒否かは未決定（D4） |
+| 非露出 | 資格情報の値が応答・記録に出ない事。既存の期待を変えない |
 
 ### 4.8 #47 担当の差分の反映（指示 `bb-wp7d2j`）
 
@@ -212,9 +244,9 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 | 533〜554 行（caller） | header が無い時に session scope へ fallback する | 修正対象（D2）。header が無い時は、現行の拒否（`scope_unbound`）を変えない。session への fallback は置かない |
 | 553 行（owner） | 登録の相関に使う MCP session ID | 保存キーとは別の物である。D2 が否定するのは保存キーとしてのセッション ID で、登録の相関の owner は対象に入れない |
 | 305〜339 行（store） | `Scope::Session`・`target_key`・`put` | 修正対象（D2・D3）。4.6 節の `put`・`get` の変更と同じ箇所である |
-| 初期の `input.target` と `completed.target` の仮の比較 | 登録の入力と完了の対象を比べる | 対象の検証は、保存キーではなく個別側（資格情報の内容と使用時検証）の範囲である（1.2 節）。保存キーには使わない |
+| 初期の `input.target` と `completed.target` の仮の比較 | 登録の入力と完了の対象を比べる | 対象の検証は、保存キーではなく個別側（資格情報の内容と使用時検証）の範囲である（1.2 節）。`completed.target` は認可対象の内容だけで、保存キーにも lookup にも使わない。共通の側に provider 固有の比較は足さない（4.6 節） |
 | 登録の state（`Step::Completed`・`StoreJob.target`・apply 407〜420・620・854〜876 行） | 登録の完了から保存までに `target` を運ぶ | `target` を保存キーへ渡す経路は修正対象（D3）。`target` を資格情報の内容として運ぶ事は妨げない |
-| `StoreJob.command` | 未使用で、`credential_ref` を保存の軸に使っている | 1.4 節の単位（既存の Gitea はトップレベルの command `gitea`）と合わせる箇所である。`gitea` では command 名と `credentialRef` の値が同じである。値が違う場合にどちらを軸にするかは、この文書は決めない |
+| `StoreJob.command` | 未使用で、`credential_ref` を保存の軸に使っている | 1.4 節の単位（既存の Gitea はトップレベルの command `gitea`）と合わせる箇所である。`gitea` では command 名と `credentialRef` の値が同じである。保存の軸は 4.6 節の `command_name`（解決済みのトップレベルの command 名）で、`credential_ref` の値は保存の軸に使わない（指示 `bb-rshnce`。第 2 稿の「この文書は決めない」を訂正した） |
 
 境界と未決定:
 
@@ -224,8 +256,8 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 
 ## 5. 次に決める事（決める人: 本人。確認の経路: Sam）
 
-1. Q-5 は 1.4 節で訂正した（既存のトップレベルの command 単位を変えない）。本人の確認は Sam の経路で受ける。資格情報を受け取る葉の宣言の名前（4.6 節）は未決定である。
-2. Q-3（ヘッダーが無い時の挙動）。4.1 の D2 の行と 4.3 の `Scope::Session` の直し方に要る。
+1. Q-5 は 1.4 節で訂正した（既存のトップレベルの command 単位を変えない）。本人の確認は Sam の経路で受ける。既存の宣言（`register.credentialRef`・`targetBinding.credentialRef`）は維持する。宣言の名前の変更と新しい共有は別の判断である（4.6 節）。
+2. Q-3（ヘッダーが無い時の挙動）。新しい決定が出るまで既存の拒否を維持し、`Scope::Session` での保存は廃止する（4.6 節）。
 3. Q-1・Q-2（再登録の扱い、異なるコマンド間の共有）。
 4. Q-4（値の形式の制約）。
 

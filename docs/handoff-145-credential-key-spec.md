@@ -4,7 +4,7 @@
 - worktree: `repo/spec-145`
 - 指示の経路: bantou-board の中継（送り主 sam-http）。`bb-b4zl10`・`bb-8ry20n`・`bb-usno9e`・`bb-wy42vu`・`bb-z2r4xu`・`bb-ftw6wm`
 
-## 2026-12-31 の状態（初稿の提出の時点。最新は末尾の「追記 5」）
+## 2026-12-31 の状態（初稿の提出の時点。最新は末尾の「追記 6」）
 
 ### 実施した内容
 
@@ -131,7 +131,7 @@
 3. 未決定の点（再登録、異なる command 間の共有、header が無い時の挙動、値の形式、葉の宣言の名前）の決定が届いたら、ADR へ本人の発言の時刻と引用を付けて追記し、`docs/specs/credential-key.md` を更新する。
 4. 旧い仕様書の本文の修正は、指示が出てから着手する。
 
-## 2026-12-31 追記 5（最新。指示 `bb-wp7d2j`。追記 4 の「次に再開する手順」はそのまま有効）
+## 2026-12-31 追記 5（指示 `bb-wp7d2j`。追記 4 の「次に再開する手順」はそのまま有効）
 
 ### 実施した内容
 
@@ -145,3 +145,34 @@
 - `StoreJob.command` と `credential_ref` の値が違う場合にどちらを保存の軸にするかは未決定。同時の再登録も未決定。
 - Issue #145 への branch の link は未確認のまま（追記 4）。
 - Sam・本人のレビューは未実施。PR #148 は merge していない。build・試験は実行していない（docs だけ）。
+
+## 2026-12-31 追記 6（最新。指示 `bb-rshnce` の差戻し。追記 5 の「未決定」のうち保存の軸は下の 2 で置き換える）
+
+### 実施した内容
+
+1. 追記 5 は commit `6b7d01f` として push した（local・remote・PR #148 の head の SHA の一致を確かめた）。Board へ報告した後に、Sam のレビューの差戻し `bb-rshnce` が届いた。
+2. `docs/specs/credential-key.md` を第 3 稿にした。
+   - 4.6 節: #96 の内部の I/F を `put(scope, command_name, credentials)`・`get(scope, command_name)` と書いた。`command_name` は解決済みのトップレベルの command 名（`gitea`・`github`・`npm`）で、登録と実行が同じ名前を使う。異なる command 間の共有は足さない。
+   - 4.6 節: 新しい manifest の I/F は作らない。`register.credentialRef`・`targetBinding.credentialRef`・stdin の `{credentialRef, credentials}` は維持し、`targetArg` による保存先の選択だけを除く。
+   - 4.6 節: `completed.target` は認可対象の内容だけ。`Scope::Session` での保存は廃止。登録の相関の owner・registrationId・state は別。
+   - 4.7 節: `t35` を「同じトップレベルの command の中は同一、異なるトップレベルの command は分離」へ直した。#137 の S1〜S7 を Board の記載の 4 分類で書いた。期待の弱化ではなく ADR による再設定と書いた。
+   - 4.8 節: `StoreJob.command` の行の「この文書は決めない」を訂正した。
+3. 旧い仕様書 6 file（`credential-interface.md`・`credential-sequence.md`・`oauth-authorization-flow.md`・`npm-credential-registration.md`・`github-credential-registration.md`・`gitea-credential-registration.md`）の題の直後に、ADR 0001 と `credential-key.md` を優先する注記を 1 つずつ足した（各 file 2 行の追加。本文の行は変えていない）。
+
+### 確認できた事実
+
+- `origin/feat/47-registration-with-96` 17c8370 の `config.rs` 189〜215 行の `resolve` は、語の先頭でトップレベルの `Command` を名前で引く。`mcp/server.rs` 237〜243 行は `NewRegistration.command` に `plan.command` を渡す（どちらも今回読んだ）。
+
+### 未確認・未完了
+
+- `plan.command` が submit の葉である事は Board の記載による。`plan_submit` の中は読んでいない。
+- #137 の S1〜S7 の本文と番号ごとの対応は読んでいない。
+- 旧い仕様書の本文の行の修正はしていない（注記だけ）。
+- Issue #145 への branch の link は未確認のまま（追記 4）。
+- Sam・本人の再レビューは未実施。PR #148 は merge していない。build・試験は実行していない（docs だけ）。
+
+### 次に再開する手順
+
+1. `mcp__agent-messenger__check_messages` で Board の返信（再レビューの結果）を読む。
+2. 指摘は同じ branch へ追加 commit で直す（PR #148 に載る）。
+3. 旧い仕様書の本文の行の修正は、指示が出てから着手する。
