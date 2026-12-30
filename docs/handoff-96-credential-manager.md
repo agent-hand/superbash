@@ -587,3 +587,48 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 1. `git ls-remote --heads origin feat/96-adr-0001-credential-manager` で、origin がこの文書の commit を指している事を確かめる。
 2. 独立担当の fixture 補正と background の拒否の正式の試験が向け先へ入ったら、向け先を取り込み直して `credential_manager`・`exec_project_env`・`sandbox_credential_scope` を実行する。
 3. PR #152 の draft の解除と merge、PR #132 の扱いは指示を待つ。
+
+## 第 15 版（2026-12-31）: PR #152 への push の結果と、#97・#137 の試験との合成の実測（Board 指示 bb-f1bsks・bb-hlenfw）
+
+この節が最新の状態である。第 14 版までは過去の経緯として残す。第 14 版の「push の結果はこの文書に書いていない」と「次に再開する手順」の 1 は、この節で済んだ。
+
+- worktree: `repo/impl-96-adr`。枝: `feat/96-adr-0001-credential-manager`。PR #152（base `integration/80-06-credential-manager`）。
+
+### 実施内容
+
+- 第 14 版までの 3 commit（`a061d72`・`6adf944`・`d1a90ef`）を origin のこの枝へ push した（force なしの fast-forward。`5c1ed06` から `d1a90ef11e55263c66e90fb30f4e810569060b95`）。
+- 別の scratch `.scratch/t96-final-join`（作業ディレクトリの下、detached）で、`d1a90ef` へ向け先の head `07163a33b3925a52a84ce54331f77d41c973380a`（#97 の独立試験 PR #155 の merge、試験 18 件）を merge し（`47bd59ddeb4c0275d77ffbfc41d1baae324e2cd4`）、その上へ PR #153 の head `1d8befcee18a0e20b712d795bbcb97d5ecc4f6a9`（#137 の試験）を merge した。固定合成 SHA は `8e7687bfc227801899ade9edd2d328d5eeb52abb`（tree `171db7b1acfd23f649b4111a71069adc3f8ba53a`）。合成は push していない。
+- 合成の上で、試験を 1 回だけ実行した（log: `.scratch/t96-final-run.log`）。
+
+### 確認できた事実（実測）
+
+- push の後、`git ls-remote` で origin のこの枝は `d1a90ef` だった。
+- 2 回の merge はどちらも衝突なし（exit 0）。手での編集はしていない。
+- 合成の `packages/superbash/src` は `d1a90ef` と同じ（diff が空）。合成の `tests/credential_manager.rs` は `07163a33` と同じ（diff が空）。
+- `cargo test -p superbash --no-fail-fast --test credential_manager --test credential_scope_137_seed --test target_key_137 --test exec_project_env --test sandbox_credential_scope` は exit 0。
+  - `credential_manager`（#97）: 18 passed・0 failed・0 ignored。
+  - `credential_scope_137_seed`: 4 passed・0 failed。
+  - `target_key_137`: 7 passed・0 failed。
+  - `exec_project_env`: 2 passed・0 failed。
+  - `sandbox_credential_scope`: 1 passed・0 failed。
+- 第 12 版・第 13 版に書いた `credential_manager` の 15 件の Red は、`07163a33` の試験 file との合成では出なかった（18 passed）。
+- 試験の後、PR #152 の worktree と origin は `d1a90ef`、PR #153 の worktree は `1d8befc` のままだった。
+
+### 未実施・未検証
+
+- `gitea_scope_e2e`・`gitea_stdin_137`（#137 の実物の Gitea。#47・#112 の結合の後）は実行していない。
+- 上の 5 target の他の試験、`clippy`、`cargo fmt` は、合成の上では実行していない。
+- この第 15 版の commit（文書だけ）の上では、試験を実行していない。
+- この枝へ試験コードは入れていない。background の拒否を固定する正式の試験は別担当。
+- push の後の PR #152 の mergeable・CI の状態は確かめていない。merge・Close・draft の解除・Actions・実 API・本番の操作はしていない。
+
+### 残作業・阻害要因
+
+- PR #152 の draft の解除と merge、PR #132・PR #153 の扱いは指示を待つ。
+- scratch（`.scratch/t96-relroot-*`・`.scratch/t96-final-join`・`.scratch/t96-final-*.log`）は残してある。削除は指示があった時だけ行う。
+
+### 次に再開する手順
+
+1. `check_messages` で Board・Sam の指示を読む。指示が無い間は何もしない。
+2. `git ls-remote --heads origin feat/96-adr-0001-credential-manager` で、origin がこの文書の commit を指している事を確かめる。
+3. 実物の Gitea の試験（`gitea_scope_e2e`・`gitea_stdin_137`）は、#47・#112 の結合の後に指示を受けてから実行する。
