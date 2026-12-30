@@ -88,7 +88,7 @@
 3. Sam の判断を待つ事: 「stdin 不足・不正」の試験を足すか（公開 I/F を発明しない観測の方法）、sub path の Red の扱い（gitea の実装の側の Issue）。
 4. 再実測の手順は 1.6 の 4。
 
-## 3. 2026-12-31 JST Board・Sam への結果報告の後の状態（この節が最新）
+## 3. 2026-12-31 JST Board・Sam への結果報告の後の状態（旧: 指示 bb-76rn06 の前の記録。最新は 4 節）
 
 ### 3.1 実施内容・確認できた事実
 
@@ -108,3 +108,51 @@
 1. `check_messages` で Board・Sam の返信を読む。
 2. `gh pr view 140 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences,reviews` で PR の状態とレビューを確かめる。
 3. 返信が A の試験の追加を求める時は、`packages/superbash/tests/target_key_137.rs` へ足し、1.6 の 4 の手順で `measure-137` で実測してから commit する。返信が無い間は、追加の作業をしない。
+
+## 4. 2026-12-31 JST 指示 bb-76rn06（A・B）の作業の後の状態（この節が最新）
+
+対象: branch `test/137-target-key`（worktree `repo/test-137`）、PR #140（base `integration/80-06-credential-manager`）。
+
+### 4.1 実施内容
+
+- Board の instruction `bb-76rn06`（Sam 由来）を受けた。A: stdin 不足・不正の拒否と host fallback なしの試験を足す。B: sub path の Red の条件を区別する。旧 `with_credential_root` の試験は、削除・弱化せず root 非露出・拒否の assert に更新する。
+- scratch `.scratch/t137-join`（HEAD `65048354eeb4d607994ed867ff9e4378a3eee000`）で作業した。中身は #96 候補 `e7f7c5d9479a70dd4a44f78149b02f3439a26c79`（remote `candidate/96-no-credential-root-env`）に、#112 `f822b62bc1ab19e6fa51793b5b25fa508998b3a4` と自分の `44339a9` を merge した物。
+- 試験 4 file を commit `599ad8c2ab3c0f35feafc96b9fee95ea8876f8ae` として push した（PR #140 の head。通常の push）。製品の code は変えていない。値は全て合成。
+
+### 4.2 変更ファイル（全て `packages/superbash/tests/`）
+
+- `gitea_stdin_137.rs`（新規、A）: `Runner` から実物の gitea の葉（`gitea repo create`）を起こす。stdin は 5 種（無し・空・JSON でない・途中で切れた JSON・項目の足りない JSON）、印は `missing` と `valid`、同期と background で計 20 回。毎回、終了 code 4・`invalid_input`・合成の git の呼出し 0 回・API への request 0 件・出力に合成の秘密なしを見る。最後に、保存の根に file が無い事と、runs の file に合成の秘密が無い事を見る。対照は葉の `cli.mjs` の直接起動（印なし）で、合成の git が呼ばれ API へ request が届く事を見る。
+- `exec_project_env.rs`: `with_credential_root` を `with_credentials` へ替えた。「根が env に渡る」の assert を「根は env に渡らない（valid・missing・invalid、同期と background）」へ更新した。
+- `sandbox_credential_scope.rs`: 同じく `with_credentials` へ替えた。「自分の scope dir だけ書ける」を「保存の根の下はどこも書けない」へ更新した（対照として runs への書込みは成功する事を見る）。
+- `gitea_target_137.rs`: fixture を `with_credentials` へ替え、先頭の説明に前提と Red の条件を足した。assert は変えていない。
+
+### 4.3 実測（scratch、2026-12-31）
+
+- 成功: `gitea_stdin_137` 1 件、`exec_project_env` 1 件、`sandbox_credential_scope` 1 件、`target_key_137` 6 件。
+- 失敗（Red）: `gitea_target_137` 3 件。3 件とも登録（`register_submit`）が終了 code 4 で止まり、対象キーの比較まで届かない。
+- 上の 5 target で `cargo fmt --check` は終了 code 0、`cargo clippy` の warning・error は 0 件。
+- 実行していない: `gitea_scope_e2e`（#110 の範囲。scratch で compile できない。自分では変えていない）。全件の `cargo test` は実行していない。
+
+### 4.4 B の区別（確認できた事実）
+
+- 旧 `0a170c1` の sub path の Red: 旧葉の `credential.ts` が protocol と host だけで保存の名前を作る（1.3）。
+- 候補 `e7f7c5d` + #112 `f822b62` の Red は別の原因で、登録が成立しない。
+  - #112 の葉の `gitea credential register` は `SUPERBASH_CREDENTIAL_ROOT` を要求する。葉の直接起動で、無い時は終了 code 4、合成の一時 dir を渡した時は終了 code 0 だった。
+  - 候補の `Runner` はこの env を消す（`src/mcp/exec.rs` の `env_remove`）。
+  - gitea の登録の宣言に `credentialRef` が無いので、`server.rs` の `submit_credential`（共通の保存の経路）へ入らない。
+- そのため、この組合せでの sub path・末尾 `/` の対象キーの判定は未検証である。
+- 他に分かった事: `wrapper/run.js` と `dispatch.mjs` は `SUPERBASH_PROJECT_STATE` が無い時に `missing` を入れる。wrapper 経由の起動は常に server 起動の扱いになる。
+
+### 4.5 注意・未実施・未検証
+
+- branch `test/137-target-key` 単体では compile できない（src に `with_credentials`・`start_background_scoped_stdin`・`credential` module が無い。`cargo check --tests` で `exec_project_env`・`gitea_stdin_137`・`sandbox_credential_scope` の error を確認）。#96 候補 `e7f7c5d` 以降の src が前提。PR #140 の base に候補が入るまで、この PR の試験は base の上では通らない。
+- CI は設定されていない（`gh pr checks 140` は checks なし）。
+- T4/E4（Sam のレビュー、#96 の実装者による全件の完走）は未実施。PR #140 の reviews は 0 件。Issue #137 の T/E のチェックは付けていない。
+- この節を書いた時点で、`bb-76rn06` の結果報告（Board・Sam）は未送信である。
+
+### 4.6 次に再開する手順
+
+1. `gh pr view 140 --repo agent-hand/superbash --json state,headRefOid,reviews` で PR の状態を確かめる。
+2. 結果報告が未送信なら、Board（instruction `bb-76rn06`）と Sam へ、固定 SHA `599ad8c2ab3c0f35feafc96b9fee95ea8876f8ae`・4.3 の実測・4.4 の区別・4.5 の注意を報告する。
+3. 再実測: scratch `.scratch/t137-join/packages/superbash` で `cargo test --no-fail-fast --test gitea_stdin_137 --test exec_project_env --test sandbox_credential_scope --test target_key_137 --test gitea_target_137`。scratch が無い時は、`e7f7c5d` を checkout し、`f822b62` と `test/137-target-key` を merge して作る。
+4. Sam の判断を待つ事: gitea の登録が候補の上で成立しない件の扱い（#112 と #96 の側）、PR #140 の base。返信が無い間は、追加の作業をしない。
