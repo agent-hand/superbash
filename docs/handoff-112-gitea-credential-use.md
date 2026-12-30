@@ -100,6 +100,13 @@ Board の指示 `bb-70lx32`（Sam 由来、2026-12-30T19:24:50Z 受信）を受�
 
 この追記の commit の後、Board へ最終報告を 1 回送って、この担当は終了する。送信の結果はこの文書には書けていない（PR #138 と Board の側で確かめる）。
 
+最終報告の後の記録（2026-12-31 追記。code・試験・manifest は `f822b62` と同じで、この追記は文書だけ）:
+
+- Board へ、指示 `bb-70lx32` への返信として最終報告を送った（送信は成功。報告した固定 SHA は `f822b62`）。
+- その後の `check_messages` は 2 回とも新着なし。PR #138 は draft・OPEN で、comment と review は 0 件。Issue #112 は OPEN で comment は 0 件。
+- `origin/test/110-gitea-use` は `0ab2d5d` のままで、統合 branch との差に試験が無い。`origin/feat/96-credential-manager` は `origin/integration/80-12-2-gitea-use`（`806dc98`）に入っていない。
+- この担当で進められる作業は残っていない。上の残件 1〜5 は、別の担当か Board／Sam の指示を待つ。
+
 再開する時（最新の手順。下の古い手順より優先）:
 
 1. `cd repo/impl-112 && git fetch origin && git status -sb` で head を確かめる。
