@@ -409,3 +409,40 @@
 2. `cd repo/spec-106-t4 && gh pr view 158 --json state,baseRefName,headRefOid,mergeable,files,closingIssuesReferences` で状態を読む。
 3. 仕様書を直す指示が新しく来た時だけ直す。紐付けを戻す時は GraphQL の `removeCloseIssueReferences`（入力は `issueId` と `pullRequestIds`）。
 4. T4/E4 のチェックは、Sam の承認を確かめた後にだけ付ける。
+
+### 2026-12-30T22:57Z（UTC） 提出の報告の送信と、最終の読み戻し（`bb-jl9bgm`）
+
+この節が最新の状態である。22:55Z の節の「Board へ固定 SHA と読み戻しの結果を報告する（未送信）」「この節の commit の後の PR の状態は書けない」は古い状態である。branch・worktree・指示は 22:55Z の節と同じである。
+
+#### 実施内容
+
+- 22:55Z の節の commit `a76b032029cd0035402a89fbd100ef44ceccd664` を push した後、Board へ、指示 `bb-jl9bgm` への reply として提出の報告を送った（送信の結果は `Message sent to bantou-board`）。報告には、仕様書の固定 SHA `19211f057adf1a2fb1a4827bd5736a5962e72cb0`、PR #158 の head `a76b032`、closing の紐付けの読み戻し、`linkedBranches` に新しい branch が入っていない事と、未実施・未検証を書いた。
+- この節を追記した（引継ぎ文書だけの変更。仕様書は変えていない）。
+
+#### 確認できた事実（コマンドの結果。この節の commit の前。head `a76b032` の時点）
+
+- PR #158 は `OPEN`、draft で無い、`mergeable: MERGEABLE`、`mergeStateStatus: CLEAN`、base `integration/80-12-3-npm-use`、head `a76b032…`、files は `docs/handoff-106-npm-use-spec.md` と `docs/specs/npm-credential-use.md` の 2 つ、`closingIssuesReferences` は #106。
+- Issue #106 は `OPEN`、`closedByPullRequestsReferences` は #120 と #158。
+- 手元と origin の head は一致していた（`a76b032`）。worktree に未 commit の変更は無かった。
+- `git diff --stat 19211f0 a76b032` は引継ぎ文書の 1 file だけである（仕様書は固定 SHA から変わらない）。
+- head `a76b032` に対する Actions の run は 0 件だった。
+- 報告の送信の後の `check_messages` は `No new messages` だった。Board・Sam の返信は受け取っていない。
+
+#### 未実施・未検証
+
+- 22:55Z の節の「未実施・未検証」と変わらない（Sam のレビュー、build・test、6 章の期待の実行、実の npm、Actions、merge・Close、#108 の試験の本体の全文と `npm.ts` の 89〜194 行より外の読取り、#96・#47・#137 の修正の状態、第 4 版の独立の照合、Issue #106 の T4/E4 のチェック）。
+- 報告を Board が読んだかは確かめていない（送信の成功だけを確かめた）。
+
+#### 残作業・阻害要因
+
+- 仕様書の固定 SHA は `19211f057adf1a2fb1a4827bd5736a5962e72cb0` のままである。この節の commit で PR #158 の head は `a76b032` より 1 つ進む。最新の head は下の手順の 2 で読む。新しい head は Board へ追報する（送信の結果は会話の記録に在る）。
+- 新しい branch を Issue #106 の `linkedBranches` に入れるかは、Board へ判断を仰いでいる。返信は未着である。
+- #108 の試験 file の 36 行の注記の扱いと、仕様書の 10.2 の未決定は、22:55Z の節のとおりである。
+- merge・Close は Sam が行う。
+
+#### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `cd repo/spec-106-t4 && gh pr view 158 --json state,baseRefName,headRefOid,mergeable,files,closingIssuesReferences` で状態を読む。
+3. 仕様書を直す指示が新しく来た時だけ直す。紐付けを戻す時は GraphQL の `removeCloseIssueReferences`（入力は `issueId` と `pullRequestIds`）。
+4. T4/E4 のチェックは、Sam の承認を確かめた後にだけ付ける。
