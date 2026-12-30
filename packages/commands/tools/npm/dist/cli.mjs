@@ -582,8 +582,8 @@ var help = defineCommand({
 });
 
 // src/npm/lib/npm.ts
-import fs3 from "node:fs";
-import path3 from "node:path";
+import fs4 from "node:fs";
+import path4 from "node:path";
 
 // src/lib/common.ts
 function normalizeUrl(value, where) {
@@ -661,6 +661,143 @@ function firstLines(text, n = 5) {
   return String(text || "").split("\n").map((s) => s.trim()).filter((s) => s !== "").slice(0, n).join("\n").slice(0, 1e3);
 }
 
+// src/lib/credentials.ts
+var PROJECT_STATE_ENV = "SUPERBASH_PROJECT_STATE";
+
+// src/npm/lib/credential.ts
+import fs3 from "node:fs";
+import os from "node:os";
+import path3 from "node:path";
+
+// src/lib/stdin.ts
+async function readStdinText(stream = process.stdin, maxBytes = 64 * 1024) {
+  if (stream.isTTY) throw new UsageError("\u5024\u306F stdin \u3067\u6E21\u3059\uFF08\u7AEF\u672B\u304B\u3089\u306E\u5165\u529B\u306F\u53D7\u3051\u306A\u3044\uFF09");
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+    size += b.length;
+    if (size > maxBytes) throw new UsageError(`stdin \u306E\u5165\u529B\u304C\u5927\u304D\u3059\u304E\u308B\uFF08\u4E0A\u9650 ${maxBytes} byte\uFF09`);
+    chunks.push(b);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+// src/npm/lib/credential.ts
+var NPMJS_REGISTRY = "https://registry.npmjs.org/";
+var CREDENTIAL_REF = "npm";
+var AUTH_KEY = "//registry.npmjs.org/:_authToken";
+var TOKEN_RE = /^[A-Za-z0-9._~+\/=-]+$/;
+function parseLoose(text) {
+  try {
+    return JSON.parse(String(text));
+  } catch {
+    return void 0;
+  }
+}
+var isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+function registerTokenSecret(text, addSecret2) {
+  const v = parseLoose(text);
+  const token = isObject(v) && isObject(v.credentials) ? v.credentials.token : void 0;
+  if (typeof token === "string") addSecret2(token);
+}
+var invalid = (what) => ({ ok: false, error: `\u8CC7\u683C\u60C5\u5831\u306E\u5165\u529B\u304C\u578B\u306B\u5408\u308F\u306A\u3044\uFF08${what}\uFF09\u3002npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044` });
+function checkCredential(text, { name, now }) {
+  if (typeof text !== "string" || !/^[^\r\n]+\n?$/.test(text)) return invalid("1 \u884C\u306E JSON \u3067\u7121\u3044");
+  const v = parseLoose(text);
+  if (!isObject(v)) return invalid("JSON \u306E object \u3067\u7121\u3044");
+  if (v.credentialRef !== CREDENTIAL_REF) return invalid("credentialRef");
+  const c = v.credentials;
+  if (!isObject(c)) return invalid("credentials");
+  if (c.kind !== "granular") return invalid("kind");
+  if (c.registry !== NPMJS_REGISTRY) return invalid("registry");
+  if (typeof c.token !== "string" || c.token === "" || !TOKEN_RE.test(c.token)) return invalid("token");
+  if (c.targetType !== "package" && c.targetType !== "scope") return invalid("targetType");
+  if (typeof c.targetName !== "string" || c.targetName === "") return invalid("targetName");
+  if (c.targetType === "scope" && (!c.targetName.startsWith("@") || c.targetName.includes("/"))) return invalid("targetName");
+  if (c.permission !== "read-write") return invalid("permission");
+  if (typeof c.expiresAt !== "string") return invalid("expiresAt");
+  const expires = Date.parse(c.expiresAt);
+  if (!Number.isFinite(expires)) return invalid("expiresAt");
+  if (expires <= now) return { ok: false, error: "\u8CC7\u683C\u60C5\u5831\u306E\u671F\u9650\u304C\u904E\u304E\u3066\u3044\u308B\u3002npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044" };
+  const mismatch = (why) => ({ ok: false, error: `\u8CC7\u683C\u60C5\u5831\u306E\u5BFE\u8C61\u3068 package \u304C\u4E00\u81F4\u3057\u306A\u3044\uFF08${why}\uFF09\u3002npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044` });
+  if (name === null) return mismatch("package \u306E\u540D\u524D\u3092\u8AAD\u3081\u306A\u3044");
+  if (c.targetType === "package" ? name !== c.targetName : !name.startsWith(c.targetName + "/")) return mismatch("\u540D\u524D");
+  return { ok: true, token: c.token };
+}
+function isAuthConfigKey(key) {
+  if (key === "userconfig" || key === "globalconfig" || key === "cert" || key === "key") return true;
+  if (key.startsWith("/") || key.includes(":")) return true;
+  return /registry|_auth|token|_password|username|email|otp|certfile|keyfile/.test(key);
+}
+function isolatedEnv(env) {
+  const out = {};
+  for (const [k, v] of Object.entries(env)) {
+    const low = k.toLowerCase();
+    if (low === "npm_token" || low === "node_auth_token") continue;
+    if (low.startsWith("npm_config_") && isAuthConfigKey(low.slice("npm_config_".length).replace(/-/g, "_"))) continue;
+    out[k] = v;
+  }
+  return out;
+}
+var SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
+function makeIsolation({ token, env }) {
+  let dir;
+  try {
+    dir = fs3.mkdtempSync(path3.join(env.TMPDIR || os.tmpdir(), "superbash-npm-"));
+  } catch (e) {
+    throw new EnvError(`\u4E00\u6642\u306E\u8A2D\u5B9A\u306E dir \u3092\u4F5C\u308C\u306A\u3044\uFF08${e && e.code ? e.code : "error"}\uFF09`);
+  }
+  let done = false;
+  const onSignal = (sig) => {
+    cleanup();
+    process.kill(process.pid, sig);
+  };
+  function cleanup() {
+    if (done) return;
+    done = true;
+    for (const s of SIGNALS) process.removeListener(s, onSignal);
+    process.removeListener("exit", cleanup);
+    fs3.rmSync(dir, { recursive: true, force: true });
+  }
+  for (const s of SIGNALS) process.once(s, onSignal);
+  process.once("exit", cleanup);
+  try {
+    fs3.chmodSync(dir, 448);
+    const userrc = path3.join(dir, "npmrc");
+    const emptyrc = path3.join(dir, "npmrc-empty");
+    const globalrc = path3.join(dir, "globalrc");
+    const cwd = path3.join(dir, "cwd");
+    fs3.writeFileSync(userrc, `${AUTH_KEY}=${token}
+`, { mode: 384, flag: "wx" });
+    fs3.writeFileSync(emptyrc, "", { mode: 384, flag: "wx" });
+    fs3.writeFileSync(globalrc, "", { mode: 384, flag: "wx" });
+    fs3.mkdirSync(cwd, { mode: 448 });
+    fs3.writeFileSync(path3.join(cwd, "package.json"), "{}\n", { mode: 384, flag: "wx" });
+    return {
+      dir,
+      cwd,
+      env: isolatedEnv(env),
+      publishArgs: ["--userconfig", userrc, "--globalconfig", globalrc, "--prefix", cwd],
+      pingArgs: ["--userconfig", emptyrc, "--globalconfig", globalrc, "--prefix", cwd],
+      cleanup
+    };
+  } catch (e) {
+    cleanup();
+    throw new EnvError(`\u4E00\u6642\u306E\u8A2D\u5B9A\u3092\u4F5C\u308C\u306A\u3044\uFF08${e && e.code ? e.code : "error"}\uFF09`);
+  }
+}
+async function readCredentialInput(stream = process.stdin, fd = 0) {
+  let st;
+  try {
+    st = fs3.fstatSync(fd);
+  } catch {
+    return void 0;
+  }
+  if (!(st.isFIFO() || st.isSocket() || st.isFile())) return void 0;
+  return readStdinText(stream);
+}
+
 // src/npm/lib/npm.ts
 var ACCESS = /* @__PURE__ */ new Set(["public", "restricted"]);
 var TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -671,10 +808,10 @@ function checkOptions(values) {
   if (values.access !== void 0 && !ACCESS.has(values.access)) throw new UsageError("access \u306F public \u304B restricted");
 }
 function resolveTarget(target, cwd) {
-  const abs = path3.resolve(cwd, target);
+  const abs = path4.resolve(cwd, target);
   let st;
   try {
-    st = fs3.statSync(abs);
+    st = fs4.statSync(abs);
   } catch {
     throw new UsageError(`target \u304C\u7121\u3044: ${abs}`);
   }
@@ -684,7 +821,7 @@ function resolveTarget(target, cwd) {
 }
 async function readManifest(t, env) {
   try {
-    if (t.kind === "dir") return JSON.parse(fs3.readFileSync(path3.join(t.abs, "package.json"), "utf8"));
+    if (t.kind === "dir") return JSON.parse(fs4.readFileSync(path4.join(t.abs, "package.json"), "utf8"));
     const tar = which("tar", env);
     if (!tar) return null;
     const r = await run(tar, ["-xzOf", t.abs, "package/package.json"], { env, timeout: 3e4 });
@@ -707,10 +844,10 @@ function parseJson(text) {
     return null;
   }
 }
-async function checkReachable(npm, registry, { env, cwd, redact: redact2 }) {
+async function checkReachable(npm, registry, { env, cwd, redact: redact2, extraArgs = [] }) {
   const r = await run(
     npm,
-    ["ping", ...registry ? ["--registry", registry] : [], "--fetch-retries=0", `--fetch-timeout=${PING_FETCH_TIMEOUT_MS}`],
+    ["ping", ...registry ? ["--registry", registry] : [], "--fetch-retries=0", `--fetch-timeout=${PING_FETCH_TIMEOUT_MS}`, ...extraArgs],
     { env, cwd, timeout: PING_PROCESS_TIMEOUT_MS }
   );
   if (!r.error && r.status === 0 && !r.timedOut) return null;
@@ -720,10 +857,15 @@ async function checkReachable(npm, registry, { env, cwd, redact: redact2 }) {
     `registry \u306B\u5C4A\u304B\u306A\u3044\uFF08${why}\uFF09${registry ? ": " + registry : "\uFF08npm \u81EA\u8EAB\u306E\u8A2D\u5B9A\u306E registry\uFF09"}\u3002publish \u306F\u8D70\u3089\u305B\u3066\u3044\u306A\u3044\u3002launchd \u5E38\u99D0\u306E process \u3067\u306F macOS \u306E\u30ED\u30FC\u30AB\u30EB\u30CD\u30C3\u30C8\u30EF\u30FC\u30AF\u5236\u9650\u3067\u5C4A\u304B\u306A\u3044\u53EF\u80FD\u6027\u304C\u3042\u308B\u3002` + (detail ? "\n" + detail : "")
   );
 }
-async function publishPackage(values, ctx) {
+async function publishInner(values, ctx, session) {
   const { env, redact: redact2 } = ctx;
+  const credIn = ctx.credentialInput;
+  if (credIn !== void 0) registerTokenSecret(credIn, ctx.addSecret);
+  const bound = env[PROJECT_STATE_ENV] !== void 0;
+  const useCred = credIn !== void 0 || bound;
   checkOptions(values);
-  const registry = values.registry === void 0 ? null : normalizeUrl(values.registry, "--registry").href;
+  const asked = values.registry === void 0 ? null : normalizeUrl(values.registry, "--registry").href;
+  const registry = useCred ? NPMJS_REGISTRY : asked;
   const t = resolveTarget(values.target, ctx.cwd || process.cwd());
   const npm = which("npm", env);
   if (!npm) throw new EnvError("npm \u304C PATH \u306B\u7121\u3044");
@@ -742,10 +884,13 @@ async function publishPackage(values, ctx) {
   if (values.access !== void 0) args2.push("--access", values.access);
   if (values.dryRun) args2.push("--dry-run");
   ctx.stderr.write(
-    `publish: ${ctx.label}: ${name || path3.basename(t.abs)}${version ? "@" + version : ""} -> ${registry || "npm \u306E\u8A2D\u5B9A\u306E registry"}${values.dryRun ? "\uFF08dry-run\uFF09" : ""}
+    `publish: ${ctx.label}: ${name || path4.basename(t.abs)}${version ? "@" + version : ""} -> ${registry || "npm \u306E\u8A2D\u5B9A\u306E registry"}${values.dryRun ? "\uFF08dry-run\uFF09" : ""}
 `
   );
-  const cwd = t.kind === "dir" ? t.abs : path3.dirname(t.abs);
+  let cwd = t.kind === "dir" ? t.abs : path4.dirname(t.abs);
+  let npmEnv = env;
+  let pingExtra = [];
+  let publishExtra = [];
   const base = {
     registry,
     target: t.abs,
@@ -756,14 +901,30 @@ async function publishPackage(values, ctx) {
     access: values.access ?? null,
     dryRun: values.dryRun
   };
+  if (useCred) {
+    const refuse = (error) => ({ exitCode: 1, result: { ok: false, ...base, error } });
+    if (credIn === void 0) {
+      return refuse("Superbash \u306E server \u304B\u3089\u306E\u8D77\u52D5\u3060\u304C\u3001stdin \u306B\u8CC7\u683C\u60C5\u5831\u304C\u6E21\u3055\u308C\u3066\u3044\u306A\u3044\u3002host \u306E\u8A8D\u8A3C\u306F\u4F7F\u308F\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09");
+    }
+    if (asked !== null && !sameRegistry(asked, NPMJS_REGISTRY)) {
+      return refuse(`\u767B\u9332\u6E08\u307F\u306E\u8CC7\u683C\u60C5\u5831\u306F ${NPMJS_REGISTRY} \u3060\u3051\u306B\u4F7F\u3046\u3002\u6307\u5B9A\u306E registry \u3078\u306F\u9001\u3089\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09`);
+    }
+    const c = checkCredential(credIn, { name, now: typeof ctx.now === "function" ? ctx.now() : Date.now() });
+    if (!c.ok) return refuse(c.error);
+    const iso = makeIsolation({ token: c.token, env });
+    session.cleanup = iso.cleanup;
+    npmEnv = iso.env;
+    pingExtra = iso.pingArgs;
+    publishExtra = iso.publishArgs;
+  }
   base.pingSkipped = !registry && (name !== null && name.startsWith("@") || typeof pcReg === "string");
   if (base.pingSkipped) {
     ctx.stderr.write("publish: npm ping \u3092\u7701\u304F\uFF08scope \u304B publishConfig.registry \u306E registry \u306F ping \u3067\u78BA\u304B\u3081\u3089\u308C\u306A\u3044\uFF09\u3002publish \u306B\u4EFB\u305B\u308B\n");
   } else {
-    const unreachable = await checkReachable(npm, registry, { env, cwd, redact: redact2 });
+    const unreachable = await checkReachable(npm, registry, { env: npmEnv, cwd, redact: redact2, extraArgs: pingExtra });
     if (unreachable) return { exitCode: 1, result: { ok: false, ...base, error: unreachable } };
   }
-  const r = await run(npm, args2, { env, cwd });
+  const r = await run(npm, [...args2, ...publishExtra], { env: npmEnv, cwd });
   if (r.error || r.status !== 0 || r.timedOut) {
     const why = r.timedOut ? "\u6642\u9593\u5207\u308C" : r.error ? r.error.code || r.error.message : `npm \u304C\u7D42\u4E86 code ${r.status}`;
     const detail = firstLines(redact2(r.stderr || r.stdout));
@@ -773,6 +934,16 @@ async function publishPackage(values, ctx) {
   if (out && typeof out.name === "string") base.name = out.name;
   if (out && typeof out.version === "string") base.version = out.version;
   return { exitCode: 0, result: { ok: true, ...base } };
+}
+async function publishPackage(values, ctx) {
+  const session = { cleanup: () => {
+  } };
+  try {
+    const credentialInput = "credentialInput" in ctx ? ctx.credentialInput : await readCredentialInput();
+    return await publishInner(values, credentialInput === void 0 ? ctx : { ...ctx, credentialInput }, session);
+  } finally {
+    session.cleanup();
+  }
 }
 
 // src/npm/command/publish.ts
