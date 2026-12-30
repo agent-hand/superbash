@@ -147,3 +147,49 @@
 - 追記4・追記5 の「reply と報告は後で送る。成否はここに書けない」は古い。
 - 作業はここで止めた（指示は「提出して終了」）。Sam の承認は未受領、E4 は未完了。未実施・未確認の項目は追記3 のとおり。
 - 再開の手順: 1) `check_messages` で Sam・Board の返信を読む。2) 承認なら E4 へ進む。差し戻しなら指示の範囲で試験だけを直す。3) PR #134 の head が `71e8a0c` から進んでいたら、合成の全件を取り直す。
+
+### 追記7（2026-12-31。この節が最新。Board の指示 `bb-8rpgnc` による GU-25 の修正）
+
+指示（Sam 由来、Board の中継。送り主 sam-http）: 既存の PR・branch・worktree・試験を確認して再作成しない。固定仕様の第 3 版 `898621eaa4337097de7b8092b24f38be959ef421` と GU-18・GU-25 を照合し、ズレだけを直す。変更した事例だけを合成で試験する。draft の解除・merge・Actions・実 API は行わない。
+
+確認できた事実:
+
+- 既存の PR #136（branch `test/109-github-use`、worktree `repo/test-109`、base `integration/80-12-1-github-use` の `339b5aa46aa76305f9c19783edb7ec8ed38d1543`）を使った。再作成していない。修正の前の head は `7266951c345999d6184bc69df309b26ff548e772`。
+- 修正の前の読み取りで、PR #136 は OPEN、draft で無い、`mergeable` は MERGEABLE、`mergeStateStatus` は CLEAN、`reviewDecision` は空。`closingIssuesReferences` に #109、Issue #109 の `closedByPullRequestsReferences` に PR #136。
+- 固定仕様 `898621e` は統合先の祖先。branch の merge-base は `0ab2d5d92ca344707c5a59c65c941515d960fe63` で、統合先の取込みはしていない。
+- GU-18 は第 3 版と一致（終了 code 4、request は 0 回）。変更していない。
+- GU-25 は第 3 版とズレていた: 修正の前の 3 本は、`error` に asset の basename（`b.zip`）と HTTP status（422）がある事を必須にしていた。第 3 版の 5.7 F-5 は、`error` を既存の形と固定の文（失敗した段、今回の draft を後始末できたかどうか）だけにし、応答の message・body、asset の basename・path を入れない。
+
+変更は `packages/commands/tests/github-use.test.js` だけ（製品コードは無し）。試験の commit は `a478143af92d5bfc4578e7e5adfde13af88b7d4a`。前の固定 SHA `aa8ca2c110835a9bd4920b2292232bd0dc509ef8` はこの commit で置き換わる。Sam の承認はまだ無い。
+
+- 外した期待: `error` に `b.zip` がある事、`error` に 422 がある事（3 本）。
+- 足した期待: `error` に、応答の body の目印・asset の basename（`a.zip`、2 つ目の asset）・作業 dir の path と名前・token の断片が無い事。
+- 足した事例: 2 つ目の asset の名前に合成の token の文字列を含めた物（添付の失敗、公開への更新の失敗）。
+- 足した試験 1 本: `error` が固定の文である事。HTTP status と asset の名前を変えても同じ文で、失敗した段（添付／公開への更新）と後始末の成否（DELETE に 500 を返す）で文が変わる。
+- 後始末の期待（今回の draft だけを DELETE 1 回、既存の release 77 と tag を消さない、明示の `--draft` は消さない）は変えていない。
+- file の先頭の注記の基準を第 3 版に直し、古い注記（GU-25 の後始末の有無は未固定）を直した。
+- GU-25 は 3 本から 6 本になった。file 全体の件数は数え直していない。
+
+検証（local、1 回。commit の前の作業 tree の試験で実行。commit した file は同じ内容）:
+
+| 対象 | tests | pass | fail |
+|---|---|---|---|
+| PR #134 の head `71e8a0cfd64607fc68293e2d0af34d912d00a22c` の `git archive` の写しに、この worktree の `tests/` を重ねた物で、`node --test --test-name-pattern='GU-25' tests/github-use.test.js`（node v24.16.0） | 6 | 2 | 4 |
+
+- 合格 2 本: 公開への更新が失敗する事例（asset の名前が通常の物、token を含む物）。
+- 失敗 4 本: 2 つ目の asset の添付が失敗する事例 2 本、固定の文の試験、明示の `--draft` の事例。失敗の文は 4 本とも「F-5 の error に asset の basename・path・token の断片がある」で、`error` に 2 つ目の asset の basename が入っている事による。PR #134 の head `71e8a0c` は、この点で第 3 版の F-5 を満たしていない（#52 の側の未達。こちらでは製品コードを直さない）。
+- 写しは `.scratch/109-bb8rpgnc/combo/`、記録は `.scratch/109-bb8rpgnc/gu25.log`、修正の前の試験 file は `.scratch/109-bb8rpgnc/github-use.test.before.js`（どれも worktree の外）。
+
+未実施・未確認（追記7 の時点）:
+
+- 固定の文の試験は、最初の添付の失敗の事例で止まったので、その先（HTTP status が違っても同じ文か、段の区別、後始末の失敗の時の文）は 1 回も実行されていない。合成の server が DELETE への 500 の応答を期待どおりに返すかも未確認。
+- 添付の失敗の 3 本・固定の文の試験が、第 3 版に合わせた実装で通る事は未確認（そういう実装がまだ無い）。
+- GU-25 以外の試験は再実行していない。前の全件の結果（164 件、合格 163、失敗 0、skip 1）は `aa8ca2c` の時点の物で、GU-25 が 3 本だった時の件数である。
+- 葉が旧実装（gh を起動）の clean な写しでの実行、GU-24 の実際の時間切れ、UQ-1・UQ-6、GU-15・GU-16、実際の GitHub での実証は、追記3 のとおり未実施。
+- Sam の承認は未受領。E4 は未完了。
+
+古くなった記載: 追記3 の「`error` に HTTP status（422）がある事」と、追記4〜6 の固定 SHA `aa8ca2c` は古い。
+
+この commit の後に行う操作（結果は次の追記に書く）: 通常の push、PR #136 の本文の固定 SHA と結果の更新、Board への `bb-8rpgnc` の reply、`sam-http` への報告。
+
+再開の手順: 1) `check_messages` で Sam・Board の返信を読む。2) 承認なら E4 へ進む。差し戻しなら指示の範囲で試験だけを直す。3) PR #134 の head が `71e8a0c` から進んでいたら、GU-25 の 6 本を合成で取り直す（上の command）。4) 固定の文の試験が通らない時は、合成の server の DELETE への 500 の応答から確かめる。
