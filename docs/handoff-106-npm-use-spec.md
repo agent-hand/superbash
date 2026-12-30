@@ -357,3 +357,49 @@
 2. `cd repo/spec-106 && gh pr view 120 --json baseRefName,headRefOid,mergeable,mergeStateStatus,files,closingIssuesReferences` で状態を読む。
 3. 仕様書を直す指示が新しく来た時だけ直す。retarget を戻す時は `gh api -X PATCH repos/agent-hand/superbash/pulls/120 -f base=develop`。
 4. E3 のチェックは、Sam の承認と固定 SHA の引渡しを確かめた後にだけ付ける。
+
+### 2026-12-30T20:53Z（UTC） PR #120 の merge と Issue #106 の Close の確認（`bb-hqwhzq`）
+
+この節が最新の状態である。20:51Z の節の「PR #120 は `OPEN`」「Issue #106 は `OPEN`」「追報は未送信」は古い状態である。
+
+- branch: `docs/106-npm-use-spec`、worktree: `repo/spec-106`、session 名: `SB-106-npm-use-spec`
+- この節の commit は、PR #120 の merge の後に branch `docs/106-npm-use-spec` へ足した物で、base `integration/80-12-3-npm-use` には入っていない。base の上の引継ぎ文書は 20:51Z の節までである。
+
+#### 実施内容
+
+- 20:51Z の節の commit `242ce851d0e17fd02e88a9c017d00932f178a3bb` を push し、Board へ追報を送った（新しい head と読み戻し）。
+- その後、PR の state が `MERGED` に変わっていたので、読取りだけで状態を確かめ、Board へ追報 2 を送った。この作業では merge・Close・branch の削除を行っていない。
+- この節を追記した（引継ぎ文書だけの変更）。
+
+#### 確認できた事実（読み戻し。2026-12-30T20:53:00Z）
+
+- PR #120: state `MERGED`、`mergedBy` は `tamamushi`、`mergedAt` は 2026-12-30T20:52:18Z、merge commit `d4aadb6d92538c5064ca952af15b87e79e0887a1`、base `integration/80-12-3-npm-use`、head `242ce85`。
+- Issue #106: state `CLOSED`（`closedAt` 2026-12-30T20:52:35Z）、`closedByPullRequestsReferences` は PR #120。
+- base の head `d4aadb6` は、PR の head `242ce85` を祖先に含む。
+- base の上の `docs/specs/npm-credential-use.md` は、固定 SHA `5a86354a80d934f28d7200958c39bdf07c5aa486` と差分が無い。`docs/handoff-106-npm-use-spec.md` は head `242ce85` と差分が無い。
+- `0ab2d5d..d4aadb6` で変わった file は、この docs 2 つの追加だけである（code の変更は無い）。
+- merge の前（20:52:43Z）の手元の 3 点の merge（`git merge-tree`、git 2.36.1）で、衝突の印は 0 件だった。
+- merge の前の PR の最後の読み戻し（20:52:09Z）は、`OPEN`・draft で無い・`MERGEABLE`・`CLEAN`・files は docs 2 つ・`closingIssuesReferences` は #106 だった。
+- remote の branch `docs/106-npm-use-spec` は、20:53:00Z の時点で `242ce85` のまま残っていた。
+- 20:52:43Z と 20:53:00Z の `check_messages` は `No new messages.` だった。
+
+#### 未実施・未検証
+
+- build・test、6 章の試験の期待の実行、実の npm への要求、Actions、再試験。指示により行っていない。
+- 3.6 の合成の実証（#111）、3.9 の【受入】の点、Markdown の表示の確認。
+- 第 3 版の本文に対する Sam のレビューの承認の表明は、この作業では受け取っていない。確かめたのは、PR が merge された事と Issue が閉じた事だけである。固定 SHA が #111・#108 へ引き渡されたかは確かめていない。
+- 16:45Z の節の独立の照合の指摘のうち 3 つは未修正である（20:50Z の節のとおり）。
+- この節の commit の後の remote の状態は、この節には書けない。下の手順の 2 で読む。
+
+#### 残作業・阻害要因
+
+- この節を base へ入れるかは未決である。Board へ、追記の先の指示を求めた（追報 2）。返信は、この節を書いた時点では無い。
+- branch `docs/106-npm-use-spec` の削除などの後片付けは行っていない。
+- 【共通】（#96 の対象の解決、routing、background）と【受入】（実の registry）は、それぞれの先で決める（仕様書の 9 章）。
+
+#### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `cd repo/spec-106 && git fetch origin && git log --oneline -3 origin/docs/106-npm-use-spec origin/integration/80-12-3-npm-use` と `gh pr view 120 --json state,mergedAt,mergeCommit` で状態を読む。
+3. この節を base へ入れる指示が来た時だけ、指示された先へ PR を作る。指示が無い間は base へ書かない。
+4. 仕様書を直す指示が新しく来た時は、base から新しい branch を作って直す（この branch は merge 済みである）。
