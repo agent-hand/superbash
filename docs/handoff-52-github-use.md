@@ -6,7 +6,46 @@
 - 仕様: #105（PR #117 の `5dc01fbd` の `docs/specs/github-credential-use.md`）、#89、#100。仕様書はこの branch の base には無い。
 - 指示の元: bantou-board（着手確認 `bb-zxf5bo` に受領と途中経過を返信済み）
 
-## 2026-12-31（JST）追記 3 最新: 指示 `bb-s2auxb` の最終修正（F-5 の error を固定の文だけに、#109 固定試験の取り込み）
+## 2026-12-31（JST）追記 4 最新: 指示 `bb-25gi9e` の ADR 0001 対応（2 葉の `targetBinding` の宣言）
+
+指示の元は bantou-board の `bb-25gi9e`（送り主 sam-http の中継、2026-12-30T22:48:22Z）。この節が最新で、下の節はすべて古い状態である。冒頭の worktree・branch・PR の行は PR #134 の物で、この節の作業は別の worktree・branch・PR である。
+
+- worktree: `repo/impl-52-adr`、branch: `feat/52-github-use-adr-0001`（起点 `ae85fd79`）
+- PR: [#159](https://github.com/agent-hand/superbash/pull/159)（draft、base `integration/80-12-1-github-use`、本文に `Closes #52`）
+- PR #134（`feat/52-github-api`、`ae85fd79`）は変更していない。push の後の `git ls-remote` と `gh pr view 134` で、head が `ae85fd79`、state が OPEN である事を読み戻した。
+
+### 実施した内容
+
+- `1a283b2`: `ae85fd79` へ `origin/integration/80-12-1-github-use` の `b19606d`（#105 第 4 版を含む）を merge した。衝突は無く、取り込まれたのは `docs/handoff-105-github-use-spec.md` と `docs/specs/github-credential-use.md` の 2 file。
+- `8aae589529a69a68afcad0589788f6995de4fa3f`: `packages/commands/.manifest/toolconfig.json` の `github repo create`・`github release create` の 2 葉へ `"targetBinding": {"credentialRef": "github"}` を足した（6 行）。`targetArg` は書いていない（#105 第 4 版 5.2、ADR 0001 D3、`docs/specs/credential-key.md` 4.6）。
+- `git diff ae85fd79 -- packages` は上の 6 行だけである。葉の処理（owner・features の使用時検証）、dist、試験、登録フロー、App config は変えていない。
+- この追記は `8aae589` の後の commit（docs だけ。SHA は `git log` で確かめる）。
+
+### 試験・検証の結果（すべて合成の fixture。実際の GitHub への request は 0 回）
+
+- `packages/commands` の `node --test`（`npm ci` の後、commit の前の作業ツリー）: 167 件中、成功 166・失敗 0・skip 1。基点 `ae85fd79`（`repo/impl-52`）も同じ件数だった。
+  - `npm ci` の前の 1 回目は失敗 3 件（`argv`・`citty`・`publish`）だった。原因は新しい worktree に `node_modules` が無い事（`Cannot find module 'citty'`）である。
+- `tests/github-use.test.js` 単体: 33 件すべて成功。
+- `git diff a478143 -- packages/commands/tests` は空（#109 の試験は無改変）。
+- `node scripts/build.mjs` の後の `git status` は manifest の変更だけだった（dist に差分なし）。
+- manifest load（一時的な試験 file で `superbash::config::ToolConfig::load` を `packages/commands` に対して呼んだ。file は実行の後に消し、commit していない）:
+  - この branch の loader（`1a283b2` と manifest の変更）: load は成功。直列化した結果に `targetBinding` は 0 件だった（この branch の `config.rs` の `Command` に欄が無い）。
+  - #96 の候補 `a51a877` の loader: load は成功。2 葉とも `{"credentialRef":"github"}` と読まれた。
+
+### 実施していない事（未検証）
+
+- JSON Schema の検証器による `toolconfig.schema.json` との照合（python の `jsonschema` が無く、venv も作れなかった）。この branch の schema には `targetBinding` の定義が無い。
+- #96 と合流した後の Server 経由の動作（GU-15・GU-16・GU-36〜GU-39）。#96 の最終候補は未確定で、合流を待たずに提出した。
+- `packages/superbash` の `cargo test` の全件。
+- `gh pr list` の `closingIssuesReferences` は空で返った。理由は確かめていない。
+
+### 残作業と再開の手順
+
+- 次の判断は Sam・Board に在る（#96 の最終候補との合流の順、PR #134 と #159 のどちらを採るか）。この担当は merge・close をしていない。
+- 再開する時は、`repo/impl-52-adr` で `git fetch origin` の後、`git status` と `git log -3` で head を確かめる。#96 が統合枝へ入った後は、統合枝を merge し、`packages/commands` で `npm ci`・`node --test`、Server 経由の GU-15・GU-16・GU-36〜GU-39 を確かめる。
+- 残した物: cargo の target `.scratch/t52-adr-target`（約 1.3G。消してよい）。一時 worktree `.scratch/t52-on-96` は外した。
+
+## 2026-12-31（JST）追記 3（古い状態。最新は追記 4）: 指示 `bb-s2auxb` の最終修正（F-5 の error を固定の文だけに、#109 固定試験の取り込み）
 
 指示の元は bantou-board の `bb-s2auxb`（Sam 由来の中継、2026-12-30T21:14:58Z）。受領を返信した。この節が最新で、下の節はすべて古い状態である（F-5 の error に HTTP status・asset の basename を入れる記述、試験の件数、「#109 に固定 SHA は無い」「仕様書は base に無い」の記述は、この節の内容で置き換わる）。
 
