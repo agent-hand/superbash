@@ -92,13 +92,17 @@ fn write_toolset(dir: &Path, record: &Path) {
             "name": name,
             "description": format!("登録を宣言する合成の command（{name}）。"),
             "tool": "reg-cli",
-            "spec": { "subcommand": name, "usage": format!("reg-cli {name}") },
             "register": {
                 "available": true,
                 "credentialRef": cred,
                 "screen": { "title": format!("{name} の登録"), "fields": fields },
-                "submit": { "command": format!("{name}-reg") }
-            }
+                "submit": { "command": format!("{name} {name}-reg") }
+            },
+            "subcommands": [{
+                "name": format!("{name}-reg"),
+                "description": format!("合成の登録コマンド（{name}-reg）。"),
+                "spec": { "usage": format!("reg-cli {name}-reg"), "in": { "options": {} } }
+            }]
         })
     };
     let leaf = |name: &str| {
@@ -118,8 +122,6 @@ fn write_toolset(dir: &Path, record: &Path) {
         "commands": [
             reg("probe-direct", "probe", target()),
             reg("probe-cb", "probe-c", target()),
-            leaf("probe-direct-reg"),
-            leaf("probe-cb-reg"),
             leaf("plain")
         ]
     });
@@ -419,7 +421,13 @@ async fn normal_entry_never_sends_registration_request_t48() {
     ];
     for (what, args) in cases {
         // 通常の入口が呼出しを断ってもよい（プロトコルの error を含む）。その時は葉が起きていない事だけを下で見る
-        match try_call(&env.a1, "superbash-command", run_args("probe-cb-reg", args)).await {
+        match try_call(
+            &env.a1,
+            "superbash-command",
+            run_args("probe-cb probe-cb-reg", args),
+        )
+        .await
+        {
             Ok(r) => {
                 assert_absent(what, &r, &[SYNTH_TOKEN, SYNTH_CTX]);
                 assert!(
@@ -587,9 +595,9 @@ async fn command_list_and_arguments_match_baseline_t49() {
     let want: Vec<(String, Value)> = [
         ("plain", Value::Null),
         ("probe-cb", json!(true)),
-        ("probe-cb-reg", Value::Null),
+        ("probe-cb probe-cb-reg", Value::Null),
         ("probe-direct", json!(true)),
-        ("probe-direct-reg", Value::Null),
+        ("probe-direct probe-direct-reg", Value::Null),
     ]
     .into_iter()
     .map(|(n, v)| (n.to_string(), v))

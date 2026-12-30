@@ -159,7 +159,6 @@ fn write_toolset(dir: &Path, record: &Path, config_file: &Path) {
             "name": name,
             "description": format!("登録を宣言する合成の command（{name}）。"),
             "tool": "reg-cli",
-            "spec": { "subcommand": name, "usage": format!("reg-cli {name}") },
             "register": {
                 "available": true,
                 "credentialRef": cred,
@@ -167,16 +166,13 @@ fn write_toolset(dir: &Path, record: &Path, config_file: &Path) {
                     "title": format!("{name} の登録"),
                     "fields": [{ "name": "target", "label": "対象", "required": true }]
                 },
-                "submit": { "command": format!("{name}-reg") }
-            }
-        })
-    };
-    let leaf = |name: &str| {
-        json!({
-            "name": name,
-            "description": format!("合成の登録コマンド（{name}）。"),
-            "tool": "reg-cli",
-            "spec": { "subcommand": name, "usage": format!("reg-cli {name}"), "in": { "options": {} } }
+                "submit": { "command": format!("{name} {name}-reg") }
+            },
+            "subcommands": [{
+                "name": format!("{name}-reg"),
+                "description": format!("合成の登録コマンド（{name}-reg）。"),
+                "spec": { "usage": format!("reg-cli {name}-reg"), "in": { "options": {} } }
+            }]
         })
     };
     let probe_use = json!({
@@ -200,10 +196,6 @@ fn write_toolset(dir: &Path, record: &Path, config_file: &Path) {
             reg("probe-cb", "probe-c"),
             reg("probe-fail", "probe-f"),
             reg("probe-bad", "probe-b"),
-            leaf("probe-direct-reg"),
-            leaf("probe-cb-reg"),
-            leaf("probe-fail-reg"),
-            leaf("probe-bad-reg"),
             probe_use
         ]
     });

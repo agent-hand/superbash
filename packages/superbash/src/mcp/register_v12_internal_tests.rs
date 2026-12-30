@@ -131,7 +131,6 @@ fn write_toolset(dir: &Path, record: &Path) {
             "name": name,
             "description": format!("登録を宣言する合成の command（{name}）。"),
             "tool": "reg-cli",
-            "spec": { "subcommand": name, "usage": format!("reg-cli {name}") },
             "register": {
                 "available": true,
                 "credentialRef": cred,
@@ -139,16 +138,13 @@ fn write_toolset(dir: &Path, record: &Path) {
                     "title": format!("{name} の登録"),
                     "fields": [{ "name": "target", "label": "対象", "required": true }]
                 },
-                "submit": { "command": format!("{name}-reg") }
-            }
-        })
-    };
-    let leaf = |name: &str| {
-        json!({
-            "name": name,
-            "description": format!("合成の登録コマンド（{name}）。"),
-            "tool": "reg-cli",
-            "spec": { "subcommand": name, "usage": format!("reg-cli {name}"), "in": { "options": {} } }
+                "submit": { "command": format!("{name} {name}-reg") }
+            },
+            "subcommands": [{
+                "name": format!("{name}-reg"),
+                "description": format!("合成の登録コマンド（{name}-reg）。"),
+                "spec": { "usage": format!("reg-cli {name}-reg"), "in": { "options": {} } }
+            }]
         })
     };
     let config = json!({
@@ -163,12 +159,26 @@ fn write_toolset(dir: &Path, record: &Path) {
             reg("probe-pw", "probe-p"),
             reg("probe-input", "probe-i"),
             reg("probe-bad", "probe-b"),
-            leaf("probe-direct-reg"),
-            leaf("probe-cb-reg"),
-            leaf("probe-fail-reg"),
-            leaf("probe-pw-reg"),
-            leaf("probe-input-reg"),
-            leaf("probe-bad-reg")
+            // ADR 0001 の否定 case 用: credentialRef を宣言し、別の最上位（probe-direct）の葉へ送る宣言
+            json!({
+                "name": "probe-cross",
+                "description": "別の最上位の葉へ送る登録を宣言する合成の command（probe-cross）。",
+                "tool": "reg-cli",
+                "register": {
+                    "available": true,
+                    "credentialRef": "probe-x",
+                    "screen": {
+                        "title": "probe-cross の登録",
+                        "fields": [{ "name": "target", "label": "対象", "required": true }]
+                    },
+                    "submit": { "command": "probe-direct probe-direct-reg" }
+                },
+                "subcommands": [{
+                    "name": "probe-cross-reg",
+                    "description": "合成の登録コマンド（probe-cross-reg）。",
+                    "spec": { "usage": "reg-cli probe-cross-reg", "in": { "options": {} } }
+                }]
+            })
         ]
     });
     fs::create_dir_all(dir.join(".manifest")).unwrap();
@@ -933,7 +943,8 @@ async fn register_v12_internal_t48_normal_entry_never_puts() {
         ),
     ];
     for (what, args) in cases {
-        let call = obj(json!({ "action": "execute", "name": "probe-cb-reg", "args": args }));
+        let call =
+            obj(json!({ "action": "execute", "name": "probe-cb probe-cb-reg", "args": args }));
         let r = env
             .server
             .call(call, &env.project(), Ok(Scope::Project(PROJECT.into())))
@@ -1141,4 +1152,26 @@ async fn register_v12_internal_t55_pending_then_expiry_shows_no_password() {
         "T-55（期限）: 期限の後に登録コマンドが起きた"
     );
     assert_eq!(env.put_calls(), 0, "T-55（期限）");
+}
+
+/// ADR 0001（同じ最上位）: credentialRef を宣言した登録が別の最上位 command の葉へ送る宣言は `invalid_input`。
+/// 登録コマンドは起きず、`put` は呼ばれない。
+#[tokio::test]
+async fn register_v12_internal_adr0001_cross_top_submit_never_puts() {
+    let env = Env::new("adr-cross");
+    let r = env.begin("probe-cross", None).await;
+    assert_eq!(
+        code_of(&r),
+        "invalid_input",
+        "ADR 0001（別の最上位への送信）: {}",
+        sc(&r)
+    );
+    assert!(
+        sc(&r).get("registrationId").is_none_or(Value::is_null),
+        "ADR 0001: registrationId が作られた: {}",
+        sc(&r)
+    );
+    assert_absent("ADR 0001（別の最上位への送信）", &r, &[SYNTH_TOKEN]);
+    assert_eq!(env.launches(), 0, "ADR 0001: 登録コマンドが起きた");
+    assert_eq!(env.put_calls(), 0, "ADR 0001");
 }
