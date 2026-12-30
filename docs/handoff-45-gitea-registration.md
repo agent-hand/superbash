@@ -137,3 +137,11 @@
 - Board・Sam への最終報告: この commit と push の後に送る。送信の結果はこの文書に書いていない。再開の時は `check_messages` と相手の返信で確かめ、確かめられなければ未送信として扱う。
 - 状態: この担当の作業は `bb-gfcj20` の範囲で終了。Sam の判断待ち（#96 の合流の後の 1 差分の取込み、merge、#45 の Close）。
 - 再開の手順（#96 が統合枝へ入った後）: `git show origin/integration/80-08-gitea-registration:toolconfig.schema.json | grep -c credentialRef` が 0 で無い事を確かめる。`repo/impl-45` で `git cherry-pick e067dc6` を行い、差分が manifest の 1 行だけである事を確かめる。69 件（`node --test tests/gitea-registration-flow.test.js tests/gitea-registration-negative.test.js`）と `cargo test --test gitea_scope_e2e` を走らせ、通常の push を行い、Board と Sam へ報告する。candidate を捨てる時は `git push origin --delete candidate/45-credential-ref`、`git worktree remove repo/cand-45-cref`、`git branch -D candidate/45-credential-ref`。
+
+### 2026-12-31 `bb-gfcj20` の節への追記（報告の送信の結果。この追記が最新）
+
+- 上の節の「Board・Sam への最終報告: 送信の結果はこの文書に書いていない」は旧い。最終報告は、Board（`bb-gfcj20` の reply）と Sam の両方へ送信できた（道具の結果は `Message sent`）。相手が読んだ事・返信は確かめていない。
+- その最終報告には、PR #129 の `mergeable` を「`fd6b101` の push の直後は UNKNOWN、読み直し中」と書いた。その後の読み直し（head `fd6b101bec9fc5ab79c1dc0cb1833f68dff56b14`）は `MERGEABLE`・`CLEAN`、OPEN、draft ではない、`closingIssuesReferences` は #45、#45 は OPEN であった。
+- この追記の commit で PR #129 の head は `fd6b101` から 1 つ進む（文書だけ。manifest・code は `e817932` と同じ。SHA は `git log -1` で見る）。candidate `e067dc6` は動かしていない。
+- 訂正（`mergeable` の読み直しの結果と新しい head）は、この commit と push の後に Board と Sam へ送る。その送信の結果はこの文書に書いていない。再開の時は `check_messages` と相手の返信で確かめ、確かめられなければ未送信として扱う。
+- 状態・再開の手順は、上の `bb-gfcj20` の節のままである。
