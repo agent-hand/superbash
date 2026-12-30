@@ -74,18 +74,53 @@ async fn project_scope_reaches_the_tool_process_env() {
     // 保存の根を決めていない: server の env から継いだ値は渡らない
     assert_eq!(o.stderr, "root=<unset>\n");
 
-    // 保存の根を決めた: server が決めた絶対 path だけが渡る（継いだ値ではない）
+    // 保存の根を決めた（共通の保存を渡した）: 根は tool の process の env へ渡らない（#89 5.9、Issue #96）。
+    // server の env から継いだ値も渡らない。資格情報は stdin だけで渡す。
     let cred = sb.root.join("credentials");
     assert!(cred.is_absolute());
+    let cred_text = cred.display().to_string();
+    let manager = Arc::new(superbash::credential::CredentialManager::new(Some(
+        cred.clone(),
+    )));
     let rc = Runner::new(Arc::new(prepared(&sb)), sb.root.join("runs"))
-        .with_credential_root(cred.clone());
-    let o = rc.run_scoped("hello", ARGS, LONG, &valid).await.unwrap();
-    assert_eq!(o.exit_code, Some(0), "{}", o.stderr);
-    assert_eq!(o.stderr, format!("root={}\n", cred.display()));
-    // 相対 path は起動の前に拒否する
+        .with_credentials(manager, Some(cred.clone()));
+    for scope in [valid.clone(), ProjectScope::Missing, ProjectScope::Invalid] {
+        let o = rc.run_scoped("hello", ARGS, LONG, &scope).await.unwrap();
+        assert_eq!(o.exit_code, Some(0), "{}", o.stderr);
+        assert_eq!(o.stderr, "root=<unset>\n");
+        assert!(
+            !o.stdout.contains(&cred_text) && !o.stdout.contains("/inherited/credential-root"),
+            "{}",
+            o.stdout
+        );
+    }
+    // background でも、保存の根は env へ渡らない
+    let bg = rc
+        .start_background_scoped("hello", ARGS, &valid)
+        .await
+        .unwrap();
+    let read = common::wait_for("job が終わる", Duration::from_secs(30), || {
+        let read = rc.read_background(&bg.id, 0, 65536).unwrap();
+        (read.status["state"] == "exited").then_some(read)
+    })
+    .await;
+    assert!(read.output.contains("root=<unset>"), "{}", read.output);
+    assert!(
+        !read.output.contains(&cred_text) && !read.output.contains("/inherited/credential-root"),
+        "{}",
+        read.output
+    );
+    // 相対 path の根: 起動を拒否するか、起動しても env へ渡らない（どちらでも tool は根を知らない）
+    let rel_root = PathBuf::from("relative/credentials");
+    let rel_manager = Arc::new(superbash::credential::CredentialManager::new(Some(
+        rel_root.clone(),
+    )));
     let rel = Runner::new(Arc::new(prepared(&sb)), sb.root.join("runs"))
-        .with_credential_root(PathBuf::from("relative/credentials"));
-    assert!(rel.run_scoped("hello", ARGS, LONG, &valid).await.is_err());
+        .with_credentials(rel_manager, Some(rel_root));
+    match rel.run_scoped("hello", ARGS, LONG, &valid).await {
+        Err(_) => {}
+        Ok(o) => assert_eq!(o.stderr, "root=<unset>\n"),
+    }
 
     // header が無い: 値は渡らず、継いだ値も消える
     let o = r

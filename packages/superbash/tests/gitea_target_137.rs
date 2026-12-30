@@ -6,8 +6,13 @@
 //! - sub path の違いは別の対象である（#99 6.1 の確定 Q3）。
 //! - 秘密の値は、道具の結果と実行の記録の置き場に出ない。
 //!
-//! 見ていない事: 実物の gitea は `targetBinding` を宣言していないので、stdin で資格情報を渡す経路は
-//! この file では確かめていない（合成の葉での確認は `target_key_137.rs`）。
+//! 見ていない事: 旧 `0a170c1` の実物の gitea は `targetBinding` を宣言していないので、stdin で資格情報を渡す経路は
+//! この file では確かめていない（合成の葉での確認は `target_key_137.rs`、stdin 不足・不正の拒否は `gitea_stdin_137.rs`）。
+//!
+//! 前提と条件（2026-12-31 の実測）: `Runner::with_credentials` を使うので、#96 候補 `e7f7c5d` 以降の src が要る。
+//! 候補 `e7f7c5d` + #112 `f822b62` の葉の組合せでは、3 件とも登録の段階で終了 code 4 になり、対象キーの比較まで届かない
+//! （葉の登録が `SUPERBASH_CREDENTIAL_ROOT` を要求し、`Runner` がその env を消す。登録の宣言に `credentialRef` が無い）。
+//! これは旧 `0a170c1` の sub path の Red（旧葉が protocol と host だけで名前を作る）とは別の原因である。
 
 mod common;
 
@@ -82,8 +87,13 @@ async fn start_server(sb: &Sandbox) -> (SocketAddr, PathBuf) {
     let runs = sb.dir("runs");
     let cred = sb.dir("credentials");
     let runs_dir = runs.clone();
+    // 共通の資格情報の保存（Issue #96）。保存の根は tool の process へ渡さない
+    let manager = Arc::new(superbash::credential::CredentialManager::new(Some(
+        cred.clone(),
+    )));
     let factory: RunnerFactory = Arc::new(move |p: &Arc<PreparedToolset>| {
-        Ok(Runner::new(p.clone(), runs.clone()).with_credential_root(cred.clone()))
+        Ok(Runner::new(p.clone(), runs.clone())
+            .with_credentials(manager.clone(), Some(cred.clone())))
     });
     let server = ConnectionServer::new(Arc::new(CommandsPrepare { root }), factory);
     let bound = bind("127.0.0.1", 0).await.unwrap();

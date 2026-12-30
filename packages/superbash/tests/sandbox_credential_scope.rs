@@ -1,15 +1,18 @@
-//! `--sandbox` の下で、資格情報は接続の project の scope dir だけ書ける（#43）。
-//! 保存の根の全体・他の project の scope dir・scope が無い呼び出しでは書けない。
+//! `--sandbox` の下で、資格情報の保存の根の下は tool の process から書けない（#89 5.9、Issue #96）。
+//! 共通の保存（`CredentialManager`）は server の側だけが書く。接続の project の scope dir・他の project の
+//! scope dir・保存の根の直下のどれにも、scope のある呼び出しでも無い呼び出しでも書けない。
+//! #43 の時は接続の project の scope dir だけ書けたが、#96 で tool からの書込みは無くなった。
 //! 仕組み（Linux は bwrap、macOS は sandbox-exec）が使えない時は skip。
 
 mod common;
 
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
+use superbash::credential::CredentialManager;
 use superbash::mcp::exec::{ProjectScope, Runner, credential_scope_dir};
 use superbash::sandbox::{Mechanism, PathEnv, Sandbox};
 
@@ -24,7 +27,7 @@ fn write_args(p: &Path) -> String {
 }
 
 #[tokio::test]
-async fn only_the_project_scope_dir_is_writable() {
+async fn nothing_under_the_credential_root_is_writable() {
     let mech = match Mechanism::detect().and_then(|m| m.probe().map(|()| m)) {
         Ok(m) => m,
         Err(e) => {
@@ -54,47 +57,49 @@ async fn only_the_project_scope_dir_is_writable() {
         );
     }
     let sbx = Sandbox::new(mech, env, &pt.package_root, &runs, &pt.config.tools);
-    let runner = Runner::new(Arc::new(pt), runs)
-        .with_credential_root(root.clone())
+    let manager = Arc::new(CredentialManager::new(Some(root.clone())));
+    let runner = Runner::new(Arc::new(pt), runs.clone())
+        .with_credentials(manager, Some(root.clone()))
         .with_sandbox(sbx);
 
     let a = ProjectScope::from_header_values(&[b"proj-a".as_slice()]);
     assert_eq!(a.state(), "valid");
     let dir_a = credential_scope_dir(&root, "proj-a");
     let dir_b = credential_scope_dir(&root, "proj-b");
-    // 他の project の dir は在る状態にする（「無いから書けない」と区別する）
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&dir_b)
-        .unwrap();
+    // どの dir も在る状態にする（「無いから書けない」と区別する）
+    for d in [&dir_a, &dir_b] {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(d)
+            .unwrap();
+    }
 
-    // 自分の scope dir は書ける（server が 0700 で作る）
-    let ok = dir_a.join("f");
+    // 対照: 同じ道具で、既定の write（実行の記録の置き場）へは書ける（道具は起きている）
+    let ctl = runs.join("control-file");
     let _ = runner
-        .run_scoped("default-write", &write_args(&ok), LONG, &a)
+        .run_scoped("default-write", &write_args(&ctl), LONG, &a)
         .await;
-    assert_eq!(std::fs::read_to_string(&ok).unwrap(), "hello");
-    let mode = std::fs::metadata(&dir_a).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o700);
+    assert_eq!(std::fs::read_to_string(&ctl).unwrap(), "hello");
 
-    // 他の project の scope dir、保存の根の直下は書けない
-    for denied in [dir_b.join("f"), root.join("f")] {
+    // 接続の project の scope dir、他の project の scope dir、保存の根の直下は書けない
+    for denied in [dir_a.join("f"), dir_b.join("f"), root.join("f")] {
         let _ = runner
             .run_scoped("default-write", &write_args(&denied), LONG, &a)
             .await;
         assert!(!denied.exists(), "{} に書けた", denied.display());
     }
 
-    // scope が無い呼び出しでは、在る scope dir にも書けない
-    let g = dir_a.join("g");
-    let _ = runner
-        .run_scoped(
-            "default-write",
-            &write_args(&g),
-            LONG,
-            &ProjectScope::Missing,
-        )
-        .await;
-    assert!(!g.exists(), "scope 無しで {} に書けた", g.display());
+    // scope が無い・型に合わない呼び出しでも書けない
+    for (scope, name) in [
+        (ProjectScope::Missing, "g-missing"),
+        (ProjectScope::Invalid, "g-invalid"),
+    ] {
+        for denied in [dir_a.join(name), root.join(name)] {
+            let _ = runner
+                .run_scoped("default-write", &write_args(&denied), LONG, &scope)
+                .await;
+            assert!(!denied.exists(), "{} に書けた", denied.display());
+        }
+    }
 }
