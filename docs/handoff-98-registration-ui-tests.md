@@ -36,6 +36,8 @@
 - push と PR の作成は実施した（2026-12-31 追記）。commit `98e128e` を `origin/test/98-registration-ui` へ push し、`develop` 向けの PR #118（https://github.com/agent-hand/superbash/pull/118 、Closes #98）を作った。Sam の独立レビューは未実施（待ち）。merge はしていない。
 - 仕様が決めていない点を仮に置いている（README の「仕様が決めていない点」）。特に、Host への表示の要求の method（仮に `ui/open-link`）は #89 P-30 が未決で、決まった時に `JUNCTION.displayMethod` を合わせる。
 - 参照用 App と変異の script は `.scratch/t98-ref/` にあり、repo に入れていない。
+- 指示（bb-d6hazt）からの逸脱（2026-12-31 追記）: 指示は「軽量 clear 子に fixture・否定ケースを分担し、親が統合」としていたが、子への委任は行っていない（会話の履歴に委任の記録が無い）。fixture・否定ケースを含め、試験は親の session だけで書いた。追加で子に否定ケースの洗い出しをさせるかは、Sam の判断を待つ。
+- Board への完了報告は、この追記の commit の後に送る（送信の成否はこの文書に記録していない）。
 
 ### 再開の手順
 
