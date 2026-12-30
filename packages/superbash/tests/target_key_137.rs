@@ -190,10 +190,12 @@ fn write_toolset(dir: &Path, record: &Path, root: &Path) {
                     }
                 },
                 child("reg137-run", stdin_json, None),
-                child("use137", target, Some(binding)),
+                child("use137", target.clone(), Some(binding.clone())),
             ]
         }),
         leaf("plain137", json!({}), None),
+        // 別の最上位 command の、`targetBinding` のある葉（別の最上位の隔離の負の対照に使う）
+        leaf("other137", target, Some(binding)),
     ];
     let config = json!({
         "name": "target-key-tools",
@@ -587,7 +589,10 @@ fn post_raw(addr: SocketAddr, target: &str, body: &Value) -> String {
     String::from_utf8_lossy(&raw).into_owned()
 }
 
-/// T1（N-1）: background の実行で、未登録は `not_registered`。別の対象だけが登録済みでも同じ。葉は起きない。
+/// T1（N-1、ADR 0001）: background の実行で、未登録は `not_registered`。葉は起きない。
+/// 保存の軸は接続元と最上位 command 名だけなので、登録の後は、別の最上位 command の葉（負の対照）と
+/// 別の接続元（負の対照）は `not_registered` のまま、同じ接続元・同じ最上位の葉（正の対照）は
+/// 登録の時と違う実行引数でも供給を受ける。
 /// 対照として、登録済みの対象の background は葉が 1 回起きる（記録の行数が数えられている事の確認）。
 #[tokio::test]
 async fn t1_background_not_registered_does_not_start_the_leaf() {
@@ -600,17 +605,28 @@ async fn t1_background_not_registered_does_not_start_the_leaf() {
     assert_eq!(p.count("use137"), 0, "T1: 未登録の background で葉が起きた");
 
     register_ok(&a1, json!({ "target": "t2" })).await;
-    let r = start_background(&a1, "p137 use137", json!({ "target": "t1" })).await;
-    assert_code(&r, "not_registered", "T1 別の対象だけ登録済みの background");
+    // 負の対照（別の最上位の隔離）: 同じ接続元でも、別の最上位 command の葉には供給されない
+    let r = start_background(&a1, "other137", json!({ "target": "t2" })).await;
+    assert_code(&r, "not_registered", "T1 別の最上位 command の background");
+    // 負の対照（別の接続元）: 同じ最上位でも、別の接続元には供給されない
+    let b1 = connect(&server, Some("proj-b")).await;
+    let r = start_background(&b1, "p137 use137", json!({ "target": "t2" })).await;
+    assert_code(&r, "not_registered", "T1 別の接続元の background");
     settle().await;
+    assert_eq!(
+        p.count("other137"),
+        0,
+        "T1: 別の最上位 command の葉が起きた"
+    );
     assert_eq!(
         p.count("use137"),
         0,
-        "T1: 別の対象の登録で、background の葉が起きた"
+        "T1: 別の接続元の background で葉が起きた"
     );
 
-    let (_, read) = exec_background(&a1, "p137 use137", json!({ "target": "t2" })).await;
-    assert_received(&read, "T1 対照（登録済みの対象の background）");
+    // 正の対照（同じ接続元＋同じ最上位の再利用）: 登録の時（t2）と違う実行引数（t1）でも供給される
+    let (_, read) = exec_background(&a1, "p137 use137", json!({ "target": "t1" })).await;
+    assert_received(&read, "T1 対照（同じ接続元・同じ最上位の background）");
     assert_eq!(p.count("use137"), 1, "T1 対照: 葉は 1 回だけ起きる");
 }
 
@@ -711,17 +727,22 @@ async fn t2_project_state_is_present_in_sync_and_background() {
         "T2 a1 通常の葉 background",
     );
 
-    // header の無い接続（セッション単位の scope）: 値は missing で、env には在る
-    let n1 = connect(&server, None).await;
-    register_ok(&n1, json!({ "target": "t1" })).await;
-    let r = exec(&n1, "p137 use137", json!({ "target": "t1" })).await;
-    assert_state(&assert_received(&r, "T2 n1 同期"), "missing", "T2 n1 同期");
-    let (_, r) = exec_background(&n1, "p137 use137", json!({ "target": "t1" })).await;
+    // 有効な header の別の接続元: 登録・同期・background とも valid
+    let b1 = connect(&server, Some("proj-b")).await;
+    register_ok(&b1, json!({ "target": "t1" })).await;
+    let r = exec(&b1, "p137 use137", json!({ "target": "t1" })).await;
+    assert_state(&assert_received(&r, "T2 b1 同期"), "valid", "T2 b1 同期");
+    let (_, r) = exec_background(&b1, "p137 use137", json!({ "target": "t1" })).await;
     assert_state(
-        &assert_received(&r, "T2 n1 background"),
-        "missing",
-        "T2 n1 background",
+        &assert_received(&r, "T2 b1 background"),
+        "valid",
+        "T2 b1 background",
     );
+
+    // header の無い接続: `targetBinding` の無い葉は起き、値は missing で、env には在る。
+    // 資格情報の要る経路（登録・`targetBinding` の葉）の拒否は、独立の負例
+    // `t2_session_without_header_is_scope_unbound_for_credentials` で見る。
+    let n1 = connect(&server, None).await;
     let r = exec(&n1, "plain137", json!({})).await;
     assert_state(
         &assert_plain(&r, "T2 n1 通常の葉 同期"),
@@ -750,11 +771,55 @@ async fn t2_project_state_is_present_in_sync_and_background() {
         "T2 x1 通常の葉 background",
     );
 
-    // 登録コマンド（a1・n1 の順に 1 回ずつ）
+    // 登録コマンド（a1・b1 の順に 1 回ずつ）
     let reg = p.records("reg137-run");
     assert_eq!(reg.len(), 2, "T2: 登録コマンドは 2 回起きる");
     assert_state(&reg[0], "valid", "T2 a1 登録コマンド");
-    assert_state(&reg[1], "missing", "T2 n1 登録コマンド");
+    assert_state(&reg[1], "valid", "T2 b1 登録コマンド");
+}
+
+/// T2（負例、ADR 0001）: `X-Superbash-Project` の無い接続は、MCP セッションが在っても資格情報の scope が
+/// 決まらない。登録の送信も、`targetBinding` のある葉の同期・background も `scope_unbound` で、
+/// 登録コマンドも葉も起きない。同じ対象が有効な header の接続で登録済みでも同じ。
+#[tokio::test]
+async fn t2_session_without_header_is_scope_unbound_for_credentials() {
+    let p = prep("tk137_t2_no_header", false);
+    let server = p.serve(&[]).await;
+    let a1 = connect(&server, Some("proj-a")).await;
+    register_ok(&a1, json!({ "target": "t1" })).await;
+    assert_eq!(
+        p.count("reg137-run"),
+        1,
+        "T2 負例の前提: 登録コマンドは 1 回"
+    );
+
+    let n1 = connect(&server, None).await;
+    let uri = register_uri(&n1, "p137 reg137")
+        .await
+        .expect("header の無い接続で reg137 の画面取得 URI が得られない");
+    let r = tool(
+        &n1,
+        "register_submit",
+        json!({ "uri": uri, "values": { "target": "t1" } }),
+    )
+    .await;
+    assert_code(&r, "scope_unbound", "T2 header 無しの登録");
+    let r = exec(&n1, "p137 use137", json!({ "target": "t1" })).await;
+    assert_code(&r, "scope_unbound", "T2 header 無しの同期");
+    let r = start_background(&n1, "p137 use137", json!({ "target": "t1" })).await;
+    assert_code(&r, "scope_unbound", "T2 header 無しの background");
+    settle().await;
+    assert_eq!(
+        p.count("reg137-run"),
+        1,
+        "T2: header 無しの登録で登録コマンドが起きた"
+    );
+    assert_eq!(p.count("use137"), 0, "T2: header 無しの実行で葉が起きた");
+
+    // 対照: 有効な header の接続では葉が 1 回起きる
+    let r = exec(&a1, "p137 use137", json!({ "target": "t1" })).await;
+    assert_received(&r, "T2 負例の対照（有効な header の同期）");
+    assert_eq!(p.count("use137"), 1, "T2 対照: 葉は 1 回だけ起きる");
 }
 
 /// 葉の観測 `v` で、env に保存の根（名前・path）と合成の値が無く、argv に合成の値が無い。
