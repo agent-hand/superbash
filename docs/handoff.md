@@ -2,7 +2,56 @@
 
 作業別の引継ぎは `docs/handoff-*.md` にある。この文書は、作業別の文書を持たない作業の引継ぎを新しい順に追記する。
 
-## 2026-12-30 #88 担当の切替（旧担当の中断と、新しいクリアセッションへの引継ぎ）
+## 2026-12-30 #88 仕様書（草案・第 1 版）の作成と PR #91 の提出（S01〜S05）
+
+状態（最新）: 仕様書の草案・第 1 版を書き、PR #91 を出した。Sam のレビュー待ちで、承認はされていない（S06・E06 は未完了）。#50 の実装は始めていない。文書だけの変更で、製品の完了では無い。
+
+対象 branch は `docs/88-oauth-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-88`、PR は [#91](https://github.com/agent-hand/superbash/pull/91)（宛先 `develop`、本文に `Closes #88`）。指示の元は bantou-board の `bb-wffg1x`（Sam の指示の中継。#88 の S01 からの残作業）。担当は tmux `sb-88` の新しいセッション（旧担当とは別）。
+
+### 実施内容
+
+- S01: #88・#50・#80 の本文、#81 の仕様書、`docs/handoff-88-s01-readings.md`（旧担当の子 3 件の結果）を読み、該当のコードを読み直して、仕様書の 0〜4 章に書いた。
+- S02〜S04: 仕様書の 5〜10 章を書いた（処理の単位と配置の比較、共通 I/F の具体形、責務と依存、試験 T-01〜T-25、未確定事項 Q1〜Q7、現行との差）。5 章以降は全て作成者の【提案】。
+- S05: `docs/specs/oauth-authorization-flow.md` の 1 file を commit・push し、PR #91 を作った。#88 に証拠のコメントを出した。
+
+### 確認できた事実
+
+- 仕様書の commit は `9fe2ae65ba4fea61186f6788274a1ddba21d9935`、仕様書の blob は `2f33742262ba9ad2143599966938273245994546`、479 行。
+- PR #91 の作成の直後の読み戻し: OPEN、宛先 `develop`、head `9fe2ae6`、`mergeable` は `UNKNOWN`（GitHub の算出の前）。差分の file は `docs/handoff-88-s01-readings.md`・`docs/handoff.md`・`docs/specs/oauth-authorization-flow.md` の 3 つ。前の 2 つは引継ぎの文書。
+- この追記の commit で PR の head は 1 つ進む。変わる file は `docs/handoff.md` だけで、仕様書の blob は変わらない。
+- push の前、Actions は `enabled: false`。PR の作成の後、branch の run は 0 件。
+- 仕様書の中の検査: 試験の行は 25 で ID の重複は無い。提案の項目（P-…）は全て、8 章の試験の表か「表に出ない項目と理由」の表に出る。code fence の数は偶数。
+
+### 未確定・未検証
+
+- Sam のレビューと承認（S06）。承認済みの SHA は固定していない。
+- #88 の本文のチェックは入れていない。
+- 作成者は本人の会話の原文を見ていない（仕様書の 2.1 は #88 の本文の引用）。
+- build と test は実行していない（文書だけ）。
+- 実 Host が `ui/open-link` と URL の elicitation に対応するかは確かめていない。
+- 仕様書の mermaid の図は、GitHub の上での表示を確かめていない。
+- PR #91 の `mergeable` の確定値は読んでいない。
+- 仕様書の未確定事項 Q1〜Q7（引渡し点の先、client の設定の置き場所、`redirect_uri` の外向きの base、refresh・取消、名前と値 など）。
+- `docs/handoff-88-s01-readings.md` は旧担当が置いた原文のままで、直していない。仕様書の 3 章は、この担当がコードを読み直した結果である。
+
+### 変更 file
+
+- `docs/specs/oauth-authorization-flow.md`（新規）
+- `docs/handoff.md`（この節と、下の節の見出しの注記）
+
+### 残作業・阻害要因
+
+- S06: Sam のレビューの指摘を直し、承認済みの仕様書の SHA を固定して #88 に記録する。Sam の応答待ち。
+- #50 の実装は、承認の前に始めない。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-88`、`git fetch origin`、`git status -sb` で `origin/docs/88-oauth-spec` との差が無い事を確かめる。
+2. `gh pr view 91 --repo agent-hand/superbash --comments` でレビューの指摘を読む。
+3. 指摘は `docs/specs/oauth-authorization-flow.md` だけで直し、状態の行の版を上げる。push の前に `gh api repos/agent-hand/superbash/actions/permissions` で `enabled:false` を確かめる。
+4. 承認の後、承認のコメントの URL・固定 commit SHA・blob SHA を #88 に記録し、この文書へ追記する。merge は Sam の指示を受けてから行う。
+
+## 2026-12-30 #88 担当の切替（旧担当の中断と、新しいクリアセッションへの引継ぎ）（旧い状態。最新は上の節）
 
 状態（最新）: #88 は着手の直後で、完了した S/E は無い。旧担当（#81 を担当したセッション）は #88 の作業をここで中断・終了した。新しい履歴なしのセッションを 1 本用意したが、作業は開始させていない。残作業の割当は Sam が Board 経由で行う。
 
