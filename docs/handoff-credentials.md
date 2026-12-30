@@ -973,3 +973,28 @@ f0c0fb3f2ad2eae3f8f64b647b4d82492adbab5d0dfc979570a8ba075d54e3f2  superbash-darw
   1. `check_messages` で sam-http の指示を確かめる（peer id は `list_peers` で確かめる）。指示が無い間は実装・試験・公開・切替をしない。
   2. `visibility` の付与の扱い（残す・外す）の指示が来たら、`git grep -n visibility origin/main -- packages/superbash/src` で付与箇所を確かめてから着手する。外す場合は 0.7.0 の pack をやり直す必要がある（追記26 の手順）。
   3. 既存合意済みの合成登録・秘密非露出経路の参照先は追記29 の再開の手順 2 のとおり。
+
+## 2026-12-30 追記31: 203 の 0.5.0 から 0.6.0 への配備可否の照会への回答（調査のみ。最新の状態。Host 0.7.0 受入とは切り離した件）
+
+- branch: `docs/handoff-070-pack`。code・設定・配布物の変更なし。203 への接続なし。build・試験・service の操作なし。
+- 受けた指示（sam-http `p7e45uq8`、2026-12-30T12:21:58Z 送信）: 公開済み 0.6.0 と 203 で稼働中の 0.5.0 の配備差分を、Host 0.7.0 受入と切り離して整理する。出力は (1) 0.6.0 配備可能か (2) 実行担当・コマンド・順序 (3) 最短所要 (4) 不足。service の停止・設定変更・権限変更・新規配備・publish・Actions・0.7.0 の変更・無用な試験は禁止。
+- 確認できた事実（既存の記録と読み取りだけ）:
+  - npm: `superbash@0.6.0` は registry に在る（`npm view` で version と tarball を確認）。
+  - 203 の unit（`.scratch/ts-a/issue25-release-deploy-050.md` の 12/24 の記録）: user unit `~/.config/systemd/user/superbash.service`。`ExecStart=/usr/bin/npx -y superbash@0.5.0 --host 127.0.0.1 --port 7391 github:agent-hand/superbash-bantou#v0.10.0-rc.1`、`WorkingDirectory=%h/.local/share/superbash/work`、`Restart=on-failure`。実行 user は `vagrant`（非 root）。sudo は使っていない。linger は yes。
+  - 同じ記録の戻し方: `systemctl --user disable --now superbash.service` → unit file を削除 → `systemctl --user daemon-reload`。これは新規配備の取り消しで、版の更新の手順ではない。
+  - toolset: `agent-hand/superbash-bantou` の `v0.10.0-rc.1` にも既定 branch にも `.superbash.json` は無い（`gh api` で 404）。`.manifest/toolconfig.json` は在る。tag は `v0.10.0-rc.1` だけ見えた。
+  - 0.6.0 の CLI: 0.6.0 版上げ commit `23c6cfd` の README・CLI の読み取りでは、起動引数での toolset 指定を終了 code 2 で拒む。0.6.0 の binary での実測はしていない。
+- 判断: 現行の unit の版だけを 0.6.0 に替える配備はできない見込み（起動引数の toolset 指定が拒まれ、toolset 側に `.superbash.json` が無い）。先に toolset 側の対応が要る。
+- 未確認・不足:
+  - toolset 側へ `.superbash.json` を入れる件（12/24 の記録では Draft の PR）の現在の状態。
+  - 0.6.0 での `ExecStart` の確定形と、その形での起動の実測。
+  - 版の更新の手順の正本文書（在るのは 0.5.0 の新規配備の記録と戻し方だけ）。0.6.0 更新の実行担当の指定の記録も無い。0.5.0 の配備は TS-A の記録である。
+  - 203 の endpoint を使っている client（停止影響）。203 の常駐での tools/call、再起動後の自動起動は 12/24 の時点で未検証のまま。
+  - `.scratch/r21/switch/rc1-switch.sh` は在る事だけ確かめた。中身は読んでいない。
+  - 203 の現在の状態は今回読んでいない（追記27 の 11:53Z 頃の読み取りが最後）。
+- 報告: 上の内容を sam-http へ pull で送る（送信結果は作業記録の `Message sent` で確かめる。この文書には結果を書いていない）。
+- 変更ファイル: この文書だけ。
+- 再開の手順:
+  1. `check_messages` で sam-http の指示を確かめる。指示が無い間は 203 の service・設定に触れない。
+  2. 0.6.0 配備の指示が来たら、先に toolset 側の `.superbash.json` の状態を `gh` で読み、`23c6cfd` の README で 0.6.0 の toolset 指定の形を確かめてから手順を書く。
+  3. 仕様訂正の件は追記29・30、公開の件は追記26 のとおり。
