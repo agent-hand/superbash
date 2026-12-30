@@ -10,9 +10,79 @@
 
 新しい状態を上に足す。古い節は経緯として残す。
 
-## 2026-12-31（JST。UTC では 2026-12-30T21:30Z 頃） 最新: 指示 `bb-gkljju`、U-8 の差異の修正、PR の base の変更
+## 2026-12-31（JST。UTC では 2026-12-30T23 時台） 最新: 指示 `bb-qat4nr`、Server の印による fail closed、候補 PR #162
 
-この節が最新。下の節は経緯として残す（下の節の「code は `22ee95c` から変えていない」「base `develop`」「固定 `ce48f5e`・`fad1f83`」は古い）。
+この節が最新。下の節は経緯として残す（下の節の「K-10 の stdin が無い case は入れていない」「guard は取り消した」「決まるまで code は変えない」は、この節の branch では古い）。先頭の一覧の branch・worktree は旧候補（PR #133）の物で、この節の作業は下の別の branch・worktree で行った。
+
+- branch: `feat/111-npm-use-adr-0001`（基点 `c6797c4bde961a6e8179be9f6f401a53f289f689`。PR #133 の head と同じ commit）
+- worktree: `/Users/koube/work/mcp-tools/superbash/repo/impl-111-adr`
+- 候補 PR: [#162](https://github.com/agent-hand/superbash/pull/162)（base `integration/80-12-3-npm-use`）
+- code の固定 SHA: `106c33c963fded9361e563329a401bed490c4345`
+- 旧候補: PR #133（branch `feat/111-npm-use`、head `c6797c4`、worktree `repo/impl-111`）は動かしていない。
+
+### 受けた指示（Board の instruction `bb-qat4nr`、`sam-http` 由来の中継。受領を reply した）
+
+- session 名 `SB-111-npm-use-adr`。#111 の npm の既存 publish の利用の実装だけを始める。PR #133 の `c6797c4` の旧候補を保全し、専用の worktree・branch で行う。
+- #106 の修正中の `60b3d6e` と、既決の #107 U2／#96 の marker の契約に基づき、既存の `SUPERBASH_PROJECT_STATE` の「存在」で MCP 起動を識別する（値が `missing`・`invalid` でも MCP）。MCP で stdin が不足・不正なら fail closed。host の認証への fallback は禁止。marker の無い直接の CLI は現行の経路を維持する。
+- #108 の独立の試験の K10 の Red は、必要な 1 回だけ確かめる。製品の最小の修正。
+- 宣言 `targetBinding.credentialRef=npm` は既決だが、既存の他の registry の MCP の利用の経路を黙って止める問題のため、今回は付与も公開の routing の変更もしない（候補の提案と検証は別の判断）。
+- 新しい認証の経路・registry の廃止・登録フロー・SDK・新しい I/F・試験の code の変更はしない。
+- 固定 SHA の候補 PR・Development・`Closes #111`、実測と残件を報告して終了する。Actions・実の publish・実の API・秘密・merge・Close・自主の追加の PR・文書は禁止。
+
+### 実施した内容
+
+- `repo/impl-111` から `git worktree add ../impl-111-adr -b feat/111-npm-use-adr-0001 c6797c4` で専用の worktree と branch を作った。
+- `packages/commands/src/npm/lib/npm.ts` の `publishInner` を変えた（11 行の追加・2 行の削除）。
+  - `src/lib/credentials.ts` の `PROJECT_STATE_ENV` を import し、`env[PROJECT_STATE_ENV] !== undefined` を Server からの起動の印として扱う。値は見ない。
+  - 印が在るか、stdin に資格情報が在る時は、登録済みの資格情報を使う経路として扱う（registry は npmjs に固定）。
+  - その経路で stdin の資格情報が無い時は、npm ping も npm publish も起動せずに断る（終了 code 1、既存の結果の形。key `code` は足さない）。
+  - 印が無く stdin も無い起動は `c6797c4` のまま（host の npm の設定）。
+- `npm run build` で `tools/npm/dist/cli.mjs`・`main.mjs` を作り直した。`packages/commands/node_modules` は `repo/impl-111` から写した（git の追跡の対象で無い）。
+- commit `106c33c` を `origin/feat/111-npm-use-adr-0001` へ通常の push をした（新しい branch。force は使っていない）。
+- PR #162 を作った（本文の 1 行目は `Closes #111`）。作成の直後は `closingIssuesReferences` が空だったので、GraphQL の `addCloseIssueReferences` を 1 回実行した（入力は `issueId`＝Issue #111 の node ID、`pullRequestIds`＝PR #162 の node ID）。
+- agent-messenger の name を `SB-111-npm-use-adr` にし、summary を設定した。
+
+### 確認できた事実（実行の結果）
+
+- `packages/commands` の全体（修正と build の後、#108 の試験 file を置かない状態）: 137 件中、pass 136・fail 0・skip 1。
+- #108 の試験（worktree `repo/test-108` の HEAD `6043a41313dcb306980801bb60c6516064b01a70` の `packages/commands/tests/npm-credential-use.test.js` を、無改変でこの worktree の `tests/` に写して 1 回実行し、実行の後に消した）: 15 件中、pass 14・fail 1。fail は「【Red・未検証】stdin の無い実行は、登録済みの経路では host の認証へ fallback せず、npm publish を起動しない（K-10。U-1・U-2 が未決）」の 1 件。この試験 file に `SUPERBASH_PROJECT_STATE` を渡す所は無い（grep で 0 件）。
+- 印を付けた起動の合成の確かめ（file にしていない一時の script。合成の Token と、試験の helper の偽の npm だけ。40 通り: `--dry-run` の有無 × 印 無し・`valid`・`missing`・`invalid`・空の文字列 × stdin 無し・空・不正・正）:
+  - 印が在り、stdin が無し・空・不正の 24 通り: 全て終了 code 1、`ok` は false、ping 0 回、publish 0 回。
+  - 印が在り、stdin が正しい 8 通り: 終了 code 0、publish の argv に `--userconfig` が在る。
+  - 印が無く、stdin が無い 2 通り: 終了 code 0、publish の argv に `--userconfig` は無い。
+  - 印が無く、stdin が空・不正の 4 通りは終了 code 1、stdin が正しい 2 通りは終了 code 0 で `--userconfig` が在る。
+  - 40 通りの全てで、一時の dir の残りは 0、出力と偽の npm の記録に合成の Token は無く、結果に key `code` は無い。
+- Server の側（この branch の source の読取り。実行による確かめでは無い）: `packages/superbash/src/mcp/exec.rs` の `command` は、全ての起動に `PROJECT_STATE_ENV` を付け（285 行）、stdin を `Stdio::null()` にする（295 行）。stdin を pipe にするのは `run_scoped_stdin` に bytes を渡した時だけで、`server.rs` でそれを呼ぶのは登録画面の `submit`（151 行）だけである。通常の `execute` は `run_scoped`（251 行）と `start_background_scoped`（223 行）を使う。
+- push の後: `git ls-remote` の `refs/heads/feat/111-npm-use-adr-0001` は `106c33c`、`refs/heads/feat/111-npm-use` は `c6797c4` だった。
+- PR #162（紐付けの後の読取り。head `106c33c` の時点）: OPEN、`isDraft` は false、base `integration/80-12-3-npm-use`、`mergeable` は `MERGEABLE`、`changedFiles` 6、`closingIssuesReferences` に #111、`statusCheckRollup` は 0 件。mutation の応答は `issue{number:111,state:OPEN}`、終了 code 0。
+- Issue #111 は OPEN で、`closedByPullRequestsReferences` に #133 と #162 が在る。PR #133 は OPEN、head `c6797c4`、`closingIssuesReferences` に #111 のまま。
+
+### 変更ファイル
+
+- code の commit `106c33c`: `packages/commands/src/npm/lib/npm.ts`、`packages/commands/tools/npm/dist/cli.mjs`・`main.mjs`（build の結果）。
+- この文書は、その後の文書だけの commit で足した（PR #162 の head はその commit に進む。code の固定 SHA は `106c33c` のまま）。
+
+### 影響の範囲・未達・未検証（完了としていない）
+
+- 上の Server の読取りの通りなら、この修正の後、Server 経由の通常の `execute` の `npm publish` は、Server が資格情報を stdin で渡す実装が入るまで、宛先の registry に依らず全て断られる（他の registry 宛ても含む）。Rust の Server から葉を起こす経路では実行していない。
+- #108 の K-10 の Red の 1 件は残る（試験が印を渡さないので、直接の CLI の経路として動く。試験は変えていない）。
+- 既存の `publish.test.js` の npm の試験に印を足した時の結果は、この branch では実行していない（下の `bb-gkljju` の節には、同じ趣旨の guard で 4 件が fail した記録が在る）。
+- `targetBinding.credentialRef=npm` の宣言の付与、他の registry の経路の routing、`targetName` と Server の対象の文字列の一致は入れていない（指示による）。
+- #106 の `60b3d6e` の仕様は、`SUPERBASH_PROJECT_STATE`・U-2・K-10・fail closed の行を grep で読んだだけで、全体を条ごとに突き合わせてはいない。
+- 実の registry・実の秘密・実の API・Actions・実の 2FA、npm 11.13.0 以外の版、sandbox の中、stdin が開いたままの空の pipe は未検証。
+- この branch に専用の試験は足していない。PR #162 の review・merge・close は行っていない。checks は報告なし。
+- 候補が 2 つ（PR #133 と #162）在り、どちらも #111 に紐付いている。どちらを採るかは Sam の判断。
+
+### 再開の手順
+
+1. `gh pr view 162 --repo agent-hand/superbash --json state,baseRefName,headRefOid,isDraft,mergeable,closingIssuesReferences` で状態を読む。
+2. `cd /Users/koube/work/mcp-tools/superbash/repo/impl-111-adr/packages/commands && node scripts/build.mjs && node --test`（137 件中 pass 136・skip 1 が今の状態。build の後に `git status --short` が空である事も見る）。
+3. Board・Sam の判断を `check_messages` で読む。採る候補、Server が stdin で資格情報を渡す実装の担当、`targetBinding` の宣言の扱いが決まるまで、code は変えない。
+4. PR #162 を取り下げる時は、PR を close し、`git push origin --delete feat/111-npm-use-adr-0001` で branch を消す（どちらも Sam の判断の後）。
+
+## 2026-12-31（JST。UTC では 2026-12-30T21:30Z 頃） （古い）指示 `bb-gkljju`、U-8 の差異の修正、PR の base の変更
+
+（古い。最新は上の `bb-qat4nr` の節）この節は旧候補 PR #133・branch `feat/111-npm-use` の状態。下の節は経緯として残す（下の節の「code は `22ee95c` から変えていない」「base `develop`」「固定 `ce48f5e`・`fad1f83`」は古い）。
 
 ### 受けた指示（Board の instruction `bb-gkljju`、`sam-http` 由来の中継。受領を reply した）
 
