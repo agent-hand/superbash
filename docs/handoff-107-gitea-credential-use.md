@@ -576,3 +576,16 @@
 - 変更した file: この引継ぎ文書だけ。
 - 残作業: 無い。/tmp/sb45-* の片付けは指示に無いので行っていない（Board へ報告済み）。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-205647-8d17b3（#45）。
+
+## 2026-12-31 保守補助 bb-cbgojn（#137 と PR140 の公式紐付けの確認。変更なしで完了。最新の状態）
+
+この節が最新である。上の bb-16jhpy の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-cbgojn（from sam-http）。PR140 の head・base・READY/MERGEABLE・Closes #137 を読取りで確認し、Issue #137 の closedByPullRequestsReferences と PR140 の closingIssuesReferences を userLinkedOnly で両側確認する。空の場合だけ addCloseIssueReferences を 1 回行い読み戻す。linkedBranches は確認だけ。試験成果・branch・worktree・commit・push は触らず、merge・Close しない。受領は Board へ返信した。
+- 確認できた事実（2026-12-30T21:21:54Z〜21:21:56Z、agent-hand/superbash、GraphQL の読取り 1 回）: PR140 は state OPEN、isDraft false、mergeable MERGEABLE、mergeStateStatus CLEAN、head は test/137-target-key の 0e9754d5628fc0cf76234a755fd42a3d96f38c8e、base は integration/80-06-credential-manager、本文に「Closes #137」の行が在る。PR140 の closingIssuesReferences(userLinkedOnly:true) は 1 件（#137）。Issue #137 の closedByPullRequestsReferences(userLinkedOnly:true, includeClosedPrs:true) は 1 件（PR140）。userLinkedOnly なしでも両側 1 件。Issue #137 は state OPEN、linkedBranches は 0 件。
+- 実施: 両側とも空ではないので addCloseIssueReferences は実行していない（mutation は 0 回）。linkedBranches は変更していない。merge・Close、試験成果・branch・worktree への操作、他枠への操作、新規起動は無い。
+- 未検証: 既に在る紐付けを誰がいつ付けたか。CI の check の個別の結果（mergeStateStatus の値を見ただけ）。
+- 作った物: 読取りの控え .scratch/bbcbgojn/（before.json、before.err）。どの repo の追跡対象でもない。
+- 変更した file: この引継ぎ文書だけ。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。
