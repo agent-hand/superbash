@@ -38,6 +38,14 @@
 2. 葉の側の試験の不足 → `af9c9b2` で補った（GU-10 の全ての組、GU-11 の host・port・path 違い、GU-14 の 30 秒後は試験に無い）。
 3. manifest の gitea の説明文（`toolconfig.json` の `:499`・`:510`・`:566` 付近）が「token は git credential fill で引く」のまま。仕様の必須ではない為、変えていない。
 
+### 提出の後の状態（2026-12-31 04:20 JST 頃に再確認。これが最新）
+
+- Board へ、指示 `bb-4jqor1` への返信として成果・未達・判断を仰ぐ 3 点を送った（送信は成功。その時の固定 SHA は `dbef04c`。この追記の commit はその後の、文書だけの変更）。
+- その後の `check_messages` は 2 回とも新着なし。PR #138 は draft・OPEN で、comment と review は 0 件。
+- `origin/test/110-gitea-use` は `0ab2d5d` のままで、統合 branch との差に試験が無い。Issue #110 は OPEN。#110 の PR は見つからない。E3 は進められない（試験を実装者が書く事は禁止されている）。
+- `origin/feat/96-credential-manager` は `origin/integration/80-12-2-gitea-use`（`806dc98`）に入っていない。`origin/feat/96-target-binding` が別にある（中身は読んでいない）。`gitea_scope_e2e.rs` の書き換えと GU-20〜GU-25 は進められない。
+- 止まっている理由は上の 2 つの外の依存と、Sam／Board の判断待ち（指摘 1・3、`gitea_scope_e2e.rs` の担当と時期）。
+
 ### 次に再開する手順
 
 1. `cd repo/impl-112 && git status -sb && git log --oneline -5` で状態を確かめる。
