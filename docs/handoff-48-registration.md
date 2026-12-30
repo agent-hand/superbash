@@ -16,6 +16,7 @@
 - 検証（手元の macOS。自動の取消を外した後の作業ツリー）: #98 の UI 試験 14 件合格・失敗 0（`test-98` の head `f4f704e`。試験コードは commit 済みの物で、変えていない）。`cargo +1.100.0 fmt --check` 通過、`cargo +1.100.0 test -p superbash --test apps --test static_checks` 合格。この commit は、`cargo +1.100.0 clippy --all-targets -- -D warnings` と `cargo +1.100.0 test` の全組が通った時だけ commit する chain で作った。
 - 未検証・finish gate: 実 Bantou Host での受入、#47 の server との結合、Sam の #98 のレビュー後の承認版での全件実行、`SKIP: claude` の行の確かめ、GitHub Actions（PR の check は 0 件だった）。Issue の終了条件は満たしていない。
 - Board への差分と試験結果の提出は、この commit の push の後に送る。送信の成否は、次の追記が無ければ未記録として扱う。
+- 提出は送信した（追記。上の行の「これから送る」はこの行で置き換わった）。commit `455fb93` を push し、PR #122 の本文を更新した後、Board（`bb-v5fg7q` への reply）と Sam へ、head `455fb93`、紐付けの読み戻し、自動の取消を外した差分（`register.js` の 5 行の削除）、試験の結果（UI 14 件合格、`fmt`・`clippy -D warnings`・`cargo test` の全 30 組が合格）、未達の項目を送った。道具は 2 件とも送信の成功を返した。送信の直後の `check_messages` は 0 件で、承認版の SHA の指示は未受領である。この追記の commit で branch の head は `455fb93` より先へ進む（差分はこの文書だけ）。
 
 ## 状態（旧い: 2026-12-31 01:45 JST ごろ。上の節が最新）
 
