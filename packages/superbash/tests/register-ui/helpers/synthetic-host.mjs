@@ -19,9 +19,16 @@ export const APP_DIR = process.env.SUPERBASH_TEST_APP_DIR
 
 export const JUNCTION = {
   // 共通 App が Host に「認可の公式の画面を表示せよ」と求める要求の method。
-  // #89 第 12 版の P-30・#88 第 8 版の 6.10.8 は I/F を未決とする。仮に MCP Apps 標準の ui/open-link（params.url）を置く。
-  // 合成 Host はこの要求を記録するだけで、何も開かない。
-  displayMethod: 'ui/open-link',
+  // #89 第 12 版の P-30・#88 第 8 版の 6.10.8 は I/F を未決とする。#48 にも実 Host の側の名前は無い（2026-12-31 に照合）。
+  // 仮の内部 adapter として、専用の認可 WebView の要求の method と、Host がその能力を示す capability の名前をここに固定する。
+  // MCP Apps 標準の ui/open-link（SDK の openLink。「Host の browser で URL を開く」一般の要求）は、専用の認可 WebView では無い。
+  // 合成 Host はこの要求を記録するだけで、何も開かない。実 Host がこの名前に対応しているかは確かめていない。
+  displayMethod: 'superbash/auth-webview/open',
+  // Host が ui/initialize の結果の hostCapabilities.experimental[displayCapability] で示す、専用の認可 WebView の能力。
+  displayCapability: 'superbash/auth-webview',
+  // 外の browser を開く一般の要求。共通 App は、能力が無い時・断られた時を含めて、これを送ってはならない（#88 P-HK-30）。
+  // 合成 Host は openLinks の能力を示し、届けば受けて記録する（代りの試みを隠さないため）。
+  externalOpenMethod: 'ui/open-link',
   // 入力を送る button。現行の共通 App の #submit。
   submitSelector: '#submit',
   // 合成 Host の iframe の sandbox。allow-popups は、共通 App が window.open などで代りに開こうとした時に
@@ -82,7 +89,7 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><title>synthetic host</t
 (async () => {
   const scenario = await (await fetch('/scenario.json')).json();
   const appHtml = await (await fetch('/app.html')).text();
-  const H = { log: [], displays: [], webview: { open: false, url: null, events: [] }, counts: { submit: 0, status: 0, cancel: 0 }, stage: 0 };
+  const H = { log: [], displays: [], external: [], webview: { open: false, url: null, events: [] }, counts: { submit: 0, status: 0, cancel: 0 }, stage: 0 };
   window.__host = H;
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', scenario.sandbox);
@@ -105,7 +112,7 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><title>synthetic host</t
     if (!m || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return;
     const hasId = m.id !== undefined;
     const p = m.params || {};
-    if (m.method === 'ui/initialize') return reply(m.id, { protocolVersion: p.protocolVersion, hostInfo: { name: 'synthetic-host', version: '0' }, hostCapabilities: { openLinks: {}, serverTools: {}, serverResources: {} }, hostContext: {} });
+    if (m.method === 'ui/initialize') return reply(m.id, { protocolVersion: p.protocolVersion, hostInfo: { name: 'synthetic-host', version: '0' }, hostCapabilities: { openLinks: {}, serverTools: {}, serverResources: {}, ...(scenario.authWebview ? { experimental: { [scenario.displayCapability]: {} } } : {}) }, hostContext: {} });
     if (m.method === 'ui/notifications/initialized') return post({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: scenario.toolResult });
     if (m.method === 'ping') return reply(m.id, {});
     if (m.method === 'resources/read') {
@@ -122,9 +129,15 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><title>synthetic host</t
       observe(r);
       return reply(m.id, r);
     }
+    if (m.method === scenario.externalOpenMethod) {
+      // 外の browser を開く一般の要求。受けて記録するだけ（何も開かない）。試験は、これが 1 件も無い事を見る。
+      H.external.push({ url: p.url });
+      return reply(m.id, {});
+    }
     if (m.method === scenario.displayMethod) {
       const url = p.url;
       H.displays.push({ url });
+      if (!scenario.authWebview) return fail(m.id, -32601, 'Method not found');
       if (scenario.displayReply !== 'ok') return fail(m.id, -32000, 'refused');
       if (H.webview.open && H.webview.url !== url) H.webview.events.push({ type: 'switch', url });
       else if (!H.webview.open) H.webview.events.push({ type: 'open', url });
@@ -175,6 +188,7 @@ const VIEW = `JSON.stringify((() => {
  *   submit: register_submit の結果（呼ばれた順）
  *   status: register_status の結果（段 stage ごと。setStage で進める。同じ段の間は同じ結果を返す）
  *   cancel?: register_cancel の結果 / displayReply?: 'ok'（既定）か 'error'（Host が表示の要求を断る）
+ *   authWebview?: true（既定。Host が専用の認可 WebView の能力を示す）か false（能力を示さず、要求には Method not found を返す）
  */
 export async function openHost(makeScenario) {
   const appHtml = buildAppHtml();
@@ -190,7 +204,7 @@ export async function openHost(makeScenario) {
   });
   await new Promise((r) => http.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${http.address().port}`;
-  scenario = { sandbox: JUNCTION.sandbox, displayMethod: JUNCTION.displayMethod, displayReply: 'ok', resources: {}, submit: [], status: [], ...makeScenario(base) };
+  scenario = { sandbox: JUNCTION.sandbox, displayMethod: JUNCTION.displayMethod, displayCapability: JUNCTION.displayCapability, externalOpenMethod: JUNCTION.externalOpenMethod, authWebview: true, displayReply: 'ok', resources: {}, submit: [], status: [], ...makeScenario(base) };
 
   const prof = mkdtempSync(path.join(os.tmpdir(), 'superbash-register-ui-'));
   let ch = null;
@@ -267,7 +281,7 @@ export async function openHost(makeScenario) {
       if (!child) throw new Error('共通 App の iframe が無い');
       ctx = { contextId: (await send('Page.createIsolatedWorld', { frameId: child.id })).executionContextId };
     }
-    const state = async () => JSON.parse(await evalIn('JSON.stringify({ log: window.__host.log, displays: window.__host.displays, webview: window.__host.webview, counts: window.__host.counts, stage: window.__host.stage, href: location.href })', {}));
+    const state = async () => JSON.parse(await evalIn('JSON.stringify({ log: window.__host.log, displays: window.__host.displays, external: window.__host.external, webview: window.__host.webview, counts: window.__host.counts, stage: window.__host.stage, href: location.href })', {}));
     return {
       base,
       unexpected,

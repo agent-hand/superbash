@@ -82,6 +82,7 @@ async function assertNoFallback(h, what) {
   assert.equal(view.embeds, 0, `${what}: 共通 App の文書に iframe などの埋込みが無い`);
   assert.deepEqual(view.links, [], `${what}: 共通 App の文書に link・form の送り先が無い`);
   assert.deepEqual(h.unexpected, [], `${what}: 合成 Host の HTTP に余分な要求が無い`);
+  assert.deepEqual(st.external, [], `${what}: 外の browser を開く一般の要求（${JUNCTION.externalOpenMethod}）を Host へ送っていない`);
 }
 
 // 状態ごとの表示の文字（UI-07 で互いに違う事を見る）
@@ -338,4 +339,16 @@ test('UI-13 代替の禁止: Host が表示の要求を断っても、別の窓�
   assert.equal(visible(view).filter((f) => f.type === 'password').length, 0, 'Token・password を入れる欄を出さない');
   assert.equal(view.text.includes(URL1), false, '認可の URL を利用者に写させる表示をしない');
   await assertNoFallback(h, '表示の要求を断られた後');
+});
+
+test('UI-14 能力の無い Host: 専用の認可 WebView の能力を示さない Host でも、外の browser を開く一般の要求（ui/open-link）・別の窓・link・埋込み・Token の欄で代りにしない（#88 P-HK-30、#98 E3）', { timeout: 60000 }, async (t) => {
+  const h = await open(t, () => ({ toolResult, resources: { [URI0]: initialScreen() }, submit: [waiting(URL1)], status: [waiting(URL1)], authWebview: false }));
+  await begin(h);
+  await sleep(2500);
+  const st = await h.state();
+  assert.deepEqual(st.webview.events, [], '合成 Host は開いていない');
+  const view = await h.view();
+  assert.equal(visible(view).filter((f) => f.type === 'password').length, 0, 'Token・password を入れる欄を出さない');
+  assert.equal(view.text.includes(URL1), false, '認可の URL を利用者に写させる表示をしない');
+  await assertNoFallback(h, '能力の無い Host で認可待ちになった後');
 });

@@ -4,7 +4,52 @@
 - branch: `test/98-registration-ui`／worktree: `repo/test-98`／基点: `fcd3e4b`
 - 指示の経路: bantou-board の instruction（Sam 由来）。
 
-## 2026-12-31 の状態（最新）
+## 2026-12-31 の状態（最新。指示 bb-f3yf62 の修正の後）
+
+下の「古い状態」の節の数字（13 件・変異 8 件・`ui/open-link` の仮置き）は、この節で置き換わった。
+
+### 実施した事
+
+- 指示 bb-f3yf62（Board 経由の Sam の指示。PR #118 のレビュー）を受領し、修正を 1 回入れた。
+- `ui/open-link` を、専用の認可 WebView の要求として扱うのをやめた。合成 Host の `JUNCTION` に、仮の内部 adapter の名前を固定した: method `superbash/auth-webview/open`（`params.url`）、capability `hostCapabilities.experimental["superbash/auth-webview"]`。
+- `ui/open-link` は、外の browser を開く一般の要求として合成 Host が別に記録する（`external`）。認可待ちを通る試験（UI-04・UI-12〜14）で、1 件も無い事を見る。
+- 否定ケース UI-14（専用の認可 WebView の能力を示さない Host）を足した。拒否の UI-13 にも同じ検査が効く。
+- `select`・`multiselect` の HTML の形と、`multiselect` の値（文字列の配列）は変えていない。既存の試験の期待は弱めていない。
+
+### 確認できた事実（実測。node v24.16.0、macOS の Google Chrome）
+
+- #48 には、実 Host の側の method・capability の名前が無かった（Issue の本文と remote の branch を照合）。固定した名前は仮であり、実 Host がこの名前に対応しているかは確かめていない。
+- 同梱 SDK の `ui/open-link` の説明は「URL to open in the host's browser」である。
+- 製品の現行の共通 App（基点 `fcd3e4b`）: 14 件中 4 件合格（UI-01〜03、UI-14）、10 件不合格（UI-04〜13）。UI-14 の合格は、現行の App が認可待ちで Host に何も求めないためである。
+- 参照用 App（`.scratch/t98-ref/mcp-app`。専用の要求だけを送る形に直した）: 14 件合格。
+- 変異版 10 件（全試験で実行）: 全て、狙った試験が不合格になった。足した 2 件は、断られた時に `ui/open-link` で代りに開く → UI-13、能力が無い時に `ui/open-link` で開く → UI-14。
+- 実行の後の残りの確認で、試験用の Chrome の process と一時 profile が見えた。親は `node --test test-98/packages/...`（`repo/` からの起動）で、この session の実行（`packages/superbash` からの起動）とは形が違い、5 秒後には別の pid・別の profile に替わっていた。同じ時に動いていた読み取りだけの子（run 433・435）の実行と見ているが、誰の物かは確かめていない。この session の実行が残さない事は、今回は切り分けて確かめられていない。
+
+### 変更 file（この修正）
+
+- `packages/superbash/tests/register-ui/helpers/synthetic-host.mjs`
+- `packages/superbash/tests/register-ui/register-ui.test.mjs`
+- `packages/superbash/tests/register-ui/README.md`
+- `docs/handoff-98-registration-ui-tests.md`（この文書）
+
+### 未実施・未検証
+
+- 実 Bantou Host・実 WebView での確認（開閉・切替・callback の到達、固定した adapter の名前への対応）。
+- 実装（#48）の後の再実行。Linux・CI での実行。既存の試験（`cargo test` など）の再実行。
+- 子（run 433・435）の結果は、指示（追加の分担は不要）に従い、この修正の範囲に入れていない。
+
+### 残作業
+
+- この追記の commit の push、PR #118 と Issue #98 の Development の紐付け（GraphQL `addCloseIssueReferences`）、Board への報告は、この追記を書いた時点では未実施。実施した時は下に追記する。
+- PR #118 の本文は修正の前の内容（13 件・`ui/open-link` の仮置き）のままである。
+
+### 再開の手順
+
+1. `cd repo/test-98/packages/superbash && node --test tests/register-ui/register-ui.test.mjs` で現状（14 件中 4 件合格・10 件不合格）を再現する。
+2. 実 Host の側の名前が決まった時は、`helpers/synthetic-host.mjs` の `JUNCTION.displayMethod`・`JUNCTION.displayCapability` だけを合わせる。
+3. 自己検査: `SUPERBASH_TEST_APP_DIR=<参照用 App の dir> node --test ...`、変異は `cd .scratch/t98-ref && node mutants.mjs`（10 件で約 7 分）。
+
+## 2026-12-31 の状態（古い状態。指示 bb-f3yf62 の修正の前）
 
 ### 実施した事
 
