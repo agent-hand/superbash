@@ -464,7 +464,7 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 2. 判断が出るまで、製品の実装・PR の作成・merge はしない。`beb2723` は保全した候補で、確定ではない。
 3. scratch `.scratch/t96-key-join` は自分用（取り消しは `git worktree remove --force .scratch/t96-key-join`）。`.scratch/t137-join` は #137 担当の物で触らない。
 
-## 2026-12-31 第 12 版（最新の状態。担当 SB-96-credential-manager、Board bb-ieqpc5 の後）
+## 2026-12-31 第 12 版（古い状態。最新は下の第 13 版。担当 SB-96-credential-manager、Board bb-ieqpc5 の後）
 
 対象 branch: `candidate/96-target-key-normalize`、worktree: `repo/cand-96-target-key`。
 
@@ -535,3 +535,124 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 1. `check_messages` で Board の返信を読む。待っている判断: 共通 I/F の仕様決定（Sam）、marker の候補 `8999ca4` をどの枝へどの形で出すか、PR #132・#140 の扱い。
 2. 判断が届くまで、製品の実装・PR の作成・merge はしない。報告の再送もしない。
 3. scratch `.scratch/t96-key-join` は自分用（取り消しは `git worktree remove --force .scratch/t96-key-join`）。`.scratch/t137-join` は #137 担当の物で触らない。
+
+## 2026-12-31 第 13 版（最新の状態。担当 SB-96-credential-manager、Board bb-fo5kn4 の後）
+
+対象 branch: `candidate/96-target-key-normalize`（この文書の置き場）、worktree: `repo/cand-96-target-key`。schema の PR の枝は `candidate/96-register-credential-ref-schema-on-80-07`、worktree: `repo/cand-96-schema-on-80-07`。
+
+### 13.1 指示（bb-fo5kn4、sam-http 由来・Board の中継）の要点
+
+- 既存 PR #132 と候補 worktree を保全し、#96 の実装担当として再開する。
+- 最優先: `7069bec3`（register.credentialRef の schema 限定差分）を `integration/80-07-github-registration` へ、#142・#143 と同じ差分・専用 worktree で出し、PR 差分と manifest 読込の証拠を出す。PR #128・#130 の draft 解除・merge・テスト改変はしない。
+- 次: #96 の既存候補の範囲で、旧 targetKey 保存軸を廃止し接続元キー＋コマンド一件管理とする ADR 0001 適合の実装差分を、file・関数・影響 I/F として整理する。
+- #145 の修正 I/F の Sam レビューまで、新 I/F と製品変更の先行実装はしない。未決定の点（欠落時・形式・再登録・コマンド間共有）を新設しない。再試験はしない。
+- #96 の T1/E1 の結果と schema 準備完了を報告して終了する。
+
+### 13.2 実施内容
+
+- 開始報告を Board へ返信した（送信の結果は sent、delivery は pull）。セッション名を `SB-96-credential-manager` にした。
+- `7069bec3` を `integration/80-07-github-registration`（`0ab2d5d`）へ `cherry-pick -x` し、枝を push して PR #147 を作った。
+- schema 照合と `ToolConfig::load` の読込を local で 1 回ずつ実測した（13.3）。
+- ADR 0001（`056cbda` の版）、#145 の契約案（`docs/145-credential-key-spec` `8e0326c` の `docs/specs/credential-key.md`）、Issue #96 の本文、候補 `e7f7c5d`・`f822b62`・`1257e70` の該当箇所を読み取りだけで確認した（13.4〜13.6）。
+- 製品と試験は変えていない。再試験、merge、PR #128・#130・#132 への操作、Actions の利用はしていない。
+
+### 13.3 schema の準備（確認できた事実）
+
+- PR #147: https://github.com/agent-hand/superbash/pull/147 。OPEN、draft でない、MERGEABLE / CLEAN、2 file +22/-0。
+  - base `integration/80-07-github-registration` `0ab2d5d92ca344707c5a59c65c941515d960fe63`
+  - head `candidate/96-register-credential-ref-schema-on-80-07` `8f366b484c213bd3434c7437fcbffc4862f5c1ff`
+  - 本文の 1 行目は `Refs #96, Refs #46`。
+- `git patch-id --stable` は `7069bec3` と `8f366b4` で同じ（`2c579bdc3c812ccaccae3ca05b248d5a9fdf94c2`）。#142・#143 の値（第 12 版の時点の schema 側の引継ぎ 第 3 版に記録）と同じである。
+- schema 照合（`packages/superbash/tests/consumer-schema/check.mjs`。旧 = `0ab2d5d` の schema、新 = PR の schema）: 80-07 の `packages/commands` の manifest と fixture 7 件は旧・新とも true。PR #128 の head `ee6d8ca` の manifest は旧で false、新で true。stderr は両方とも 0 byte。
+- `ToolConfig::load`（一時の試験 file。PR 本文の記載では実行後に削除し commit していない。この版の時点で worktree の HEAD は `8f366b4`、未 commit の変更は 0 件）: `base: Ok`、`impl46: Ok`、`impl46-empty: Err command github の register.credentialRef が空`。1 passed。
+- 証拠の置き場: `.scratch/cand-96-schema-on-80-07-evidence/`（`load.log`、`result.old.json`、`result.new.json`、`schema.old.json`、`schema.new.json`、`ls-remote.before`、`ls-remote.after`、`pr-body.md`、`in/`）。
+- 未実施: この head での全件の build・全試験・fmt・clippy、PR #128 の head をこの差分の上へ載せた枝での試験。
+
+### 13.4 #96 T1 の結果（現行の保管経路と固定仕様の差。読み取りだけ）
+
+Issue #96 の定義: T1 = 現行の保管経路と固定仕様の差を照合する。E1 = 個別コマンドに保存・配置の責務を残さない変更範囲の確定。
+
+前提: `0a170c1..6dc6003` の `packages` の差は `mcp/exec.rs` 1 file だけなので、候補 `e7f7c5d` の `credential.rs`・`mcp/server.rs`・`config.rs` は PR #132 の head `0a170c1` と同じである。
+
+候補 `e7f7c5d` の保管経路（`packages/superbash/src`）:
+
+- `credential.rs`: `DEFAULT_TARGET_KEY`（固定値 `default`）、`ScopeId::{Session, Project}`、`SessionKey { scope, credential_ref, target_key }`、`CredentialManager::put(scope, credential_ref, target_key, credentials)`、`CredentialManager::get(scope, credential_ref, target_key)`、`store_project`・`load_project`（どちらも `target_key` を受ける）、`record_path(root, project, credential_ref, target_key)`。
+- 保存 path: `credential_scope_dir(root, project)`（`sha256("project:<name>")` の先頭 32 文字。`mcp/exec.rs`）の下の `<sha256(credentialRef)>/<sha256(targetKey)>.json`。
+- `mcp/server.rs`: 登録の後、葉が返した `target`（空で無い時）か `DEFAULT_TARGET_KEY` を `target_key` にして `manager.put` を呼ぶ。実行の時、`targetBinding` のある葉は起こす前に資格情報を読み、stdin の 1 行の JSON で渡す。
+- `config.rs`: `TargetBinding`（`credentialRef`・`targetArg`）の型と検査（行は #145 の契約案 4.3 の `feat/96-credential-manager` の行と同じ）。
+- `mcp/apps.rs`: `Submission.credential_ref`（201 行）、`plan_submit`（207 行）。
+- `main.rs`: `CredentialManager::new(credential_root)` と `Runner::with_credentials`。
+- manifest: `e7f7c5d` の `packages/commands/.manifest/toolconfig.json` には `targetBinding`・`credentialRef`・`targetArg` の語は無い。`f822b62`（#112）には葉 2 つの `targetBinding`（`credentialRef` が `gitea`、`targetArg` が `url`。511〜513・567〜569 行）が在る。
+
+ADR 0001 との差:
+
+| ADR | 候補の現状 | 差 |
+|---|---|---|
+| D1（接続元キーは `X-Superbash-Project` の値） | #145 の契約案 G-1 は `origin/develop` で差異なしとする。候補の側は今回この点を読み直していない | 差は見つかっていない |
+| D2（セッション ID の同一性ではない） | `ScopeId::Session` と memory の保存（`SessionKey`）が在る | 矛盾する。直し方はヘッダーが無い時の挙動（未決定）に依る |
+| D3（一件。targetKey・targetBinding を保存キーに足さない） | `put`・`get`・`record_path`・`SessionKey`・`DEFAULT_TARGET_KEY`、`server.rs` の `target_key` の決定、`TargetBinding.targetArg` | 矛盾する |
+| D4（コマンド間の共有は未決定） | 保存 path の 2 段目は `credentialRef` の sha256。command 名では無い | 管理キーの「コマンド」の単位（#145 の Q-5）が未決定。この担当は選ばない |
+
+葉の側に残る保存の責務（`packages/commands/src`。`e7f7c5d`・`f822b62`・`origin/integration/80-06-credential-manager`・`ee6d8ca` の 4 つで grep の出力は同じ）:
+
+- `lib/credentials.ts`: `scopeDir = path.join(root, key, command)`（229 行）、`ensureDir`（230 行）、`fs.mkdirSync`（149 行）、`fs.writeFileSync`（158 行）。
+- `gitea/lib/credential.ts`: `SUPERBASH_CREDENTIAL_ROOT` を必須として読む（23・34〜36 行）、`path.join(ctx.scopeDir, name)`（43 行）、`registerProjectToken`（86 行）、`projectToken`（91 行）。
+- `f822b62` の `gitea/lib/use.ts` は、stdin の `{"credentialRef":"gitea","credentials":{…}}` を受け、`--url` を正規化した値と `credentials.url` を比べる（2・4 行の comment）。
+
+### 13.5 #96 E1 の結果（変更範囲の整理。確定では無い）
+
+範囲は下の通り整理した。直す向きは #145 の修正 I/F の Sam レビューと未決定の点に依るので、E1 は「確定」としていない。Issue #96 の checkbox は変えていない。
+
+| # | file・関数 | 最小差分の内容 | 待つ決定 |
+|---|---|---|---|
+| 1 | `credential.rs` の `put`・`get`・`store_project`・`load_project`・`record_path`・`SessionKey`・`DEFAULT_TARGET_KEY` | 引数と構造体から `target_key` を外し、定数を除く。保存は接続元キーと 2 つ目の軸で 1 file にする | 2 つ目の軸の単位（Q-5） |
+| 2 | `mcp/server.rs` の登録の後の処理 | 葉が返す `target` から `target_key` を作る処理を除く。`target` を資格情報の内容としてどう持つかは決めない | #145 の修正 I/F |
+| 3 | `mcp/server.rs` の実行の時の処理 | `targetArg` の引数から `target_key` を作る処理を除く | #145 の修正 I/F |
+| 4 | `config.rs` の `TargetBinding` と `toolconfig.schema.json` | `targetArg` を除く。葉と資格情報を結ぶ宣言の名前と形は決めない | #145 の修正 I/F、Q-5 |
+| 5 | `f822b62` の manifest の葉 2 つ | `targetBinding.targetArg` を除く。`use.ts` の `--url` と `credentials.url` の照合は使用時検証として残る | #112 の担当との分担 |
+| 6 | `credential.rs` の `ScopeId::Session` と memory の保存 | D2 と矛盾するが、今は触る向きを決めない | ヘッダーが無い時の挙動（Q-3） |
+| 7 | `packages/commands/src/lib/credentials.ts`、`gitea/lib/credential.ts` | 葉の側の保存・配置（scope dir の作成、file の書込み、保存の根の env の読取り）を除く範囲 | 各葉の担当との分担。呼出しが残っているかは未確認 |
+
+影響する I/F:
+
+- Rust の内部: `CredentialManager::put`・`get` の引数。
+- 宣言: `toolconfig.schema.json` と manifest の `targetBinding`。
+- 保存の配置: `<scope dir>/<sha256(credentialRef)>/<sha256(targetKey)>.json`。既に保存された record の扱いは決めていない。
+- stdin の契約 `{"credentialRef", "credentials"}`: `targetKey` を含まない（`f822b62` の `use.ts` 2 行）。保存軸の廃止だけで形の変更が要るかは未検証。
+- 試験（製品では無い。対応表は #145 の担当）: `credential_manager.rs` の `t57_target_key_comes_from_the_returned_target`、`target_key_137.rs`、`gitea_target_137.rs`、`register_v12_state.rs`（#145 の契約案 4.4 の一覧）。
+
+既存候補の位置づけ:
+
+- schema `7069bec3`（PR #141・#142・#143 は MERGED、#147 は OPEN）: `register.credentialRef` の宣言だけで、`targetBinding`・`CredentialManager`・runner を含まない。Q-5 が `credentialRef` を単位にしない決定になった時の影響は未確認。
+- marker T3 の候補 `8999ca4`（先端 `e7f7c5d`）: `mcp/exec.rs` 1 file で、targetKey の軸を持つ `credential.rs`・`mcp/server.rs`・`config.rs` と file が重ならない。保全している。ADR 適合のための追加の変更は、今回の読み取りでは見つからなかった。
+- 対象キーの正規化の候補 `beb2723`（先端 `1257e70`。`normalize_target_key`）: targetKey の保存軸を前提にするので D3 と矛盾する。採用を提案しない。枝は消さずに残す。
+
+### 13.6 保全の状態（この版の時点の読み戻し）
+
+- PR #132: OPEN、draft でない、base `develop`、head `0a170c1f2bb71b0354c7715d0dc18bd3e555a4b7`。変えていない。
+- remote: `candidate/96-no-credential-root-env` = `e7f7c5d`、`candidate/96-register-credential-ref-schema` = `a25dc90`、`candidate/96-register-credential-ref-schema-on-80-08` = `9edca31`、`-on-80-09` = `7c9399d`、`feat/96-target-binding` = `19c3188`、`feat/96-credential-manager` = `0a170c1`。`candidate/96-target-key-normalize` はこの版の commit の前は `1257e70`。
+- `repo/impl-96-tb`: local は `6dc6003`（`e7f7c5d` の後の文書の commit 1 件が未 push）、未追跡の `packages/superbash/tests/credential_manager.rs` が 1 件。どちらも触っていない。
+- PR #140: OPEN、head `0e9754d`。PR #135・#138: OPEN、draft。PR #141・#142・#143: MERGED。
+- PR #128・#130: 操作していない。
+
+### 13.7 変更ファイル・テスト
+
+- PR #147 の枝: `toolconfig.schema.json`（+1）、`packages/superbash/src/config.rs`（+21）。cherry-pick の 1 commit。
+- この枝: この文書だけ。
+- 実施した検証: 13.3 の schema 照合と読込、patch-id、PR の状態の読み戻し。
+- 未実施: 13.3 の末尾の項目、13.5 の差分の実装と試験（指示により先行実装なし）。
+
+### 13.8 未確認
+
+- 候補の側の header の読取り（D1）の行。
+- 葉の側の保存の code（13.5 の 7）が `f822b62` で実際に呼ばれているか。`e7f7c5d` に `gitea/lib/use.ts` が在るか。
+- `e7f7c5d` の `mcp/server.rs` の実行の時の `get` の呼出しの行（今回読んだのは 306〜322 行まで。行は #145 の契約案 4.3 の記載に依る）。
+- 13.5 の差分を当てた時の compile と既存の試験の結果。
+
+### 13.9 残作業・阻害要因・次に再開する手順
+
+1. `check_messages` で Board の返信を読む。待っている判断: PR #147 の merge（Sam）、#145 の修正 I/F のレビュー、Q-5・Q-3・Q-1・Q-2・Q-4。
+2. `gh pr view 147 -R agent-hand/superbash --json state,headRefOid,mergeable,mergeStateStatus` で head が `8f366b4` のままかを確かめる。base が動いて衝突した時は、解消せずに Board と Sam へ報告する。
+3. 判断が届いた後、13.5 の 1〜4 を `e7f7c5d` を基点にした新しい候補の枝で実装する。`beb2723` は基点にしない。
+4. 判断が届くまで、製品の実装・merge・再試験はしない。
+5. Board への終了報告（bb-fo5kn4 への reply）は、この版の commit の後に送る。送信の結果はこの版には書いていない。
