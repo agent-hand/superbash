@@ -423,3 +423,19 @@
 - 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-201909-5eaa7d（#49）。
+
+## 2026-12-31 保守補助 bb-u52pfc（#105 a11c6iq4 の /new。最新の状態）
+
+この節が最新である。上の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-u52pfc（from sam-http）。#105 a11c6iq4 の最終終了（bb-ucxghb）について、既存の同一 cmux 枠の新しい会話化だけを行う。実終端・全返信・会話保存・空入力・子の稼働なしを確認し、揃った時だけ /new と Enter を各 1 回。repo/spec-105、旧候補、引継ぎ控えは保全し push しない。元 branch の削除・他枠への操作・新規起動はしない。受領は Board へ返信した。
+- 発行前の照合（2026-12-30T20:45:56Z〜20:46:50Z）: JAI TUI は PID 95929（起動 12/31 03:29:39、ttys006）、peer は PID 95988（起動 12/31 03:29:39）、surface の UUID は 063E1EF8-2403-4166-88D5-4D9B69AF8E9A（surface:1000060002、一致 1 行）。会話保存 20261230-202507-56f626.json は 59 turn・サイズ 398485・active=False・uncertain=False・pending 空・backgroundJobs 無し・undelivered 無し。直接受けた instruction は bb-fwjv36 と bb-ucxghb の 2 件で未返信は無い。最後の turn は 20:33:57Z の assistant。画面の入力欄は空、下端は「完了」、応答中の表示は無く、CPU 時間は 1:34.20 のまま、会話保存の mtime も不変。子は messenger の MCP（PID 95930、孫 95986）だけ、tty の process は 74295・74390・95929 だけ。
+- 実施: 20:46:50Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。他の入力は無い。新規起動・他枠への操作・branch の削除は無い。
+- 発行後の確認（20:46:57Z）: 画面の下端は「新しい会話」で入力欄は空。JAI と peer の起動時刻、surface の UUID・tty は発行前と同じ。子は PID 95930 だけ。CPU 時間は 1:34.21。list_peers（同じ cwd の範囲）に a11c6iq4 は PID 95988、名前 SB-105-github-use-spec で出ている（summary の文面は #110 のままだった）。
+- 旧会話の保全: turn 列の sha256（87c43db2…）、turn 数 59、サイズ 398485 は発行の前後で同じで、file の updatedAt だけが 20:46:51Z に変わった。
+- 成果の保全: repo/spec-105（docs/105-github-use-spec、head fe7bb4e3ae45dfa248822f349208d2ea762e9660、remote の branch と refs/pull/117/head も同じ、作業 tree 変更無し・未追跡 0・stash 0）は発行の前後で同じ。作業ディレクトリ直下の .handoff-105-completion-note.md（627e7d51…、2669 byte）と .handoff-105-postpush.patch（dbce5a1c…、2744 byte）は内容・サイズ・mtime とも同じ。.pr-105-body-v1.md・.pr-105-body-v2.md・.pr-105-body.md・.uq-105-section10.md は存在の一覧が同じ（内容の hash は取っていない）。push していない。
+- 持ち越しの注意: #105 の旧会話の最後の報告では、repo/spec-105/docs/handoff-105-github-use-spec.md の最新の節は bb-fwjv36 の時点で、完了処理の記録は上の 2 つの控えにだけ在る。UQ-1・UQ-6 は共通 I/F の確定待ちと書かれていた。
+- 未検証: 指示に在る「PR117 は統合済み、#105 は Close 済み」の現状（旧会話の 20:33Z の読み戻しでは PR #117 は OPEN、Issue #105 は OPEN だった。その後の状態は確かめていない）。新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。
+- 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-202507-56f626（#105）。
