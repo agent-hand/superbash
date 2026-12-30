@@ -346,3 +346,53 @@
 1. `check_messages` で SB-47 の実行結果と Board・Sam の判断を読む。
 2. SB-47 の head で内部試験が落ちた場合は、落ちた試験の名前と出力を受け取り、試験の側の問題か製品の側の問題かを切り分ける（製品は #82 では直さない。期待は弱めない）。
 3. 判断が出た項目だけ外の試験を直す。未確定の項目は Red のまま残す。PR は作り直さない。
+
+## 追記 2026-12-30T18:36Z: put 観測の移し替えと #47 head 80fd7f9 の実測（最新の状態。Board 指示 bb-tp86ag）
+
+上の追記（18:13Z SB-47 の返信）の後の状態である。worktree `repo/test-82r`、branch `test/82-credential-register-v12`。上の追記にある「試験の固定 SHA は `e492a25`」「内部試験 7 件」「`assert_put_calls` 24 か所は判断待ち」「T-30 の時間切れは内部試験に書いていない」は古い。
+
+### 実施内容
+
+- commit `1f6004625a90df2bdf7489b313c37edb5d3b724e`（`test(#82): move put-count checks to crate-internal tests 1:1 by T number (bb-tp86ag)`）を push した。変更は 5 file。
+  - `packages/superbash/src/mcp/register_v12_internal_tests.rs`: 7 件から 26 件へ（1056 行、sha256 `d490d1eeb97dc1596e65c32f240ef93ed02b0945cf9af556b67c9115da21a29d`）。T-30 の時間切れ（`with_step_timeout`）を含む。
+  - `packages/superbash/tests/register_v12_{input,manifest,secret,state}.rs`: `assert_put_calls` を全て除いた（呼出し 20 か所・定義 4 か所）。前の報告の「24 か所」は定義 4 を含む数で、呼出しは 20 か所である（訂正）。manifest・state の `Env.sb`（未使用に成った field）も除いた。
+- 製品の code・公開 API・env・CLI は変えていない。impl-47 の worktree には書いていない。
+- Board（`bantou-board`、`bb-tp86ag` への reply）と SB-47（`59tl31rx`）へ、head・sha256・実測・未実施を送った（どちらも送信は成功。delivery: pull）。
+
+### 確認できた事実
+
+- push の後、local と `origin/test/82-credential-register-v12` の head はどちらも `1f60046`（`git rev-parse` と `git ls-remote` で照合）。
+- 外の 4 本に `assert_put_calls` は残っていない（`grep -c` が 4 本とも 0）。
+- 実行した場所は隔離合成 `.scratch/t82-synth-head`（impl-47 の head を `git archive` で取り出し、この branch の内部試験 1 file と外の 4 本を写した物）。
+  - impl-47 `dd1ee9a`: 内部 26 passed、lib 99 passed、`cargo fmt --check` 差分なし。外は input 7/7、manifest 4 通過 2 失敗、secret 8 通過 2 失敗、state 6 通過 2 失敗。
+  - impl-47 `80fd7f9`: 内部 26 passed、lib 99 passed、`cargo fmt --check` 差分なし。外は input 4 通過 3 失敗、manifest 4 通過 2 失敗、secret 8 通過 2 失敗、state 4 通過 4 失敗（記録 `.scratch/t82-test-gen8-4.txt`）。
+- `80fd7f9` で失敗した外の試験 11 件:
+  - `dd1ee9a` でも失敗していた 6 件: manifest `server_process_does_not_load_package_code_t07`・`command_list_and_arguments_match_baseline_t49`、secret `registration_record_drops_password_t55`・`server_log_has_no_secret_t28_t29_t53_t54`、state `callback_wait_without_callback_url_fails_t26`・`step_timeout_ends_failed_t30`。
+  - `80fd7f9` で新しく失敗した 5 件: input `input_resubmit_resumes_and_waits_t44`・`input_resubmit_rejections_t45`・`input_resubmit_from_other_connection_is_not_found_t47`、state `cancel_after_callback_wait_is_cancelled_t23`・`cancel_from_other_connection_is_same_as_unknown_id_t59`。どれも待機中の筈の応答が `registration_failed` に成る。
+- `80fd7f9` の `src` では `with_callback_url` が定義の 1 か所だけで、製品の起動（`main.rs`・`http.rs`）から呼ばれていない（grep）。#47 の引継ぎにも、この状態では `begin` に `callbackUrl` は渡らないと在る。SB-47 の連絡も同じ内容だった。新しい 5 件の失敗はこの変更による物と判断した。
+- 外の試験から callback URL を渡す口は、配備側の設定口（`bb-mv8dx1`）が未決で無い。
+
+### 未検証・未実施
+
+- 新しく失敗した 5 件（T-44・T-45・T-47・T-23・T-59）は外の試験の側では直していない。`bb-mv8dx1` の決定まで失敗のまま残してよいかを Board に仰いだ。返信は届いていない。
+- T-07: `loaded_files` は None を返すままで Red。仕様 `credential-interface.md` 625 行は、本体が読み込んだ file の観測方法を未決としている。書いていない。
+- T-49（基点との比較）: `command_list_and_arguments_match_baseline_t49` は panic の Red のまま。基点の版の一覧の得方が決まっていない。道具の一覧の分（`added_tools_are_app_only_t49`）は在る。
+- log の検査（T-28・T-29・T-53・T-54）: `server_log` は None を返すままで Red。log を読む口が決まっていない。`80fd7f9` の `src/mcp`（試験 file を除く）に `eprintln!`・`tracing::`・`log::` は grep で見つからなかった（`src/mcp` の他は見ていない）。
+- T-55 の期限の記録（`registration_record_dump` は None のまま）、外の T-26・T-30 時間切れは Red のまま（内部試験には在る）。T-19 は #95 の担当。
+- `1f60046` を #47 の最新 head へ merge した状態での実行はしていない（隔離合成だけ）。clippy は `1f60046` の合成では取り直していない。
+- この branch 単体では `server.rs` が内部試験の file を mount しておらず、compile も実行もされない。
+- PR #124 のレビューは受けていない。GitHub Actions・実秘密・本番は使っていない。
+
+### 残作業・阻害要因
+
+1. 新しい 5 件の扱い（Board の判断待ち。`bb-mv8dx1` に依存）。
+2. T-07・T-49（基点）・log・T-55 の期限の記録は、観測の口が決まるまで書けない。期待は弱めない。
+3. SB-47 が `1f60046` の 5 file を取り込んだ head での実行結果は受け取っていない。
+4. PR #124 のレビュー（Sam）。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam・SB-47 の返信を読む。
+2. 再実行は、`git -C repo/impl-47 archive HEAD | tar -x -C .scratch/t82-synth-head`（先に dir を作り直す）の後、この branch の `packages/superbash/src/mcp/register_v12_internal_tests.rs` と `packages/superbash/tests/register_v12_*.rs` を同じ path へ写し、`.scratch/t82-synth-head/packages/superbash` で `CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target` を付けて `cargo test --lib` と `cargo test --test register_v12_{input,manifest,secret,state}`。
+3. callback URL の設定口が決まったら、外の試験の起動にその口を足し、5 件を再実行する。
+4. 判断が出た項目だけ外の試験を直す。未確定の項目は Red のまま残す。PR は作り直さない。
