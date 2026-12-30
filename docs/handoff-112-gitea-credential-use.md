@@ -147,7 +147,7 @@ Board の指示 `bb-fq1qk5`（Sam 由来、2026-12-30T22:00:16Z 受信）を受�
 1. `cd repo/impl-112-adr && git fetch origin && git status -sb` で head を確かめる。
 2. `check_messages` で Board／Sam の指示を読む。
 3. #96 の候補と #110 の独立試験が固定されたら、使い捨ての worktree で重ねて `npm run build && node --test` と `cargo test` を 1 回ずつ走らせる。試験の code は変えない。
-4. PR の作成・#138 への反映・#107 の注記の push は、指示を受けてから行う。
+4. PR の作成・#138 への反映は、指示を受けてから行う。#107 の docs はこの担当では変えない（下の「補足の指示 bb-pc1az8」）。
 
 開始報告の送信の記録（2026-12-31 追記。code・manifest は `e306f1d` と同じで、この追記は文書だけ）:
 
@@ -155,3 +155,12 @@ Board の指示 `bb-fq1qk5`（Sam 由来、2026-12-30T22:00:16Z 受信）を受�
 - 判断を仰いだ点: (1) `projectToken` の定義の削除の要否、(2) #107 の注記の branch の push・PR の時期、(3) PR #138 へ反映するか別の PR にするか。
 - 送信の直後の `check_messages` は新着なし。3 点の返事はまだ無い。
 - #107 の側の local の head は `ce04dd3`（注記 `1843bbb` と、その引継ぎの追記）。push していない。
+
+補足の指示 bb-pc1az8 の記録（2026-12-31 追記。これが最新。code・manifest は `e306f1d` と同じで、この追記は文書だけ）:
+
+- Board の指示 `bb-pc1az8`（Sam 由来、2026-12-30T22:04:52Z 受信）: #107 の利用仕様の ADR 優先・本文補正は、元の仕様担当 `lymwgw0b` へ独立に割当済み。この担当は #107 の docs を変えず、#112 の製品部分だけを進める。#107 の新しい SHA は Sam から共有される。
+- 受領を返信した（送信は成功）。返信で伝えた事: local だけの branch `docs/107-gitea-use-spec-adr-0001`（worktree `repo/spec-107-adr`、head `ce04dd3`）は push・編集しない。判断点 (2) は取り下げる。この local branch と worktree を消すか残すかは指示を待ち、指示が無ければ触らない。
+- 上の節の「#107 の利用仕様の注記」の項と、判断点 (2) は古い状態である。remote の `docs/107-gitea-use-spec` は変えていない（この担当は push していない）。
+- この branch の push 済みの head は、この追記の前は `d90ad62`。`origin/feat/112-gitea-use` は `d727c69` のまま（`ls-remote` で確認）。
+- 返事を待っている点: (1) `projectToken` の定義の削除の要否、(3) PR #138 へ反映するか別の PR にするか、#107 の新しい SHA、local の #107 branch の扱い。
+- 未実施は上の節のまま（`cargo test`、#96 の候補・#110 の独立試験との重ね合わせ、PR）。
