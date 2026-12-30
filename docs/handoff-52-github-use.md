@@ -6,7 +6,51 @@
 - 仕様: #105（PR #117 の `5dc01fbd` の `docs/specs/github-credential-use.md`）、#89、#100。仕様書はこの branch の base には無い。
 - 指示の元: bantou-board（着手確認 `bb-zxf5bo` に受領と途中経過を返信済み）
 
-## 2026-12-31（JST。UTC では 2026-12-30T17:46Z 頃） 最新: 実装の固定、draft PR、Development の紐付け
+## 2026-12-31（JST）追記 2 最新: 判断 `bb-upmfu4` の反映（最小修正 3 点、`publish.test.js` の差し戻し）
+
+指示の元は bantou-board の `bb-upmfu4`（Sam 由来の中継、2026-12-30T17:47:48Z）。受領を返信した。この節が最新で、下の節は古い状態である（下の節の試験の件数、`tests/publish.test.js` の変更、変更ファイル 10 件の記述は、この節の内容で置き換わる）。
+
+### 実施した内容
+
+- 修正の commit: `9753d9ac326e0cd5338d1ebec857cef35db32cf4`（通常の push、force なし）。この追記はその後の commit で足した（SHA は `git log` で確かめる）。
+- `src/github/lib/github.ts`:
+  - `responseDetail` は、切り詰めの前に秘密を伏せる。
+  - 添付・公開・後始末の失敗（F-5）の error は、固定の文と固定の識別情報（HTTP status・時間切れ・接続できない・asset の basename）だけにした。GitHub の応答の本文は入れない（`bb-r487d5`）。`GithubError` に `brief` を足して使い分けている。
+  - stdin は 1 行の JSON。行末の改行 1 つ（`\n` か `\r\n`）までは許し、それ以外の改行を含む入力は終了 code 4 で request を送らない。
+- `tests/publish.test.js` を base `0ab2d5d` と同じ内容へ戻した（終了 code 4 の期待は #109 に一本化）。`tests/exitcodes.test.js` の変更は維持した。
+- `tools/github/dist/cli.mjs`・`main.mjs` を `npm run build` で作り直した。
+- branch は `feat/52-github-api` のまま。作り直していない。agent-messenger の summary の branch 名を実際の名前に合わせた。
+- retry・新機能は足していない。merge はしていない。
+
+### base `0ab2d5d` からの変更ファイル（`packages/commands` の下 9 件と、この引継ぎ文書）
+
+- `.manifest/toolconfig.json`、`README.md`
+- `src/github/main.ts`、`src/github/lib/github.ts`、`src/github/command/repo/create.ts`、`src/github/command/release/create.ts`
+- `tests/exitcodes.test.js`
+- `tools/github/dist/cli.mjs`、`tools/github/dist/main.mjs`
+
+### 試験の結果（修正を commit する直前の作業ツリーで実行。commit の後には実行し直していない）
+
+- 差分だけの合成の試験（repo の外の `scratch-52/diff-check.test.mjs`。fetch・stdin は差し替え）: 5 件すべて成功。
+- #109 の試験と合わせた全体（`scratch-52/combo` で 1 回だけ実行）: `tests/github-use.test.js` は 27 件すべて成功。全体は 161 件中、成功 160・失敗 0・skip 1。
+- #109 に固定 SHA は無かった。使ったのは `repo/test-109`（branch `test/109-github-use`、HEAD `0ab2d5d`、remote に branch 無し）の未 commit の作業中の物。sha256 の先頭: `github-use.test.js` `719c17573559eee1`、`publish.test.js` `82531d3f19eb4441`、`exitcodes.test.js` `d03ce9fc44c38ee0`、`helpers/github.js` `b21c523e96468d1c`、`helpers/github-fixture.mjs` `2b5eb3656bd09d45`。
+- この branch 単体の `packages/commands` の全体: 137 件中、成功 132・失敗 4・skip 1。失敗 4 件はどれも `tests/publish.test.js` の物で、gh の argv を見る 3 件と、終了 code 4 の説明の 1 件。#109 が置き換える物で、こちらでは変えていない。
+
+### 保留・未検証
+
+- UQ-1（owner の取出しの共通 I/F）と UQ-6（refresh の永続化）は未確定で、実装していない。GU-15・GU-16 は実施していない。
+- 実際の GitHub への request は 1 回も送っていない。
+- #109 の固定 SHA と合わせた試験は実施していない（固定 SHA が無かったため、上の未 commit の物で代えた）。
+- 公式資料で確かめられなかった事、gh との差は、下の節の記述から変わらない。
+- #105（PR #117 の `5dc01fbd`）の integration への合流は親が行う。仕様書は、この PR の base にまだ無い。
+
+### 次に再開する手順
+
+1. `gh pr view 134 --repo agent-hand/superbash --json state,isDraft,headRefOid,mergeable,closingIssuesReferences` で状態を読む。
+2. #109 が固定 SHA になったら、その SHA の試験とこの branch を合わせて全体を実行する。
+3. UQ-1・UQ-6 の確定、draft の解除、merge は Sam・Board の判断を待つ。この担当は `bb-upmfu4` の報告で終了する。
+
+## 2026-12-31（JST。UTC では 2026-12-30T17:46Z 頃） 古い状態: 実装の固定、draft PR、Development の紐付け
 
 ### 実施した内容
 
