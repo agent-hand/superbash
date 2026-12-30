@@ -5,7 +5,7 @@
 - 成果物: `docs/specs/gitea-credential-use.md`（第 2 版。固定 SHA `832f5551e8a44347c37902496b51f7b35ac1ce52`）
 - PR: draft [#121](https://github.com/agent-hand/superbash/pull/121)（base は `integration/80-12-2-gitea-use`。2026-12-31 03:38 JST に `develop` から移した）
 
-## 2026-12-31 03:44 JST 時点（最新。第 3 版の提出まで）
+## 2026-12-31 03:44 JST 時点（古い状態。第 3 版の提出まで）
 
 対象: worktree `repo/spec-107`、branch `docs/107-gitea-use-spec`、draft PR #121（base `integration/80-12-2-gitea-use`）。
 
@@ -191,7 +191,7 @@
 - 残作業: draft の解除と merge は Sam が行う（この担当は行わない）。固定 SHA の実装・独立テスト担当への引渡しは、PR #121 の本文とこの文書に書いた所までで、相手が受け取った事は確かめていない。5.6 の他の指摘（上の照合 B）は、指示により仕様書へ入れていない。
 - 再開の手順: 新しい指示が無ければ作業は無い。指示が来た時は、`git -C repo/spec-107 status` と `gh pr view 121 --json headRefOid,isDraft,state,baseRefName` で状態を読み、仕様書を変える時は固定 SHA を PR #121 の本文とこの文書で更新する。編集前の本文の退避は `/tmp/issue107-body-before-e3.md` と `/tmp/pr121-body-before-v3b.md`（一時の場所で、残る保証は無い）。
 
-## 2026-12-31 07:14 JST 時点（最新。第 4 版の補正と PR #151 の提出まで）
+## 2026-12-31 07:14 JST 時点（古い状態。第 4 版の提出まで。最新は末尾の節）
 
 この節が最新である。上の全ての節は、この節より前の状態である。上の節の「新しい指示が無ければ作業は無い」は、下の指示が届く前の記述である。
 
@@ -218,3 +218,23 @@
 - 再開の手順: `git -C repo/spec-107-t4 status` と `gh pr view 151 --json headRefOid,isDraft,state,baseRefName` で状態を読む。Sam のレビューの結果が届いたら、仕様書を直し、固定 SHA を PR #151 の本文とこの文書で更新する。承認が届いた後に、Issue #107 の T4/E4 をチェックする。draft の解除と merge は Sam が行う。作業の控えは `.scratch/bblual6d/`（repo の外。残る保証は無い）。
 - 提出後の読み戻し（PR #151）（上の追記の push の後）: PR #151 は draft・OPEN、base は `integration/80-12-2-gitea-use`、head は上の追記を含む `6954303b233b6b38856b179d789cbdef47559d0e`（remote の branch と同じ）、file は仕様書とこの文書の 2 件、`mergeable` は `UNKNOWN` だった。本文の 1 行目は `Closes #107` だが、`closingIssuesReferences` は 3 回の読取りとも空だった。原因は確かめていない（PR #121 でも、base が default branch でない時に同じ事が起きた記録が上の 01:34 JST の節に在る）。Issue #107 の Development に PR #151 が紐付くかも確かめていない。Issue #107 は OPEN で、T4/E4 は未チェックである。local の branch `docs/107-gitea-use-spec-adr-0001` は `ce04dd3` のままで、worktree に未 commit の変更は無い。この追記の commit で、branch の head は `6954303` から 1 つ進む（仕様書の固定 SHA `f827b20` は変わらない）。
 - 追加の残作業: PR #151 と Issue #107 の紐付け（closing の対象が空の件）を確かめ、要る時は Sam の判断で紐付ける。Board へは `bb-wk5bn9` の返信 2 件で結果と判断を仰ぐ事（紐付け、Sam のレビュー、既存の local の branch の扱い）を報告した。受け取られた事は確かめていない。
+
+## 2026-12-31 07:18 JST 時点（最新。Sam の承認と PR #151 の ready まで）
+
+この節が最新である。上の全ての節は、この節より前の状態である。上の節の「Sam のレビューを受けていない」「draft のまま」「closing の対象が空」は、この節で古くなった。
+
+- 指示: Board の指示 `bb-fbkf0n`（送り主 sam-http）。第 4 版 `f827b204` を Sam がレビューで承認した。レビューの原文は読んでおらず、指示の本文だけが根拠である。受領は返信した。
+- 実施した事:
+  - 仕様書のレビュー状態の記述 3 行（冒頭の第 4 版の行、7 章の E4 の行、9.3）を、Sam 承認済みに直した。commit `bf4397246d7d47f5094db283c0db7af65beed0f1`（push 済み）。`f827b20` からの仕様書の差は、この 3 行だけである（`git diff --stat f827b20 bf43972` は 3 insertions・3 deletions）。
+  - PR #151 の本文のレビュー状態を承認済みに直した。
+  - PR #151 を ready にした（`gh pr ready 151`）。
+  - PR #151 と Issue #107 の link: `Closes #107` の本文だけでは closing の参照が空だった。GraphQL の `addCloseIssueReferences`（引数は `issueId` と `pullRequestIds`）で紐付けた。1 回目は引数名の誤りで schema の検証に落ち、実行されなかった。2 回目で成功した。
+- 確認した事（コマンドの結果。この追記の commit の前）: PR #151 は OPEN・draft でない・未 merge・`mergeable` は `MERGEABLE`、base は `integration/80-12-2-gitea-use`、head は `bf43972`（remote の branch と同じ）、file は仕様書とこの文書の 2 件。PR #151 の `closingIssuesReferences` は #107。Issue #107 は OPEN で、`closedByPullRequestsReferences` は #121 と #151、`linkedBranches` は `docs/107-gitea-use-spec` だけである。local の branch `docs/107-gitea-use-spec-adr-0001` は `ce04dd3` のままである（指示により保全。削除しない）。
+- 仕様書の SHA: Sam が承認した版は `f827b204ddb7bab3fda7f1627176b64f60215deb`。仕様書の最終 commit は `bf4397246d7d47f5094db283c0db7af65beed0f1`（状態の記述の更新だけ）。この追記の commit で branch の head は `bf43972` から 1 つ進む（仕様書は変わらない）。
+- 変更した file: `docs/specs/gitea-credential-use.md`、この引継ぎ文書。製品・試験のコードは変えていない。
+- 未実施: build、試験の実行、Actions の起動、実物の Gitea への接続。PR #151 の check の結果は見ていない。
+- 未完了:
+  - PR #151 の merge と Issue #107 の Close（Sam が行う）。
+  - Issue #107 の T4/E4 のチェックは付けていない（`bb-fbkf0n` に指示が無い為。Board へ報告した後の判断による）。
+  - 同じ接続元キーと `gitea` への 2 回目の登録の扱い、異なる command 間の共有は未決定である（ADR 0001 D4。仕様書の U-7）。
+- 再開の手順: `gh pr view 151 --json state,isDraft,headRefOid,closingIssuesReferences` で状態を読む。新しい指示が無ければ、この作業に残りは無い。T4/E4 のチェックの指示が届いた時は、Issue #107 の本文の該当の行だけを直す。
