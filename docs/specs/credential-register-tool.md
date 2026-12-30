@@ -1,6 +1,6 @@
 # credential 登録 MCP ツール 詳細仕様書
 
-- 状態: 草案・第 2 版（Sam のレビュー差戻し [PR #86 のコメント](https://github.com/agent-hand/superbash/pull/86#issuecomment-8223141170) の必須 4 点を受けた修正。承認済みでは無い）
+- 状態: 草案・第 3 版（Sam の再レビュー [PR #86 のコメント](https://github.com/agent-hand/superbash/pull/86#issuecomment-8223395038) の残り 1 点（6.1 の一元化）を受けた修正。第 2 版は、差戻し [PR #86 のコメント](https://github.com/agent-hand/superbash/pull/86#issuecomment-8223141170) の必須 4 点を受けた修正。承認済みでは無い）
 - Issue: [#81](https://github.com/agent-hand/superbash/issues/81)（一覧 #80 の項目 2。実装は #47、独立テストは #82）
 - 基点: `develop` の `c8b4ac5`（この文書の「現行」は、この commit のコードを読んだ結果）
 - この文書は仕様書だけで、コード・テスト・配備の変更を含まない。
@@ -43,7 +43,7 @@
 
 ## 2. 根拠
 
-作成者（この文書を書いた担当）は、本人の会話の原文を見ていない。2.1 は、Sam が原文を再照合した結果（上の PR コメント）の引用である。
+作成者（この文書を書いた担当）は、本人の会話の原文を見ていない。2.1 は、Sam が原文を再照合した結果（上の差戻しの PR コメント）の引用である。
 
 ### 2.1 本人の合意（Sam が会話の原文を再照合した物）
 
@@ -228,7 +228,7 @@ interface CredentialProvider<I = Record<string, string>> {
 注意:
 
 - S-02 の異常条件（合わない入力を委譲しない）は、R1 の「入力検証・委譲する」からの作成者の読み取りである。
-- S-05 と S-06 を合わせた読み（同じ project 名相当を指定した接続が 1 つのグループで、グループの外へは流用しない）は作成者の読み取りである。原文と合うかは 9 章の J4 で確認を求める。
+- S-05・S-06 は、本人の原文の一般契約として置くだけである（再レビューの記載）。登録ツールの完了条件に、実行・保管の方式を新しく足さない。接続元・project 共有の整理は、#80 の項目 6 で別に行われる。
 - S-05・S-06 の header の名前、値の型、header が無い・不正な時の挙動は【現行】（3.4）で、条件にしない。
 - 実行時の参照は #81 の対象外で、S-05・S-06 のうち #81 に関わるのは登録の側だけである。
 
@@ -238,27 +238,51 @@ interface CredentialProvider<I = Record<string, string>> {
 
 ### 6.1 共通の宣言の一元化（旧版の D1・D2・D3、U7）
 
-候補は 1 つ。
+第 2 版の案（B を別に書き、test で A と照合する）は、手書きの定義が 2 つ残るので取り下げる。候補は次の 1 つ。この案は Sam のレビュー上の技術案を受けた物で、本人の合意では無い。
 
 | ID | 提案 |
 |---|---|
-| P-DEC-1 | 入力の欄の宣言の正本を A（command の package の `.manifest/toolconfig.json` にある `register.screen.fields`）の 1 か所にする。型は現行の `RegisterDef`（3.2）をそのまま使い、新しい形式を作らない。 |
-| P-DEC-2 | B（`CredentialManifest.form.fields`）を持つ command では、B の欄の名前の集合・型・必須が A と一致する。一致は commands の test で照合する。 |
-| P-DEC-3 | `required` は、省いた時の値を当てはめた後で比べる（A は `false`、B は `true`）。省いた時の値そのものは変えない。 |
-| P-DEC-4 | 共通の宣言の欄の型は `text` と `password`。B の `file` は共通の宣言に含めない（現行でも入力は拒否している）。 |
-| P-DEC-5 | 共通の登録入口の検証は、A による現行の検査（3.3 の 6〜8）とする。B の `validateInput`（3.5 の 4）は、葉の process の中の検査として残す。 |
+| P-DEC-1 | 入力の欄を手で書く場所は、A（command の package の `.manifest/toolconfig.json` にある `register.screen.fields`）の 1 か所だけにする。型は現行の `RegisterDef`（3.2）をそのまま使い、新しい形式を作らない。 |
+| P-DEC-2 | B の `form.fields` は手で書かない。commands の共通の関数が、実行時に A を読んで `CredentialManifest` を作る。provider は、その関数が返した物を `manifest` に置く。 |
+| P-DEC-3 | 導出の対応。`command` は A の要素の `name`、`version` は `1`。欄は A の順で、A の `name` を B の `name` に、A の `type`（省いた時は `text`）を B の `type` に、A の `required`（省いた時は `false`）を B の `required` に写す。B の `required` には真偽を必ず書くので、B の「省いた時は `true`」は導出した宣言では使われない。 |
+| P-DEC-4 | 導出が作る欄の型は、A が今持つ `text` と `password`。この文書は、A に型や方式（`file`・外部認可など）を後から足す事を禁じない。足す時は A に足し、導出の対応を足す。 |
+| P-DEC-5 | 検証は 2 か所で行うが、定義は 1 つである。共通の登録入口は A で検査する（3.3 の 6〜8。現行のまま）。葉の process の中の `validateInput`（3.5 の 4）は、A から導出した宣言で検査する。 |
+| P-DEC-6 | A に無い B の項目 `maxLength` は、導出では書かない。B の検査の既定（4096）が当たる。A の schema に項目を足さない。 |
+| P-DEC-7 | A に `register` の無い command を指定した時と、A を読めない時、導出の関数は誤りで終わる。別の定義へ fallback しない。 |
 
-既存の形式を使う理由:
+A と B の責務の区別:
 
-- A は command の package の中にあり、command の側が持つ manifest である（S-01）。本体が読んでいる宣言は A だけなので、本体の入口が「指定された command の manifest で検証する」（S-02）を満たせるのは A である。
-- A には公開済みの schema（`toolconfig.schema.json`）があり、README が manifest を正本としている。
-- commands には、手書きの定義を manifest と test で照合する既存の作法がある（citty の定義を `tests/citty.test.js` が manifest と照合している）。P-DEC-2 は同じ作法である。
-- I3 の型の案（`schemaVersion`・`inputSchema`）は案のままで、採ると本体と command の両方に JSON Schema の検証を新しく作る事になる。
+| | A（toolconfig の `register`） | B（`CredentialProvider`） |
+|---|---|---|
+| 何か | 宣言（data） | 葉の process の中の実行時の契約（code） |
+| 手で書く物 | 欄（`name`・`label`・`type`・`required`・`description`）、画面の題と説明、`submit` | `status`・`register`・`resolve` の処理、保存の形 |
+| 欄の定義 | 正本 | 持たない（A から導出した物を置く） |
+| 読む側 | 本体と、commands の導出の関数 | `CredentialCore` |
+
+例（Gitea。個別 command の内容）: 現行は A の欄が `url` と `token`、B の欄が `token` だけである。葉が `url` を接続先の決定に使い、`token` だけを provider へ渡しているためである。導出にすると、B の宣言は `url` と `token` になる。葉と provider が `url` をどう扱うかは専用メソッドの側の処理（S-04）で、欄の宣言では無い。Gitea の provider の移行は個別 command の対応で、この文書の対象外である。
+
+現行の package の配置と読込み経路で確かめた事:
+
+| 事実 | 確かめ方 |
+|---|---|
+| commands は、A を実行時に読む関数を既に持つ（`src/lib/manifest.ts` の `loadManifest`・`toolCommands`）。source（`src/lib/`）からも、build 済みの `tools/<主体>/dist/` からも、上へたどって `.manifest/toolconfig.json` を探す。今の利用元は `help.ts`。 | コードを読んだ |
+| `loadManifest` は file の path を引数で受け取れる。test で fixture の toolconfig を渡せる。 | コードを読んだ |
+| A は commands の配布物に入る（`package.json` の `files` は `.manifest/` と `tools/`）。 | コードを読んだ |
+| 本体が生成する package にも `.manifest/toolconfig.json` が入る。新記法では `prepare.rs` が `ToolConfig` を serialize した値を `generate.rs` が書き、旧の経路では file を写す。`Command.register` は `Serialize` を持ち、値がある時は出力される。 | コードを読んだ。実行では確かめていない（7 章の T-14 で確かめる） |
+| B の欄は、今は source の literal である（例の Gitea は `src/gitea/lib/credential.ts` の `giteaProvider` の中）。 | コードを読んだ |
+| commands の test は `node --test` で動き、`tests/*.test.js` が `src/lib/*.ts` を直接読む。 | コードを読んだ |
+
+最小の構成:
+
+- 足す物は、commands の `src/lib` の関数 1 つ（A の要素から `CredentialManifest` を作る）。A を読む所は既存の `loadManifest` を使う。
+- 本体（Rust）、A の schema（`toolconfig.schema.json`）、公開 I/F は変えない。
+- 関数の名前と置く file は実装（#47）で決める。この文書は固定しない。
+- I3 の型の案（`schemaVersion`・`inputSchema`）は案のままで、採らない。
 
 範囲の区切り:
 
-- 共通の型の完了条件は、P-DEC-2 の照合が合成の command（fixture）で働く事までとする。
-- 既存の provider（例: Gitea の A と B の差）を合わせる作業と、provider を持たない command へ provider を足す作業は、個別 command の対応で、共通の型の完了条件にしない。
+- 共通の完了条件は、導出の関数が合成の command（fixture）で 7 章の T-12〜T-15 を満たす事までとする。
+- 既存の provider（例: Gitea）を導出へ移す作業と、provider を持たない command へ provider を足す作業は、個別 command の対応で、共通の完了条件にしない。
 
 ### 6.2 登録入口の公開 I/F（旧版の U1）
 
@@ -301,7 +325,7 @@ interface CredentialProvider<I = Record<string, string>> {
 
 | 提案 | 本体（Rust）の変更 | commands（TS）の変更 |
 |---|---|---|
-| P-DEC-1〜5 | 無い | A と B の照合の test を足す（共通）。既存の provider の合わせ込みは個別 command の対応 |
+| P-DEC-1〜7 | 無い | A の要素から `CredentialManifest` を作る関数を `src/lib` に 1 つ足し、その test（T-12・T-13・T-15）を足す（共通）。既存の provider を導出へ移すのは個別 command の対応 |
 | P-IF-1・2 | 無い | 無い |
 | P-RES-1〜3 | 無い | 無い |
 | P-DLG-1・2 | 無い | 無い |
@@ -327,11 +351,14 @@ interface CredentialProvider<I = Record<string, string>> {
 | T-09 | P-RES-2 | T-01・T-07・T-08 の各場合。葉は stdout・stderr に目印の文字列を出す | 結果のどこにも、`values` の値と目印の文字列が無い |
 | T-10 | P-DLG-1 | T-01 と同じ入力 | 葉の argv と env に `values` の値が無い |
 | T-11 | S-03、P-DLG-1 | `submit` のある宣言を持つ command が 2 つある。一方の画面の URI で送る | その command の `submit.command` の葉だけが起動される |
-| T-12 | P-DEC-2・3・4 | 合成の command の A と B。(a) 欄の名前・型・必須が一致する。(b) 名前・型・必須のどれか 1 つが違う | (a) は照合が通る。(b) は照合が落ちる |
+| T-12 | P-DEC-2・3・4・6 | 合成の toolconfig（fixture）。`register.screen.fields` に、`type` を省いた欄、`password` の欄、`required` を省いた欄、`required` が真の欄を置く。導出の関数に、この file と command の名前を渡す | 返った宣言の `command` は要素の名前、`version` は 1。`form.fields` は A と同じ順・同じ名前。`type` を省いた欄は `text`、`required` を省いた欄は偽。`maxLength` は無い |
+| T-13 | P-DEC-1・2・5 | T-12 の fixture で、A だけを書き換える（欄を 1 つ足す）。commands の source は変えない。書き換えの前と後で、導出した宣言を `validateInput` に渡す | 書き換えの前は、足す欄を含む入力が `invalid_input`。書き換えの後は、同じ入力が通る。どちらでも、A で必須の欄を欠く入力は `invalid_input`。欄の定義を source に書かずに、A の変更だけで検査が変わる |
+| T-14 | P-DEC-2（読込み経路） | 本体が生成した package。元は、`register` のある要素を持つ合成の toolset | 生成物の `.manifest/toolconfig.json` に、元と同じ `register.screen.fields` がある。生成物の `tools/<主体>/dist/` の位置から上へたどると、その file に届く |
+| T-15 | P-DEC-7 | `register` の無い command の名前を渡す。または toolconfig の無い場所を渡す | 導出の関数は誤りで終わり、宣言を返さない |
 
 ## 8. 既存の Issue の記述との不一致（新しい要件にしない）
 
-次の物は、既存の Issue に記述があるが、【合意】を確認できていない。この文書は仕様にせず、判断も求めない。#47 のタスクの扱いは、既存の Issue の記述との不一致として残る。
+次の物は、既存の Issue に記述があるが、【合意】を確認できていない。この文書は仕様にせず、判断も求めない。#47 のタスクとのズレは、仕様の承認の後に Sam が Issue の側で整える（再レビューの記載）。この文書は、それらを承認待ちの条件にしない。
 
 | 旧版の番号 | 既存の Issue の記述 | 現行 | この文書の扱い |
 |---|---|---|---|
@@ -345,14 +372,16 @@ interface CredentialProvider<I = Record<string, string>> {
 
 ## 9. Sam に求める判断
 
-旧版の未確定 13 件は、次の 4 件にまとめる。他は 8 章と 11 章で扱いを決めてある。
-
 | 番号 | 求める事 | 決まると進む事 |
 |---|---|---|
-| J1 | 6.1 の P-DEC-1〜5（宣言の正本を A にし、B を照合する）を承認するか。 | 7 章の T-02〜T-04・T-12、#47 の宣言まわり |
-| J2 | 6.2〜6.4 の P-IF・P-RES・P-DLG（現行の入口・結果・委譲の流用）を承認するか。 | 7 章の T-01・T-05〜T-11 |
-| J3 | 確認だけ: 共通の宣言に、`authorization` と `file` を今の時点で含める必要があるか。提案は含めない（P-DEC-4、D4）。個別の OAuth・ファイルの処理は #81 に入れない。 | 含める必要が無ければ、6.1 のままで閉じる |
-| J4 | 確認だけ: S-05・S-06 の読み（5 章の注意の 2 つ目）が原文と合うか。 | S-05・S-06 を条件に使えるか |
+| J1 | 6.1 の P-DEC-1〜7（A を唯一の宣言元にし、B の欄を A から導出する）を承認するか。 | 7 章の T-02〜T-04・T-12〜T-15、#47 の宣言まわり |
+| J2 | 6.2〜6.4 の P-IF・P-RES・P-DLG（現行の入口・結果・委譲の流用）を承認するか。再レビュー（`d6aca39` へのコメント）は「暫定採用する方向」としている。この文書は、新しい公開 I/F と認証方式を足していない。 | 7 章の T-01・T-05〜T-11 |
+
+判断を求めない事（再レビューの記載に従う）:
+
+- 第 2 版の J3: OAuth とファイルの実装は別の作業である。この文書は、今ある型だけを書き、未対応の型を将来にわたって禁じない（P-DEC-4）。
+- 第 2 版の J4: S-05・S-06 は本人の原文の一般契約だけを置く。登録ツールの完了条件に、実行・保管の方式を新しく足さない。#80 の項目 6 で別に整理される。
+- #47 の旧い未確定の条件とのズレ: 仕様の承認の後に Sam が Issue の対応を整える。この文書は、承認待ちの追加の条件にしない。
 
 ## 10. 参照事項（#81・#82 の終了条件に含めない）
 
@@ -369,8 +398,8 @@ interface CredentialProvider<I = Record<string, string>> {
 | R7 | 2.1 の R7a・R7b（【合意】）と、2.2 の I7・3.4（header の名前・型・無い時の挙動は【Issue 記録】と【現行】） |
 | U1・U8・U13 | 6.2・6.3・6.4 の提案（J2） |
 | U7、D1・D2・D3 | 6.1 の提案（J1） |
-| U5・U6 | J3（確認だけ） |
-| U9 | S-05・S-06、3.4、J4 |
+| U5・U6 | 仕様にしない。OAuth とファイルの実装は別の作業で、この文書は将来の型を禁じない（P-DEC-4） |
+| U9 | S-05・S-06（一般契約だけ）、3.4。整理は #80 の項目 6 |
 | U2・U3・U4・U10・U11・U12 | 8 章 |
 | N1・A6、7.1 の `tools_list`・`register_tool` | 10 章（終了条件に含めない） |
 | N2〜N6、A1〜A5 | 【合意】に当たる物は S-01〜S-04。I2・I4 だけが根拠の物（非露出、任意の path・メソッドの禁止、`form`・`authorization` の区分、状態の表示）は 8 章 |
