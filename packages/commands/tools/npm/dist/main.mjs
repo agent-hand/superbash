@@ -696,7 +696,7 @@ function registerTokenSecret(text, addSecret2) {
   const token = isObject(v) && isObject(v.credentials) ? v.credentials.token : void 0;
   if (typeof token === "string") addSecret2(token);
 }
-var invalid = (what) => ({ ok: false, code: "credential_invalid", error: `\u8CC7\u683C\u60C5\u5831\u306E\u5165\u529B\u304C\u578B\u306B\u5408\u308F\u306A\u3044\uFF08${what}\uFF09\u3002npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044` });
+var invalid = (what) => ({ ok: false, error: `\u8CC7\u683C\u60C5\u5831\u306E\u5165\u529B\u304C\u578B\u306B\u5408\u308F\u306A\u3044\uFF08${what}\uFF09\u3002npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044` });
 function checkCredential(text, { name, now }) {
   if (typeof text !== "string" || !/^[^\r\n]+\n?$/.test(text)) return invalid("1 \u884C\u306E JSON \u3067\u7121\u3044");
   const v = parseLoose(text);
@@ -714,8 +714,8 @@ function checkCredential(text, { name, now }) {
   if (typeof c.expiresAt !== "string") return invalid("expiresAt");
   const expires = Date.parse(c.expiresAt);
   if (!Number.isFinite(expires)) return invalid("expiresAt");
-  if (expires <= now) return { ok: false, code: "credential_expired", error: "\u8CC7\u683C\u60C5\u5831\u306E\u671F\u9650\u304C\u904E\u304E\u3066\u3044\u308B\u3002npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044" };
-  const mismatch = (why) => ({ ok: false, code: "target_mismatch", error: `\u8CC7\u683C\u60C5\u5831\u306E\u5BFE\u8C61\u3068 package \u304C\u4E00\u81F4\u3057\u306A\u3044\uFF08${why}\uFF09\u3002npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044` });
+  if (expires <= now) return { ok: false, error: "\u8CC7\u683C\u60C5\u5831\u306E\u671F\u9650\u304C\u904E\u304E\u3066\u3044\u308B\u3002npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044" };
+  const mismatch = (why) => ({ ok: false, error: `\u8CC7\u683C\u60C5\u5831\u306E\u5BFE\u8C61\u3068 package \u304C\u4E00\u81F4\u3057\u306A\u3044\uFF08${why}\uFF09\u3002npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044` });
   if (name === null) return mismatch("package \u306E\u540D\u524D\u3092\u8AAD\u3081\u306A\u3044");
   if (c.targetType === "package" ? name !== c.targetName : !name.startsWith(c.targetName + "/")) return mismatch("\u540D\u524D");
   return { ok: true, token: c.token };
@@ -895,12 +895,12 @@ async function publishInner(values, ctx, session) {
     dryRun: values.dryRun
   };
   if (credIn !== void 0) {
-    const refuse = (error, code) => ({ exitCode: 1, result: { ok: false, ...base, error, ...code ? { code } : {} } });
+    const refuse = (error) => ({ exitCode: 1, result: { ok: false, ...base, error } });
     if (asked !== null && !sameRegistry(asked, NPMJS_REGISTRY)) {
       return refuse(`\u767B\u9332\u6E08\u307F\u306E\u8CC7\u683C\u60C5\u5831\u306F ${NPMJS_REGISTRY} \u3060\u3051\u306B\u4F7F\u3046\u3002\u6307\u5B9A\u306E registry \u3078\u306F\u9001\u3089\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09`);
     }
     const c = checkCredential(credIn, { name, now: typeof ctx.now === "function" ? ctx.now() : Date.now() });
-    if (!c.ok) return refuse(c.error, c.code);
+    if (!c.ok) return refuse(c.error);
     const iso = makeIsolation({ token: c.token, env });
     session.cleanup = iso.cleanup;
     npmEnv = iso.env;
@@ -918,7 +918,7 @@ async function publishInner(values, ctx, session) {
   if (r.error || r.status !== 0 || r.timedOut) {
     const why = r.timedOut ? "\u6642\u9593\u5207\u308C" : r.error ? r.error.code || r.error.message : `npm \u304C\u7D42\u4E86 code ${r.status}`;
     const detail = firstLines(redact2(r.stderr || r.stdout));
-    return { exitCode: 1, result: { ok: false, ...base, error: redact2(`npm publish \u304C\u5931\u6557: ${why}${detail ? "\n" + detail : ""}`), ...credIn !== void 0 ? { code: "publish_failed" } : {} } };
+    return { exitCode: 1, result: { ok: false, ...base, error: redact2(`npm publish \u304C\u5931\u6557: ${why}${detail ? "\n" + detail : ""}`) } };
   }
   const out = parseJson(r.stdout);
   if (out && typeof out.name === "string") base.name = out.name;

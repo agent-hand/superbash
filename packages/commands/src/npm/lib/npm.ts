@@ -142,12 +142,13 @@ async function publishInner(values, ctx, session) {
   };
   if (credIn !== undefined) {
     // どれかに通らない時は npm ping も npm publish も起動しない。host の認証へは切り替えない。
-    const refuse = (error, code) => ({ exitCode: 1, result: { ok: false, ...base, error, ...(code ? { code } : {}) } });
+    // 結果の形は既存のまま（U-8: 新しい key・識別子を公開の結果へ足さない）。
+    const refuse = (error) => ({ exitCode: 1, result: { ok: false, ...base, error } });
     if (asked !== null && !sameRegistry(asked, NPMJS_REGISTRY)) {
       return refuse(`登録済みの資格情報は ${NPMJS_REGISTRY} だけに使う。指定の registry へは送らない（npm は起動していない）`);
     }
     const c = checkCredential(credIn, { name, now: typeof ctx.now === 'function' ? ctx.now() : Date.now() });
-    if (!c.ok) return refuse(c.error, c.code);
+    if (!c.ok) return refuse(c.error);
     const iso = makeIsolation({ token: c.token, env });
     session.cleanup = iso.cleanup;
     // cwd は現行のまま（package の dir）。project の .npmrc は iso の --prefix で読ませない。
@@ -170,7 +171,7 @@ async function publishInner(values, ctx, session) {
   if (r.error || r.status !== 0 || r.timedOut) {
     const why = r.timedOut ? '時間切れ' : r.error ? r.error.code || r.error.message : `npm が終了 code ${r.status}`;
     const detail = firstLines(redact(r.stderr || r.stdout));
-    return { exitCode: 1, result: { ok: false, ...base, error: redact(`npm publish が失敗: ${why}${detail ? '\n' + detail : ''}`), ...(credIn !== undefined ? { code: 'publish_failed' } : {}) } };
+    return { exitCode: 1, result: { ok: false, ...base, error: redact(`npm publish が失敗: ${why}${detail ? '\n' + detail : ''}`) } };
   }
   const out = parseJson(r.stdout);
   if (out && typeof out.name === 'string') base.name = out.name;

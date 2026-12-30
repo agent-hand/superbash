@@ -35,10 +35,10 @@ function registerTokenSecret(text, addSecret) {
   if (typeof token === 'string') addSecret(token);
 }
 
-const invalid = (what) => ({ ok: false, code: 'credential_invalid', error: `資格情報の入力が型に合わない（${what}）。npm は起動していない` });
+const invalid = (what) => ({ ok: false, error: `資格情報の入力が型に合わない（${what}）。npm は起動していない` });
 
 /**
- * stdin の文字列を検査する。通れば { ok: true, token }、通らなければ { ok: false, code, error }。
+ * stdin の文字列を検査する。通れば { ok: true, token }、通らなければ { ok: false, error }（識別子は持たない。仕様の U-8）。
  * @param {string} text stdin の全体
  * @param {{ name: string | null, now: number }} opt name は package の manifest の名前、now は実行の時刻（ms）
  */
@@ -59,8 +59,8 @@ function checkCredential(text, { name, now }) {
   if (typeof c.expiresAt !== 'string') return invalid('expiresAt');
   const expires = Date.parse(c.expiresAt);
   if (!Number.isFinite(expires)) return invalid('expiresAt');
-  if (expires <= now) return { ok: false, code: 'credential_expired', error: '資格情報の期限が過ぎている。npm は起動していない' };
-  const mismatch = (why) => ({ ok: false, code: 'target_mismatch', error: `資格情報の対象と package が一致しない（${why}）。npm は起動していない` });
+  if (expires <= now) return { ok: false, error: '資格情報の期限が過ぎている。npm は起動していない' };
+  const mismatch = (why) => ({ ok: false, error: `資格情報の対象と package が一致しない（${why}）。npm は起動していない` });
   if (name === null) return mismatch('package の名前を読めない');
   if (c.targetType === 'package' ? name !== c.targetName : !name.startsWith(c.targetName + '/')) return mismatch('名前');
   return { ok: true, token: c.token };
