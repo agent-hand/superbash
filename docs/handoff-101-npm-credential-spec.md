@@ -54,4 +54,11 @@
 
 ### 追記
 
-（commit・push・PR の結果をここへ足す）
+2026-12-30T16:03:53Z の時点（上の「残作業」の「commit・push・PR は未実施」は、この追記で古くなった）。
+
+- 機械検査の結果: 表の列の数の不一致 0、外した番号（N-T20〜N-T25）と旧い案の語の残り 0、未定義の参照 0、試験条件 N-T 19 件・未確定 N 15 件で番号の重複 0、`git diff --cached --check` は終了 0。仕様本文は 358 行。
+- 1 回目の検査は `bad=1` で中止した。原因は検査の command の誤り（`grep … | cut && bad=1` が `cut` の終了 code を見ていた）で、仕様の不備ではなかった。判定を件数で取り直して通した。
+- commit: `7ff28770352c6841c7e76b1058add1007701ff2d`（仕様とこの文書の 2 file、415 行の追加）。`origin/docs/101-npm-credential-spec` へ通常の push をし、remote と local の SHA の一致を確かめた。
+- PR: [#114](https://github.com/agent-hand/superbash/pull/114)（base `develop`、`Closes #101`、状態 OPEN）。この追記の commit は `7ff2877` の後に同じ branch へ足す（SHA は `git log` で確かめる）。
+- #101 のチェック欄: T1〜T4 と E1〜E3 をチェックした（読み戻しで確認）。E4 は未チェックのままである。
+- 未実施のままの物: build・test、試験条件の実行、実の npm への要求、公式の原文の親による取り直し、#89 第 12 版の全文の通読、第三者の突き合わせ、Markdown の表示の確認、Sam のレビュー。
