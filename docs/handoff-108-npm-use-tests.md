@@ -331,3 +331,12 @@
 - PR #127 は OPEN、head `6043a41`、`closingIssuesReferences` は #108 のままで、変えていない。
 - この読み戻しの時の PR #163 の `mergeable` は `UNKNOWN` だった（その後の値は、この追記には書いていない）。
 - この追記の commit は docs だけで、試験 file の固定 SHA は `2c0c962` である。merge・Close は行っていない。
+
+### 第 6 版の追記 3（Board への完了報告と、その後の読取り。上の追記より新しい状態）
+
+- Board（`bantou-board`、`l5xjc8hf`）へ、指示 `bb-e8go7d` の完了報告を `order: reply` で 1 回送った。送信の結果は `Message sent to bantou-board (l5xjc8hf) (delivery: pull)`。報告に書いた PR の head は `7d018b0` である（この追記の commit で head は 1 つ進む。試験 file の固定 SHA は `2c0c962` のまま）。
+- 送信の後の `check_messages` は 2 回とも `No new messages.` だった。Board の返信は、この追記の時点で読んでいない。
+- 送信の後の読取り: PR #163 は OPEN、draft で無い、base `integration/80-12-3-npm-use`、head `7d018b0`、`mergeable: MERGEABLE`、`mergeStateStatus: CLEAN`、`closingIssuesReferences` は #108、files は 2 つ、comment・review は 0 件。`gh pr checks 163` は `no checks reported`。Issue #108 は OPEN。
+- 保全: `origin/test/108-npm-use` は `6043a41`、`origin/feat/111-npm-use` は `c6797c4`、`origin/integration/80-12-3-npm-use` は `7849731`。PR #127 は OPEN、head `6043a41`。
+- 未実施・未確認は、第 6 版の「未実施・未確認」のままである（PR #162 との組合せ、変異の試験、`packages/commands` の全部の試験、Server 側）。merge・Close は行っていない。
+- 再開の時は、最初に `check_messages` で Board の返信を読み、その後に第 6 版の「次に再開する手順」へ進む。
