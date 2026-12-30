@@ -1,5 +1,5 @@
 //! callback・完了照会・取消の独立試験（Issue #95）。
-//! 仕様 `docs/specs/credential-interface.md`（#89 第 12 版。commit 41a857d）8.3 の T-13〜T-21・T-23・T-27・T-59 に対応すると、T-28・T-29 の callback・poll の経路の分に対応する（T-22・T-25・T-26・T-52 は未作成。期限と callback 設定を試験から入れる口が現行に無い。T-47 は #82 の側に在る）。
+//! 仕様 `docs/specs/credential-interface.md`（#89 第 12 版。commit 41a857d）8.3 の T-13〜T-21・T-23・T-27・T-59 に対応すると、T-28・T-29 の callback・poll の経路の分に対応する（T-22・T-25・T-26 は `registration_expiry.rs` に在る。T-52 は #98 だけが扱い、ここでは作らない。実 Host は未検証である。T-47 は #82 の側に在る）。
 //! 実際の superbash（HTTP）と MCP client で確かめる。toolset・登録コマンド・値は全て合成である。
 //! 合成の認可先 i0 の役は試験が行う: 登録コマンドが記録した state を読み、`GET /credential/callback` を送る。
 //! 登録コマンドは、起きた回数・受けた `op`・key の一覧・`StartContext` を、記録の dir に 1 行ずつ書く。
