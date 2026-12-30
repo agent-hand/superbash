@@ -25,7 +25,14 @@ const TYPE_ORG = 'Organization';
 const TYPE_USER = 'User';
 const REREGISTER = '登録をやり直す';
 
-class GithubError extends Error {}
+/** brief は固定の識別情報だけ（HTTP status・時間切れ・接続の失敗）。GitHub の応答の本文・request の中身を含まない。 */
+class GithubError extends Error {
+  brief;
+  constructor(message, brief) {
+    super(message);
+    this.brief = brief;
+  }
+}
 
 const asciiLower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 const enc = encodeURIComponent;
@@ -42,19 +49,27 @@ async function readCredentials(feature, owner, ctx, deps) {
   } catch {
     return env4('stdin から資格情報を読めない');
   }
-  let doc;
+  if (typeof text !== 'string') return env4('stdin から資格情報を読めない');
+  // 契約は 1 行の JSON。行末の改行 1 つだけを許し、それ以外の改行を含む入力（複数行）は成功にしない。
+  const line = text.replace(/\r?\n$/, '');
+  const multiLine = /[\r\n]/.test(line);
+  let doc = null;
+  let parsed = true;
   try {
-    doc = JSON.parse(text);
+    doc = JSON.parse(line);
   } catch {
-    return env4('stdin の資格情報が JSON で無い');
+    parsed = false;
   }
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return env4('stdin の資格情報が JSON の object で無い');
-  const c = doc.credentials && typeof doc.credentials === 'object' && !Array.isArray(doc.credentials) ? doc.credentials : null;
+  const isObject = Boolean(doc) && typeof doc === 'object' && !Array.isArray(doc);
+  const c = isObject && doc.credentials && typeof doc.credentials === 'object' && !Array.isArray(doc.credentials) ? doc.credentials : null;
   // 秘密は、検査の結果に依らず、他の何を出すより前に値の一致で伏せられるようにする（N-3）。
   if (c) {
     ctx.addSecret(c.accessToken);
     ctx.addSecret(c.refreshToken);
   }
+  if (multiLine) return env4('stdin の資格情報が 1 行の JSON で無い（複数行）');
+  if (!parsed) return env4('stdin の資格情報が JSON で無い');
+  if (!isObject) return env4('stdin の資格情報が JSON の object で無い');
   if (doc.credentialRef !== CREDENTIAL_REF) return env4('資格情報の credentialRef が github で無い');
   if (!c) return env4('資格情報の credentials が object で無い');
   if (c.kind !== CREDENTIAL_KIND) return env4(`資格情報の kind が ${CREDENTIAL_KIND} で無い`);
@@ -74,7 +89,7 @@ async function readCredentials(feature, owner, ctx, deps) {
 }
 
 /** GitHub の応答の message（と errors の code）の先頭だけ。header・request の中身は入れない。 */
-function responseDetail(data, text) {
+function responseDetail(data, text, ctx) {
   let msg = '';
   if (data && typeof data === 'object') {
     if (typeof data.message === 'string') msg = data.message;
@@ -85,7 +100,8 @@ function responseDetail(data, text) {
   } else if (typeof text === 'string') {
     msg = text;
   }
-  return msg.split('\n').slice(0, 3).join('\n').slice(0, 300).trim();
+  // 伏せるのは切り詰めの前。切り詰めた後では、秘密の断片が値の一致で伏せられずに残る。
+  return ctx.redact(msg).split('\n').slice(0, 3).join('\n').slice(0, 300).trim();
 }
 
 function client(token, ctx, deps) {
@@ -94,7 +110,7 @@ function client(token, ctx, deps) {
     const u = new URL(url);
     // 固定の host 以外へは request を送らない（token を持ち出さない）。
     if (u.protocol !== 'https:' || (u.host !== API_HOST && u.host !== UPLOAD_HOST) || u.username || u.password) {
-      throw new GithubError('宛先が GitHub の固定の host で無い（request を送らない）');
+      throw new GithubError('宛先が GitHub の固定の host で無い（request を送らない）', '宛先が GitHub の固定の host で無い');
     }
     const label = `${method} ${u.pathname}`;
     const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': API_VERSION, 'User-Agent': 'superbash-github' };
@@ -113,8 +129,9 @@ function client(token, ctx, deps) {
       res = await doFetch(u.href, { method, headers, body, redirect: 'manual', signal: AbortSignal.timeout(timeout) });
       text = await res.text();
     } catch (e) {
-      const why = e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? '時間切れ' : `接続できない: ${(e && e.cause && e.cause.code) || (e && e.name) || 'error'}`;
-      throw new GithubError(ctx.redact(`${label}: ${why}`));
+      const timedOut = Boolean(e) && (e.name === 'TimeoutError' || e.name === 'AbortError');
+      const why = timedOut ? '時間切れ' : `接続できない: ${(e && e.cause && e.cause.code) || (e && e.name) || 'error'}`;
+      throw new GithubError(ctx.redact(`${label}: ${why}`), timedOut ? '時間切れ' : '接続できない');
     }
     let data = null;
     try {
@@ -125,7 +142,8 @@ function client(token, ctx, deps) {
     if (res.status >= 300) {
       const loc = res.status < 400 ? '（redirect は追わない）' : '';
       const hint = res.status === 401 ? `（認証の誤り。${REREGISTER}）` : '';
-      throw new GithubError(ctx.redact(`${label}: HTTP ${res.status}${loc}${hint} ${responseDetail(data, text)}`.trim()));
+      const brief = `HTTP ${res.status}${loc}${hint}`;
+      throw new GithubError(ctx.redact(`${label}: ${brief} ${responseDetail(data, text, ctx)}`.trim()), brief);
     }
     return data;
   };
@@ -217,6 +235,7 @@ async function releaseCreate(values, ctx, deps = {}) {
 
   const id = release && Number.isSafeInteger(release.id) && release.id > 0 ? release.id : null;
   // 後始末: 今回の実行で作った draft だけを消す。明示の --draft の release・既存の release・tag は消さない。
+  // 添付・公開・後始末の失敗（F-5）の error は、固定の文と固定の識別情報（HTTP status・asset の basename）だけ。GitHub の応答の本文は入れない。
   const cleanup = async () => {
     if (!draftWhileUploading) return '--draft で作った release は残っている';
     if (id === null) return '今回作った draft は削除できなかった（release の id が応答に無い）';
@@ -225,7 +244,7 @@ async function releaseCreate(values, ctx, deps = {}) {
       return '今回作った draft は削除した';
     } catch (e) {
       if (!(e instanceof GithubError)) throw e;
-      return `今回作った draft は削除できなかった（${e.message}）`;
+      return `今回作った draft は削除できなかった（${e.brief}）`;
     }
   };
 
@@ -238,7 +257,7 @@ async function releaseCreate(values, ctx, deps = {}) {
       u.searchParams.set('name', name);
       await api('POST', u.href, { binary: fs.readFileSync(abs), timeout: UPLOAD_TIMEOUT_MS });
     } catch (e) {
-      const why = e instanceof GithubError ? e.message : `file を読めない: ${(e && e.code) || 'error'}`;
+      const why = e instanceof GithubError ? e.brief : `file を読めない: ${(e && e.code) || 'error'}`;
       return fail(EXIT.FAIL, `asset の添付が失敗（${name}）: ${why}。${await cleanup()}`);
     }
   }
@@ -249,7 +268,7 @@ async function releaseCreate(values, ctx, deps = {}) {
     return { exitCode: EXIT.OK, result: { ok: true, ...base, url: webUrl(published, ctx) } };
   } catch (e) {
     if (!(e instanceof GithubError)) throw e;
-    return fail(EXIT.FAIL, `公開への更新が失敗: ${e.message}。${await cleanup()}`);
+    return fail(EXIT.FAIL, `公開への更新が失敗: ${e.brief}。${await cleanup()}`);
   }
 }
 

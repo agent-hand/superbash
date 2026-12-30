@@ -662,6 +662,11 @@ var TYPE_ORG = "Organization";
 var TYPE_USER = "User";
 var REREGISTER = "\u767B\u9332\u3092\u3084\u308A\u76F4\u3059";
 var GithubError = class extends Error {
+  brief;
+  constructor(message, brief) {
+    super(message);
+    this.brief = brief;
+  }
 };
 var asciiLower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 var enc = encodeURIComponent;
@@ -673,18 +678,25 @@ async function readCredentials(feature, owner, ctx, deps) {
   } catch {
     return env4("stdin \u304B\u3089\u8CC7\u683C\u60C5\u5831\u3092\u8AAD\u3081\u306A\u3044");
   }
-  let doc;
+  if (typeof text !== "string") return env4("stdin \u304B\u3089\u8CC7\u683C\u60C5\u5831\u3092\u8AAD\u3081\u306A\u3044");
+  const line = text.replace(/\r?\n$/, "");
+  const multiLine = /[\r\n]/.test(line);
+  let doc = null;
+  let parsed = true;
   try {
-    doc = JSON.parse(text);
+    doc = JSON.parse(line);
   } catch {
-    return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C JSON \u3067\u7121\u3044");
+    parsed = false;
   }
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C JSON \u306E object \u3067\u7121\u3044");
-  const c = doc.credentials && typeof doc.credentials === "object" && !Array.isArray(doc.credentials) ? doc.credentials : null;
+  const isObject = Boolean(doc) && typeof doc === "object" && !Array.isArray(doc);
+  const c = isObject && doc.credentials && typeof doc.credentials === "object" && !Array.isArray(doc.credentials) ? doc.credentials : null;
   if (c) {
     ctx.addSecret(c.accessToken);
     ctx.addSecret(c.refreshToken);
   }
+  if (multiLine) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C 1 \u884C\u306E JSON \u3067\u7121\u3044\uFF08\u8907\u6570\u884C\uFF09");
+  if (!parsed) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C JSON \u3067\u7121\u3044");
+  if (!isObject) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C JSON \u306E object \u3067\u7121\u3044");
   if (doc.credentialRef !== CREDENTIAL_REF) return env4("\u8CC7\u683C\u60C5\u5831\u306E credentialRef \u304C github \u3067\u7121\u3044");
   if (!c) return env4("\u8CC7\u683C\u60C5\u5831\u306E credentials \u304C object \u3067\u7121\u3044");
   if (c.kind !== CREDENTIAL_KIND) return env4(`\u8CC7\u683C\u60C5\u5831\u306E kind \u304C ${CREDENTIAL_KIND} \u3067\u7121\u3044`);
@@ -701,7 +713,7 @@ async function readCredentials(feature, owner, ctx, deps) {
   if (now >= exp) return { exitCode: EXIT.FAIL, why: `\u8CC7\u683C\u60C5\u5831\u306E\u671F\u9650\u304C\u5207\u308C\u3066\u3044\u308B\u3002${REREGISTER}` };
   return { token: c.accessToken, accountType: account.type };
 }
-function responseDetail(data, text) {
+function responseDetail(data, text, ctx) {
   let msg = "";
   if (data && typeof data === "object") {
     if (typeof data.message === "string") msg = data.message;
@@ -712,14 +724,14 @@ function responseDetail(data, text) {
   } else if (typeof text === "string") {
     msg = text;
   }
-  return msg.split("\n").slice(0, 3).join("\n").slice(0, 300).trim();
+  return ctx.redact(msg).split("\n").slice(0, 3).join("\n").slice(0, 300).trim();
 }
 function client(token, ctx, deps) {
   const doFetch = deps.fetch || fetch;
   return async function call(method, url, { json, binary, timeout = REQUEST_TIMEOUT_MS } = {}) {
     const u = new URL(url);
     if (u.protocol !== "https:" || u.host !== API_HOST && u.host !== UPLOAD_HOST || u.username || u.password) {
-      throw new GithubError("\u5B9B\u5148\u304C GitHub \u306E\u56FA\u5B9A\u306E host \u3067\u7121\u3044\uFF08request \u3092\u9001\u3089\u306A\u3044\uFF09");
+      throw new GithubError("\u5B9B\u5148\u304C GitHub \u306E\u56FA\u5B9A\u306E host \u3067\u7121\u3044\uFF08request \u3092\u9001\u3089\u306A\u3044\uFF09", "\u5B9B\u5148\u304C GitHub \u306E\u56FA\u5B9A\u306E host \u3067\u7121\u3044");
     }
     const label = `${method} ${u.pathname}`;
     const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": API_VERSION, "User-Agent": "superbash-github" };
@@ -738,8 +750,9 @@ function client(token, ctx, deps) {
       res = await doFetch(u.href, { method, headers, body, redirect: "manual", signal: AbortSignal.timeout(timeout) });
       text = await res.text();
     } catch (e) {
-      const why = e && (e.name === "TimeoutError" || e.name === "AbortError") ? "\u6642\u9593\u5207\u308C" : `\u63A5\u7D9A\u3067\u304D\u306A\u3044: ${e && e.cause && e.cause.code || e && e.name || "error"}`;
-      throw new GithubError(ctx.redact(`${label}: ${why}`));
+      const timedOut = Boolean(e) && (e.name === "TimeoutError" || e.name === "AbortError");
+      const why = timedOut ? "\u6642\u9593\u5207\u308C" : `\u63A5\u7D9A\u3067\u304D\u306A\u3044: ${e && e.cause && e.cause.code || e && e.name || "error"}`;
+      throw new GithubError(ctx.redact(`${label}: ${why}`), timedOut ? "\u6642\u9593\u5207\u308C" : "\u63A5\u7D9A\u3067\u304D\u306A\u3044");
     }
     let data = null;
     try {
@@ -749,7 +762,8 @@ function client(token, ctx, deps) {
     if (res.status >= 300) {
       const loc = res.status < 400 ? "\uFF08redirect \u306F\u8FFD\u308F\u306A\u3044\uFF09" : "";
       const hint = res.status === 401 ? `\uFF08\u8A8D\u8A3C\u306E\u8AA4\u308A\u3002${REREGISTER}\uFF09` : "";
-      throw new GithubError(ctx.redact(`${label}: HTTP ${res.status}${loc}${hint} ${responseDetail(data, text)}`.trim()));
+      const brief = `HTTP ${res.status}${loc}${hint}`;
+      throw new GithubError(ctx.redact(`${label}: ${brief} ${responseDetail(data, text, ctx)}`.trim()), brief);
     }
     return data;
   };
@@ -835,7 +849,7 @@ async function releaseCreate(values, ctx, deps = {}) {
       return "\u4ECA\u56DE\u4F5C\u3063\u305F draft \u306F\u524A\u9664\u3057\u305F";
     } catch (e) {
       if (!(e instanceof GithubError)) throw e;
-      return `\u4ECA\u56DE\u4F5C\u3063\u305F draft \u306F\u524A\u9664\u3067\u304D\u306A\u304B\u3063\u305F\uFF08${e.message}\uFF09`;
+      return `\u4ECA\u56DE\u4F5C\u3063\u305F draft \u306F\u524A\u9664\u3067\u304D\u306A\u304B\u3063\u305F\uFF08${e.brief}\uFF09`;
     }
   };
   const upload = uploadBase(release2);
@@ -847,7 +861,7 @@ async function releaseCreate(values, ctx, deps = {}) {
       u.searchParams.set("name", name);
       await api("POST", u.href, { binary: fs3.readFileSync(abs), timeout: UPLOAD_TIMEOUT_MS });
     } catch (e) {
-      const why = e instanceof GithubError ? e.message : `file \u3092\u8AAD\u3081\u306A\u3044: ${e && e.code || "error"}`;
+      const why = e instanceof GithubError ? e.brief : `file \u3092\u8AAD\u3081\u306A\u3044: ${e && e.code || "error"}`;
       return fail(EXIT.FAIL, `asset \u306E\u6DFB\u4ED8\u304C\u5931\u6557\uFF08${name}\uFF09: ${why}\u3002${await cleanup()}`);
     }
   }
@@ -858,7 +872,7 @@ async function releaseCreate(values, ctx, deps = {}) {
     return { exitCode: EXIT.OK, result: { ok: true, ...base, url: webUrl(published, ctx) } };
   } catch (e) {
     if (!(e instanceof GithubError)) throw e;
-    return fail(EXIT.FAIL, `\u516C\u958B\u3078\u306E\u66F4\u65B0\u304C\u5931\u6557: ${e.message}\u3002${await cleanup()}`);
+    return fail(EXIT.FAIL, `\u516C\u958B\u3078\u306E\u66F4\u65B0\u304C\u5931\u6557: ${e.brief}\u3002${await cleanup()}`);
   }
 }
 
