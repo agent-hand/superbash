@@ -39,13 +39,13 @@ struct Inner {
     registry: Registrations,
     /// 登録 step 1 回の実行の上限
     step_timeout: std::time::Duration,
+    /// `begin` へ渡す callback URL。明示の値だけを使い、Host・待ち受けの host・port から推測しない（仕様 P-HK-14）。
+    /// 無い時は渡さず、callback 待ちの応答は失敗終端になる。
+    callback_url: Option<String>,
 }
 
 /// 登録 step 1 回の実行の上限の既定（10 分）。
 pub const DEFAULT_STEP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-/// callback を受ける path（route は #50）。
-const CALLBACK_PATH: &str = "/credential/callback";
-
 /// 登録の道具を呼んだ側。owner は接続、scope_id は資格情報の scope。
 struct Caller {
     owner: String,
@@ -60,6 +60,7 @@ impl SuperbashServer {
                 runner,
                 registry: Registrations::default(),
                 step_timeout: DEFAULT_STEP_TIMEOUT,
+                callback_url: None,
             }),
         }
     }
@@ -68,6 +69,15 @@ impl SuperbashServer {
     pub fn with_step_timeout(mut self, timeout: std::time::Duration) -> Self {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.step_timeout = timeout;
+        }
+        self
+    }
+
+    /// `begin` へ渡す callback URL を明示の値で決める（#50 の `Events::callback_url` と同じ値を渡す接合の口）。
+    /// 配備側の設定口は未決（Board `bb-mv8dx1`）なので、製品の起動からはまだ呼ばない。共有の前にだけ効く。
+    pub fn with_callback_url(mut self, url: Option<String>) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.callback_url = url;
         }
         self
     }
@@ -548,18 +558,6 @@ fn caller(
     Ok(Caller { owner, scope_id })
 }
 
-/// 仮: `begin` へ渡す callback URL を request の Host から作る（route と正式な決め方は #50）。
-fn callback_url(context: &RequestContext<RoleServer>) -> Option<String> {
-    let host = context
-        .extensions
-        .get::<Parts>()?
-        .headers
-        .get("host")?
-        .to_str()
-        .ok()?;
-    (!host.is_empty()).then(|| format!("http://{host}{CALLBACK_PATH}"))
-}
-
 fn only_registration_id(args: &Map<String, Value>) -> Option<&str> {
     if args.len() != 1 {
         return None;
@@ -868,7 +866,7 @@ impl ServerHandler for SuperbashServer {
             };
             let result = match name {
                 apps::REGISTER_SUBMIT => {
-                    let url = callback_url(&context);
+                    let url = self.inner.callback_url.clone();
                     self.submit(&args, &project, &caller, url).await
                 }
                 apps::REGISTER_STATUS => self.status(&args, &project, &caller).await,

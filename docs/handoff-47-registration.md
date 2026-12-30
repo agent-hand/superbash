@@ -281,3 +281,45 @@
 2. 外の 4 本の扱いが決まったら、#82 の新しい SHA から取り直して全件を 1 回実行する。#47 は試験 file を変えない。
 3. T-30 の時間切れの crate 内試験が来たら、同じ path に sha256 を照合して採り、`cargo test --lib` を実行する。
 4. 未追跡の写し（`tests/credential_manager.rs`、`tests/register_v12_*.rs`）は commit しない。
+
+## 2026-12-31 追記: Host からの callback URL の推測の解消、Development リンク、#50 との試し merge
+
+branch `feat/47-registration-with-96`、worktree `repo/impl-47`。基点は `dd1ee9a`。Board の指示 `bb-v55bfx` に沿う。この節が最新で、上の節の「未実施・未検証」のうち下記で触れた項目は、この節の記載を優先する。
+
+### 実施した事
+
+- `packages/superbash/src/mcp/server.rs`: request の Host から callback URL を作る仮の関数 `callback_url` と定数 `CALLBACK_PATH` を削った（仕様 P-HK-14「推測しない」）。`Inner` に `callback_url: Option<String>`（既定 `None`）を足し、`SuperbashServer::with_callback_url(Option<String>)` で明示の値を渡す形にした。`submit` の引数は変えていない。
+- `with_callback_url` は製品の起動（`main.rs`・`http.rs`）からは呼んでいない。配備側の設定口が未決（Board `bb-mv8dx1`）のため。この状態では `begin` に `callbackUrl` は渡らない。
+- PR #135 の Development を、GraphQL の `addCloseIssueReferences`（`issueId`・`pullRequestIds`）で Issue #47 と結んだ。取り消しは `removeCloseIssueReferences`。
+- 試験 file と #50 の差分は変えていない。
+
+### 検証の結果（実行して確認した物）
+
+- `dd1ee9a`（変更の前）で全件を 1 回: `register_v12_*` 以外は失敗 0（lib 80、`credential_manager` 16 を含む）。外の 4 本は 7 通過・24 失敗（Red 18 件、口が無い物 6 件）。
+- 今回の差分を入れた作業 tree（commit の前）で全件を 1 回: 通過・失敗の一覧は `dd1ee9a` と同じ（diff なし）。lib 80 通過、`register_v12_internal_*` 7 件通過、`register_v12_*` 以外は失敗 0、外の 4 本は 7 通過・24 失敗のまま。
+- `cargo fmt --check` は rc=0。`cargo clippy --lib --bins --tests` は rc=0（`src` 側の警告は既存の `exec.rs` 374 行の 1 件。他の 2 件は未追跡の写し `tests/register_v12_secret.rs`）。
+- release の binary（差分込み）に対する `strings`: `put_calls`・`advance_registration_clock`・`with_registration_ttl`・`register_v12_internal` は 0 件（対照の `listening on` は 1 件）。
+- PR #135 の readback: `closingIssuesReferences` に #47、draft のまま、本文 1 行目は `Closes #47`。
+- #50（PR #126、head `00ec4dd`）を `dd1ee9a` + 今回の差分へ試しに merge（使い捨ての `repo/trial-47-50`、commit なし）:
+  - 衝突は `src/mcp/mod.rs` の 1 か所（`pub mod` の行。両方を残せば済む）。`http.rs` は自動で合成。`cargo check --lib --bins --tests` は rc=0。
+  - lib 102 通過、`connection` 8 通過、`registration_callback_http` 6 通過。`mcp` は 12 通過・1 失敗。
+  - 失敗は `http_endpoint_origin_and_host_checks`（`tests/mcp.rs` 513 行、repo の無い `/other` が 400 で無く 404）。`00ec4dd` 単独（`repo/only-50`）で 3 回とも再現し、#47 単独では 3 回とも通る。`00ec4dd` の `http.rs` は repo の検査に `req.uri().path() == ENDPOINT` の条件を足している。SB-50 へ伝えた（返信は未着）。
+
+### 未実施・未検証
+
+- この commit の後の head での全件の再実行（実測は commit の前の同じ内容の作業 tree）。
+- `with_callback_url` と #50 の `Events`（`Bound::with_events`）へ同じ値を渡す接合。配備側の設定口（`bb-mv8dx1`）が未決。製品の起動で callback 型の登録が通る事は未検証（crate 内試験は `callbackUrl` 無しで失敗終端になる事と、`submit` に直接渡した時に待ちに入る事だけを確かめている）。
+- 外の 4 本の 24 件。SB-82 が crate 内試験への移し替えを作業中（`bb-tp86ag`）。T-49・T-07・server の log（secret 842 行）は SB-82 が未切り分け。T-30 の時間切れの crate 内試験は未着。
+- #50 の側の `tests/mcp.rs` の失敗の解消（#50 の担当）。解消後の合成での全件。
+- clippy の既存の警告 1 件。
+
+### 残っている使い捨ての worktree
+
+- `repo/trial-47-50`（detached、`dd1ee9a` に `00ec4dd` を `--no-commit` で merge し、今回の差分を当てた物）と `repo/only-50`（detached、`00ec4dd`）。どちらも commit なし。要らなくなったら `git worktree remove --force <path>`。
+
+### 再開の手順
+
+1. `check_messages` で SB-50・SB-82・`bantou-board` の返信を読む。
+2. SB-50 が `http.rs` を直した新しい SHA を知らせたら、`repo/trial-47-50` を作り直して同じ試し merge と `cargo test --lib --test registration_callback_http --test connection --test mcp` を実行する。
+3. 配備側の設定口が決まったら、その値を `with_callback_url` と `Events::new` の両方へ渡す繋ぎを足し、callback 型の登録を端から端まで確かめる。
+4. SB-82 の新しい SHA が来たら、crate 内試験を sha256 を照合して採り、全件を 1 回実行する。#47 は試験 file を変えない。未追跡の写しは commit しない。
