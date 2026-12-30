@@ -1,6 +1,6 @@
 'use strict';
 // #108 npm publish が、登録済みの資格情報（Server が stdin の 1 行の JSON で渡す）を使う事の独立試験。
-// 仕様: #106 PR #120 docs/specs/npm-credential-use.md（本文 419beaf）のうち、Sam の部分承認の範囲だけ。
+// 仕様: #106 PR #120 docs/specs/npm-credential-use.md（本文 ce48f5e。初めは 419beaf で書き、ce48f5e との差分を照合した）のうち、Sam の【決定】の範囲だけ。
 //   既存の入出力・終了 code の維持、stdin の合成 credential、期限・権限・対象の検査、不正の拒否、
 //   npmjs 固定の credential を他の registry へ送らない、host の認証へ fallback しない、
 //   一時の設定の隔離と消去、秘密の非露出、dry-run も同じ検査、2FA の要求を成功にしない。
@@ -29,6 +29,7 @@ const TOKEN = 'synthetic-registered-credential-value-0001';
 const HOST_FILE_TOKEN = 'synthetic-host-npmrc-value-0002';
 const HOST_ENV_TOKEN = 'synthetic-host-env-value-0003';
 const HOST_NODE_AUTH = 'synthetic-host-node-auth-value-0004';
+const PKG_FILE_TOKEN = 'synthetic-package-npmrc-value-0005';
 const CREDENTIAL_REF = 'npm'; // #101 の登録の宣言と同じ値（仕様 3.2、U-10 の【解決】）
 
 // 対象を指す実行引数は未確定（U-2）。決まった時は、ここだけを変える（今は何も足さない）。
@@ -257,6 +258,30 @@ test('npm credential use: scope の credential で、その scope の package �
   delivered(ctx, r, 'scope');
 });
 
+// package の dir に .npmrc（同じ registry の別の合成の値）がある配置。偽の npm で確かめられる事だけを見る:
+// 登録済みの Token は一時の利用者設定だけで渡る、package の .npmrc を書き換えない、その値を npm の argv・env に載せない。
+// 実の npm が project の .npmrc と --userconfig のどちらを使うか（U-3 の (b)）は、偽の npm では確かめられない（未検証）。
+test('npm credential use: package の dir に .npmrc があっても、Token は一時の設定だけで渡り、package の .npmrc は変わらない（3.6。npm の優先の順は未検証）', async (t) => {
+  for (const extra of [[], ['--dry-run']]) {
+    const label = `package の .npmrc${extra.length ? '（dry-run）' : ''}`;
+    const ctx = setup(t);
+    const dir = makePackage(ctx, { name: 'example-pkg', version: '1.2.3' });
+    const pkgRc = path.join(dir, '.npmrc');
+    const pkgRcText = `//registry.npmjs.org/:_authToken=${PKG_FILE_TOKEN}\n`;
+    fs.writeFileSync(pkgRc, pkgRcText);
+    const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dir], { input: stdinOf(cred()) });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.json.ok, true);
+    const rec = delivered(ctx, r, label);
+    assert.notEqual(rec.config.path, pkgRc, `${label}: npm の利用者設定が package の .npmrc を指す`);
+    assert.equal(fs.readFileSync(pkgRc, 'utf8'), pkgRcText, `${label}: package の .npmrc を書き換えた`);
+    for (const x of [...publishes(ctx), ...pings(ctx)]) {
+      assert.ok(!JSON.stringify({ args: x.args, env: x.env }).includes(PKG_FILE_TOKEN), `${label}: npm の argv か env に package の .npmrc の値がある`);
+    }
+    assert.ok(!(r.stdout + r.stderr).includes(PKG_FILE_TOKEN), `${label}: 出力に package の .npmrc の値がある`);
+  }
+});
+
 test('npm credential use: --tag・--access・--dry-run は現行と同じ argv で渡り、dry-run も同じ検査を通る（K-14・K-17）', async (t) => {
   const ctx = setup(t);
   const dir = makePackage(ctx, { name: 'example-pkg', version: '1.2.3' });
@@ -273,10 +298,9 @@ test('npm credential use: --tag・--access・--dry-run は現行と同じ argv �
 
 // ---- 拒否（E3） ----
 
-test('npm credential use: stdin の資格情報が無い・不正な時は、host の認証へ fallback せず、npm publish を起動しない（K-07・K-10）', async (t) => {
+test('npm credential use: stdin に渡された資格情報が空・不正な時は、host の認証へ fallback せず、npm publish を起動しない（K-07・K-10）', async (t) => {
   const MARK = 'stdin-content-marker-7c1d';
   const cases = [
-    ['stdin が無い', undefined],
     ['stdin が空', ''],
     ['JSON で無い', `${MARK} not json\n`],
     ['JSON の object で無い', `["${MARK}"]\n`],
@@ -301,6 +325,21 @@ test('npm credential use: stdin の資格情報が無い・不正な時は、hos
       refused(ctx, r, label);
       assert.ok(!(r.stdout + r.stderr).includes(MARK), `${label}: 出力に stdin の内容がある`);
     }
+  }
+});
+
+// 【Red・未検証】stdin の無い実行（K-10 の「無い stdin」）。Board の指示 bb-99kfh6: scope に bind された登録済みの経路では fail closed。
+// #111 の code 22ee95c（PR #133 head 1b0ce08）では、葉に targetBinding が付いておらず、葉は stdin の無い起動を
+// 既存の未 bound の経路（host の npm の設定。publish.test.js の経路）として扱うので、この試験は落ちる。
+// 葉を直接起こすこの形は、bind された経路と未 bound の経路を区別できない。区別の手段は U-1 の残り・U-2 に依り、未決である。
+// 期待は弱めない。既存の未 bound の経路を消す事も求めない。手段が決まった時に、bind された経路を通す起動へ直す。
+test('npm credential use: 【Red・未検証】stdin の無い実行は、登録済みの経路では host の認証へ fallback せず、npm publish を起動しない（K-10。U-1・U-2 が未決）', async (t) => {
+  for (const extra of [[], ['--dry-run']]) {
+    const label = `stdin が無い${extra.length ? '（dry-run）' : ''}`;
+    const ctx = setup(t);
+    const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
+    const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dir], { input: undefined });
+    refused(ctx, r, label);
   }
 });
 
