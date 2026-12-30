@@ -111,3 +111,100 @@
 2. `check_messages` で Board／Sam の返事（GU-18・19 の場所、`gitea_scope_e2e` の扱い）を読む。
 3. 照合の指摘を精査して `packages/commands/tests/gitea-use.test.js` へ反映し、`cd packages/commands && node --test tests/gitea-use.test.js` を `806dc98` の側と `.scratch/t110-on-112`（`f822b62`、`npm run build` 後）の側で走らせる。
 4. commit・push し、PR #139 の本文の実測と未達を合わせる。
+
+## 追記（2026-12-31、GU-20〜GU-25。これより上の「GU-20〜GU-25: 未作成」は古い状態）
+
+### Board の指示 `bb-yy3kp0`（sam-http 由来）
+
+- GU-18・GU-19 は仕様に無いので追加しない。確定。
+- 既存の 16/16 の証跡は保持し、再実行しない。
+- GU-20〜GU-25 は、既存の `CredentialManager` の put/get を別の scratch で使い、登録フローを起こさずに試験用レコードを置けるかを照合する。製品の新 I/F・新 env は足さない。書ける範囲だけ作り、対象キーの解決が未確定の物は未達と明記する。試験は弱めない。
+- 受領と PR 番号（#139、head `5ed346b`）は返信済み。
+
+### 実施した事・確認できた事実
+
+- 使い捨ての worktree `.scratch/t110-on-96`（detached、`0a170c1`）に `f822b62`（#112）を `git merge --no-commit --no-ff` で重ねた。commit していない。この組合せの commit は存在しない。
+- 試験 file `packages/superbash/tests/gitea_use_server.rs` を、その scratch にだけ書いた（未追跡。branch には入れていない）。
+- レコードは `CredentialManager::new(Some(root))`・`put(&ScopeId::Project(..), "gitea", target, &record)` で置き、`Runner::new(..).with_credentials(manager, Some(root))` で Server に渡した。登録の処理は起こしていない。製品コードは変えていない。
+- 葉の env・argv は、振り分けの file（`dispatch/run.mjs`）の前に置いた記録用の shim で見る。shim は実行権限（0700）が要る（無いと wrapper が `EACCES` で落ちる）。
+- 実測: `cd .scratch/t110-on-96/packages/superbash && cargo test --test gitea_use_server` → 6 passed・3 failed。
+  - 通った 6 件: GU-20、GU-21、GU-22、GU-23、GU-24、GU-25 (b)（scheme・host・port・path の各 1 件を 1 つの試験の中で回す）。
+  - 落ちた 3 件: `gu25a_host_uppercase_gets_the_record`、`gu25a_trailing_slash_gets_the_record`、`gu25a_default_port_gets_the_record_server_side_only`。どれも Server が `not_registered` を返し、葉が起きない。仕様 5.4 の GU-25 の行が `0a170c1` の未達（#96）として書いている挙動と同じ。期待は弱めていない。
+- PR #139 の branch（`806dc98` の上）の `packages/superbash/src/lib.rs` に `pub mod credential` は無い。この file を今の branch に入れると `cargo test` は compile で止まる見込み（走らせて確かめてはいない）。
+- `SB-96-target-binding` から、#96 の候補 `8999ca4` は `Runner::with_credential_root` を除く、という共有があった（正式な経路の指示ではない。情報として扱った）。`8999ca4` の上では走らせていない。
+
+### 未達・未検証
+
+- GU-25 (a) の 3 件は Red。対象キーの解決（表記違いの `--url` を同じレコードへ引く方法）は #96・共通の側で未確定。
+- GU-25 (a) の既定の port の 1 件は、port 80 で待ち受けられないので葉を stub にしている。確かめるのは Server の側（葉が起き、t1 のレコードが stdin で渡る事）までで、葉の成功は確かめない。
+- GU-21 の「H は届かない」は、合成の Gitea への要求が 0 件である事で確かめている。H の値を置いた検査はしていない。
+- `cargo test` の全件、`8999ca4` の上での実行、統合 branch での実行はしていない。
+- 独立照合の指摘（GU-03〜14・17）は、未精査・未反映のまま。
+
+### 残作業・阻害要因
+
+- 試験 file の置き場所は Board の判断待ち（案 A: #96 と #112 が統合 branch に入った後に #139 へ足す。案 B: 別の branch・別の PR。案 C: 今 #139 へ足す）。指示があるまで branch へ入れない。
+- scratch は未追跡なので、`git worktree remove` で file が消える。消す前に退避する。
+
+### 次に再開する手順
+
+1. `check_messages` で Board の返事（置き場所）を読む。
+2. `cd repo/test-110/.scratch/t110-on-96/packages/superbash && cargo test --test gitea_use_server` で 6 passed・3 failed を再現する（`packages/commands/tools/gitea/dist` は merge で入った物を使う）。
+3. 指示に従って file を置き、置いた先の木で再実測してから commit・push し、PR の本文を合わせる。
+4. 独立照合の指摘を仕様と突き合わせ、`packages/commands/tests/gitea-use.test.js` へ反映する。
+
+- 試験 file の sha256: `431ba1c38547d851abdca809f025d289ea4561ebde2f3839fe65a7e942c1dd2c`（554 行、`.scratch/t110-on-96/packages/superbash/tests/gitea_use_server.rs`）。
+
+## 追記（2026-12-31 05:15 JST 頃、Board の指示 `bb-54y7z4`。これが最新。上の「独立照合の指摘は未精査・未反映」「置き場所は Board の判断待ち」は古い状態）
+
+### Board の指示 `bb-54y7z4`（sam-http 由来）
+
+- 案 A を基本とする。Server の試験 9 件は消さず、専用の候補 branch `candidate/110-server-tests` に試験 file だけを commit する。製品の差分・compile できない物を PR #139 の本枝へ入れない。PR の追加は不要。
+- #96・#112 の統合後に、候補の試験を #139 へ接合する。
+- 独立照合の GU-03〜14・17 の指摘は、不足が確定した物だけ葉試験を直す。新しい製品 API、権限の緩和、試験の弱化は禁止。
+- 受領は返信済み。
+
+### 実施した事・確認できた事実
+
+- 候補 branch `candidate/110-server-tests` を `5ed346b` から切り、`packages/superbash/tests/gitea_use_server.rs`（554 行、sha256 `431ba1c38547d851abdca809f025d289ea4561ebde2f3839fe65a7e942c1dd2c`）だけを commit して通常 push した。commit は `2fe260b`。`git ls-remote` で remote に在る事を確認済み。この枝単独では compile しない（#96 の `CredentialManager` が要る）。この枝の上では走らせていない。実測は上の節の 6 passed・3 failed（`.scratch/t110-on-96`）のまま。
+- 葉試験 `packages/commands/tests/gitea-use.test.js` に反映した指摘:
+  - GU-03: 結果の `repo`・`tag`・`draft`・`prerelease`・`assets` の値を検査する。
+  - GU-04・05・09: GU-03 と同じ asset 付きの条件にし、release の POST と asset の POST の 2 回・両方の header・asset の中身を検査する（`assertReleaseWithAsset`）。
+  - GU-06: H が Authorization だけでなく、要求の URL・全 header・body に無い事を検査する。
+  - `FAKE_CRED_RECORD` を設定し、credential helper が起きたら `cred.log` に残るようにした。
+  - GU-08: url 無しの応答で `ok` が真である事を検査する。
+  - GU-10・11・14: code の名前を全角の括弧つき（`（invalid_input）` など）で検査する。終了 code 4 を数値でも固定する。
+  - GU-12・13: 一覧に無い名前でも、括弧つきの code があれば落とす。stderr は `gitea:` で始まる行だけを見る（進行表示の `（private）` を code と誤って拾い GU-13 が落ちた為。試験の側の誤りで、製品の不備ではない）。
+  - GU-17: file の比較を各実行の直後に行う（GU-10・11・12・13・14・15）。
+- 採らなかった指摘: 「stderr にも code を求めるのは過剰」。仕様が、同じ文を `gitea: <error>` として stderr にも書くと定めている為。
+- 反映していない指摘（採否を決めていない。試験は変えていない）:
+  - GU-07: 直接起動の既存のケース（organization・release・失敗系）の追加。
+  - GU-08: asset 失敗の時の URL が末尾一致だけである点。
+  - GU-04: host の大文字の条件が localhost の到達性を必須にしている点。
+
+### 実測（node、`packages/commands` で `node --test`）
+
+- `.scratch/t110-on-112`（`f822b62`、#112 の実装）に修正後の試験 file を置いて `tests/gitea-use.test.js`: 16 件・16 pass・0 fail。
+- 本枝（製品コード未実装）で同じ file: 16 件・2 pass・14 fail（修正前と同じ件数）。
+- 本枝で `tests/publish.test.js`: 29 件・29 pass。
+- 指示は「変更対象だけ試験」だったが、最後の確認で 16 件を 1 回ずつ走らせた。
+
+### 未達・未検証
+
+- 16 件が `f822b62` で通る事は、試験が十分である事の証明ではない。修正後の試験の独立照合は取っていない。
+- GU-25 (a) の 3 件は Red（#96 の未達）。既定の port の 1 件は葉を stub にしており、確かめるのは Server の側までである。
+- GU-21 は、葉が起きない事と合成の Gitea への要求が 0 件である事までを確かめている。秘密が出力に出ない事は、H の値を置いた検査をしておらず、観測が足りない。
+- `cargo test` の全件、`8999ca4` の上での実行、統合 branch での実行はしていない。
+
+### 残作業・阻害要因
+
+- #96・#112 が統合 branch に入った後、`candidate/110-server-tests` の試験 file を #139 へ接合し、その木で再実測する。
+- 反映していない 3 件の指摘の採否を決める。
+- PR #139 の本文を、この節の実測と未達に合わせる（未実施）。
+
+### 次に再開する手順
+
+1. `cd repo/test-110 && git fetch origin && git status -sb && git log --oneline -5`、`gh pr view 139 --repo agent-hand/superbash`。
+2. `check_messages` で Board／Sam の返事を読む。
+3. 統合 branch に #96・#112 が入ったかを `git log origin/integration/80-12-2-gitea-use` で確かめる。入っていれば、#139 を追従させ、`git checkout origin/candidate/110-server-tests -- packages/superbash/tests/gitea_use_server.rs` で試験 file を取り込み、`cargo test --test gitea_use_server` と `node --test tests/gitea-use.test.js` を走らせる。
+4. scratch（`.scratch/t110-on-112`・`t110-on-96`・`cand-110`）は未追跡の物を含む。消す前に `.scratch/keep` の退避を確かめる。
