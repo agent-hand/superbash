@@ -37,7 +37,10 @@
 - GU-24 の時間切れ、GU-25 の後始末の実際の GitHub での実証は、#109 の試験が確かめていない物として挙げている。
 - 実の API・実の秘密・本番・Actions は使っていない。
 - push と PR #134 の本文の更新（`a8f50c3` の時点で確かめた結果）: 通常の push で remote は `71e8a0c..a8f50c3`（fast-forward、force なし）。PR #134 は head `a8f50c35f6f1f24750d9727f2af8e5a07aa506c8`、OPEN、draft、`mergeable` は `MERGEABLE`、`mergeStateStatus` は `CLEAN`、base `integration/80-12-1-github-use`、`closingIssuesReferences` に #52、`changedFiles` 9、`statusCheckRollup` は空（checks の報告は無い）。本文は `scratch-52/pr-52-body-v3.md` で更新し、読み戻しとの差は末尾の空行 1 行だけ。
-- この行を足した commit（docs だけ）はその後の物で、その push の結果はこの文書に書いていない（下の手順 1 の読み戻しで確かめる）。
+- その次の docs だけの commit `576cbcd9787710e93ad9bebd5e2e692300885437` の push（確かめた結果）: 通常の push で remote は `a8f50c3..576cbcd`（force なし）。local と remote は同じ SHA。PR #134 は head `576cbcd`、OPEN、draft、`MERGEABLE`・`CLEAN`、`changedFiles` 9、checks の報告は無い。Issue #52 は OPEN で、`closedByPullRequestsReferences` に PR #134 が在る。
+- `576cbcd` での試験の有効性（全件は実行し直していない。tree の一致で確かめた）: `packages` の tree は `f5a3bef`・`576cbcd`・remote で同じ `7e1a7b9802e8c32be9ac7074a54483e00dff699c`。`packages/commands/tests` の tree は `a478143` と `576cbcd` で同じ `68f16650527ac323cc5320c4fbd5d2ae694bea44`。`f5a3bef..576cbcd` の変更ファイルは、この引継ぎ文書だけ。`576cbcd` で `npm run build` をし直して、差分は無かった。
+- Board へ `bb-s2auxb` の最終報告（head `576cbcd`）を送信した。この行を書いた時点で返信は届いていない（`check_messages` は `No new messages`）。agent-messenger の summary は提出終了の内容に更新した。
+- この 3 行を足した commit（docs だけ）は `576cbcd` の後の物で、PR の head は 1 つ進む。その SHA は `git log` と手順 1 の読み戻しで確かめる。`packages` の tree が上の値と同じなら、試験の結果はそのまま当てはまる。
 - draft の解除・merge は Sam が行う。この担当はしていない。
 
 ### 次に再開する手順
