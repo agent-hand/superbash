@@ -659,3 +659,21 @@
 - 変更した file: この引継ぎ文書だけ。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-212520-6263cb（#145）。
+
+## 2026-12-31 保守補助 bb-77jspp（#46 7pjvtqdl の /new。完了。最新の状態）
+
+この節が最新である。上の bb-kym3fa の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-77jspp（from sam-http）。#46 7pjvtqdl の最終終了報告 bb-2vj7ad（21:56:32Z）は回収済み、との記載。旧 PR128/130（draft）、feat/46-github-registration ee6d8ca、調査専用枝 local ea1339b（repo/impl-46-appconfig）を保全し、既存 cmux の同一 surface で終了・idle・未返信無し・保全を確認した後に /new と Enter を各 1 回（force なし）、同一 PID/peer と空の新会話を実測して報告する。新規起動・tmux・kill・履歴/branch 削除・他枠変更なし。受領と結果は Board へ送信した。
+- 手順: bb-jjx1r0 と同じ .scratch/bbjjx1r0/slot.sh を条件を変えずに使った。
+- 発行前の照合（2026-12-30T21:58:52Z〜21:59:08Z）: JAI は PID 29171（起動 12/31 01:03:35、ttys011）、peer は PID 29229（起動 12/31 01:03:36）、surface は A4F5B3BB-00CF-4CD0-8268-02B2A154EB8B（surface:1000060032、一致 1 行）。会話保存 20261230-214710-da1534.json は 55 turn・サイズ 539882・active=False・uncertain=False・pending 空・undelivered 無し。直接受けた instruction は bb-2vj7ad・bb-4zrrzy で未返信無し、最後の turn は 21:56:32Z の assistant。背景ジョブの記録は 0 件。入力欄は空、応答中の表示無し、下端の表示は「完了」。CPU 時間（3:06.92）と保存の mtime は 15 秒間不変。子は messenger の MCP の鎖（29172→29227→29229）だけで peer の子は無い。tty の process は 28586・28587・29171 だけ。impl-46・sb46・tmp-46・scratch-46・appconfig を名前に含む process は 0 件。
+- 実施: 21:59:08Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。
+- 発行後の確認（21:59:15Z）: 画面の下端は「新しい会話」、入力欄は空。JAI と peer の起動時刻、surface の UUID・tty、MCP の鎖は発行前と同じ。list_peers に 7pjvtqdl は PID 29229、名前 SB-46-github-registration で出ている。旧会話の turn 列の sha256（83ed18dd…）・turn 数・サイズは前後で同じで、updatedAt だけが 21:59:09Z に変わった。
+- 成果の保全（前後の控え snap1-46.txt・snap2-46.txt の 5 行が同一）: repo/impl-46 は feat/46-github-registration の head ee6d8ca530f747615dccd07153a5b6b44fe7e351、upstream・remote の同名 branch・refs/pull/128/head も同じ値、作業 tree 変更無し・未追跡無し・stash 0。repo/impl-46-appconfig は investigate/46-app-config-resolver の head ea1339b5a9bb62cfd80ecd4dc95b168a0b57127a、upstream の設定は無く、remote の一覧にこの枝は出ていない。作業 tree 変更無し・未追跡無し・stash 0。refs/pull/130/head は b5c9d020daafe093f9bfbe5e31bbe0bd0a73d996、refs/pull/128/merge は 5f532644…、refs/pull/130/merge は f5d524cb…。.scratch と /tmp に #46 の名前の候補は見つからなかった（名前の pattern で探しただけ）。git は読取りだけ（--no-optional-locks）。
+- 旧会話の最後の報告: 再開は #149 の仕様レビューの後に Board から #46 再開の指示が届いてから、としている。
+- していない事: 新規起動、tmux、kill、履歴と branch の削除、他枠への入力と操作（他枠は list_peers と会話保存の候補の読取りに出ただけ）。
+- 未検証: PR128・PR130 が draft である事（remote の ref の値を見ただけで、API では確かめていない）。新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。worktree は 59 件で、bb-kym3fa の時の 58 件から増えた 1 件は特定していない（今回の照合の前後では不変）。
+- 作った物: .scratch/bbjjx1r0/ に #46 の控え（new-46.log、snap1-46.txt、snap2-46.txt）を追加した。どの repo の追跡対象でもない。
+- 変更した file: この引継ぎ文書だけ。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-214710-da1534（#46）。
