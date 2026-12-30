@@ -44,10 +44,14 @@ sequenceDiagram
         Note over UI,S: Token自体の手入力は禁止。取得経路が未定義なら登録しない
     end
     S->>S: 取得した資格情報と接続contextを確認
-    S->>CM: put(scopeId,credentialRef,targetKey,values)
-    CM->>CM: 共通側が管理キーを確定して保護保管
-    CM-->>S: 登録結果
-    S-->>UI: 登録成否
+    alt 資格情報の取得成功
+        S->>CM: put(scopeId,credentialRef,targetKey,credentialValues)
+        CM->>CM: 共通側が管理キーを確定して保護保管
+        CM-->>S: 登録結果
+        S-->>UI: 登録成否
+    else 取得失敗または取得方式が未定義
+        S-->>UI: 未登録／取得失敗
+    end
     Note over S,CM: 登録時は個別コマンドのentry・メソッドを呼ばない
     Note over S,CM: 資格情報の登録・配置・保管は共通側のみ
 ```
