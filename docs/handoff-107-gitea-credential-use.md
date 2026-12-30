@@ -173,7 +173,7 @@
 - 第 2 版: 仕様書の固定 SHA `832f5551e8a44347c37902496b51f7b35ac1ce52`。draft PR #121（base は `integration/80-12-2-gitea-use`）。Sam の再レビュー用。PR の head は、この引継ぎ文書の commit で先へ進む（仕様書の file は `832f555` から変えていない）。
 - 第 1 版: 仕様書の固定 SHA `bd911f899c440935ba7cb03d78f2d1167553b413`。draft PR #121。PR の head は、この引継ぎ文書の commit で先へ進む（仕様書の file は `bd911f8` から変えていない）。
 
-## 2026-12-31 最終レビューの反映と E3 のチェック（最新の状態）
+## 2026-12-31 最終レビューの反映と E3 のチェック（古い状態。第 3 版の承認まで。最新は末尾の第 4 版の節）
 
 この節が最新である。上の「第 3 版の提出」の節の「E3 は未完了」「5.6 の抜けは判断待ち」は、この節より前の状態である。
 
@@ -190,3 +190,29 @@
 - 途中の失敗: Issue・PR の編集のコマンドが 1 回、`sh` の構文の誤り（`<( )`）で編集の前に止まった。編集は行われておらず、同じ内容を別の形でやり直して成功した。
 - 残作業: draft の解除と merge は Sam が行う（この担当は行わない）。固定 SHA の実装・独立テスト担当への引渡しは、PR #121 の本文とこの文書に書いた所までで、相手が受け取った事は確かめていない。5.6 の他の指摘（上の照合 B）は、指示により仕様書へ入れていない。
 - 再開の手順: 新しい指示が無ければ作業は無い。指示が来た時は、`git -C repo/spec-107 status` と `gh pr view 121 --json headRefOid,isDraft,state,baseRefName` で状態を読み、仕様書を変える時は固定 SHA を PR #121 の本文とこの文書で更新する。編集前の本文の退避は `/tmp/issue107-body-before-e3.md` と `/tmp/pr121-body-before-v3b.md`（一時の場所で、残る保証は無い）。
+
+## 2026-12-31 07:14 JST 時点（最新。第 4 版の補正と PR #151 の提出まで）
+
+この節が最新である。上の全ての節は、この節より前の状態である。上の節の「新しい指示が無ければ作業は無い」は、下の指示が届く前の記述である。
+
+- 対象: branch `docs/107-gitea-use-t4-credential-key`、worktree `repo/spec-107-t4`（基点は `origin/integration/80-12-2-gitea-use` の `806dc98`）。draft PR [#151](https://github.com/agent-hand/superbash/pull/151)（base `integration/80-12-2-gitea-use`）。
+- 指示: Board の指示 `bb-lual6d`（Issue #107 の T4/E4。ADR 0001 による仕様補正）と `bb-wk5bn9`（冒頭の注記だけで終えず、実仕様の差分を入れる事。既存の local の branch を変えない事）。
+- 正本: `origin/develop` の `0b8ae795` の `docs/adr/0001-credential-connection-source-key.md` と `docs/specs/credential-key.md`。
+- 実施した事: `docs/specs/gitea-credential-use.md` を第 4 版にした。commit `f827b204ddb7bab3fda7f1627176b64f60215deb`（push 済み。local と remote の SHA が同じ事を確かめた）。
+  - 管理キーの 3 軸（`scopeId`・`credentialRef`・`targetKey`）を撤回し、接続元キー（`X-Superbash-Project` の値）とトップレベルの command 名 `gitea` に対する一件とした（0.3、4.2）。
+  - 葉の宣言は `targetBinding` の `credentialRef`（`gitea`）を維持し、`targetArg` を撤回した（4.1）。
+  - Server が `--url` を正規化して保存キーにする事（旧 U-1）を撤回した。対象の一致は葉の使用時検証で確かめ、違う時は `target_not_allowed`（終了 code 4）とした（4.2、4.7）。
+  - header が無い時は `scope_unbound`、型に合わない時は `scope_invalid` で葉は起きず、セッション単位の scope へ fallback しないとした（4.3、4.7）。
+  - 試験条件の GU-20・GU-22・GU-25 の期待を直し、GU-26・GU-27 を足した。5.6 の 2 行を直した。6 章に U-7 を、7 章に E4 の行を、9 章（#112・#110 への引継ぎ）を足した。
+  - stdin の形、Server 起動で stdin が無い・不正の時の拒否、host の認証へ fallback しない事、直接起動の CLI の経路、秘密の非露出は変えていない。
+- 仕様書の固定 SHA: `f827b204ddb7bab3fda7f1627176b64f60215deb`（第 4 版）。第 3 版の固定 SHA は `3313574ac1f5881a12bfee1262621c643e8ade3c` のままで、integration には PR #121 で入っている。
+- 変更した file: `docs/specs/gitea-credential-use.md`、この引継ぎ文書。製品・試験のコードは変えていない。
+- 検証: `git diff --check`（終了 code 0）、表の列数の確認（不一致なし）、旧表記（`targetKey`・`targetArg`・セッション単位・`scopeId`）が残る行の読み戻し。残りは、撤回・履歴の記述と `0a170c1` の読取りの事実の行である。
+- 未実施: build、試験の実行、Actions の起動、実物の Gitea への接続。#96・#112・#110 の branch の今の中身は読んでいない。第 3 版の期待で既に書かれた実装・試験が在るかは確かめていない。
+- 未完了:
+  - 第 4 版は Sam のレビューを受けていない。
+  - Issue #107 の T4/E4 のチェックは付けていない。
+  - PR #151 は draft のままで、merge していない。
+  - 既存の local の branch `docs/107-gitea-use-spec-adr-0001`（worktree `repo/spec-107-adr`。`1843bbb`・`ce04dd3`）は、指示により変えていない。push もしていない。残すか消すかは決めていない。
+  - 同じ接続元キーと `gitea` への 2 回目の登録の扱い、異なる command 間の共有は未決定である（ADR 0001 D4。仕様書の U-7）。
+- 再開の手順: `git -C repo/spec-107-t4 status` と `gh pr view 151 --json headRefOid,isDraft,state,baseRefName` で状態を読む。Sam のレビューの結果が届いたら、仕様書を直し、固定 SHA を PR #151 の本文とこの文書で更新する。承認が届いた後に、Issue #107 の T4/E4 をチェックする。draft の解除と merge は Sam が行う。作業の控えは `.scratch/bblual6d/`（repo の外。残る保証は無い）。
