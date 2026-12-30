@@ -470,3 +470,38 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 - PR #132 に、#152 への link の comment を 1 件足した。PR #132 の merge・close・削除はしていない。
 - PR #152 の mergeable・issue #96・PR #132 の状態の確かめ直しの結果は、Board への報告（`bb-477ho8` の reply）に書く。この文書には結果を書いていない。
 - 残作業は上の「次に再開する手順」の 2〜4 のまま。
+
+## 第 12 版（2026-12-31）: schema の description の修正と Development 参照（Board 指示 bb-lj7gu4）
+
+この節が最新の状態である。第 11 版までは過去の経緯として残す。第 11 版の「残る具体差分」と「次に再開する手順」の 3（schema の説明文の扱いは Sam の判断を待つ）は、この節で済んだ。
+
+- worktree: `repo/impl-96-adr`。枝: `feat/96-adr-0001-credential-manager`。PR #152（draft、base `integration/80-06-credential-manager`）。
+
+### 実施内容
+
+- `toolconfig.schema.json` の description を 3 か所だけ直した（commit `3b1f374cfb26e1c6b036c5039d4d5c7361ee317d`、1 file、3 行の入替え）。`targetBinding` の description、`targetBinding.properties.targetArg` の description（新しく足した）、`register.properties.credentialRef` の description である。
+- 内容は ADR 0001 の D3 と `docs/specs/credential-key.md` 4.6 節（develop の `3793313`、PR #148 は MERGED）に合わせた。保存の軸は接続元キーと解決済みの最上位 command 名だけ、`credentialRef` は宣言で保存キーでは無い、`targetArg` は保存先の決定に使わない、と書いた。
+- 公式の mutation `addCloseIssueReferences` を 1 回だけ実行した（issue #96 と PR #152。exit 0）。実行前、PR #152 の closingIssuesReferences は空だった。
+
+### 確認できた事実
+
+- 3 つの description を除いた JSON の構造は `97b5811` と同じだった（python の比較で True）。schema の shape・validation は変えていない。
+- `97b5811..3b1f374` の変更 file は `toolconfig.schema.json` だけ。`81a977e` から `3b1f374` までの `packages/superbash/src` の差は 0 件。向け先との `packages/superbash/tests` の差は 0 件。
+- 読み戻し: PR #152 の closingIssuesReferences は 96。issue #96 の closedByPullRequestsReferences は 132（OPEN、develop 向け）と 152（OPEN、draft）。issue #96 は OPEN、PR #132 は OPEN・head `0a170c1` のまま。
+
+### 未実施・未検証
+
+- 試験の再実行（指示で不要とされた）。`static_checks.rs` は schema を JSON として読む試験で、この commit の後は実行していない。
+- draft の解除・merge・Close はしていない。
+- push の直後、PR #152 の mergeable は `UNKNOWN` だった。確かめ直した結果は Board への報告（`bb-lj7gu4` の reply）に書く。
+- 第 11 版の未実施の項目（`clippy --all-targets`、#137 の独立試験との接合、実物の gitea の葉の確認）は残っている。
+
+### 残作業・阻害要因
+
+- `credential_manager`（#97 の固定試験）の 15 件の Red は、独立担当の fixture 補正へ回す（指示 `bb-lj7gu4`）。この枝では試験 file を変更しない。
+- 3 試験（`exec_project_env`・`gitea_scope_e2e`・`sandbox_credential_scope`）は compile 不可のまま。
+
+### 次に再開する手順
+
+1. 独立担当の fixture 補正が向け先 `integration/80-06-credential-manager` へ入ったら、向け先を取り込み直して `credential_manager` と 3 試験を実行する。
+2. PR #132（旧候補）は merge・close・削除をしない。PR #152 の draft の解除と merge は指示を待つ。
