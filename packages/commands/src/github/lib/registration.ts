@@ -3,7 +3,7 @@
 // - process をまたぐ状態は持たない。引き継ぐのは前の結果の context だけ。段階（phase）は context で区別する（GQ-6・10）。
 // - 保存・配置をしない。file を書かない。保存先を知らない。refresh をしない（7.2）。
 // - App の設定（slug・client・callback・宛先・権限構成）は resolver だけを通して得る（GQ-4）。無い時に他の取得方法へ fallback しない。
-//   GitHub の宛先（web と API の origin）も設定から受ける。この file に URL の定数を置かない。
+//   GitHub の宛先（web と API の基点）は endpoints で外から受ける。この file に URL の定数を置かない。
 // - failed の reason は固定の語だけ。URL・入力の値・GitHub の応答の文を入れない。
 // - host の gh・git の認証を使わない。PAT・token の入力欄を作らない。
 
@@ -31,19 +31,23 @@ export type Reason = (typeof REASONS)[number];
 /** App の設定（仕様 5.2）。client_secret は credential に入れない。 */
 export interface AppConfig {
   slug?: string;
-  client_id?: string;
-  client_secret?: string;
-  callback_url?: string;
-  /** GitHub の web の origin（インストール・認可・code 交換の宛先）。 */
-  web_origin?: string;
-  /** GitHub の REST API の origin。 */
-  api_origin?: string;
+  clientId?: string;
+  clientSecret?: string;
+  callbackUrl?: string;
+  /** App の setup URL。登録の処理では使わない（戻りは共通側が受ける）。 */
+  setupUrl?: string;
   /** X-GitHub-Api-Version の値。無い時は DEFAULT_API_VERSION。 */
-  api_version?: string;
+  apiVersion?: string;
   /** App の権限構成の宣言（名前 → read・write・admin）。installation の実際の権限の代わりにはしない（GQ-5）。 */
   permissions?: Record<string, unknown>;
 }
 export type AppConfigResolver = () => AppConfig | undefined | Promise<AppConfig | undefined>;
+
+/** GitHub の宛先の基点。web はインストール・認可・code 交換、api は REST API。path は後ろにそのまま足す。 */
+export interface Endpoints {
+  web?: string;
+  api?: string;
+}
 
 interface ReadyConfig {
   slug: string;
@@ -66,6 +70,8 @@ export type Step =
 
 export interface Deps {
   resolveAppConfig: AppConfigResolver;
+  /** 無い時は App の設定が揃っていない扱い（app_config_missing）にする。 */
+  endpoints?: Endpoints;
   fetch?: typeof fetch;
   now?: () => number;
   /** 得た秘密（token など）を伏せる対象へ入れる。 */
@@ -97,8 +103,8 @@ const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typ
 const isText = (v: unknown): v is string => typeof v === 'string' && v !== '';
 const isId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
 
-/** origin（scheme と host と port だけ）として読めた時だけ返す。 */
-function originOf(value: unknown): string | undefined {
+/** 宛先の基点（scheme・host・port と path。末尾の / は除く）として読めた時だけ返す。 */
+function baseOf(value: unknown): string | undefined {
   if (!isText(value)) return undefined;
   let u: URL;
   try {
@@ -108,8 +114,7 @@ function originOf(value: unknown): string | undefined {
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return undefined;
   if (u.username !== '' || u.password !== '' || u.search !== '' || u.hash !== '') return undefined;
-  if (u.pathname !== '/' && u.pathname !== '') return undefined;
-  return u.origin;
+  return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
 }
 
 /** login の正規化（仕様 6.2、GQ-12）: ASCII の小文字。 */
@@ -145,22 +150,22 @@ function rfc3339(ms: number): string {
 async function appConfig(deps: Deps): Promise<ReadyConfig | undefined> {
   const c = await deps.resolveAppConfig();
   if (!isObject(c)) return undefined;
-  const web = originOf(c.web_origin);
-  const api = originOf(c.api_origin);
+  const web = baseOf(deps.endpoints?.web);
+  const api = baseOf(deps.endpoints?.api);
   if (web === undefined || api === undefined) return undefined;
   if (!isText(c.slug) || !/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(c.slug)) return undefined;
-  if (!isText(c.client_id) || !isText(c.client_secret) || !isText(c.callback_url)) return undefined;
-  if (c.callback_url.includes('#')) return undefined;
+  if (!isText(c.clientId) || !isText(c.clientSecret) || !isText(c.callbackUrl)) return undefined;
+  if (c.callbackUrl.includes('#')) return undefined;
   if (!isObject(c.permissions)) return undefined;
-  if (c.api_version !== undefined && !isText(c.api_version)) return undefined;
+  if (c.apiVersion !== undefined && !isText(c.apiVersion)) return undefined;
   return {
     slug: c.slug,
-    client_id: c.client_id,
-    client_secret: c.client_secret,
-    callback_url: c.callback_url,
+    client_id: c.clientId,
+    client_secret: c.clientSecret,
+    callback_url: c.callbackUrl,
     web,
     api,
-    api_version: c.api_version ?? DEFAULT_API_VERSION,
+    api_version: c.apiVersion ?? DEFAULT_API_VERSION,
     permissions: c.permissions,
   };
 }
@@ -308,6 +313,11 @@ async function verify(deps: Deps, cfg: ReadyConfig, token: string, installationI
   if (!permitsAll(inst.permissions, features)) return { reason: 'permission_missing' };
 
   const repositories: { id: number; fullName: string }[] = [];
+  if (selection === 'all') {
+    // all でも、token でこの installation の repository を照会できる事を確かめる（一覧は持たない）。
+    const res = await apiGet(deps, cfg, token, `/user/installations/${installationId}/repositories?per_page=1&page=1`);
+    if (!res || res.status !== 200 || !isObject(res.data) || !Array.isArray(res.data.repositories)) return { reason: 'verification_failed' };
+  }
   if (selection === 'selected') {
     let done = false;
     for (let page = 1; page <= MAX_PAGES && !done; page++) {
@@ -435,9 +445,16 @@ async function resumeConfirm(ctx: Record<string, unknown>, event: Record<string,
   };
 }
 
-/** 要求が RegistrationRequest の外形（object で、op が begin か resume）を持つか。持たない時、葉は何も出さず 0 で無い終了 code で終わる。 */
+/**
+ * 要求が RegistrationRequest の外形を持つか。持たない時、葉は何も出さず 0 で無い終了 code で終わる。
+ * - begin: input と context（共通側が渡す開始の情報）が object。
+ * - resume: event が type を持つ object で、context の key がある。
+ */
 export function isRegistrationRequest(req: unknown): req is Record<string, unknown> {
-  return isObject(req) && (req.op === 'begin' || req.op === 'resume');
+  if (!isObject(req)) return false;
+  if (req.op === 'begin') return isObject(req.input) && isObject(req.context);
+  if (req.op === 'resume') return isObject(req.event) && typeof req.event.type === 'string' && Object.hasOwn(req, 'context');
+  return false;
 }
 
 /** 1 回の要求を処理して、次の step を返す。event の種類と context の段階が合わない要求は断る。 */

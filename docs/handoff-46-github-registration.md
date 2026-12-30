@@ -4,7 +4,51 @@
 - 仕様: `docs/specs/github-credential-registration.md`（#100）、`docs/specs/credential-interface.md`（#89）
 - 状態: **未完了**（T1 の配線まで。push・PR はしていない。develop へは入れない）
 
-## 2026-12-31 時点の最新状態
+## 最新状態（2026-12-31、#103 の登録試験に接点を合わせた後）
+
+下の「旧」の節より新しい。食い違う所はこの節が正しい。
+
+### 実施内容
+
+- `src/github/lib/register.ts`: `createGithubRegistration({ resolveAppConfig, endpoints, now, fetch, addSecret })` を export し、`beginRegistration(input, start)` と `completeRegistration({ op, event, context, start })` を返す形にした。#103 の helper（`tests/helpers/github-register.js`）が期待する接点。
+- `src/github/lib/registration.ts`:
+  - App の設定の key を camelCase（`slug`・`clientId`・`clientSecret`・`callbackUrl`・`setupUrl`・`apiVersion`・`permissions`）にした。
+  - GitHub の宛先は設定から外し、`endpoints: { web, api }` で受ける。`endpoints` が無い時は `app_config_missing`。URL の定数はまだ置いていない。
+  - `isRegistrationRequest` を厳しくした。`begin` は `input` と `context` が object、`resume` は `event.type` が文字列で `context` の key がある事。満たさない stdin は終了 2 で stdout は空。
+  - `repository_selection` が `all` の時も、順 4・5 の照合で repository の照会（`per_page=1`）を 1 回行う。一覧は持たない。
+- `tools/github/dist/{cli,main}.mjs` を build し直した。
+
+### Board の指示（`bb-xjcrcb`、sam-http 由来、2026-12-30T16:50Z。受領は返信済み）
+
+- #46 は既存の cmux 枠で続行する。新規セッションは作らない。
+- #103 の旧担当の作業 tree は保全され、後継担当へ Board が引き継ぐ（葉の一覧の期待値 4 件と狭い static 例外の指示は伝達済みとの事）。#47 の schema 側も後継が既存 worktree で続行する。
+- App の設定の本番の配備口は未合意。typed resolver・合成 fixture の固定 URL・既存の合成範囲を先に確定し、未決事項は別の finish gate として残す。
+- 独立試験の書換え・再実行待ちで止まらず、今の製品コードを branch に固定して PR を出す。
+
+### 検証の結果
+
+- #103 の登録試験（`test-103` の未追跡の `tests/github-register-cli.test.js`・`tests/github-register.test.js`・`tests/helpers/github-register.js`）を、この worktree の `tests/` へ一時的に写して実行: **45 件中 45 成功**。実行の後に写しを除いた（この branch には入れていない。試験の内容は変えていない）。#103 の側は未追跡で、後で変わり得る。
+- `packages/commands` の `node --test`（この branch の試験だけ）: 137 件中 132 成功・4 失敗・1 skip。失敗は下の「旧」の節と同じ 4 件（葉の一覧の期待値）。
+- repo の外の煙試験 `.scratch/impl46/smoke.cjs` は古い key（`client_id`・`web_origin` など）で書いた物。今の実装での結果: 終了コード 1、出力の末尾「total 29 ok 7 NG 22」。直していない。
+
+### 未実施・未検証（この時点）
+
+- 葉の本番の経路は `endpoints` を渡していないので、App の設定が有っても `app_config_missing` になる。公式の GitHub の URL を固定 URL として置く変更は未実施（`tests/static.test.js` の例外の範囲に掛かる）。
+- App の設定の本番の resolver（配備口は未合意。別の finish gate）。未実施。
+- Rust の server での manifest の読込み。`register.credentialRef` の受け側は `impl-96`・`impl-47` の worktree に在る事を確かめたが、合流はしておらず、読込み試験も Rust の試験も実行していない。
+- 葉の一覧の期待値 4 件（#103 の側の追加差分）。未解消。
+- push と PR。この節を書いた時点では未実施。
+- 実際の GitHub との通信・認可・WebView の実証、T4 の server 結合。未実施。
+
+### 再開の手順
+
+1. `cd repo/impl-46/packages/commands && npm ci && npm run build && node --test` で 132・4・1 を再現する。
+2. `repo/test-103/packages/commands/tests/` の `github-register-cli.test.js`・`github-register.test.js`・`helpers/github-register.js` を `tests/` へ一時的に写し、`node --test tests/github-register-cli.test.js tests/github-register.test.js` で 45 成功を再現して、写しを除く。
+3. `git log --oneline -3` と `git status` で commit の状態を確かめ、branch の push と PR の有無を確かめる。無ければ Board の指示 `bb-xjcrcb` に従って出す。
+4. agent-messenger の `check_messages` で Board の続報を確かめる。
+5. 以降は下の「旧」の節の再開の手順 3〜5 と同じ。
+
+## 旧: T1 の配線の時点（commit 9b7c86b）の状態
 
 ### 実施内容
 

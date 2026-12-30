@@ -838,7 +838,7 @@ var failed = (reason) => ({ kind: "failed", reason });
 var isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var isText = (v) => typeof v === "string" && v !== "";
 var isId = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
-function originOf(value) {
+function baseOf(value) {
   if (!isText(value)) return void 0;
   let u;
   try {
@@ -848,8 +848,7 @@ function originOf(value) {
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") return void 0;
   if (u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "") return void 0;
-  if (u.pathname !== "/" && u.pathname !== "") return void 0;
-  return u.origin;
+  return `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
 }
 function normalizeLogin(login) {
   return login.replace(/[A-Z]/g, (c) => c.toLowerCase());
@@ -876,22 +875,22 @@ function rfc3339(ms) {
 async function appConfig(deps) {
   const c = await deps.resolveAppConfig();
   if (!isObject(c)) return void 0;
-  const web = originOf(c.web_origin);
-  const api = originOf(c.api_origin);
+  const web = baseOf(deps.endpoints?.web);
+  const api = baseOf(deps.endpoints?.api);
   if (web === void 0 || api === void 0) return void 0;
   if (!isText(c.slug) || !/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(c.slug)) return void 0;
-  if (!isText(c.client_id) || !isText(c.client_secret) || !isText(c.callback_url)) return void 0;
-  if (c.callback_url.includes("#")) return void 0;
+  if (!isText(c.clientId) || !isText(c.clientSecret) || !isText(c.callbackUrl)) return void 0;
+  if (c.callbackUrl.includes("#")) return void 0;
   if (!isObject(c.permissions)) return void 0;
-  if (c.api_version !== void 0 && !isText(c.api_version)) return void 0;
+  if (c.apiVersion !== void 0 && !isText(c.apiVersion)) return void 0;
   return {
     slug: c.slug,
-    client_id: c.client_id,
-    client_secret: c.client_secret,
-    callback_url: c.callback_url,
+    client_id: c.clientId,
+    client_secret: c.clientSecret,
+    callback_url: c.callbackUrl,
     web,
     api,
-    api_version: c.api_version ?? DEFAULT_API_VERSION,
+    api_version: c.apiVersion ?? DEFAULT_API_VERSION,
     permissions: c.permissions
   };
 }
@@ -1015,6 +1014,10 @@ async function verify(deps, cfg, token, installationId, features) {
   if (selection !== "all" && selection !== "selected") return { reason: "verification_failed" };
   if (!permitsAll(inst.permissions, features)) return { reason: "permission_missing" };
   const repositories = [];
+  if (selection === "all") {
+    const res = await apiGet(deps, cfg, token, `/user/installations/${installationId}/repositories?per_page=1&page=1`);
+    if (!res || res.status !== 200 || !isObject(res.data) || !Array.isArray(res.data.repositories)) return { reason: "verification_failed" };
+  }
   if (selection === "selected") {
     let done = false;
     for (let page = 1; page <= MAX_PAGES && !done; page++) {
@@ -1129,7 +1132,10 @@ async function resumeConfirm(ctx, event, deps) {
   };
 }
 function isRegistrationRequest(req) {
-  return isObject(req) && (req.op === "begin" || req.op === "resume");
+  if (!isObject(req)) return false;
+  if (req.op === "begin") return isObject(req.input) && isObject(req.context);
+  if (req.op === "resume") return isObject(req.event) && typeof req.event.type === "string" && Object.hasOwn(req, "context");
+  return false;
 }
 async function handleRegistration(req, deps) {
   if (req.op === "begin") return begin(req, deps);
@@ -1153,6 +1159,26 @@ async function handleRegistration(req, deps) {
 
 // src/github/lib/register.ts
 var unsetAppConfig = () => void 0;
+var isObject2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+function createGithubRegistration(opts) {
+  const deps = {
+    resolveAppConfig: opts.resolveAppConfig,
+    ...opts.endpoints ? { endpoints: opts.endpoints } : {},
+    ...opts.now ? { now: opts.now } : {},
+    ...opts.fetch ? { fetch: opts.fetch } : {},
+    ...opts.addSecret ? { addSecret: opts.addSecret } : {}
+  };
+  return {
+    /** 順 1。start は共通側が渡す開始の情報（registrationId・state・callbackUrl）。 */
+    beginRegistration(input, start) {
+      return handleRegistration({ op: "begin", input, context: start }, deps);
+    },
+    /** 順 2 以降。req は { op: 'resume', event, context, start }。 */
+    completeRegistration(req) {
+      return handleRegistration({ ...isObject2(req) ? req : {}, op: "resume" }, deps);
+    }
+  };
+}
 function requestOf(text) {
   const raw = text.replace(/\r?\n$/, "");
   if (raw === "" || /[\r\n]/.test(raw)) throw new UsageError("stdin \u306F 1 \u884C\u306E JSON\uFF08\u767B\u9332\u306E\u8981\u6C42\uFF09\u3067\u6E21\u3059");
@@ -1168,12 +1194,14 @@ function requestOf(text) {
 async function credentialRegister(io) {
   const text = await (io.readInput ?? (() => readStdinText()))();
   const req = requestOf(text);
-  const step = await handleRegistration(req, {
+  const reg = createGithubRegistration({
     resolveAppConfig: io.resolveAppConfig ?? unsetAppConfig,
     addSecret: io.addSecret,
+    ...io.endpoints ? { endpoints: io.endpoints } : {},
     ...io.fetch ? { fetch: io.fetch } : {},
     ...io.now ? { now: io.now } : {}
   });
+  const step = req.op === "begin" ? await reg.beginRegistration(req.input, req.context) : await reg.completeRegistration(req);
   return { exitCode: EXIT.OK, step };
 }
 

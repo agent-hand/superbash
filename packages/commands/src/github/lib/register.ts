@@ -6,7 +6,7 @@
 
 import { EXIT, UsageError } from '../../lib/errors.ts';
 import { readStdinText } from '../../lib/stdin.ts';
-import { handleRegistration, isRegistrationRequest, type AppConfigResolver, type Step } from './registration.ts';
+import { handleRegistration, isRegistrationRequest, type AppConfigResolver, type Deps, type Endpoints, type Step } from './registration.ts';
 
 /**
  * App の設定の既定の resolver。本番の値の置き場は未確定（個別仕様 10.1 GQ-4）なので、設定なしを返す。
@@ -14,10 +14,46 @@ import { handleRegistration, isRegistrationRequest, type AppConfigResolver, type
  */
 export const unsetAppConfig: AppConfigResolver = () => undefined;
 
+export interface RegistrationOptions {
+  resolveAppConfig: AppConfigResolver;
+  /** GitHub の宛先の基点（web・api）。 */
+  endpoints?: Endpoints;
+  now?: () => number;
+  fetch?: typeof fetch;
+  addSecret?: (v: unknown) => void;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * 登録の関数の組を作る（共通 I/F の名前: beginRegistration・completeRegistration）。
+ * App の設定は resolver、宛先は endpoints、時刻は now で外から受ける。
+ */
+export function createGithubRegistration(opts: RegistrationOptions) {
+  const deps: Deps = {
+    resolveAppConfig: opts.resolveAppConfig,
+    ...(opts.endpoints ? { endpoints: opts.endpoints } : {}),
+    ...(opts.now ? { now: opts.now } : {}),
+    ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    ...(opts.addSecret ? { addSecret: opts.addSecret } : {}),
+  };
+  return {
+    /** 順 1。start は共通側が渡す開始の情報（registrationId・state・callbackUrl）。 */
+    beginRegistration(input: unknown, start: unknown): Promise<Step> {
+      return handleRegistration({ op: 'begin', input, context: start }, deps);
+    },
+    /** 順 2 以降。req は { op: 'resume', event, context, start }。 */
+    completeRegistration(req: unknown): Promise<Step> {
+      return handleRegistration({ ...(isObject(req) ? req : {}), op: 'resume' }, deps);
+    },
+  };
+}
+
 export interface RegisterIo {
   addSecret(v: unknown): void;
   readInput?: () => Promise<string>;
   resolveAppConfig?: AppConfigResolver;
+  endpoints?: Endpoints;
   fetch?: typeof fetch;
   now?: () => number;
 }
@@ -39,11 +75,13 @@ export function requestOf(text: string): Record<string, unknown> {
 export async function credentialRegister(io: RegisterIo): Promise<{ exitCode: number; step: Step }> {
   const text = await (io.readInput ?? (() => readStdinText()))();
   const req = requestOf(text);
-  const step = await handleRegistration(req, {
+  const reg = createGithubRegistration({
     resolveAppConfig: io.resolveAppConfig ?? unsetAppConfig,
     addSecret: io.addSecret,
+    ...(io.endpoints ? { endpoints: io.endpoints } : {}),
     ...(io.fetch ? { fetch: io.fetch } : {}),
     ...(io.now ? { now: io.now } : {}),
   });
+  const step = req.op === 'begin' ? await reg.beginRegistration(req.input, req.context) : await reg.completeRegistration(req);
   return { exitCode: EXIT.OK, step };
 }
