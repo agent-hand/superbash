@@ -12,7 +12,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use common::{Sandbox, Server, is_error, start_server, text};
+use common::{Sandbox, Server, is_error, start_server_stderr_to, text};
 use rmcp::ServiceExt;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{RoleClient, RunningService};
@@ -250,10 +250,50 @@ fn status(r: &CallToolResult) -> String {
     sc(r)["status"].as_str().unwrap_or("").to_string()
 }
 
-/// 未確定: server の log を試験から読む手段。仕様 463・586・587・611・612 行は log を検査の対象にするが、
-/// 読む口を決めていない。手段が決まるまで None を返す。
-fn server_log(_server: &Server) -> Option<String> {
-    None
+/// 本体の stderr を受ける file の名前（sandbox の根の下）。
+const SERVER_STDERR: &str = "v12-server-stderr.log";
+
+/// server の log。仕様 463・586・587・611・612 行は log を検査の対象にするが、読む口を決めていない。
+/// この試験 file が起動した本体の stderr を file に受け、それを読む（本体に口は足さない）。
+/// 見えるのは stderr に出た物だけで、本体が他の場所へ書く log は見えない。
+fn server_log(env: &Env) -> Option<String> {
+    fs::read_to_string(env.sb.root.join(SERVER_STDERR)).ok()
+}
+
+/// 捕捉が効いている事の確認: listen 中の port から本体の pid を引き、その fd 2（stderr）が捕捉 file を指す。
+/// 本体が stderr に何も書かない時、file は空になる。空である事だけでは捕捉が効いているか分からない為に見る。
+fn stderr_is_captured(env: &Env) -> bool {
+    let port = env.server.addr.port();
+    let Ok(out) = std::process::Command::new("lsof")
+        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fp"])
+        .output()
+    else {
+        return false;
+    };
+    let mut pids: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.strip_prefix('p').map(str::to_string))
+        .collect();
+    pids.sort();
+    pids.dedup();
+    if pids.len() != 1 {
+        return false;
+    }
+    let Ok(out) = std::process::Command::new("lsof")
+        .args(["-p", &pids[0], "-a", "-d", "2", "-Fn"])
+        .output()
+    else {
+        return false;
+    };
+    let Ok(want) = fs::canonicalize(env.sb.root.join(SERVER_STDERR)) else {
+        return false;
+    };
+    let names: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.strip_prefix('n').map(str::to_string))
+        .collect();
+    eprintln!("stderr_is_captured: pid={} fd2={names:?}", pids[0]);
+    names.iter().any(|n| Path::new(n) == want)
 }
 
 /// 未確定: 登録処理の記録の「試験用の検査口」（仕様 613 行）。口が決まるまで None を返す。
@@ -400,7 +440,7 @@ impl Env {
         fs::create_dir_all(&record).unwrap();
         fs::create_dir_all(&toolset).unwrap();
         write_toolset(&toolset, &record, &config);
-        let server = start_server(&sb, &toolset, None).await;
+        let server = start_server_stderr_to(&sb, &toolset, &sb.root.join(SERVER_STDERR)).await;
         let a1 = connect(&server, "proj-a").await;
         let b1 = connect(&server, "proj-b").await;
         Env {
@@ -831,7 +871,11 @@ async fn server_log_has_no_secret_t28_t29_t53_t54() {
     let (id, step, _) = begin_step(&env, "probe-pw", "T-53（log）").await;
     let _ = submit(&env.b1, pw_args(&id, &step)).await;
     let _ = submit(&env.a1, pw_args(&id, &step)).await;
-    let log = server_log(&env.server).expect("server の log を読む手段が無い");
+    assert!(
+        stderr_is_captured(&env),
+        "log: 本体の stderr が捕捉 file を指していない（観測が効いていない）"
+    );
+    let log = server_log(&env).expect("server の stderr の file を読めない");
     for n in [SYNTH_TOKEN, SYNTH_CTX, SYNTH_ERR, SYNTH_PW] {
         assert!(
             !log.contains(n),
