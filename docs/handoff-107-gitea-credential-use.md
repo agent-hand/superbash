@@ -641,3 +641,21 @@
 - 変更した file: この引継ぎ文書だけ。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-212011-04a8b6（#111）。
+
+## 2026-12-31 保守補助 bb-kym3fa（#145 59tl31rx の /new。完了。最新の状態）
+
+この節が最新である。上の bb-fjonlc の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-kym3fa（from sam-http）。#145 59tl31rx の最終終了報告 bb-2h59ia（21:53:29Z）は回収済み、PR148 は正式 merge（0b8ae795）、Issue145 は Close、との記載。既存 cmux 枠の同じ surface で、終了・idle・未返信無し・保全を確認した後に /new と Enter を各 1 回（force なし）、同一 PID/peer と空の新会話を実測して報告する。旧 worktree、source branch docs/145-credential-key-spec、PR 履歴を保全（今回は削除なし）。新規起動・tmux・kill・他 session 操作は禁止。受領と結果は Board へ送信した。
+- 手順: bb-jjx1r0 と同じ .scratch/bbjjx1r0/slot.sh を条件を変えずに使った。
+- 発行前の照合（2026-12-30T21:56:05Z〜21:56:21Z）: JAI は PID 2846（起動 12/30 22:38:41、ttys022）、peer は PID 2908（起動 12/30 22:38:42）、surface は 3FB8DBC5-C3D2-4F22-A706-D7266B4AD6CF（surface:1000060024、一致 1 行）。会話保存 20261230-212520-6263cb.json は 206 turn・サイズ 2600931・active=False・uncertain=False・pending 空・undelivered 無し。直接受けた instruction 12 件（bb-2h59ia を含む）に未返信無し、最後の turn は 21:53:29Z の assistant。入力欄は空、応答中の表示無し。CPU 時間（8:58.24）と保存の mtime は 15 秒間不変。子は messenger の MCP の鎖（2847→2905→2908）だけで peer の子は無い。tty の process は 2846・44580・44581 だけ。spec-145・impl-145・sb145・tmp-145・scratch-145 を名前に含む process は 0 件。
+- 注意点: 発行前の画面の下端は「完了」ではなく「背景ジョブの終了・成功は未確認」だった。保存に記録された背景ジョブは 5 件で、status file はどれも終了コード 0、生きている process は無い。旧会話の最後の報告は未確認・未実施を残している（#137 の実測は未実行、#46 の branch の修正箇所は未洗い出し、plan_submit の中と 4.8 節の行番号は未読、Issue #145 への branch の link は未達、#105・#106・#107 への注記は未着手、build・試験は未実行）。Board へ報告した。
+- 実施: 21:56:21Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。
+- 発行後の確認（21:56:28Z）: 画面の下端は「新しい会話」、入力欄は空。JAI と peer の起動時刻、surface の UUID・tty、MCP の鎖は発行前と同じ。list_peers に 59tl31rx は PID 2908、名前 SB-145-target-spec で出ている。旧会話の turn 列の sha256（25324d8c…）・turn 数・サイズは前後で同じで、updatedAt だけが 21:56:22Z に変わった。
+- 成果の保全（前後の控え snap1-145.txt・snap2-145.txt の 9 行が同一）: repo/spec-145 は docs/145-credential-key-spec の head 3793313bee7a61e5fbc939e24b2c9b00b5de909b、upstream・remote の同名 branch・refs/pull/148/head も同じ値、作業 tree 変更無し・未追跡無し・stash 0。/tmp/am-0145（368 file）、/tmp/issue-145.err、/tmp/issue-145.json、/tmp/pr145.md、/tmp/pr145b.md の hash も不変。.scratch に 145 を名前に含む物は無かった。remote の develop は 0b8ae795e143732d3ef4de563a3319867996625e。git は読取りだけ（--no-optional-locks）。
+- していない事: branch の削除、新規起動、tmux、kill、他 session への入力と操作（他枠は list_peers と会話保存の候補の読取りに出ただけ）。
+- 未検証: PR148 の merge の状態と Issue #145 の Close（remote の ref の値を見ただけで、API では確かめていない）。新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。worktree は 58 件で、bb-fjonlc の時の 55 件から増えた 3 件は特定していない（今回の照合の前後では不変）。
+- 作った物: .scratch/bbjjx1r0/ に new-145.log、snap1-145.txt、snap2-145.txt を追加した。どの repo の追跡対象でもない。
+- 変更した file: この引継ぎ文書だけ。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-212520-6263cb（#145）。
