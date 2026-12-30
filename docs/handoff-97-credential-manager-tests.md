@@ -272,7 +272,7 @@
 2. agent-messenger の未読を読み、Board・#96 からの追加の指示が無いかを確かめる。
 3. 以後は 11.6 の 2・3 のとおり。
 
-### 13. 最新状態（2026-12-31 JST。T-40 の記録先を一意の一時 dir にした後。この節が最新）
+### 13. 旧: PR #116 の時点の状態（2026-12-31 JST。T-40 の記録先を一意の一時 dir にした後。最新は 14 節）
 
 対象: worktree `repo/test-97`、branch `test/97-credential-manager`、PR #116。11 節・12 節は旧い状態の記録として残す。
 
@@ -317,3 +317,52 @@
 2. agent-messenger の未読を読み、Board・#96 からの追加の指示が無いかを確かめる。指示が無ければ、この担当の作業は無い（担当は終了）。
 3. #96 の担当が `9a39d95` の `credential_manager.rs` で 16 件を実行し、全件が通った事を確かめてから、Issue #97 の E2・E3 をチェックする。
 4. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
+
+### 14. 最新状態（2026-12-31 JST。指示 `bb-sqg8y9`。ADR 0001 に沿った期待の再設定。この節が最新）
+
+13 節までは旧 PR #116（branch `test/97-credential-manager`）の記録で、そのまま残す。この節は別の branch の作業である。
+
+#### 14.1 対象
+
+- 指示: Board（`l5xjc8hf`）の中継 `bb-sqg8y9`（from `sam-http`）。担当の名前は `SB-97-credential-manager-adr-test`。
+- branch: `test/97-credential-manager-adr`。worktree: `repo/test-97-adr`。分岐元: `9cac5c6`。
+- 正本: ADR 0001（`docs/adr/0001-credential-connection-source-key.md`）と、develop `0b8ae795` の `docs/specs/credential-key.md` 4.6・4.7 節。
+- 実測の対象: 機能別合成 `c265dde`（detached の tree `.scratch/t97-adr-on-c265`。試験 file だけをこの branch の版に置き換えた）。
+
+#### 14.2 実施内容（変更は `packages/superbash/tests/credential_manager.rs` だけ）
+
+- 合成の toolset を、登録の送信先と利用の葉が同じ最上位の command（`probe`・`probe-nf`）の下に在る形へ組み替えた。葉の `targetBinding` から `targetArg` を除いた。
+- 別の最上位（`cross`・`other`）を足し、別の最上位からの登録と利用の拒否を確かめる。
+- 期待の再設定:
+  - T-34 `t34_target_arg_is_not_a_storage_axis`: 実行引数の対象が違っても同じ一件を受け取る（D3）。旧い期待（t2 は `not_registered`）は撤回。
+  - T-35 `t35_unit_is_top_command`: 同じ最上位の葉どうしは同じ資格情報、別の最上位の葉は `not_registered`。
+  - T-36・T-37・T-38: header の無い接続は登録も実行も `scope_unbound` で、保存の根に file を作らない（D2）。旧いセッション単位の保存の期待は撤回。T-38 の後半（project の登録は再起動の後も残る）は変えていない。
+  - T-57 `t57_returned_target_is_not_a_storage_axis`: 返った `target` は保存にも lookup にも使わない（D3）。旧い期待（t8 は `not_registered`）は撤回。
+  - 追加 `adr0001_other_top_command_cannot_reach_the_credential`・`adr0001_one_record_per_key_and_command`。2 つ目の登録が置換か拒否か（D4 の未決定）は判定していない。
+- 撤回の根拠は、試験 file の冒頭と、それぞれの試験の説明に残した。
+- T-28・T-31・T-32・T-33・T-39・T-40（2 件）・T-41・T-42・T-58 の期待は変えていない（呼出しの名前だけ、新しい fixture の並びに合わせた）。
+
+#### 14.3 検証の結果
+
+- `c265dde` の上で `cargo test -p superbash --test credential_manager` を 1 回実行した。18 件中 18 件が通過、失敗 0（macOS、sandbox-exec）。
+- 同じ tree で `cargo clippy -p superbash --test credential_manager -- -D warnings` と `cargo fmt --all -- --check` が通過した。
+- 全件の実行の前に、fixture の確認として T-31 の 1 件だけを先に実行した（通過）。
+
+#### 14.4 未検証・未実施（完了として扱わない）
+
+- 固定製品 `0c3c8610` だけの tree、PR #152 の head `97b5811` の上では実行していない。実行は `c265dde` の上だけである。
+- Linux（bwrap）では未実行。
+- この branch の分岐元 `9cac5c6` の製品 code の上では実行していない（ADR 0001 の製品の変更が無いので、通らない見込み。実測は無い）。
+- T-41 が旧い版で 0 回だった原因の記述は、この節には無い（`c265dde` の上で T-41 が通過した事だけが事実である）。
+- merge・Close・Actions・製品の変更はしていない。#137 の試験 file と、旧 PR #116 の branch には触れていない。
+
+#### 14.5 commit・PR・連絡
+
+- commit の SHA、PR の番号、Board への報告の成否は、この節を書いた時点では決まっていない。`git log --oneline -3` と `gh pr list --repo agent-hand/superbash --head test/97-credential-manager-adr` で確かめる。
+
+#### 14.6 次に再開する手順
+
+1. `git -C repo/test-97-adr status --short` と `git log --oneline -3` で、commit の有無を確かめる。
+2. `gh pr list --repo agent-hand/superbash --head test/97-credential-manager-adr --json number,headRefOid,baseRefName` で PR の有無を確かめる。無ければ push して、base `integration/80-06-credential-manager`、本文に `Closes #97` と旧 PR #116・PR #152 への相互リンクを入れて作る。
+3. Board（`l5xjc8hf`）へ `bb-sqg8y9` の結果（全件の合否、PR、SHA）を返信する。
+4. 製品の側が変わった時は、新しい固定 candidate の上で全件を実行し直す。期待値は弱めない。製品の code には触れない。
