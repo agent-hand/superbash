@@ -56,7 +56,13 @@
 - 登録の試験 45 件と仕様の 8 章の ID の対応は、試験の file の先頭の comment と試験の名前を読んで確かめた範囲。ID ごとの対応表は作っていない。
 - Issue #103 の本文の checkbox（T1〜T4・E1〜E4）は更新していない。
 - `d968441` より後に #46 の製品の code が変わった時の合成。
-- この追記の時点で、Board と #46 の担当（`7pjvtqdl`）への結果の報告は送っていない（この commit の後に送る）。
+- Board の返信（Sam のレビューの結果）と、#46 の担当（`7pjvtqdl`）の返信は、この追記の時点で受け取っていない。
+
+### 報告の送信（2026-12-31、上の節の commit `53b394f` の後）
+
+- Board（`bantou-board`）へ、指示 `bb-368t8b` の reply として結果の報告と Sam のレビューの依頼を送った（送信の結果は「Message sent」。既読は確かめていない）。報告に書いた PR の head は `53b394f`。
+- #46 の担当（`7pjvtqdl`、`SB-46-github-registration`）へ、試験の固定 SHA `7ee3a09` と 2 つの接点（`GITHUB_ENDPOINTS` の完全に同じ 1 行、葉の一覧）を送った（同じく「Message sent」まで）。#46 の worktree・branch には触れていない。
+- この節を足す commit で、PR #130 の head は `53b394f` からさらに進む。差は `docs/` のこの file だけ。最新の head は `git log` と `gh pr view 130` で確かめる。この commit の後に、新しい head を Board へ 1 通だけ知らせる予定（この文書の時点では未送信）。
 
 ### 再開の手順
 
