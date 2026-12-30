@@ -38,3 +38,32 @@
 1. `cd .scratch/t164-synth/packages/superbash && cargo test --test github_use_server`（合成木での再現）。
 2. 統合枝へ #96・#52 が入ったら、`test/164-github-use-server-test` の上で同じ command を実行する。
 3. 試験を直す時は合成木で確認してから PR の枝へ写す。固定の試験 SHA が変わるので Board へ報告する。
+
+## 第 2 版 最新（2026-12-31、指示 bb-xhwjyf）: PR #166 の Development の紐付け
+
+第 1 版の内容はそのまま有効。ここは第 1 版の後に行った事だけを書く。
+
+### 実施内容
+
+- PR #166 を作った直後は `closingIssuesReferences` が空だった（base が既定枝 `main` でないため、本文の `Closes #164` だけでは紐付かなかった。Issue #164 側の `CrossReferencedEvent` は `willCloseTarget:false`）。
+- PR #159 の前例（`docs/handoff-52-github-use.md` の追記 5）と同じ方法で、GraphQL の `addCloseIssueReferences`（`issueId` `I_kwDOV2rQLs8AAAABuPZYJw`、`pullRequestIds` `PR_kwDOV2rQLs8AAAABbsSqFw`）を 1 回実行した。応答は `{"data":{"addCloseIssueReferences":{"clientMutationId":null}}}`。
+- Board へ T1〜T3 の途中報告を送った（protocol bantou-board、instructionId bb-xhwjyf）。
+
+### 確認できた事実（実行後の読み戻し）
+
+- PR #166: OPEN、draft でない、base `integration/80-12-1-github-use`、head `test/164-github-use-server-test`、`closingIssuesReferences` に #164、check は 0 件。
+- Issue #164: OPEN。`closedByPullRequestsReferences` に #166（OPEN）。`ConnectedEvent` は 2026-12-30T23:47:59Z、actor `tamamushi`、subject は PR #166。`linkedBranches` は空（branch の link は作っていない）。
+- PR #159: OPEN、head `dd19356e971c903e2269c2288731e1b8ef1cb46d` のまま（変更していない）。
+- 固定の試験 SHA は `7add7054fd639dd31ce08c0ed436ce9d112fbfaa` のまま。その後の commit は docs だけ。
+- 実際の GitHub の製品 API への request は 0 回（GraphQL の操作は上の close 参照の 1 回と読み取りだけ）。
+
+### 未実施・残作業（第 1 版から変わらない物を含む）
+
+- T4/E4: Sam のレビューと、#52 製品実装者による全件の完走は未実施（こちらでは行えない）。
+- Red 1 件（`gu39b_github_record_only_then_gitea_leaf_shape_is_not_registered`）は保持したまま。扱いは Sam の判断待ち。
+- 統合枝の上での build・実行、`cargo test` の全件、`node --test` は未実施。
+- 紐付けを取り消す時は、同じ ID で `removeCloseIssueReferences` を実行する。
+
+### 再開の手順
+
+第 1 版の「再開の手順」と同じ。local の木は `.scratch/t164-synth`（合成木 `6d97d46`、detached、push していない）と `.scratch/t164-pr`（PR の枝）。
