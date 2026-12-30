@@ -1,0 +1,162 @@
+# 資格情報の管理キーの最小仕様（初稿）
+
+- 状態: 初稿（レビュー前。Sam・本人の確認は未実施）
+- 対象 Issue: #145
+- 基点: `origin/develop` 0ab2d5d
+- 上位の決定: [ADR 0001](../adr/0001-credential-connection-source-key.md)（D1〜D4）
+- 作成日: 2026-12-31
+
+## 0. 記述の区分
+
+- 【確定】ADR 0001 に書かれた本人の決定。この文書は言い換えで強めない。
+- 【事実】repo を読んで確かめた内容。branch と commit を併記する。
+- 【未決定】本人の合意を確認するまで決めない点。この文書は案も選ばない。
+- 【未確認】この文書の作成で読んでいない・確かめていない点。
+
+この文書は製品の実装を変更しない。旧い仕様書の本文もこの文書では書き換えない（4 章は修正対象の一覧だけである）。
+
+## 1. 最小契約
+
+### 1.1 管理キー
+
+【確定】（D1・D2・D3）
+
+- 資格情報の管理キーは、接続元キーとコマンドの 2 つである。
+- 接続元キーは、クライアントが接続する時に HTTP ヘッダー `X-Superbash-Project` で明示指定する値である。Superbash サーバーの起動引数では指定しない。
+- 「同じ接続元」は接続元キーの同一性である。物理端末の同一性でも、セッション ID の同一性でもない。キーが同じなら、セッションが変わっても同じ接続元である。
+- 同じ接続元キーと同じコマンドに対する資格情報は一件である。複数の資格情報から選択する仕様はない。
+- targetKey・targetBinding を保存キーとして追加する仕様はない。
+
+### 1.2 保存キーに入れない物
+
+【確定】（D3）認可対象と権限は、個別の資格情報の内容であり、保存キーとは区別する。
+
+指示 `bb-8ry20n` の記載: 認可対象/権限は資格情報内容と使用時検証であり、保存キーではない。
+
+- 登録で得た対象（例: Gitea の URL、GitHub の account、npm の package 名）は、資格情報の内容として持つ。
+- 使う時に、実行の対象と資格情報の内容が合うかを確かめる処理は、使用時検証である。合わない時にどう失敗するかは、個別仕様の範囲で、この文書は決めない。
+
+### 1.3 この文書が決めない点
+
+【未決定】（D4）
+
+- Q-1: 同じコマンドの再登録の扱い（置換か拒否か）。
+- Q-2: 異なるコマンド間での資格情報の共有。
+
+【未決定】（D1 が決めていない点）
+
+- Q-3: ヘッダーが無い時の挙動。
+- Q-4: 値の形式の制約。
+
+【未決定】（この文書の作成で見つけた点。本人・Sam の確認が要る）
+
+- Q-5: 管理キーの「コマンド」の単位。候補として repo に在る物は 2 つで、どちらかは記録から決められない。
+  - `origin/develop` の現行: scope × command の directory（`docs/specs/credential-register-tool.md` 183 行）。
+  - #89 の設計案: `credentialRef`。キーに command 名が入らないので、同じ `credentialRef` を使う葉どうしは同じレコードを受け取る（`docs/specs/credential-interface.md` 392 行）。
+  - 登録コマンドと、資格情報を使う葉（例: `github repo create`・`github release create`）は別の command である。単位を葉の command 名にすると、登録と利用を結ぶ規則が要る。単位を `credentialRef` にすると、Q-2 の共有に当たる場合が生じる。この文書は選ばない。
+
+## 2. 決定と現行・設計案の差異
+
+【事実】`origin/develop` 0ab2d5d と、未 merge の branch を読んだ結果である。
+
+| 番号 | 決定 | 現行の実装（`origin/develop`） | #89 の設計案と未 merge の実装 | 差異 |
+|---|---|---|---|---|
+| G-1 | D1: 接続元キーは `X-Superbash-Project` の値 | header `x-superbash-project` を request ごとに読む（`packages/superbash/src/mcp/server.rs` 258〜274 行）。起動引数は `--host`・`--port`・`--sandbox` だけ（`packages/superbash/src/cli.rs`） | 同じ header を使う | 差異は見つからなかった |
+| G-2 | D2: セッション ID の同一性ではない | header が無い時、command の側は `scope_unbound` で拒否する（`docs/specs/credential-register-tool.md` 3.4 節）。セッション単位の保存は無い | header が無い時の scopeId を `session:<MCP セッション ID>` とする（`credential-interface.md` 401・406・421 行）。`origin/feat/47-registration-with-96` 17c8370 に `Scope::Session` が在る（`credential.rs` 20〜25 行、`mcp/server.rs` 548・612 行） | 設計案と未 merge の実装が D2 と矛盾する。現行の拒否は D2 と矛盾しないが、Q-3 は未決定 |
+| G-3 | D3: 保存キーに targetKey・targetBinding を足さない | 管理キーに target の軸は無い（scope × command の directory） | 管理キーは `(scopeId, credentialRef, targetKey)`（`credential-interface.md` 382 行）。葉の宣言は `targetBinding: {credentialRef, targetArg?}`（同 666 行の P-12） | 設計案と未 merge の実装が D3 と矛盾する |
+| G-4 | D3: 一件。選択する仕様はない | — | 試験条件 T-57 は、同じ接続・同じ資格情報で対象 t7 は値を受け取り、対象 t8 は未登録とする（`credential-interface.md` 615 行） | 対象ごとに別レコードを前提にしており、D3 と矛盾する |
+| G-5 | D4: 異なるコマンド間の共有は未決定 | 呼んでいる command が同じ時だけ返す（`credential-interface.md` 392 行の記載） | 同じ `credentialRef` を使う葉どうしは同じレコードを受け取る（同じ行） | 設計案は、未決定の点を決めた形になっている |
+
+T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 「接続元識別子を起動時のパラメータで指定する」決めの出典は、repo の docs・全 branch の履歴・#43/#80/#89/#96 の本文では見つからなかった。この点は、その後の本人の発言（ADR 0001 の S5・S6）で、接続時の `X-Superbash-Project` の指定として確定した。
+
+## 3. 一覧の作り方と限界
+
+- 探した語: `targetKey`・`targetArg`・`targetBinding`・`target_key`・`target_arg`・`target_binding`・`TargetBinding`・`DEFAULT_TARGET`・`completed.target`・`複数候補`・`正規化`・`session:`・`セッション単位`。
+- 行番号は、各 commit の file を grep した結果である。grep の出力は 1 行を 140〜150 文字で切って読んだ。
+- 【未確認】行の全文を読んでいない箇所が在る。4 章で「件数だけ」と書いた file は、該当行を読んでいない。
+- `packages/superbash/src/mcp/http.rs` の 1 件は `session::local::LocalSessionManager` の import で、該当しない。一覧から除いた。
+- `docs/handoff-*.md` の該当行は、経緯の記録なので一覧に入れていない。
+- どの branch も `origin/develop` に merge されていない（4.2〜4.4 の全 branch。`git merge-base --is-ancestor` で確かめた）。
+
+## 4. 修正対象の一覧
+
+### 4.1 仕様（`origin/develop` 0ab2d5d に在る物）
+
+| file | 行 | 内容 | 矛盾する決定 |
+|---|---|---|---|
+| `docs/specs/credential-interface.md` | 184・186・231・382・383・415 | 管理キー `(scopeId, credentialRef, targetKey)` と、`put`・`get` の引数 | D3 |
+| 同 | 390・391・505・622・660・666 | `target` から `targetKey` を作る規則、正規化、`targetBinding`・`targetArg` の宣言（P-2・P-12） | D3 |
+| 同 | 484・543 | `toolconfig.schema.json`・`config.rs` の変更箇所、合成の構成の `targetBinding` | D3 |
+| 同 | 615 | 試験条件 T-57（対象ごとの別レコード） | D3 |
+| 同 | 187・401・405・406・421・639・659 | header の指定が無い時のセッション単位の scopeId（`session:<MCP セッション ID>`）、セッション単位のレコードの置き場 | D2 |
+| 同 | 392 | 同じ `credentialRef` を使う葉どうしの共有 | D4（未決定。決定を待つ） |
+| `docs/specs/credential-sequence.md` | 74・133・395・405 | `put`・`get` の `targetKey`、キーの決定、「指定なしは MCP セッション単位を案とする」 | D2・D3 |
+| `docs/specs/oauth-authorization-flow.md` | 84・431・594・596・675・981 | 引渡し点 `put(scopeId, credentialRef, targetKey, values)` と、`targetKey` の決め方への参照 | D3 |
+| 同 | 111 | 探した語に当たった。行の内容は【未確認】 | — |
+| `docs/specs/npm-credential-registration.md` | 46・242〜249・274・275・339 | 7.1 節 `target` と `targetKey`、`targetBinding`、`targetArg` から `targetKey` を作る記述 | D3 |
+| `docs/specs/github-credential-registration.md` | 245・268・273・274・278・279・357・398・399 | `put` の `targetKey`、login の小文字への正規化をキーにする記述、`targetBinding`、GQ-11・GQ-12 | D3 |
+| `docs/specs/gitea-credential-registration.md` | 120・328・337・473 | `targetBinding` の宣言、`scopeId`・`targetKey` の決定、`(scopeId, "gitea", targetKey)` の `get` | D3 |
+
+修正対象に入れなかった行（理由つき）:
+
+- `gitea-credential-registration.md` の 6.1 節（273〜285 行）と 133・134・153・155・184・213・246 行: URL の検査と正規化は、OAuth client の設定を引く処理と `credentials.url` の値に使う。保存キーとしての使い方（337・473 行）だけが対象である。6.1 節の「`target` は、この正規化した値である」（281・282 行）は、保存キーから外した後の位置づけ（資格情報の内容）へ書き直す要否を、修正の時に確かめる。
+- 同 478 行（`--url` を正規化し `credentials.url` と一致する事を確かめる）: 使用時検証であり、1.2 と合う。
+- `credential-interface.md` の 10・197 行: 版の履歴と撤回の記録である。
+- `docs/specs/credential-register-tool.md`: 探した語は 0 件。
+
+### 4.2 利用仕様（未 merge の branch）
+
+| branch（commit） | file | 行 | 内容 |
+|---|---|---|---|
+| `origin/docs/105-github-use-spec`（fe7bb4e） | `docs/specs/github-credential-use.md` | 34・108・113・129〜133・330 | 管理キーの `targetKey`、`targetBinding: {credentialRef: "github", targetArg: "repo"}`、owner から `targetKey` を作る変換（UQ-1、案 A・案 B） |
+| `origin/docs/106-npm-use-spec`（4aafdaf） | `docs/specs/npm-credential-use.md` | 99・101・107・111・117・179・308 | `targetArg` を足さない決定（U-2）、Server が `targetKey` を作るための対象の解決、`targetBinding` を付けた時の影響 |
+| `origin/docs/107-gitea-use-spec`（b04e7c4） | `docs/specs/gitea-credential-use.md` | 28・60・164・169・172・177・193〜198・208 | `targetBinding`（`credentialRef` が `gitea`、`targetArg` が `url`）、`targetKey` の決定と正規化の担当（U-1） |
+| 同 | 同 | 226・231 | セッション単位の scope の記述（D2） |
+| `origin/test/110-gitea-use`（29b1f29） | `docs/specs/gitea-credential-use.md` | 件数だけ（17 件） | 【未確認】行は読んでいない |
+
+`npm-credential-use.md` の 61・75 行は、基点に宣言が無い事を書いた【事実】の行で、対象に入れていない。
+
+### 4.3 実装（未 merge の branch。`origin/develop` には無い）
+
+| branch（commit、PR） | file | 行 | 内容 |
+|---|---|---|---|
+| `origin/feat/47-registration-with-96`（17c8370、#135） | `packages/superbash/src/config.rs` | 75〜78・117〜122・412・438〜450・461〜477 | `TargetBinding` の型（`credentialRef`・`targetArg`）と検査 |
+| 同 | `packages/superbash/src/credential.rs` | 17・18 | 固定の `DEFAULT_TARGET_KEY` |
+| 同 | 同 | 20〜25・62・126・159 | `Scope::Session`、セッション単位の memory の保存（D2） |
+| 同 | 同 | 58・119・135・147・156・168・179・192〜208・281〜283 | `put`・`get`・`record_path` の `target_key` の引数と、保存 path への使用 |
+| 同 | `packages/superbash/src/mcp/server.rs` | 326〜335・390・421〜448 | 登録の後の `target_key` の決定、`targetBinding` のある葉の `targetArg` からの `target_key` の決定と `get` |
+| 同 | 同 | 321・322・548・612 | `session:` の scopeId（D2） |
+| `origin/feat/96-credential-manager`（0a170c1、#132） | `config.rs`・`credential.rs`・`mcp/server.rs` | 件数だけ（12・25・10 件） | 【未確認】行は読んでいない。docs の 6 file にも該当が在る（件数だけ） |
+| `origin/feat/96-target-binding`（19c3188） | 同じ 3 file | 件数だけ（12・19・9 件） | 【未確認】行は読んでいない |
+| `origin/candidate/96-target-key-normalize`（1257e70） | 同じ 3 file | 件数だけ（12・23・11 件） | 【未確認】行は読んでいない |
+| `origin/feat/112-gitea-use`（d727c69、#138） | `packages/commands/.manifest/toolconfig.json` | 511〜513・567〜569 | 葉 2 つの `targetBinding`（`targetArg` は `url`） |
+
+`origin/feat/111-npm-use`（c6797c4）・`origin/feat/52-github-api`（ae85fd7）・`origin/feat/46-github-registration`（ee6d8ca）の `packages` には、探した語は `http.rs` の 1 件（該当しない）だけだった。
+
+### 4.4 独立試験（未 merge の branch）
+
+| branch（commit、PR） | file | 行 | 内容 |
+|---|---|---|---|
+| `origin/test/137-target-key`（0e9754d、#140） | `packages/superbash/tests/target_key_137.rs` | 151・181 ほか（11 件） | 合成の葉の `targetBinding`（`targetArg` は `target`）。11 件のうち 40・495・671・725・759・760・804 行は `targetBinding` の有無を説明する comment |
+| 同 | `packages/superbash/tests/gitea_target_137.rs` | 11・15・199、試験 275・339・378 行 | `targetKey` を正規化した URL とする前提。`t3_real_gitea_uses_only_the_token_registered_for_the_same_target`・`t3_real_gitea_trailing_slash_is_the_same_target_in_register_and_use`・`t3_real_gitea_sub_path_is_a_separate_target` |
+| `origin/test/97-credential-manager`（32acb13） | `packages/superbash/tests/credential_manager.rs` | 170・195・891 | 合成の葉の `targetBinding`、`t57_target_key_comes_from_the_returned_target`。同じ file は `origin/integration/80-06-credential-manager`（9cac5c6）と `origin/test/137-target-key` にも在る（どちらも 3 件） |
+| `origin/feat/47-registration-with-96`（17c8370、#135） | `packages/superbash/tests/register_v12_state.rs` | 145・147・191 | 合成の葉の `targetBinding` |
+| `origin/test/108-npm-use`（6043a41、#127） | `packages/commands/tests/npm-credential-use.test.js` | 件数だけ（20 件） | 【未確認】行は読んでいない |
+| `origin/test/104-npm-registration`（c1bd772） | `packages/commands/tests/helpers/npm-register.js`・`packages/commands/tests/npm-register.test.js` | 件数だけ（各 1 件） | 【未確認】行は読んでいない |
+
+`target_key_137.rs` の t1・t2 の試験（580〜807 行。未登録・`scope_invalid`・`scope_unbound` の時に葉を起こさない事、env と sandbox）は、名前の上では target に依らない。試験の本体が `targetBinding` の葉を使うので、宣言の形が変われば合成の構成の修正が要る。試験の期待が変わるかは【未確認】。
+
+`origin/test/109-github-use`（3382b96）・`origin/test/102-gitea-registration`（8a1c005）・`origin/test/103-github-registration`（b5c9d02）・`origin/test/82-credential-register`（51a4920）の `packages` には、探した語は `http.rs` の 1 件（該当しない）だけだった。
+
+## 5. 次に決める事（決める人: 本人。確認の経路: Sam）
+
+1. Q-5（「コマンド」の単位）。4 章の修正の向きは、これが決まらないと書けない。
+2. Q-3（ヘッダーが無い時の挙動）。4.1 の D2 の行と 4.3 の `Scope::Session` の直し方に要る。
+3. Q-1・Q-2（再登録の扱い、異なるコマンド間の共有）。
+4. Q-4（値の形式の制約）。
+
+## 6. 確認の範囲
+
+- 読んだ物: `origin/develop` 0ab2d5d の `docs/specs` の 7 file、4.2〜4.4 に行番号を書いた file の該当行（grep の出力）、ADR 0001。
+- 読んでいない物: 4 章で「件数だけ」と書いた file の行、本人の会話の原文、Issue #145・#96 の最新の本文（この文書の作成の時点では照合していない）。
+- 実行していない物: build、試験。この文書は docs だけの追加である。
