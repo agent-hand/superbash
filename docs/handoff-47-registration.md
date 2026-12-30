@@ -993,3 +993,10 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 1. `git -C repo/impl-47 status -sb` と `git ls-remote origin refs/heads/feat/47-registration-with-96` で、local と origin の head が同じ事を確かめる。
 2. callback 供給・対象キーの仕様が Board か Sam の指示で確定したら、既存の責務内で実装し、`cargo test --test register_v12_input --test register_v12_state` で 5 件を確かめる。
 3. 統合受入と実 Host 結合は #80 統合側の指示に従う。PR #135 の draft 解除は Board の判断を待つ。
+
+### push の結果（追記 20 の続き。2026-12-31）
+
+- 追記 20 の docs commit `9e6b92f4f7c840f68da50d85fba77573cc4e9e4b` までを、force なしの fast-forward（`a2ea36a..9e6b92f`）で origin の `feat/47-registration-with-96` へ push した。`git ls-remote` と PR #135 の `headRefOid` が `9e6b92f` で一致する事を確かめた。上の「push 前の origin と PR #135 の head は `a2ea36a`」は push 前の古い状態。
+- この節の docs commit は `9e6b92f` の次の commit で、同じ branch へ push する（自分自身の SHA はここに書けない。再開手順 1 の照合で確かめる）。
+- push 直後の PR #135 は OPEN・draft、base `integration/80-02-registration`、mergeable は UNKNOWN だった（push 前は MERGEABLE）。CI は見ていない。
+- Board `bb-z6tojx` へ終了報告（修正・固定 SHA・試験件数・Closes #47・残件）を返信し、session の summary を更新した。draft 解除と callback 仕様の確定は Board の指示待ち。
