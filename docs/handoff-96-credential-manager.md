@@ -142,7 +142,7 @@
 2. 結果が通過なら、Board `bb-ecuc30` の「1 件だけ再実行」を #96 側で重ねるかを結果を見て決め、Board と `sam` へ報告する。失敗なら panic の行と記録の行数を SB-97 から受け取り、製品側の sandbox 許可を緩めない範囲で原因を切り分ける。
 3. 結果をこの文書へ足す。
 
-## 2026-12-31 第 5 版（最新の状態。Board bb-l1tj22 の credential.rs 修正の後）
+## 2026-12-31 第 5 版（古い状態。最新は下の第 6 版）
 
 対象: branch `feat/96-credential-manager`、worktree `repo/impl-96`、PR #132。
 
@@ -182,3 +182,42 @@
 1. `check_messages` で SB-97 の新しい固定 SHA と Board の返答を読む。SB-97 の連絡が届くまで `repo/impl-96` で cargo を走らせない。
 2. 届いたら、未追跡の試験 file の blob を固定 SHA と比べ、`cargo test -p superbash --test credential_manager` を 1 回走らせる。
 3. 結果を Board と `sam` へ報告し、この文書へ足す。
+
+## 2026-12-31 第 6 版（最新の状態。Board bb-5m4vx0 の後、担当終了の時点）
+
+対象: branch `feat/96-credential-manager`、worktree `repo/impl-96`、PR #132。
+
+### 実施内容
+
+- Board 指示 `bb-5m4vx0`（`sam-http` 由来）を受領した。内容: 固定 `689544f` の `credential.rs` を候補として承認。openat 系の実装は今は足さない。その限界と Linux 未検証を明記する。#97 の最終固定 SHA が届いたら fixture T40 だけを確かめ（全件の重複実行なし）、PR #132 の固定を保全し、最終報告して担当を終える。#47 との統合での全件の完走と merge / close は Sam 側。
+- SB-97 から最終固定 SHA を受け取った: 試験 code `9a39d959b49e986d373c0cf255caf38b4c22847a`、PR #116 head `32acb139630521a2af12bd28052f927cebfb35dc`（head は docs だけの commit と SB-97 が連絡）。
+- `repo/impl-96`（HEAD `595853e`）で `cargo test -p superbash --test credential_manager t40_` を 1 回だけ走らせた。
+
+### 確認できた事実
+
+- 未追跡の `packages/superbash/tests/credential_manager.rs` の blob は `22cb88b2`。`9a39d95` の版、`origin/test/97-credential-manager`（`32acb13`）の版と同一。
+- `t40_` は 2 passed / 0 failed / 14 filtered out（`t40_root_and_secret_are_not_in_env_or_argv`、`t40_sandbox_denies_writes_to_the_root`）。macOS の sandbox-exec。
+- 実行の前後とも `/tmp` の `superbash-test-97-` で始まる物は 0 個。
+- 実行の時点で PR #132 は OPEN、MERGEABLE、CLEAN、head `595853e`。`689544f` の後の commit は docs（この文書）だけ。
+
+### 未実施・未検証
+
+- `9a39d95` の版での `credential_manager` 16 件の全件（Board 指示で重複実行をしない。全 16 件が通ったのは `07f156d` の版。`9a39d95` で確かめたのは `t40_` の 2 件だけ）。
+- Linux（bwrap）での試験。
+- #47 との統合と、統合後の全件の完走（Sam 側）。
+- merge / close（Sam 側。この担当では行っていない）。
+
+### 残る限界（Board が今回は対応しないと判断）
+
+- `walk_below_root` は確認と操作が別の system call。同一 OS ユーザーが、その間に段を差し替える競合は防いでいない（fd を基準にした openat 系の実装ではない）。Board `bb-5m4vx0` は、これを既存の契約（server 所有 0700、sandbox は root を拒否）を越える脅威とし、今は実装を足さないとした。
+
+### 変更 file（この版）
+
+- この文書だけ。code の変更は無い。
+
+### 再開の手順
+
+1. この担当（SB-96）は終了。続きは #47 との統合の担当または Sam が行う。
+2. 統合の時は、`packages/superbash/tests/credential_manager.rs` を `9a39d95` の版（blob `22cb88b2`）にして、`cargo test --no-fail-fast` を全件走らせる。`config.rs`・`exec.rs` の重なりの方針は第 3 版を見る。
+3. Linux（bwrap）で同じ試験を走らせる。
+4. `repo/impl-96` の未追跡の試験 file は SB-97 が置いた物で、この branch には commit していない（正本は PR #116）。
