@@ -114,7 +114,11 @@ npm の既存の操作は `npm publish` の 1 つである（#101 3 章・7.2 �
 - 【ADR】（Sam のレビュー、指示 `bb-87btgt`）既存の `npm publish` の葉に、宣言 `"targetBinding": {"credentialRef": "npm"}` を付ける。`targetArg` は書かない。これは、credential-key.md 4.6 が維持すると書く既存の宣言（接続と資格情報の要否の宣言）で、新しい manifest の I/F ではない。#105（GitHub）と #107（Gitea）の利用仕様の第 4 版も、`targetArg` の無い同じ形の宣言を書いている（統合枝の `docs/specs/github-credential-use.md`・`docs/specs/gitea-credential-use.md`）。
 - 【ADR】宣言が在っても、Server の対象の解決は要らない（3.3）。Server は、接続元キーと `npm` で `get` し、stdin で葉へ渡すだけである（3.4）。
 - 宣言の帰結: 未登録の実行は、葉を起こさずに `not_registered` で止まる（4.1）。既存の他の registry への publish への影響は 3.7 に書く。
-- Server が葉を起こす時の印（env の `SUPERBASH_PROJECT_STATE`）が無い・不正の時の拒否と、host の認証へ fallback しない事は、既存の共通の仕様である（`packages/commands/src/lib/credentials.ts` の `PROJECT_STATE_ENV`、`credentials.test.ts` の `scope_unbound`・`scope_invalid` の検査）。この文書は、これを新しい契約として定めない。
+- Server（MCP）から起こされた事は、既存の env `SUPERBASH_PROJECT_STATE` が在る事で識別する。値では判定しない。値が `missing`・`invalid` でも、env が在れば MCP の経路である（指示 `bb-nao5l7`。#107 の利用仕様の第 4 版の U-2 と同じである。env の名前は `packages/commands/src/lib/credentials.ts` の `PROJECT_STATE_ENV`）。
+  - MCP の経路で、stdin の資格情報が足りない・不正の時は、必ず失敗にする（fail closed）。host の認証へ fallback しない。
+  - env 自体が無い起動（直接の CLI）は、既存の処理（host の npm の設定を使う現行の動き。2 章）を維持する。
+  - Server の側は、header が無い・型に合わない時に、葉を起こさない（4.1、K-22d）。
+  - これは既存の共通の契約で、この文書は新しい契約として定めない。新しい env も足さない。
 - 【現行】#111 の code（`c6797c4`）は、統合枝 `d4aadb6` との差分に `toolconfig.json` が無く、宣言を足していない（11 章）。宣言を足す変更は未実施である。`bb-87btgt` による修正は、この仕様書と引継ぎ文書だけで、実装と試験は変えていない。
 
 ### 3.3 対象の解決
@@ -421,9 +425,10 @@ Board の指示 `bb-jl9bgm`（送り主 sam-http）による。ADR 0001 と `doc
 | 葉へ宣言を付けるか、どの Issue で付けるかを「決めない」「routing と共に決める」と書いていた | 既存の `npm publish` の葉に `targetBinding: {credentialRef: "npm"}`（`targetArg` 無し）を付ける、と書いた。credential-key.md 4.6 で確定している既存の宣言で、#105・#107 と同じ形である | 3.1、3.2、6.2、9.2、10.1、10.2、11.1 |
 | Server の対象の解決 | 宣言が在っても要らない、と 3.2 に明記した（3.3 は変えていない） | 3.2 |
 | K-08b の終了 code と結果を「routing による」と書いていた | 終了 code 1、既存の失敗の形、npm は起動しない、host の認証へ切り替えない | 3.7、4.2、6.1、11.1 |
-| stdin の無い起動の扱いを routing の未決定に含めていた | 未決定から外した。Server が葉を起こす時の印（`SUPERBASH_PROJECT_STATE`）が無い・不正の時の拒否と、host の認証へ fallback しない事は、既存の共通の仕様で、この文書は新しい契約にしない | 3.2、10.2、11.1 |
+| stdin の無い起動の扱いを routing の未決定に含めていた | 未決定から外した。env `SUPERBASH_PROJECT_STATE` が在る事で MCP の起動を識別し（値が `missing`・`invalid` でも MCP の経路）、その時は stdin の不足・不正で fail closed にして、host の認証へ fallback しない。env 自体が無い直接の CLI は既存の処理を維持する。Server の側は header が無い・型に合わない時に葉を起こさない。既存の共通の契約で、この文書は新しい契約にしない（この行の説明は、指示 `bb-nao5l7` で直した） | 3.2、10.2、11.1 |
 
 - routing に残るのは、宣言を付けた後に、既存の他の registry への publish を残す手段だけである（3.7、10.2）。この修正の指示は、その手段を定めていない。
+- 再レビュー（指示 `bb-nao5l7`、送り主 sam-http）で、`SUPERBASH_PROJECT_STATE` の説明だけを直した（3.2、上の表の 4 行目、11.1 の「stdin の無い起動」の行）。直す前は「印が無い・不正の時の拒否」と書いていて、現行の共通の契約と合わなかった。正しくは、env が在る事で MCP の起動を識別し、値では判定しない。既存の他の registry の routing は未決のままで、廃止も実装もしていない。この修正の後の本文は、Sam のレビューを受けていない。
 
 ## 11. 第 3 版・#111 の実装・#108 の独立試験と、第 4 版の対応（差分対応表）
 
@@ -442,7 +447,7 @@ Board の指示 `bb-jl9bgm`（送り主 sam-http）による。ADR 0001 と `doc
 | 権限 | `read-write` で無い credential を断る（3.10） | `credential.ts` 58 行 | 409 行の題 | 変えていない | 無い |
 | 期限 | 実行の時刻以前は断る。猶予は無い（3.8、U-11） | `credential.ts` 59〜62 行 | 392 行の題（K-06・K-14） | 変えていない | 無い |
 | registry | npmjs に限る。他の registry へ送らない（3.7、U-1）。K-08b の終了 code と結果は【共通】routing による、と書いていた | `credential.ts` 53 行、`npm.ts` 103 行・146〜148 行（指定の registry が違う時は、npm を起動せずに、終了 code 1 と既存の結果の形で断る） | 443 行の題（K-08b・K-09）。445〜454 行は Token が渡らない事を確かめ、終了 code の検査は無い | K-08b を固定した。終了 code 1、既存の失敗の形（3.7、4.2）。#111 の code のこの行の動きと同じである | 無い |
-| stdin の無い起動 | K-10 は「無い stdin: 起動しない」。経路の振り分けは【共通】routing（3.7） | `credential.ts` 147〜149 行: stdin が無い・端末の時は `undefined` を返し、葉は現行の動き（host の npm の設定）のままにする。注記は「仕様の U-1 の残りによる（ここでは決めない）」と書く | 382 行の題は【Red・未検証】で、「U-1・U-2 が未決」と書く | K-10 の期待は変えていない。Server が葉を起こす時の印（`SUPERBASH_PROJECT_STATE`）が無い・不正の時の拒否と、host の認証へ fallback しない事は、既存の共通の仕様で、この文書は新しい契約にしない（3.2）。U-2 の側（対象の解決）の未決は無くなった | `bb-87btgt` による修正では無い（実装・試験を変えない）。今の head で Red のままかは確かめていない |
+| stdin の無い起動 | K-10 は「無い stdin: 起動しない」。経路の振り分けは【共通】routing（3.7） | `credential.ts` 147〜149 行: stdin が無い・端末の時は `undefined` を返し、葉は現行の動き（host の npm の設定）のままにする。注記は「仕様の U-1 の残りによる（ここでは決めない）」と書く | 382 行の題は【Red・未検証】で、「U-1・U-2 が未決」と書く | K-10 の期待は変えていない。env `SUPERBASH_PROJECT_STATE` が在る事で MCP の起動を識別し（値では判定しない）、その時は stdin の不足・不正で fail closed にして、host の認証へ fallback しない。env 自体が無い直接の CLI は既存の処理を維持する。既存の共通の契約で、この文書は新しい契約にしない（3.2）。#111 の `packages/commands/src/npm` に、この env の語は 0 件である（grep。読取りだけ）。U-2 の側（対象の解決）の未決は無くなった | `bb-87btgt` による修正では無い（実装・試験を変えない）。今の head で Red のままかは確かめていない |
 | npm への受渡しと隔離 | 安全の条件 S-1〜S-6（3.6、U-3） | `credential.ts` 69〜143 行 | 259・299・470・500 行の題 | 変えていない | 無い |
 | 2FA | 失敗として返す。分ける識別子は足さない（3.9、U-4、U-8） | `credential.ts` 41 行の注記は「識別子は持たない」と書く | 480 行の題（K-13） | 変えていない | 無い |
 | 非露出 | 5 章 | `credential.ts` 31〜38 行、`npm.ts` 98 行 | 259・470 行の題（K-11・K-16） | 変えていない | 無い |
