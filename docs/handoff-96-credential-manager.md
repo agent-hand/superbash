@@ -311,7 +311,7 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 2. 案B の採否は Sam が決める。承認された時は第 7 版の「再開の手順」2 から行う。承認まで code は変更しない。
 3. 上の N-1〜N-5 は #97 の独立担当が試験にする。
 
-## 2026-12-31 第 9 版（最新の状態。担当 SB-96-target-binding、Board bb-bkbsgz・bb-xtypl7・bb-zszdf6 の後）
+## 2026-12-31 第 9 版（旧い状態。最新は第 10 版。担当 SB-96-target-binding、Board bb-bkbsgz・bb-xtypl7・bb-zszdf6 の後）
 
 第 8 版までは古い状態。この版が最新。
 
@@ -363,3 +363,56 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 2. agent-messenger の `check_messages` で Board・#137・#110 の返信を読む。
 3. 独立試験が届いたら、candidate の上で `cargo check --tests` と全試験を実行し、結果を Board へ報告する。合流の可否は Sam の判断を待つ。
 4. 取り消す時: `git switch feat/96-target-binding && git branch -D candidate/96-no-credential-root-env`。
+
+## 2026-12-31 第 10 版（最新の状態。Board bb-1lphw0 の後。ADR 0001 適合の候補）
+
+第 9 版までの `targetKey`・`targetArg`・Session scope を前提にした記述は旧い状態である。管理キーの正本は ADR 0001 と `docs/specs/credential-key.md`（PR #148、`3793313`、MERGED）。
+
+- worktree: `repo/impl-96-adr`。枝: `candidate/96-adr-0001-command-key`。基点: `e7f7c5d`（`candidate/96-no-credential-root-env`。marker `8999ca4` を含む）。
+- product の commit: `0c3c861`。PR #132 の枝 `feat/96-credential-manager`（`0a170c1`）と既存の candidate は変更していない。
+
+### 実施内容
+
+- `credential.rs`: `put(scope, command_name, credentials)`・`get(scope, command_name)` にした。保存の軸は接続元キー（project）と最上位 command 名だけ。`DEFAULT_TARGET_KEY`・`target_key`・`Scope::Session`（memory の保存）を除いた。symlink の境界・原子的な保存・mode の扱いは基点の処理を残した。
+- `config.rs`: `Resolved::Leaf` に `top`（解決で実際に通った最上位の要素）を足した。`targetBinding.targetArg` は宣言として読むだけで、保存先の決定には使わない。manifest の名前・schema は変更していない。
+- `mcp/server.rs`: `credential_scope` は project の header だけを見る。無ければ `scope_unbound`、不正なら `scope_invalid`。MCP の session ID への fallback を除いた。通常実行は `get(scope, top.name)`、登録は `put(scope, plan.top_command, credentials)`。stdin の形 `{credentialRef, credentials}` は変更していない。`completed.target` は形だけ確かめ、保存先には使わない。
+- `mcp/apps.rs`: `Submission.top_command` を足した（`submit.command` を `resolve` して得た最上位の名前）。`credentialRef` を宣言した登録で、宣言した要素の最上位と送信先の最上位が違う時は `plan_submit` が拒否する。`credentialRef` の無い登録は従来のまま。
+
+### 確認できた事実（実測。`0c3c861` の tree）
+
+- `cargo fmt -p superbash -- --check`: exit 0。`cargo clippy -p superbash --lib --bins -- -D warnings`: exit 0。
+- `cargo test -p superbash --lib`: 67 passed / 0 failed（足した unit test `submit_top_command_is_resolved_top_and_other_top_is_refused` を含む）。
+- 試験 target 24 件: 全て 0 failed。この実行は unit test を足す直前の tree で行った（その後の差分は `apps.rs` の試験 module の追加だけ）。
+- `packages/superbash/tests` の変更: 0 件。
+- `packages/commands/.manifest/toolconfig.json` に `credentialRef`・`targetBinding`・`targetArg` の行は無い（grep 0 件）。`register` を持つのは `gitea` で、`submit.command` は `gitea credential register`。
+
+### 未実施・未検証
+
+- `exec_project_env`・`gitea_scope_e2e`・`sandbox_credential_scope` の 3 試験は compile できない（`Runner::with_credential_root` が基点 `e7f7c5d` の src に無い。今回の差分より前から在る）。実行していない。
+- 承認済みの固定試験 `credential_manager`（第 9 版で 16 passed と書いた未追跡の複写）は、この worktree に無く、実行していない。旧い I/F（`put` の 4 引数・Session scope）を呼ぶ試験が新しい I/F で compile できるかは未確認。
+- ADR 0001 の新契約の独立試験（#137 の担当の S1〜S7）は未接合で、未実行。
+- 実物の gitea の葉を Server 経由で通す確認は未実施。実秘密・本番・Actions・merge は使っていない。
+- clippy は `--lib --bins` だけ。`--all-targets` は上の 3 試験が compile できないので未確認。
+
+### #47 担当と重なる箇所
+
+- `mcp/server.rs` の `submit_credential`（登録の caller と `put` の呼出し）、`credential_scope`、`call` の中の `get` の呼出し。
+- `mcp/apps.rs` の `Submission`（`top_command` の追加）と `plan_submit`。
+- この枝では compile に要る最小の差分だけを入れた。登録の状態相関（`StoreJob`・owner の session ID）は `e7f7c5d` に無く、触っていない。#47 の枝（`feat/47-registration-with-96`、`17c8370`）へ合わせる時は、`put`・`get` の引数と `top_command` の出所を揃える。
+
+### 残作業・阻害要因
+
+- 旧契約の試験（`t36`〜`t38`・`t58`、`target_key_137.rs`、`gitea_target_137.rs`）の扱いは、#137 の担当と Sam 経由で調整する。この担当は試験 file を変更しない。
+- 合流の可否は Sam の判断を待つ。PR #132 の本枝へは入れない。
+
+### 変更 file（この版）
+
+- `packages/superbash/src/config.rs`・`credential.rs`・`mcp/apps.rs`・`mcp/server.rs`（`0c3c861`）
+- `docs/handoff-96-credential-manager.md`（この追記。別の commit）
+
+### 再開の手順
+
+1. `repo/impl-96-adr` で `git status --short --branch` と `git log --oneline -3` を見て、`0c3c861` を確かめる。
+2. agent-messenger の `check_messages` で Board・#47・#137 の返信を読む。
+3. 独立試験が届いたら、この枝の上で `cargo check -p superbash --all-targets` と全試験を実行し、結果を Board へ報告する。
+4. 取り消す時: `git push origin --delete candidate/96-adr-0001-command-key`（push 済みの時）、`git worktree remove repo/impl-96-adr`、`git branch -D candidate/96-adr-0001-command-key`。
