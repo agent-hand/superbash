@@ -446,3 +446,47 @@
 2. `cd repo/spec-106-t4 && gh pr view 158 --json state,baseRefName,headRefOid,mergeable,files,closingIssuesReferences` で状態を読む。
 3. 仕様書を直す指示が新しく来た時だけ直す。紐付けを戻す時は GraphQL の `removeCloseIssueReferences`（入力は `issueId` と `pullRequestIds`）。
 4. T4/E4 のチェックは、Sam の承認を確かめた後にだけ付ける。
+
+### 2026-12-30T23:01Z（UTC） Sam のレビューによる修正（`bb-87btgt`。葉の宣言と K-08b）
+
+この節が最新である。上の `bb-jl9bgm` の 2 つの節は、修正の前の状態である。
+
+- 指示: Board の `bb-87btgt`（送り主 sam-http）。Sam のレビューの結果は「保存の軸・K-21・K-22・既存の拒否は適合」と、葉の宣言・K-08b の修正である。受領は返信した。
+- 対象: branch `docs/106-npm-use-t4-credential-key`、worktree `repo/spec-106-t4`、PR #158（base `integration/80-12-3-npm-use`）。
+
+実施した事:
+
+- `docs/specs/npm-credential-use.md` を直した（commit `60b3d6e0b57e753e85c8c0738ce618fcc58594bf`。この 1 file だけ、35 行の追加と 17 行の削除）。
+  - 3.2: 既存の `npm publish` の葉に `targetBinding: {credentialRef: "npm"}`（`targetArg` 無し）を付ける、と書いた。宣言が在っても Server の対象の解決は要らない、と明記した。
+  - 3.7・4.2・6.1 の K-08b: `--registry` が他の registry の時は、終了 code 1、既存の失敗の形、npm は起動しない、host の認証へ切り替えない。
+  - stdin の無い起動の扱いを、routing の未決定から外した。`SUPERBASH_PROJECT_STATE` が無い・不正の時の拒否は既存の共通の仕様で、この文書は新しい契約にしない、と書いた。
+  - 9.2・10.1・10.2・11.1 を合わせ、10.3（修正の前と後の表）を足した。
+
+確認できた事実:
+
+- 表の列数の不一致は 0、`git diff --check` は 0 である。
+- 読んだ時点の head: #111 は `c6797c4`、#108 は `6043a41`、統合枝は `d4aadb6`（前回と同じ）。
+- #111 の `npm.ts` 146〜148 行は、指定の registry が違う時に、npm を起動せずに終了 code 1 と既存の結果の形で断る。K-08b の固定した期待と同じ動きである（読取りだけ。実行はしていない）。
+- #111 の `packages/commands/src/npm` に、`SUPERBASH_PROJECT_STATE`・`PROJECT_STATE_ENV`・`connectionFromEnv` の語は 0 件である。
+- #108 の試験の 445〜454 行（K-08b・K-09）は、Token が渡らない事を確かめる。読んだ範囲に終了 code の検査は無い。
+- Issue #106 への branch の正式 link は、`gh issue develop 106 --name docs/106-npm-use-t4-credential-key --base integration/80-12-3-npm-use` を 1 回試し、`failed to create linked branch: API returned empty branch name` で失敗した。`linkedBranches` は `docs/106-npm-use-spec` だけのままである。やり直しと迂回はしていない。
+
+未実施・未検証:
+
+- manifest（`toolconfig.json`）へ宣言を足す変更、実装・試験の変更と再走、build、Actions、merge、実の npm への要求は行っていない（指示の範囲の外）。
+- 修正の後の本文は、Sam のレビューを受けていない。
+- #108 の「stdin の無い実行」の試験（382 行）が今の head で Red のままかは確かめていない。
+- Board への完了の報告は、push の読み戻しの後に送る（この節を書いた時点では未送信）。
+
+残作業・阻害要因:
+
+- Sam の再レビューと、統合枝への統合（担当の外）。
+- branch の正式 link（上の失敗。Board の判断待ち）。
+- routing に残る事: 宣言を付けた後に、既存の他の registry への publish を残す手段（仕様書の 3.7、10.2）。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+2. `cd repo/spec-106-t4 && git fetch origin && git status -sb` で、手元と remote の head が同じ事を確かめる。
+3. `gh pr view 158 --json state,headRefOid,mergeable,closingIssuesReferences` で PR の状態を読む。
+4. 追加の修正の指示が在れば、仕様書の 10.3 に行を足し、この文書に節を足す。
