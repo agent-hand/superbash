@@ -1,6 +1,6 @@
 # 共通 OAuth 認可フロー 詳細仕様書
 
-- 状態: 草案・第 4 版（承認済みでは無い。第 3 版は commit `f99de419219c34b738148540dc12efa98c00b9d8` で、指示 `bb-otbcvv` と `bb-lqe6po` により直した。直した所は 2.7 と 2.8 に書いた。第 2 版は PR #91 の Sam のレビュー [issuecomment-8224497350](https://github.com/agent-hand/superbash/pull/91#issuecomment-8224497350) を、第 3 版は指示 `bb-1qrx0a`（#88 の本文の 2026-12-30 23:53〜23:54 の本人指示）、指示 `bb-fzi71c`（同 23:56 の本人の発言）、指示 `bb-sjngp8`（#88 の本文の節「2026-12-30 23:56 本人指摘・12/31 00:01 Sam設計案（最新）」と #89 の図 `68cdffa`）、指示 `bb-8g6fi5`（#88 の本文の先頭の節「2026-12-31 00:04 本人訂正（最優先）」と #89 の図 `ebb9795`）、指示 `bb-qrxgq0`（本人 2026-12-31 00:10 の指示と #89 の図 `c57601e`）を反映した。第 2 版で直した所は 2.5 の末尾、第 3 版で直した所は 2.6 の末尾に書いた。5 章以降は全て作成者の提案。第 3 版は、提案を不変部分と未決部分に分けた（5.6）。個別 command との協調による登録の具体形は 6.10 に書いた。既存案との差分は 6.10.6、未実証の事項は 6.10.7、決めていない事は 6.10.8 に分けた。6.1〜6.9 と 7.1〜7.4 のうち 6.10 と一致しない所は 6.10 を採る）
+- 状態: 草案・第 5 版（承認済みでは無い。第 3 版は commit `f99de419219c34b738148540dc12efa98c00b9d8`、第 4 版は commit `828b22c88b839a68d898612324e8b61fddaee2bf` である。第 4 版は指示 `bb-otbcvv` と `bb-lqe6po` により、第 5 版は指示 `bb-iezway` により直した。直した所は 2.7・2.8・2.9 に書いた。第 2 版は PR #91 の Sam のレビュー [issuecomment-8224497350](https://github.com/agent-hand/superbash/pull/91#issuecomment-8224497350) を、第 3 版は指示 `bb-1qrx0a`（#88 の本文の 2026-12-30 23:53〜23:54 の本人指示）、指示 `bb-fzi71c`（同 23:56 の本人の発言）、指示 `bb-sjngp8`（#88 の本文の節「2026-12-30 23:56 本人指摘・12/31 00:01 Sam設計案（最新）」と #89 の図 `68cdffa`）、指示 `bb-8g6fi5`（#88 の本文の先頭の節「2026-12-31 00:04 本人訂正（最優先）」と #89 の図 `ebb9795`）、指示 `bb-qrxgq0`（本人 2026-12-31 00:10 の指示と #89 の図 `c57601e`）を反映した。第 2 版で直した所は 2.5 の末尾、第 3 版で直した所は 2.6 の末尾に書いた。5 章以降は全て作成者の提案。第 3 版は、提案を不変部分と未決部分に分けた（5.6）。個別 command との協調による登録の具体形は 6.10 に書いた。既存案との差分は 6.10.6、未実証の事項は 6.10.7、決めていない事は 6.10.8 に分けた。6.1〜6.9 と 7.1〜7.4 のうち 6.10 と一致しない所は 6.10 を採る）
 - Issue: [#88](https://github.com/agent-hand/superbash/issues/88)（一覧 #80 の項目 5。実装は #50）
 - 基点: `develop` の `e4c2e3f`（この文書の「現行」は、branch `docs/88-oauth-spec` の worktree でコードを読んだ結果）
 - この文書は仕様書だけで、コード・テスト・配備の変更を含まない。
@@ -169,6 +169,26 @@ S11 の「#89 P-18」が指す物を、作成者は確かめていない。図 `
 2. 個別の取得方式と公式の画面の差を本体に入れない事を書いた（6.10.11、P-HK-28・P-HK-29）。試験 T-45 を足した。
 3. 6.10.7 に、npm と GitHub の未実証の事項を 2 項足した。
 4. 共通の I/F（`input`・callback・照会）は変えていない。Gitea・GitHub・npm の個別の定義と実装は足していない。
+
+### 2.9 2026-12-31 00:31 の本人の訂正と、指示 `bb-iezway`（第 5 版で足した根拠）
+
+出所は 3 つである。(a) 指示 `bb-iezway`（bantou-board の中継。送り主は `sam-http`）。(b) #88 の本文の先頭の節「2026-12-31 00:31 本人訂正（最新）」。(c) #89 の図の commit `835a434269b55741f3513cdfaa2cfb51a7ff5f33`（file の blob は `bd49537e817c76ec3088c77999a6f6835db18581`）。作成者は、図 `d1a1a17` からの差分の全てを読んだ。作成者は本人の会話の原文を見ていない。作成者は、Bantou の PR #212 とその file（`docs/design/mcp-apps-host.md`、`mcp-app-host.ts`）を読んでいない。下の PR #212 についての記載は、#88 の本文と図の記載を引いた物である。
+
+| 番号 | 区分 | 記載 |
+|---|---|---|
+| G14 | 【合意】（#88 の本文の節「2026-12-31 00:31 本人訂正（最新）」の記載。この節は、本人の訂正と Sam の整理を並べて書き、作成者は境を本文から分けられない） | Gitea・GitHub・npmすべてBantouの認可用WebView前提。npmだけ外部ブラウザにしない。ログイン先行、完了は型に応じcallbackまたはpollで自動検知し、HostがWebViewを閉じ共通Appへ復帰する。利用者に認可以降の手動操作を委ねない。BantouのPR #212のHostは現状open-linkを既定ブラウザへ送る実装であり、認可用WebViewの正規開閉と完了連携を実機で検証する必要がある。現在実装済みとは扱わず、既定ブラウザへの勝手な代替をしない。Bantou製品実装変更指示ではない。 |
+| S14 | Sam の設計案（指示 `bb-iezway`、#89 の図 `835a434`。本人の合意では無い） | 図 `835a434` は、図 `d1a1a17`（S12）から次を変えた。順序の図に「Bantou認可WebView」を足し、共通 App は「Hostに公式認可URLの表示を要求」し、「認可完了を確認後、Hostが認可WebViewを閉じて共通Appを次画面へ進める」。「Gitea・GitHub・npmともにBantou Hostの認可用WebViewで公式ページを開く前提」。認可完了をServer側のcallback／pollで確認したらHostの制御で認可WebViewを閉じ、共通Appを自動で次画面へ進める。他のWebサイトへの移動やTokenの手入力を利用者へ委ねない。認可用WebViewはMCP App自身のsandbox iframeとは別。MCP Apps標準の `app.openLink({url})` は一般的に外部ブラウザを開く要求で、WebViewを閉じるI/Fは保証しない。Bantouの Host PR #212 の docs/design/mcp-apps-host.md と mcp-app-host.ts は現時点で既定browserを開く契約（openExternal）であり、本人のWebView設計と食い違う。Bantou側の正規WebView開閉I/F、認可完了の連携、各providerのWebView対応を確認/実証してから確定する。現行openLinkで既にできるとは扱わず、既定ブラウザを勝手な代替にしない。callback の戻り先は、実環境の認可WebViewから到達可能な endpoint とする。callback応答は秘密の無い共通応答に限り、App側はstatusで完了を知る。利用者による手動復帰を成功条件にしない。npm の例: 先に `POST /-/v1/login` で照会を待つ `interaction` を返し、ログイン完了をServerが検知後、Hostは認可WebViewを閉じ、共通Appが次の個別コマンド由来の入力画面へ自動で移行する。実証の条件: 実Bantou Hostの認可WebView開閉、実WebViewからのcallback到達・npm poll完了で自動復帰が成立する。現在のHost契約との違いも解消し、3providerの公式画面を実際に検証する。 |
+| S15 | Sam の指示（指示 `bb-iezway`） | Gitea/GitHub/npm全てBantouの認可用WebView前提、外部既定browserへの代替はしない。npmログイン先行、callback/poll完了検知でHostがWebViewを閉じ共通Appに自動復帰。Bantou PR212現行 docs/design/mcp-apps-host.md とmcp-app-host.ts は既定browser openExternalで食い違い、HostのWebView開閉/復帰は実証条件。#89図のff-only/参照、#88/#89共通仕様・未検証条件の該当箇所のみ反映し固定SHA再提出。Bantou/個別provider/製品の実装指示はなし。 |
+
+図の 2 つの版の差分（`git diff d1a1a17 835a434`）は、冒頭の文、順序の図（参加者と 3 行と注 1 つ）、画面と Host の項 2 つ、callback の戻り先の項、npm の例の図と説明、実証の条件の 1 項である。3 章の型は差分に出ない。
+
+指示 `bb-iezway` により直した所:
+
+1. 認可の公式の画面を Bantou の Host の認可用の WebView で開く前提を書いた（6.10.12、P-HK-30〜P-HK-32）。P-HK-12 の「SDK の `openLink` で Host に開かせる」を直した。
+2. 5.6 の N5、6.10.1 の callback 型の行、7.5 の表を、WebView の前提に合わせた。
+3. 6.10.7 に 11（Host の WebView の開閉と復帰、Bantou の PR #212 の現行との食い違い）を足し、2・3 を直した。6.10.8 に 15 を足した。試験 T-46 を足した。9 章の Q5・Q9、10 章を合わせた。
+4. 5.4・5.5 の「利用者の browser」と `ui/open-link` の記載、6.1〜6.9・7.1〜7.4（旧案）の同じ記載は、第 2 版の案のまま残した。一致しない所は 6.10.12 を採る。
+5. #89 の図は参照しただけで、この branch へ取り込んでいない。共通の I/F（`begin`・`resume`、`input`・callback・照会）は変えていない。Bantou・個別の provider・製品の実装は足していない。
 
 ## 3. 現行の実装
 
@@ -357,7 +377,7 @@ sequenceDiagram
 | N2 | 利用者は Token を手入力しない。失敗や未設定の時も、Token の入力へ切り替えない。 | G7、G8 | 1.2、P-DEC-7、6.7、6.8、7 章 |
 | N3 | 初期画面の入力の定義（`register.screen.fields`）と、資格情報の取得方式の宣言は別の物である。 | G8、S5 | 6.1 の P-DEC-1 |
 | N4 | 得た資格情報は、共通側の資格情報の管理の入口（#89 の `put`）へ渡す。配置を command の責務にしない。 | G3、S1 | 6.7 |
-| N5 | 利用者の browser で認可先の公式の画面へ遷移し、認可の結果を共通フローが受け取り、成否を画面へ返す。 | G1、G2、S6 | 6.2〜6.5、6.9、7.2 |
+| N5 | Bantou の Host の認可用の WebView で認可先の公式の画面を開き（G14。第 4 版までは「利用者の browser で遷移」と書いた）、認可の結果を共通フローが受け取り、成否を画面へ返す。 | G1、G2、S6 | 6.2〜6.5、6.9、7.2 |
 | N6 | client ID と redirect URI は、認可先に前もって登録した物を使う。未設定は誤りである。 | G8、S2 | 6.8 |
 | N7 | 共通側は、個別 command の実行コードの file を load・import・require しない。個別 command の登録操作は、既存の command 実行境界を通じて求める。 | G10 | 6.10 の P-HK-1・P-HK-2 |
 | N8 | サービス固有の差分は、個別 command の側の知識・処理とする。共通側は共通 I/F を通じて都度協調する。個別 command に保管先を選ばせない。 | G9 | 6.10、6.7 |
@@ -533,15 +553,15 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 
 知らない `state` の callback は、どの記録にも結び付かないので、道具の結果には出ない（browser に 400 を返すだけ）。
 
-### 6.10 個別 command との協調による登録（第 3 版。第 4 版で 2.7 の G12・S10・S11 と、2.8 の G13・S12・S13 を足した）
+### 6.10 個別 command との協調による登録（第 3 版。第 4 版で 2.7 の G12・S10・S11 と、2.8 の G13・S12・S13 を足した。第 5 版で 2.9 の G14・S14・S15 を足した）
 
-この節は、G9・G10 を条件にして、S9 の設計案を #88 の範囲（共通の側の認可結果の取得・協調と、実証の条件）で具体にする。名前と型は S9・S10・S12 の物を使う。S9・S10・S12 は Sam の設計案で、本人の合意では無い。追加の入力は 6.10.9 に書いた。Gitea・GitHub・npm の個別の定義と実装は書かない（個別の command の Issue の対象）。3 つのサービスは、共通の側が支える認可の型の出所としてだけ引く。順序の図は #89 の図 `d1a1a17` の 2 章にある。この文書は図を写さない。
+この節は、G9・G10 を条件にして、S9 の設計案を #88 の範囲（共通の側の認可結果の取得・協調と、実証の条件）で具体にする。名前と型は S9・S10・S12 の物を使う。S9・S10・S12 は Sam の設計案で、本人の合意では無い。追加の入力は 6.10.9 に書いた。Gitea・GitHub・npm の個別の定義と実装は書かない（個別の command の Issue の対象）。3 つのサービスは、共通の側が支える認可の型の出所としてだけ引く。順序の図は #89 の図 `835a434` にある。認可用の WebView の前提は 6.10.12 に書いた。この文書は図を写さない。
 
 #### 6.10.1 認可の型
 
 | 型 | 待つ物 | S9 が例に挙げるサービス | 共通の側が行う事 |
 |---|---|---|---|
-| callback 型 | 利用者の browser が、本体の callback の endpoint へ戻る | Gitea（1 回）、GitHub（install の後に利用者の認可があり、複数回） | `state` を発行し、callback を受け、`state` を照合して、戻りの値を登録の記録に置く |
+| callback 型 | 認可用の WebView（6.10.12）が、本体の callback の endpoint へ戻る | Gitea（1 回）、GitHub（install の後に利用者の認可があり、複数回） | `state` を発行し、callback を受け、`state` を照合して、戻りの値を登録の記録に置く |
 | 照会型 | 個別の側が外部の完了を照会する。callback は来ない | npm（`doneUrl` の照会） | 個別の側が指定した時刻より後の `register_status` で、登録の葉を再び起動する |
 
 共通の側は、型を宣言から知らない。開始と再開の結果の `wait` で知る（P-HK-6）。1 つの登録の中で、待ちが複数回続いてよい。追加の入力（6.10.9）は型では無く、開始と再開のどの結果にも現れてよい。callback 型と照会型のどちらとも一緒に使える。
@@ -566,7 +586,7 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 | P-HK-9 | 画面は `register_submit({uri, values})` で登録を始める。本体は、`values` を検査し（P-ST-2）、登録 ID と `state` を作り、接続元（P-ST-3 の (6) の scope）・command・`values` に結び付けて記録してから、`begin` を求める。結果の `structuredContent` は `{registrationId, status, action?}` である。`action` には、利用者に開かせる URL だけを入れる。 |
 | P-HK-10 | 道具を 1 つ足す。名前は `register_status`、入力は `registrationId` だけ、結果の形は P-HK-9 と同じである。要求の scope が開始の時と同じ時だけ答える。違う時と、`registrationId` を知らない時は、どちらも `failed` と `unknown_handle` を返す（P-RS-4 と同じ扱い）。 |
 | P-HK-11 | `status` は `waiting`・`input`・`completed`・`failed`・`cancelled`・`expired` である。`failed` の時だけ `reason`（6.9）を持つ。結果に、資格情報・認可 code・`context`・個別の側の理由の文を入れない。結果の text に URL と `registrationId` を入れない（P-ST-8 と同じ扱い）。`waiting`・`input` の名前は作成者の案である。 |
-| P-HK-12 | 画面は、`action` の URL を、利用者の操作により、SDK の `openLink` で Host に開かせる。外部の site を iframe に埋め込まない。個別 command は HTML・JS を作らず、browser と Host を操作しない（S9）。 |
+| P-HK-12 | 画面は、`action` の URL の表示を Host に求める。Host は、認可用の WebView で公式の画面を開く（G14、P-HK-30）。外部の既定の browser を代りに使わない。画面が Host に求める I/F は未決である（6.10.8 の 15）。SDK の `openLink` で既にできるとは扱わない（S14）。外部の site を画面の iframe に埋め込まない。個別 command は HTML・JS を作らず、browser・WebView・Host を操作しない（S9）。 |
 
 #### 6.10.4 callback、state、再開
 
@@ -610,11 +630,11 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 
 #### 6.10.7 未実証の事項
 
-この文書は、次のどれについても、成立を主張しない。1〜3・6〜8 は S9・S10 の 8 章が実証の条件として挙げる物、4・5 は作成者が足した物、9・10 は S12 が未確認・未検証と書く物である。
+この文書は、次のどれについても、成立を主張しない。1〜3・6〜8 は S9・S10 の 8 章が実証の条件として挙げる物、4・5 は作成者が足した物、9・10 は S12 が未確認・未検証と書く物、11 は G14・S14 が検証・実証の対象と書く物である。
 
 1. 現行の Runner で、登録の葉を論理名から起動し、stdin で開始と再開を指定し、stdout の結果を本体の中だけに保つ事。S9 は「現行Runnerのstdout取込みを利用できるが、この内部結果の分離・非露出は未実証」と書く。
-2. 実 Host が、`openLink`・`callServerTool`・resource の読出しに対応する事（9 章の Q5）。
-3. 実環境の browser から、callback の endpoint へ届く事（9 章の Q3）。
+2. 実 Host が、認可用の WebView の開閉（下の 11）・`callServerTool`・resource の読出しに対応する事（9 章の Q5）。
+3. 実環境の認可用の WebView から、callback の endpoint へ届く事（9 章の Q3）。
 4. `--sandbox` の時、`sandbox.network` が偽の tool の葉は外部へ通信できない（3.6）。登録の葉が provider と通信できる条件。
 5. 登録の葉を、`superbash-command` から model が起動できるか。できる時に、`begin`・`resume` の入力を作れるか（P-HK-8）。
 6. callback 型（1 回）、callback 型（複数回）、照会型を、合成のサービスで通す事。
@@ -622,6 +642,7 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 8. 個別の側が返した追加の入力の定義を、共通 App で表示し、選択し、再び送り、個別の側が選択値を検証した後で認可の URL を出す事（S10）。Gitea で要る権限と実機の対応の範囲（S10 は未検証と書く）。
 9. npm の取得方式。S12 は、`npm login` で発行されるのは 2 時間のセッション Token で、package 単位に制限された Granular Token では無いと書く。S12 は、Granular Token の発行について、生成結果を手入力させず自動で受け渡せる公式の経路は未確認で、安全な認証経路が確定し実証されるまで、この方式を登録可能として扱わないと書く。この文書も、その間、この方式の登録を成功として扱わない（P-HK-29）。登録の成功と、2FA が要る後の publish の成功は別である。S12 は、実際の npm の認可・Token の発行・直接の publish の試験を行っていないと書く。
 10. GitHub の取得方式。S12 は、GitHub App の権限のカテゴリは App の登録の時に App の所有者が定義し、共通の画面の選択だけで Token の権限が変わるとはしないと書く。権限の異なる App が要るかは、S12 が検証対象と書く。既存の repository の選択と、新しい repository の作成の権限の関係は、S12 が未検証と書く。
+11. Bantou の Host の認可用の WebView。G14 は、Bantou の PR #212 の Host は現状 open-link を既定ブラウザへ送る実装であると書く。S14 は、PR #212 の `docs/design/mcp-apps-host.md` と `mcp-app-host.ts` は現時点で既定 browser を開く契約（openExternal）で、本人の WebView の設計と食い違うと書く。作成者は PR #212 を読んでいない。次のどれも実証していない。(a) Host が認可用の WebView で公式の画面を開く正規の I/F。(b) callback または照会の完了を本体が検知した後で、Host が WebView を閉じ、共通 App が次の画面へ自動で進む事。(c) 認可用の WebView から callback の endpoint へ届く事。(d) 3 つの provider の公式の画面が WebView で動く事（この文書の対象では無い）。この文書は、これらが成立するまで、`openLink` で既にできるとは扱わず、既定の browser を代りにしない。
 
 #### 6.10.8 この節が決めない事
 
@@ -639,6 +660,7 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 12. `status` の `input` と、`step`（`stepId`・`uri`）の名前と形（P-HK-23）。
 13. `text` の欄で秘密を求める入力の定義の扱い（P-HK-27）。
 14. 追加の入力の欄の数と、選択肢の数の限りの値。
+15. 画面が Host に認可用の WebView の表示を求める I/F と、完了を Host が知って WebView を閉じる連携の形。Bantou の側の事である。S14 は、確認・実証してから確定すると書く。
 
 #### 6.10.9 追加の入力（第 4 版。2.7 の G12・S10・S11）
 
@@ -678,6 +700,14 @@ P-ST-3 の (6) について: 資格情報は接続元（project の共有を含�
 |---|---|
 | P-HK-28 | 本体が知る待ちは、callback、照会、追加の入力の 3 つだけである（P-HK-26）。本体は、資格情報の取得方式（例: Web のログイン、Token の発行、App の導入）と、provider の公式の画面が何を選ばせるかを知らず、それで分岐しない（S13）。取得方式や対象の候補を利用者に選ばせる時、個別の側は `input` を使う（6.10.9）。provider の公式の画面が選ばせる事（例: 対象の組織と repository）を、本体は共通の画面で作り直さない（S12）。 |
 | P-HK-29 | 本体が登録を `completed` にするのは、葉が `completed` を返し、保管に成功した時だけである（P-HK-18）。安全な取得の経路が成立しない方式について、個別の側は `failed` を返す（S12 の npm の例）。本体はこれを `registration_failed` とし、引渡し点を呼ばない（P-HK-20）。本体は、追加の入力で選ばれた対象や権限が、得た資格情報の実際の範囲を狭めるとは扱わない（S12）。資格情報の種類・寿命・範囲の確認は個別の側が行う。登録の `completed` は、後の command の実行の成功を意味しない。 |
+
+#### 6.10.12 認可用の WebView（第 5 版。2.9 の G14・S14・S15）
+
+| ID | 提案 |
+|---|---|
+| P-HK-30 | 認可の公式の画面は、Bantou の Host の認可用の WebView で開く。全ての provider に共通の前提で、本体は provider で分けない（G14）。外部の既定の browser を代りに使わない。認可用の WebView は、画面（MCP App の sandbox の iframe）とは別の物である（S14）。 |
+| P-HK-31 | 完了の検知は本体が行う。callback 型は callback の受領と `state` の照合、照会型は照会の `resume` の結果である（6.10.1）。画面は `register_status` の結果の `status` で完了を知る（P-HK-10）。WebView を閉じる事と、共通 App へ戻す事は Host が行う。本体と個別 command は、WebView を開閉する操作を持たない。利用者の手動の復帰を、成功の条件にしない（S14）。Host が完了を知る経路は未決である（6.10.8 の 15）。 |
+| P-HK-32 | 待ちの後の結果が `input` の時、共通 App は、利用者の操作無しに追加の入力の画面へ進む（S14 の npm の例は、ログインが先で、入力が後である）。待ちと追加の入力の順序は個別の側が決め、本体は順序で分岐しない（6.10.1）。callback への応答は、秘密を含まない共通の応答に限る（S14）。 |
 
 ## 7. 責務と依存（S04）
 
@@ -729,11 +759,12 @@ flowchart LR
 
 | 物 | 行う事 | 行わない事 |
 |---|---|---|
-| 本体（`apps.rs`・`server.rs` と、登録の記録の新しい module） | 登録 ID と `state` の発行、登録の記録、登録の葉の起動（既存の Runner 経由）、結果の検査、callback の受領と照合、二重の起動の防止、期限、`put` の呼出し、`register_submit`・`register_status`、追加の入力の画面の生成・入力の形の検査・step の相関 | provider への HTTP、認可の URL の組立て、PKCE、code の交換、個別 command の実行コードの load・import・require、provider ごとの分岐、取得方式ごとの分岐、選択肢の意味の解釈、権限の判定、provider の公式の画面が選ばせる事の作り直し |
+| 本体（`apps.rs`・`server.rs` と、登録の記録の新しい module） | 登録 ID と `state` の発行、登録の記録、登録の葉の起動（既存の Runner 経由）、結果の検査、callback の受領と照合、二重の起動の防止、期限、`put` の呼出し、`register_submit`・`register_status`、追加の入力の画面の生成・入力の形の検査・step の相関 | provider への HTTP、認可の URL の組立て、PKCE、code の交換、個別 command の実行コードの load・import・require、provider ごとの分岐、取得方式ごとの分岐、選択肢の意味の解釈、権限の判定、provider の公式の画面が選ばせる事の作り直し、WebView の開閉 |
 | 本体の `http.rs` | callback の route を 1 つ足す | 認証、TLS |
-| 画面（`mcp-app/register.js`。#48 の責務） | 初期の入力、追加の入力、`register_submit`、`openLink`、`register_status` の問合せ、待ち・完了・失敗の表示 | 外部への通信、Token の入力、個別 command の HTML・JS の実行 |
+| 画面（`mcp-app/register.js`。#48 の責務） | 初期の入力、追加の入力、`register_submit`、認可の URL の表示を Host に求める事（I/F は未決。6.10.8 の 15）、`register_status` の問合せ、待ち・完了・失敗の表示 | 外部への通信、Token の入力、個別 command の HTML・JS の実行 |
 | 既存の Runner | 論理 command の解決と起動（現行のまま） | — |
-| 個別 command の登録の葉 | `begin`・`resume` の処理。サービス固有の差分の知識（認可先、client の情報、権限の候補と選択値の検証、権限を明示した認可の URL、交換、結果の検証）を持つ（G9、G12） | 資格情報の保存・配置、保管先を選ぶ事（G3、G9）、browser と Host の操作、callback の受領、HTML・JS の生成 |
+| Bantou の Host（この repository の外） | 認可用の WebView の開閉、完了の後で共通 App へ戻す事（G14。未実証。6.10.7 の 11） | — |
+| 個別 command の登録の葉 | `begin`・`resume` の処理。サービス固有の差分の知識（認可先、client の情報、権限の候補と選択値の検証、権限を明示した認可の URL、交換、結果の検証）を持つ（G9、G12） | 資格情報の保存・配置、保管先を選ぶ事（G3、G9）、browser・WebView・Host の操作、callback の受領、HTML・JS の生成 |
 | 資格情報の管理（共通側。#89） | `put` の向こう: 保管・識別・共有・command への受渡し | — |
 
 依存の向きは、本体 → 既存の Runner → 登録の葉である。本体と登録の葉の間は process の境界で、やり取りは stdin と stdout の 1 行の JSON だけである。本体は、個別 command の code と、特定の provider の名前に依らない。手入力の登録は無くなり（G7）、資格情報が `put` へ入る経路は、登録の葉が `completed` を返した時の 1 つである。
@@ -795,6 +826,7 @@ flowchart LR
 | T-43 | P-HK-5、P-HK-26 | 追加の入力が途中に来る形。(a) callback 型: 葉は `begin` に `interaction`、callback の `resume` に `input`、入力の `resume` に `completed`。(b) 照会型: 葉は `begin` に照会を待つ `interaction`、照会の `resume` に `input`、入力の `resume` に `pending`、次の照会の `resume` に `completed`。葉が返す `context` は、`state` と `registrationId` という名前の key を持つ値にする | どちらも `completed` まで進み、引渡し点は 1 回ずつ。どの `resume` でも、葉が受けた `context` は直前に返した値と同じで、本体が発行した値は `start` にだけある |
 | T-44 | P-HK-25、P-HK-27、7.5 | (a) 葉が、権限の指定の query を持たない URL の `interaction` を返す。(b) T-40〜T-43 の全ての道具の結果（text と `structuredContent`）と、本体の stdout・stderr。(c) 本体の登録の module を、合成の葉が選択肢の `value` に使った文字で探す | (a) `action` の URL は葉が返した物と同じで、本体は断らない（権限の明示は個別の側の責務で、本体は検査しない）。(b) 追加の入力の `values` の値と `context` の値を含まない。(c) 0 件 |
 | T-45 | P-HK-28・P-HK-29 | 取得方式の選択。(a) 葉は `begin` に `input`（方式の `select` の欄 1 つ）、入力の `resume` に、照会を待つ `interaction`、照会の `resume` に `completed` を返す。(b) 同じ `input` で別の値を選び、葉は入力の `resume` に `failed` と理由の文を返す。(c) 本体の登録の module を、合成の葉が方式の `value` に使った文字で探す | (a) `completed` まで進み、引渡し点は 1 回。callback の route は要求を受けない。(b) `failed`・`registration_failed`。引渡し点は呼ばれない。道具の結果に理由の文は出ない。(c) 0 件 |
+| T-46 | P-HK-30〜P-HK-32 | 待ちが先で、追加の入力が後の順序。(a) 葉は `begin` に、照会を待つ `interaction`、照会の `resume` に `input`、入力の `resume` に `completed` を返す。(b) 葉は `begin` に、callback を待つ `interaction`、callback の `resume` に `input`、入力の `resume` に `completed` を返す。(c) (b) の callback への応答の本文。Host の WebView の開閉と復帰は、合成の試験に含まない（6.10.7 の 11） | (a)(b) `register_status` の `status` は `waiting`、`input`、`completed` の順に変わり、引渡し点は 1 回。本体は順序で断らない。(c) 資格情報・認可 code・`context` を含まない |
 
 #88 の本文と #50 の旧案（I7）が挙げる場合との対応: 成功 T-01、取消 T-03、期限 T-04、state 不一致 T-05・T-06、別接続 T-07、redirect・endpoint の不正 T-09・T-15。
 
@@ -820,11 +852,11 @@ flowchart LR
 | Q2 | client の設定の file の名前と形、登録の手順。 | 置き場所は、本体の既存の state の根の側の明示の参照とした（2.5 の S2、P-CL-2）。file の名前と形は作成者の案。登録の手順は決めていない。 | Sam のレビュー |
 | Q3 | `redirect_uri` が本体の `/oauth/callback` へ届くための配備（外向きの host、TLS、中継）と、到達の実測。 | `redirect_uri` は client の設定の明示の値とした（P-CB-6、P-CL-5）。配備と実測は対象外。 | 配備ごと |
 | Q4 | token の更新（refresh）、取消。 | 範囲に入れない（P-TX-6）。#50 の旧案の「期限/取消」のうち、この文書が扱うのは認可要求の期限（P-PD-3）と、利用者の拒否（`denied`）だけ。 | 未定 |
-| Q5 | 実 Host が `ui/open-link` に対応するか。 | 確かめていない。対応しない時の画面の動き（7.2）を置いた。 | #48 |
+| Q5 | 実 Host が `ui/open-link` に対応するか。第 5 版: 実 Host が認可用の WebView の開閉と復帰に対応するか（G14）。 | 確かめていない。対応しない時の画面の動き（7.2）は旧案の記載である。認可の画面は認可用の WebView で開く前提とし（6.10.12）、既定の browser を代りにしない。成立は主張しない（6.10.7 の 11）。 | #48、Bantou の Host |
 | Q6 | 道具の名前（`authorize_start`・`authorize_result`）、path（`/oauth/callback`）、`reason` の名前、期限・待ち時間・大きさの限りの値。 | 内部の技術上の案で、本人の合意では無い（2.5 の S3）。期限・待ち時間・大きさの値は要件にしない（P-PD-3、P-TX-3）。 | Sam のレビュー、実装（#50） |
 | Q7 | GitHub App の install／repo 選択の画面への遷移（I4）。 | 入れない（P-DEC-6）。 | #46 |
 | Q8 | 6.10.8 の 1〜14（`resume` で本体が発行した値を渡す項目、取消の操作、callback の URL の設定、限りの値、登録の葉へ渡す env、`password` の欄、名前の変更、`target` の対応の規則、#81 の仕様書の直し、共通 lib の支援、具体の権限の候補と組織の単位の限定、`input`・`step` の名前、秘密を求める `text` の欄、欄と選択肢の数の限り）。 | 決めない。 | Sam のレビュー、#89、#81 の仕様書 |
-| Q9 | 6.10.7 の未実証の事項。 | 成立を主張しない。T-26 以降は合成の葉での条件で、実 Host・実の browser・実物の provider を含まない。 | #50 の実装と実証、#48、配備ごと |
+| Q9 | 6.10.7 の未実証の事項。 | 成立を主張しない。T-26 以降は合成の葉での条件で、実 Host・認可用の WebView・実物の provider を含まない。 | #50 の実装と実証、#48、配備ごと |
 | Q10 | Gitea・GitHub・npm の個別の定義と実装。実例の Gitea の宣言（Token の欄を持つ。4 章の D12）の直し。 | この文書の対象では無い。#89 の図（今の版は `d1a1a17`）が定義案と例を書くが、この文書は写さない。 | 個別の command の Issue（図は GitHub を #46、npm を #49 と書く） |
 | Q11 | `status` の名前 `waiting`・`input`、結果の `step`、全ての `resume` で `start` を渡す事、`reason` の名前 `registration_failed`・`unknown_handle` の使い回し。 | 作成者の案（P-HK-5、P-HK-10、P-HK-11、P-HK-20、P-HK-23）。 | Sam のレビュー |
 
@@ -843,4 +875,4 @@ Q2 と、Q6 のうち `authorize_start`・`authorize_result`・`/oauth/callback`
 | 6.8 | 設定の file を読む処理 | 無い | Q2 |
 | 7.2 | 無い | 無い | `mcp-app/register.js`（#48） |
 | 8 章 | 合成の認可先の fixture と test（`packages/superbash/tests`） | 無い | — |
-| 6.10、7.5 | `apps.rs`・`server.rs`（`register_submit` の結果の変更、`register_status` の定義と振分け、登録の葉の stdout の解釈、追加の入力の画面の生成と入力の検査）、登録の記録の新しい module、`http.rs` に callback の route、乱数と base64url。HTTP の client は足さない | 登録の葉を `begin`・`resume` に対応させる事は個別の command の Issue で、#50 の対象では無い。共通 lib は未決（6.10.8 の 10） | `mcp-app/register.js`（#48）。合成の登録の葉の fixture と test（T-26 以降） |
+| 6.10、7.5 | `apps.rs`・`server.rs`（`register_submit` の結果の変更、`register_status` の定義と振分け、登録の葉の stdout の解釈、追加の入力の画面の生成と入力の検査）、登録の記録の新しい module、`http.rs` に callback の route、乱数と base64url。HTTP の client は足さない | 登録の葉を `begin`・`resume` に対応させる事は個別の command の Issue で、#50 の対象では無い。共通 lib は未決（6.10.8 の 10） | `mcp-app/register.js`（#48）。合成の登録の葉の fixture と test（T-26 以降）。認可用の WebView の開閉は Bantou の Host の事で、この repository の変更では無い |
