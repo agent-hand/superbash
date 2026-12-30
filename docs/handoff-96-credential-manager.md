@@ -408,7 +408,7 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 3. T3 を取り直す時: `.scratch/t96-key-join/packages/superbash` で `cargo test --offline --no-fail-fast --test gitea_target_137 --test target_key_137 --test gitea_stdin_137 -- --test-threads=1`。
 4. 取り消す時: `git worktree remove --force .scratch/t96-key-join`、候補は `git branch -D candidate/96-target-key-normalize`（worktree を外した後）。
 
-## 2026-12-31 第 11 版（最新の状態。担当 SB-96-credential-manager、Board bb-tz93u3 の後）
+## 2026-12-31 第 11 版（古い状態。最新は下の第 12 版。担当 SB-96-credential-manager、Board bb-tz93u3 の後）
 
 対象 branch: `candidate/96-target-key-normalize`、worktree: `repo/cand-96-target-key`。
 
@@ -462,4 +462,76 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 
 1. `check_messages` で Board の返信を読む。待っている判断: 案 A・案 B の選択（ADR）、Gitea だけ先に通すか、「T3 marker 部分」の指定。
 2. 判断が出るまで、製品の実装・PR の作成・merge はしない。`beb2723` は保全した候補で、確定ではない。
+3. scratch `.scratch/t96-key-join` は自分用（取り消しは `git worktree remove --force .scratch/t96-key-join`）。`.scratch/t137-join` は #137 担当の物で触らない。
+
+## 2026-12-31 第 12 版（最新の状態。担当 SB-96-credential-manager、Board bb-ieqpc5 の後）
+
+対象 branch: `candidate/96-target-key-normalize`、worktree: `repo/cand-96-target-key`。
+
+### 12.1 指示（bb-ieqpc5、sam-http 由来・Board の中継）の要点
+
+- 共通 I/F 不足の判断は Sam が仕様決定として切り出す。
+- 「T3 marker」の意味: 既存の `SUPERBASH_PROJECT_STATE` の存在（値 `missing` を含む）による MCP 経由の判定、stdin 不足・不正時の fail closed、host fallback なし、同期・background、保存 root の env と scope dir の非供給（Issue #96 の 03:40 の T3/E3、#137 の T2/E2）。第 11 版 11.5 の「未特定」はこれで解消した。
+- 既存候補 `e7f7c5d` の証跡と #137 の 20 回の合格を確認し、#96 の製品修正が要る箇所だけを特定する。再試験・新 env・無用な変更はしない。schema・marker・対象キー候補の境界を固定 SHA でまとめ、判断待ちで終了する。
+
+### 12.2 実施内容
+
+- 受領を Board へ返信した。
+- 読み取りだけで確認した（git show・git grep・gh の参照）。再試験、製品と試験の変更、PR の作成、merge はしていない。
+- 結果を Board へ送った（`bb-ieqpc5` への reply。送信の結果は sent、delivery は pull）。内容は 12.3〜12.6。返信はまだ受けていない。
+
+### 12.3 marker T3 の既存証跡（確認できた事実）
+
+製品（`e7f7c5d9479a70dd4a44f78149b02f3439a26c79` の `packages/superbash/src/mcp/exec.rs`、`Runner::command` 259-293 行）:
+
+- 286 行で `SUPERBASH_PROJECT_STATE` を常に置く（`project.state()`）。282-285 行で `SUPERBASH_PROJECT` を消し、`Valid` の時だけ置く。
+- 289 行で `SUPERBASH_CREDENTIAL_ROOT` を `env_remove` する。この file の使用行に、置く行は無い。
+- sandbox の write に足す scope dir は空の `Vec`。保存の根は deny へ渡す。
+- stdin は `Stdio::null`。`run_scoped_stdin`（315 行）と `start_background_scoped_stdin`（386 行）が在り、pipe の行は 326・427 行。
+- `wrapper/run.js` 137 行と `wrapper/dispatch.mjs` 33 行は、印が無い時に `missing` を入れる。
+
+試験（`0e9754d5628fc0cf76234a755fd42a3d96f38c8e` = PR #140 の head、OPEN、base `integration/80-06-credential-manager`）:
+
+- `gitea_stdin_137.rs`（blob `ed0500f`）: 計 20 回（`runs_done == 20` の assert）。内訳は #137 の引継ぎ 4.2 の記述で、stdin 5 種、印 `missing`・`valid`、同期・background。毎回 終了 code 4・`invalid_input`・合成 git の呼出し 0 回・API への request 0 件・出力に合成の秘密なし。最後に保存の根に file が無い事を見る。
+- `exec_project_env.rs`（blob `e57f0ba`）: 同期と background で `root=<unset>`。state は valid・missing・invalid。
+- `sandbox_credential_scope.rs`（blob `3187feb`）: 保存の根の下はどこも書けない（対照の runs は書ける）。
+
+合格の記録（今回は再実行していない）:
+
+- #137 担当の引継ぎ 4.3: scratch `6504835`（`e7f7c5d` + `f822b62` + `44339a9`）で `gitea_stdin_137` 1 件、`exec_project_env` 1 件、`sandbox_credential_scope` 1 件、`target_key_137` 6 件が成功。
+- 第 10 版の自分の実測: scratch `c90b193`（`beb2723` + `f822b62` + `0e9754d`、試験は無変更）で `gitea_stdin_137` 1 passed、`target_key_137` 6 passed、`gitea_scope_e2e` を除く全体 216 passed / 0 failed。log は `.scratch/t96-key-full-run.log`。
+- `beb2723` と `e7f7c5d` で `exec.rs`・`wrapper/run.js`・`wrapper/dispatch.mjs`・`sandbox.rs` の blob は同じ（`f9dfae3`・`070aef9`・`0dd3b12`・`819dd4d`）。
+
+### 12.4 #96 の製品修正が要る箇所
+
+- `e7f7c5d` の中では、marker T3 のための追加の製品修正は見つからなかった。
+- 未統合なのは `8999ca4eb7503fa385ab1690498f2489d3de7c0d`（`exec.rs` 1 file、+5/-34。保存の根を env へ渡さない、`with_credential_root` と scope dir の write 追加を除く）。
+- これを含まない所:
+  - PR #132 の head `0a170c1f2bb71b0354c7715d0dc18bd3e555a4b7`（OPEN、base `develop`）: `exec.rs` 317 行で根を env に置き、285 行で scope dir を作る。
+  - `integration/80-06-credential-manager` `9cac5c6c71402272a4f04d931c6073bd35b1e6e8` と `develop` `0ab2d5d92ca344707c5a59c65c941515d960fe63`: どちらも 292 行で根を env に置き、262 行で scope dir、229 行に `with_credential_root`。80-06 は `0a170c1` も含まず、`src/credential.rs` が無い。印を置く行（285 行）は両方に在る。
+- 葉の側: `f822b62bc1ab19e6fa51793b5b25fa508998b3a4`（#112）は 80-06・develop に入っていない。20 回の合格は `f822b62` の葉との組合せでの結果である。
+- 試験の側（製品ではない）: 80-06 と `e7f7c5d` の `exec_project_env.rs`（`7923f87`）・`sandbox_credential_scope.rs`（`a66093d`）は旧版で、更新版は PR #140 に在る。`gitea_scope_e2e.rs`（`d5008aa`）は `with_credential_root` を呼ぶので候補の src の上で compile できない（E0599。#80 統合事項、再試験していない）。
+
+### 12.5 境界（固定 SHA）
+
+- schema: `7069bec3f04a6640b105d6f0112147a36d9f6b1c`。PR #141 MERGED（80-06、merge `9cac5c6c71402272a4f04d931c6073bd35b1e6e8`）、PR #142 MERGED（80-08、PR head `9edca31315fa64907d83c6f6859b0127f3285046`、枝の head `5af6c63c110f8b0ada38f4e36d9f945e62e5a2ef`）、PR #143 MERGED（80-09、PR head `7c9399d8237d75fdde5211966c11848b78458459`、枝の head `4df141b9c7b36166f374e7fc0ea350284d3b2d69`）。develop は `7069bec` を含まない。
+- marker: 製品は `8999ca4`（先端 `e7f7c5d`。remote `candidate/96-no-credential-root-env` = `e7f7c5d`。この枝を head にした PR は一覧に無かった）。試験は `0e9754d`（PR #140）。葉は `f822b62`。
+- 対象キー候補: `beb2723bfa0ba493040f44c3add0fb34ec48add3`（`Cargo.toml`・`Cargo.lock`・`credential.rs`・`server.rs` の 4 file、+96/-1）。remote `candidate/96-target-key-normalize` に在る（`beb2723` + 引継ぎ文書の commit）。PR なし、未承認。`8999ca4` が変える `exec.rs` とは file が重ならない。
+
+### 12.6 未確認
+
+- 80-06 の `exec.rs` の stdin 経路の内訳（grep の一致 3 行の中身は読んでいない）。
+- 80-06 の葉 `gitea.ts` の `PROJECT_STATE_ENV` 2 行の内容。
+- `8999ca4` を 80-06 へ載せた時の衝突の有無（試していない）。
+- 実物の Gitea への接続、Actions。
+
+### 12.7 変更ファイル・テスト
+
+- この版で変えたのは `docs/handoff-96-credential-manager.md` だけ。製品と試験は変えていない。
+- テストは実行していない（指示で再試験は不要）。
+
+### 12.8 残作業・阻害要因・次に再開する手順
+
+1. `check_messages` で Board の返信を読む。待っている判断: 共通 I/F の仕様決定（Sam）、marker の候補 `8999ca4` をどの枝へどの形で出すか、PR #132・#140 の扱い。
+2. 判断が届くまで、製品の実装・PR の作成・merge はしない。報告の再送もしない。
 3. scratch `.scratch/t96-key-join` は自分用（取り消しは `git worktree remove --force .scratch/t96-key-join`）。`.scratch/t137-join` は #137 担当の物で触らない。
