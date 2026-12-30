@@ -164,3 +164,23 @@ Board の指示 `bb-fq1qk5`（Sam 由来、2026-12-30T22:00:16Z 受信）を受�
 - この branch の push 済みの head は、この追記の前は `d90ad62`。`origin/feat/112-gitea-use` は `d727c69` のまま（`ls-remote` で確認）。
 - 返事を待っている点: (1) `projectToken` の定義の削除の要否、(3) PR #138 へ反映するか別の PR にするか、#107 の新しい SHA、local の #107 branch の扱い。
 - 未実施は上の節のまま（`cargo test`、#96 の候補・#110 の独立試験との重ね合わせ、PR）。
+
+合成試験（指示 bb-xo2jdh）の記録（2026-12-31 追記。これが最新。code・manifest は `e306f1d` と同じで、この追記は文書だけ）:
+
+- Board の指示 `bb-xo2jdh` を受領した（返信の送信は成功）。内容: local の `1843bbb`／`ce04dd3` は保全して触らない。`projectToken` の未使用の定義は削除しない。scratch で #112 `1738e25`・#96 `0c3c8610`・#110 `29b1f29` を合成し、既存の独立試験を 1 回だけ走らせる。
+- scratch: worktree `repo/scratch-112-synth`（detached、local だけ、push していない）。`1738e25` に `0c3c8610`、`29b1f29` の順で `git merge --no-ff`。衝突なし。head は `b9b458d7ad326712492e99ae054c256b32d762fe`。3 者の変更 path の重なりは 0 件。
+- 実測（各 1 回、試験 code は変えていない。`node_modules` は `repo/impl-112` の物への symlink）:
+  - `packages/commands` の `npm run build`: 終了 code 0（今回は npm 自体の値を取った）。
+  - `node --test tests/gitea-use.test.js`（#110 の独立試験、GU-01〜GU-17）: 終了 code 0、16 件・16 pass・0 fail・0 skipped。
+  - `node --test`（全体）: 終了 code 0、154 件・153 pass・0 fail・1 skipped（skip は `upload/release: darwin 以外では…`）。
+  - `packages/superbash` の `cargo test --no-fail-fast`: 終了 code 101。compile error で止まり、試験は 1 件も走っていない（log に `Running`・`test result` の行は 0）。
+- 別 Red（#112 の変更に因らない）: error は `tests/sandbox_credential_scope.rs:58` の E0599（`Runner` に `with_credential_root` が無い）。読取りで確かめた事: `0c3c8610` は `src/mcp/exec.rs` から `with_credential_root` を除き `with_credentials(manager, root)` を足したが、`0c3c8610` の tree の試験 3 file（`exec_project_env.rs` の 2 か所、`gitea_scope_e2e.rs:79`、`sandbox_credential_scope.rs:58`）は旧 method を呼んだまま。`1738e25`・`29b1f29` は src に定義が在る。#112 の差分は manifest の 1 file だけで、これらの file に触れていない。log に出た error は `sandbox_credential_scope` の 1 件だけで、他の 2 file が同じ理由で落ちるかは実行では確かめていない。`0c3c8610` 単独での `cargo test` も走らせていない。
+- 未実施・未達: superbash の Rust の試験は合成の上で 1 件も実行できていない。`gitea_scope_e2e` の 2 件・GU-20〜GU-25・実機の Gitea・E3 は残件のまま。compile できる target だけに絞った再実行は、「1 回だけ」の指示が在るので行っていない（判断を仰ぐ）。PR は作っていない。PR #138 は変えていない。
+- scratch の状態: `.synth-logs/`（`build.log`・`node-gitea-use.log`・`node-all.log`・`cargo.log`）と `node_modules` の symlink が untracked、dist の 8 file が build の副作用で変更された状態のまま残してある。不要になれば `git worktree remove --force repo/scratch-112-synth` で消せる。
+- この結果は Board へ報告する（送信の成否は、この追記の時点では未確認）。
+
+再開する時（最新の手順）:
+
+1. `check_messages` で Board／Sam の返事を読む。
+2. #96 の側で試験の呼び出しが直った新しい SHA が来たら、scratch を作り直して `cargo test` を走らせる。こちらでは #96 の code・試験を変えない。
+3. 絞った再実行の許可が出たら、`cargo test --no-fail-fast --lib` と、旧 method を呼ばない `--test` の target だけを走らせる。
