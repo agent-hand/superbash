@@ -11,6 +11,8 @@
 - 足した事実: `feat/47`（`17c8370`）の `http.rs` 394 行は server の `Events` を route へ渡すが、元は `server.rs` 1053 行の `Events::new(None)`。`main.rs` に `Events` の行はどの branch にも無い。token 交換の body は Gitea・GitHub とも `redirect_uri` を持つ（変数の出所は読んでいない）。`origin/develop` の `docs/` に adr は無い。
 - 残る未確認: 2.1・2.2・2.4 に、親と別の者による確認は付いていない。Bantou の側の接続・運用は、仕様書 2.4 の 4 点より先を読んでいない。GitHub の `app-config.ts` の全文、#88 の S21 の後半、Gitea・GitHub の交換の `redirect_uri` の変数の出所は読んでいない。
 - 下の「残作業」の 1 項目め（子の報告の未統合）と「再開の手順」の 2 は、上の通りに置き換わった。再開の時は、残る未確認を読むか、Sam のレビューの決定を待つ。
+- Board への訂正: 補訂の commit `4e6ef0f` を push した後、`bantou-board` へ `bb-og3jfs` の reply として、初めの報告の env の記述の訂正と補訂の内容を送った（送信の結果は `Message sent`。Board・Sam からの返事はまだ無い）。同じ訂正をもう一度送らなくて良い。
+- PR の確認: `4e6ef0f` の push の後、`gh pr view 146` で state は OPEN、head は `4e6ef0f`、file は docs の 2 件だった。`closingIssuesReferences` は空のままである。
 - 検証: `git diff --check` だけ。試験・描画の確認・独立の点検は未実施のままである。
 
 ## PR を作った時点の状態（2026-12-31。上の節より古い）
