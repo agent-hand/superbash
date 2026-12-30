@@ -6,9 +6,53 @@
 - 仕様: #105（PR #117 の `5dc01fbd` の `docs/specs/github-credential-use.md`）、#89、#100。仕様書はこの branch の base には無い。
 - 指示の元: bantou-board（着手確認 `bb-zxf5bo` に受領と途中経過を返信済み）
 
-## 2026-12-31（JST）追記 2 最新: 判断 `bb-upmfu4` の反映（最小修正 3 点、`publish.test.js` の差し戻し）
+## 2026-12-31（JST）追記 3 最新: 指示 `bb-s2auxb` の最終修正（F-5 の error を固定の文だけに、#109 固定試験の取り込み）
 
-指示の元は bantou-board の `bb-upmfu4`（Sam 由来の中継、2026-12-30T17:47:48Z）。受領を返信した。この節が最新で、下の節は古い状態である（下の節の試験の件数、`tests/publish.test.js` の変更、変更ファイル 10 件の記述は、この節の内容で置き換わる）。
+指示の元は bantou-board の `bb-s2auxb`（Sam 由来の中継、2026-12-30T21:14:58Z）。受領を返信した。この節が最新で、下の節はすべて古い状態である（F-5 の error に HTTP status・asset の basename を入れる記述、試験の件数、「#109 に固定 SHA は無い」「仕様書は base に無い」の記述は、この節の内容で置き換わる）。
+
+### 実施した内容
+
+- 既存の worktree `repo/impl-52`・branch `feat/52-github-api`・PR #134 をそのまま使った。作り直していない。開始時の HEAD は `71e8a0c`（remote と同じ）。
+- `281b65e` `src/github/lib/github.ts` の最小修正（3 か所と注釈 1 行）。F-5 の error は固定の文（失敗した段と、今回の draft の後始末の結果）だけ。
+  - 添付の失敗: `asset の添付が失敗。<後始末の結果>`（asset の basename・HTTP status・file の読み取りの code を外した）。
+  - 公開への更新の失敗: `公開への更新が失敗。<後始末の結果>`（HTTP status を外した）。
+  - 後始末の失敗: `今回作った draft は削除できなかった`（HTTP status を外した）。
+  - 既存の JSON の形・終了 code、後始末の対象（今回の実行で作った draft だけ。明示の `--draft`・既存の release・tag は消さない）は変えていない。
+  - この 3 か所は、#109 の担当の隔離写し `.scratch/109-bb8rpgnc/combo-v3` の差分と同じ内容。
+- `47bb13a` `origin/integration/80-12-1-github-use`（`e6a7746`。#105 第 3 版と #109 の試験 `a478143af92d5bfc4578e7e5adfde13af88b7d4a` を含む）を merge した。衝突は `tests/exitcodes.test.js` の 1 件で、#109 の側をそのまま採った。`git diff a478143 HEAD -- packages/commands/tests` は空（試験は無改変）。
+- `f5a3bef` `tools/github/dist/cli.mjs`・`main.mjs` を `npm run build` で作り直した。作り直しをもう 1 回行って差分が無い事を確かめた。dist に `e.brief` は残っていない（`grep -c` が 0）。
+- この追記は `f5a3bef` の後の commit（docs だけ。SHA は `git log` で確かめる）。
+
+### 試験の結果（すべて合成の fixture。実際の GitHub への request は 0 回）
+
+- GU-25 の 6 件（merge と build の後、commit の前の作業ツリー）: 6 件すべて成功。
+- 固定の全件（`packages/commands` の `node --test`）: commit `f5a3bef3cfa86ad692e5400511cd85fa59605a60` の clean な作業ツリーで、167 件中、成功 166・失敗 0・skip 1。commit の前にも 1 回実行し、同じ件数だった。
+- `tests/github-use.test.js` 単体: 33 件すべて成功。
+- skip の 1 件は `upload/release: darwin 以外では終了 4` で、#52 の範囲外。
+- この追記の commit（docs だけ）の後には、試験を実行し直していない。
+
+### 未達・未検証
+
+- UQ-1（owner の取出しの共通 I/F）・UQ-6（refresh の永続化）は未確定で、実装していない。GU-15・GU-16（Server 経由）、Server との実際の接合は実施していない。葉の単体だけを確かめた。
+- GU-24 の時間切れ、GU-25 の後始末の実際の GitHub での実証は、#109 の試験が確かめていない物として挙げている。
+- 実の API・実の秘密・本番・Actions は使っていない。
+- push と PR #134 の本文の更新は、この追記の commit の後に行う。その結果はこの文書に書いていない（下の手順 1 の読み戻しで確かめる）。
+- draft の解除・merge は Sam が行う。この担当はしていない。
+
+### 次に再開する手順
+
+1. `cd repo/impl-52 && git status --short --branch && git log --oneline -5` と `gh pr view 134 --repo agent-hand/superbash --json state,isDraft,headRefOid,mergeable,baseRefName,closingIssuesReferences` で、head が local と同じか、`mergeable` が何かを読む。
+2. `cd packages/commands && npm run build && git status --short`（差分が無い事）と `node --test`（167 件中、成功 166・失敗 0・skip 1）が再現するか確かめる。
+3. UQ-1・UQ-6 の確定後に GU-15・GU-16 を実施する。draft の解除・merge は Sam の判断を待つ。
+
+### 作業ディレクトリの外に残した物（repo には入れていない）
+
+- `scratch-52/pr-52-body.before-bb-s2auxb.md`: PR #134 の本文の、更新の前の写し。
+- `scratch-52/pr-52-body-v3.md`: 更新に使う本文。
+
+## 2026-12-31（JST）追記 2 古い状態: 判断 `bb-upmfu4` の反映（最小修正 3 点、`publish.test.js` の差し戻し）
+
+指示の元は bantou-board の `bb-upmfu4`（Sam 由来の中継、2026-12-30T17:47:48Z）。受領を返信した。この節は追記 3 より古く、下の節はさらに古い状態である（下の節の試験の件数、`tests/publish.test.js` の変更、変更ファイル 10 件の記述は、この節の内容で置き換わる）。
 
 ### 実施した内容
 
