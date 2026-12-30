@@ -46,6 +46,14 @@
 - `origin/feat/96-credential-manager` は `origin/integration/80-12-2-gitea-use`（`806dc98`）に入っていない。`origin/feat/96-target-binding` が別にある（中身は読んでいない）。`gitea_scope_e2e.rs` の書き換えと GU-20〜GU-25 は進められない。
 - 止まっている理由は上の 2 つの外の依存と、Sam／Board の判断待ち（指摘 1・3、`gitea_scope_e2e.rs` の担当と時期）。
 
+### `origin/feat/96-target-binding` を重ねた実測（2026-12-31 04:20 JST 頃。使い捨ての worktree、片付け済み）
+
+- 対象: `251d453` に `origin/feat/96-target-binding`（`19c3188`。`origin/feat/96-credential-manager` を含む）を detached の worktree `.scratch/t112-with-96tb` の中だけで merge した。衝突は無い。`feat/112-gitea-use` と remote は変えていない。worktree は `git worktree remove --force` で消した。
+- 差の範囲（`git diff --stat`）: `packages/superbash/src/`（`credential.rs` の新規、`config.rs`・`main.rs`・`mcp/*`・`sandbox.rs`）、`toolconfig.schema.json`、docs 2 件。`packages/commands` は差に含まれない。
+- `cargo test --test gitea_scope_e2e`: 0 passed・2 failed。`project_header_decides_gitea_credential_scope_end_to_end` は `gitea_scope_e2e.rs:156` で、Server が `not_registered` を返し、試験が待つ `scope_unbound` と合わない。`register_screen_submit_registers_gitea_token_for_project_end_to_end` は `gitea_scope_e2e.rs:270` で失敗（文は取っていない）。#96 を重ねてもこの 2 件は通らない。
+- `packages/commands` の `node --test`: 92 件、88 pass・3 fail・1 skipped。失敗は `tests/argv.test.js`・`tests/citty.test.js`・`tests/publish.test.js` の file 単位。この worktree では `npm run build` をしていない。原因は未確認（build の無い事が原因かは確かめていない）。`feat/112-gitea-use` の本体での実測（138 件、137 pass・1 skipped・0 fail、`af9c9b2`）とは別の条件の値で、置き換えない。
+- 他の束の `cargo test` はこの重ね合わせでは走らせていない。
+
 ### 次に再開する手順
 
 1. `cd repo/impl-112 && git status -sb && git log --oneline -5` で状態を確かめる。
