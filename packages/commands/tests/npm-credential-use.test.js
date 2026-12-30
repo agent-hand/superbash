@@ -156,6 +156,8 @@ const readKind = (dir, kind) =>
     .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
 const publishes = (ctx) => readKind(ctx.record, 'publish');
 const pings = (ctx) => readKind(ctx.record, 'ping');
+/** npm の argv の --registry の値（`--registry <値>` と `--registry=<値>` の両方の形）。 */
+const registryArgs = (args) => args.flatMap((a, i) => (a === '--registry' ? [String(args[i + 1])] : a.startsWith('--registry=') ? [a.slice('--registry='.length)] : []));
 
 /** dir の下の全部の file から needle を探し、見つかった path を返す。 */
 function findInTree(dir, needle) {
@@ -204,22 +206,31 @@ function delivered(ctx, r, label) {
   assert.equal(rec.config.tokenMatch, true, `${label}: 利用者設定の Token が stdin の合成の値と一致する`);
   assert.deepEqual(rec.config.authKeys, ['//registry.npmjs.org/'], `${label}: Token は固定の registry にだけ結び付く`);
   assert.equal(rec.config.fileMode & 0o077, 0, `${label}: 設定の file は所有者だけが読める`);
-  const i = rec.args.indexOf('--registry');
-  if (i >= 0) assert.equal(rec.args[i + 1].replace(/\/+$/, ''), NPMJS.replace(/\/+$/, ''), `${label}: npm へ渡す registry は固定の registry`);
+  // 3.7 の【決定】: 登録済みの資格情報の利用は npmjs に固定する。npm publish へ registry を明示して渡す事を確かめる（引数が無い時も落とす）。
+  const regs = registryArgs(rec.args);
+  assert.ok(regs.length >= 1, `${label}: npm publish へ --registry を明示して渡していない`);
+  for (const reg of regs) assert.equal(reg.replace(/\/+$/, ''), NPMJS.replace(/\/+$/, ''), `${label}: npm へ渡す registry は固定の registry`);
   isolated(ctx, rec, label);
   assert.equal(fs.existsSync(rec.config.path), false, `${label}: 一時の設定の file が終了の後に残っている`);
   assert.deepEqual(fs.readdirSync(ctx.tmp), [], `${label}: 一時の置き場に物が残っている`);
-  for (const p of pings(ctx)) isolated(ctx, p, `${label}（ping）`);
+  for (const p of pings(ctx)) {
+    isolated(ctx, p, `${label}（ping）`);
+    // 3.6: npm ping には Token を渡さない（_authToken の無い設定で起動する）。
+    assert.equal(p.config.hasAuth, false, `${label}（ping）: npm ping の設定に _authToken がある`);
+    assert.equal(p.config.tokenMatch, false, `${label}（ping）: npm ping の設定に Token がある`);
+  }
   hostUntouched(ctx, label);
   noLeak(ctx, r, label);
   return rec;
 }
 
 /** 断られる: 成功を返さず、npm publish を 1 度も起動せず、Token をどこにも出さない。 */
-function refused(ctx, r, label) {
+function refused(ctx, r, label, { noPing = false } = {}) {
   assert.notEqual(r.status, 0, `${label}: 成功の終了 code を返した`);
   if (r.json) assert.notEqual(r.json.ok, true, `${label}: ok:true を返した`);
   assert.equal(publishes(ctx).length, 0, `${label}: npm publish を起動した`);
+  // noPing: 仕様 3.5 の検査（不正・期限・権限・対象）に通らない時は、npm ping も起動しない。
+  if (noPing) assert.equal(pings(ctx).length, 0, `${label}: npm ping を起動した`);
   for (const p of pings(ctx)) isolated(ctx, p, `${label}（ping）`);
   assert.deepEqual(fs.readdirSync(ctx.tmp), [], `${label}: 一時の置き場に物が残っている`);
   hostUntouched(ctx, label);
@@ -260,7 +271,10 @@ test('npm credential use: scope の credential で、その scope の package �
 
 // package の dir に .npmrc（同じ registry の別の合成の値）がある配置。偽の npm で確かめられる事だけを見る:
 // 登録済みの Token は一時の利用者設定だけで渡る、package の .npmrc を書き換えない、その値を npm の argv・env に載せない。
-// 実の npm が project の .npmrc と --userconfig のどちらを使うか（U-3 の (b)）は、偽の npm では確かめられない（未検証）。
+// 実の npm が project の .npmrc と --userconfig のどちらを使うか（U-3 の (b)）は、偽の npm では確かめられず、この試験は優先の順を証明しない。
+// 実の npm の証拠は #111 の引継ぎ（PR #133 head 1b0ce08 の docs/handoff-111-npm-use.md）の引用だけで、ここでは取り直していない:
+//   npm 11.13.0・@npmcli/config 10.8.1 で、cwd が package の dir の時は project の .npmrc が --userconfig の値を上書きし、
+//   --prefix を一時の dir に向けた時は --userconfig の値が使われた（合成の値、network なし）。
 test('npm credential use: package の dir に .npmrc があっても、Token は一時の設定だけで渡り、package の .npmrc は変わらない（3.6。npm の優先の順は未検証）', async (t) => {
   for (const extra of [[], ['--dry-run']]) {
     const label = `package の .npmrc${extra.length ? '（dry-run）' : ''}`;
@@ -322,7 +336,7 @@ test('npm credential use: stdin に渡された資格情報が空・不正な時
       const ctx = setup(t);
       const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
       const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dir], { input });
-      refused(ctx, r, label);
+      refused(ctx, r, label, { noPing: true });
       assert.ok(!(r.stdout + r.stderr).includes(MARK), `${label}: 出力に stdin の内容がある`);
     }
   }
@@ -352,7 +366,7 @@ test('npm credential use: 期限の過ぎた credential は断る。dry-run で�
       const ctx = setup(t);
       const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
       const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dir], { input: stdinOf(cred({ expiresAt })) });
-      refused(ctx, r, `期限 ${name}${extra.length ? '（dry-run）' : ''}`);
+      refused(ctx, r, `期限 ${name}${extra.length ? '（dry-run）' : ''}`, { noPing: true });
     }
   }
 });
@@ -362,7 +376,7 @@ test('npm credential use: publish の権限（read-write）で無い credential 
     const ctx = setup(t);
     const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
     const r = await ctx.run(['npm', 'publish', ...targetArgs('example-pkg'), dir], { input: stdinOf(cred({ permission })) });
-    refused(ctx, r, `permission ${String(permission)}`);
+    refused(ctx, r, `permission ${String(permission)}`, { noPing: true });
   }
 });
 
@@ -380,7 +394,7 @@ test('npm credential use: 対象の違う package へは使わない（K-03・K-
       const ctx = setup(t);
       const dir = makePackage(ctx, pkg);
       const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs(over.targetName), dir], { input: stdinOf(cred(over)) });
-      refused(ctx, r, `${name}${extra.length ? '（dry-run）' : ''}`);
+      refused(ctx, r, `${name}${extra.length ? '（dry-run）' : ''}`, { noPing: true });
     }
   }
   // manifest を読めない tarball は、対象との一致を確かめられないので断る。
@@ -388,7 +402,7 @@ test('npm credential use: 対象の違う package へは使わない（K-03・K-
   const tgz = path.join(ctx.work, 'broken.tgz');
   fs.writeFileSync(tgz, 'not a tarball');
   const r = await ctx.run(['npm', 'publish', ...targetArgs('a'), tgz], { input: stdinOf(cred({ targetName: 'a' })) });
-  refused(ctx, r, '読めない tarball');
+  refused(ctx, r, '読めない tarball', { noPing: true });
 });
 
 test('npm credential use: npmjs 固定の credential を、他の registry への publish に渡さない（K-08・K-09）', async (t) => {
