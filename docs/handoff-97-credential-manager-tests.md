@@ -198,7 +198,7 @@
 2. #96 の実装が入った後、`cargo test --test credential_manager` を実行し、16 件を条件ごとに確かめる。試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。
 3. 全件が通った事を確かめてから、Issue #97 の E2・E3 をチェックし、Board と Sam へ報告する。
 
-### 11. 最新状態（2026-12-31 JST。T-40 の記録先の限定修正の後）
+### 11. T-40 の記録先の限定修正の後の状態（2026-12-31 JST。連絡と cmux の結果は 12 節が最新）
 
 対象: worktree `repo/test-97`、branch `test/97-credential-manager`、PR #116。担当は agent-messenger の名前 `SB-97-credential-manager-test`（旧担当 `m30zsy82` から引継ぎ）。
 
@@ -240,3 +240,34 @@
 1. `git log --oneline -3` と `gh pr view 116 --json headRefOid` で、push 済みの head を確かめる。
 2. #96 の担当が、PR #116 の head の `credential_manager.rs` で 16 件を実行し、全件が通った事を確かめてから、Issue #97 の E2・E3 をチェックする。
 3. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
+
+### 12. 最新状態の追補（2026-12-31 02:21 JST の後。11 節の後に行った連絡と cmux の操作）
+
+11 節の試験 code・検証の結果は変わっていない。11.5 で「この文書には書けていない」とした 2 点の結果をここに記す。この節が最新である。
+
+#### 12.1 実施した事と確認できた事実
+
+- PR #116 の head が `b4f915ec0286470e750c3f9316cf81aa903e91c3` になった事を、`gh pr view 116` と `git ls-remote origin refs/heads/test/97-credential-manager` で確かめた（この節を足す commit でさらに 1 つ進む）。
+- Board（`l5xjc8hf`、instruction `bb-73dvp6`）へ、合否・固定 SHA・差分・未検証の項目を返信した。agent-messenger の応答は `Message sent`（pull）。相手が読んだ事は確かめていない。
+- #96 の担当（`lymwgw0b`）へ引渡しの連絡を送った。応答は `Message sent`（pull）。相手が読んだ事は確かめていない。以後、この担当は `repo/impl-96` に触れない。
+- Board の instruction `bb-5avhfm`: cmux の対象 `D1B4FFF0-BD39-4C58-9611-3CC384CECFBC`（workspace `workspace:1000060000`、PID 2700 の jai-tui）だけに、`/new` と enter を各 1 回送った（2026-12-30T17:21:08Z〜09Z、`--force` なし、どちらも rc=0）。
+  - 送信の直前の判定: surface の UUID が PID 2700 の env と一致、入力欄は空、応答中・質問・許可の表示なし、stat `S+`、子は agent-messenger の常駐の鎖（2701→2756→2758）だけ。
+  - 送信の後: 画面に「新しい会話」、入力欄は空、PID 2700 の lstart は送信の前と一致、peer 2758 は生存。
+  - 記録: 作業 dir の `.scratch/cmux-new-bb-5avhfm.txt`（repo の外、未追跡）。
+  - 他の枠には送っていない。
+
+#### 12.2 変更 file
+
+- この節の追記（`docs/handoff-97-credential-manager-tests.md`）だけ。試験 code・製品の code は 11 節から変えていない。
+
+#### 12.3 未検証・残作業（完了として扱わない）
+
+- 11.4 の項目はそのまま残る（修正版での 16 件の全件、Linux の bwrap での T-40、Issue #97 の E2・E3、E4 の Sam の承認）。
+- `bb-5avhfm` の結果の Board への返信は、この節の push の後に送る。送信の成否は会話の履歴で確かめる。
+- 対象の枠の画面の末尾に、`/new` の前は「背景ジョブの終了・成功は未確認」の表示があった。実行中の子 process は無かったが、その背景ジョブの結果そのものは確かめていない。
+
+#### 12.4 次に再開する手順
+
+1. `git log --oneline -3` と `gh pr view 116 --repo agent-hand/superbash --json headRefOid` で head を確かめる。
+2. agent-messenger の未読を読み、Board・#96 からの追加の指示が無いかを確かめる。
+3. 以後は 11.6 の 2・3 のとおり。
