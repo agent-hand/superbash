@@ -165,3 +165,21 @@
 - 片付け: `.scratch/t45-cref-pick` は `git worktree remove` で消す。`.scratch/pylib-sb45`（`jsonschema`）、`.scratch/sb45-validate.py`、`/tmp/sb45-*` は照合用で、消してよい。`.scratch/venv-sb45` は作成に失敗した残りで、消してよい。
 - 状態: この担当の作業は `bb-tc2d0c` の範囲で終了。Sam の判断待ち（PR #129 の merge、#45 の Close）。
 - 再開の手順: 上の 3 つの確認の後、Sam の指示を待つ。merge した木で確かめる時は、detached の scratch で `git merge origin/integration/80-08-gitea-registration` を行い、`cargo test --test gitea_scope_e2e` と 69 件（`node --test tests/gitea-registration-flow.test.js tests/gitea-registration-negative.test.js`）を走らせる。
+
+### 2026-12-31 `bb-tc2d0c` の節への追記（push・読み戻し・報告の結果と、merge した木での実測。この追記が最新）
+
+- 上の節の「push と PR #129 の読み戻し、Board・Sam への報告の結果はこの文書に書いていない」「`cargo test` は実行していない」「状態: Sam の判断待ち」は旧い。
+- push（実測）: 通常の push `7310f64..077743a`。`git ls-remote` で `refs/heads/feat/45-gitea-registration` は `077743ad75c443dc541431b5336bfb61227f1b5a`。candidate `e067dc6` は動かしていない。
+- push の直後の PR #129 の読み戻し（実測）: base `integration/80-08-gitea-registration`、head `077743a`、OPEN、draft ではない、`MERGEABLE`・`CLEAN`、`closingIssuesReferences` は #45、body の 1 行目は `Closes #45`、#45 は OPEN。
+- 報告: Board（`bb-tc2d0c` の reply）と Sam へ終了報告を送信できた（道具の結果は `Message sent`）。相手が読んだ事は確かめていない。その後の `check_messages` は新着無し。
+- その後の状態（実測。この担当の操作ではない）: PR #129 は MERGED。統合枝 `origin/integration/80-08-gitea-registration` の先頭は `5af6c63c110f8b0ada38f4e36d9f945e62e5a2ef`（`Merge pull request #129`。親側は `5606f8a`、取り込まれた head は `077743a`）。#45 は CLOSED。
+- merge した木での実測（scratch `.scratch/t45-merged-check`、detached。`077743a` へ `5af6c63` を merge した commit `a0dbd7b`。scratch の中だけで、push していない）:
+  - JSON Schema（`jsonschema` 4.26.0、Draft 7）: エラー 0。
+  - `cargo test --test gitea_scope_e2e`（cargo 1.98.1、macOS）: 1 合格・1 不合格。`unknown field credentialRef` は出ない。不合格は `register_screen_submit_registers_gitea_token_for_project_end_to_end`（`values に画面に無い欄がある`）。
+  - 対照（同じ木で manifest だけを `7310f64` の物、`credentialRef` 無し、へ置き換える）: 同じ 1 合格・1 不合格、同じ message。不合格は `credentialRef` に依らない。置き換えは試した後 `git checkout --` で戻した。
+  - 独立試験の blob 3 件は `5af6c63` でも同じ（`fab25f6`・`141dc38`・`d21dae0`）。
+- 残っている事: `gitea_scope_e2e` の不合格 1 件（旧い `{url, token}` の画面を前提にした試験。この担当は書き換えていない）は、統合枝 `5af6c63` の内容でも残る。69 件は `077743a`・`5af6c63` の上では実行していない。`gitea_scope_e2e` 以外の `cargo test`、実 Host・共通保存の通し（#80 の統合管理）は未実施。
+- この追記の commit は、merge 済みの枝 `feat/45-gitea-registration` に足した文書だけの commit で、統合枝には入っていない（SHA は `git log -1` で見る）。push とその後の Board・Sam への報告の結果は、この文書に書いていない。再開の時は `git ls-remote origin refs/heads/feat/45-gitea-registration` と `check_messages` で確かめ、確かめられなければ未実施として扱う。
+- 片付け: `.scratch/t45-merged-check` は `git worktree remove` で消す。`.scratch/pylib-sb45`・`.scratch/sb45-validate.py`・`.scratch/venv-sb45`・`/tmp/sb45-*` は消してよい。`repo/cand-45-cref` と枝 `candidate/45-credential-ref` は残してある（捨てる手順は `bb-gfcj20` の節）。
+- 状態: #45 の担当の作業は終了。PR #129 は MERGED、#45 は CLOSED。
+- 再開の手順（要る時だけ）: `gitea_scope_e2e` の不合格を扱う担当は、`origin/integration/80-08-gitea-registration` を detached の scratch に出し、`packages/superbash` で `cargo test --test gitea_scope_e2e` を走らせて上の message を再現する。この追記を統合枝へ入れるかどうかは Sam の判断。
