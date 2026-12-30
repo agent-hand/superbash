@@ -40,8 +40,11 @@
 
 ### 残作業
 
-- この追記の commit の push、PR #118 と Issue #98 の Development の紐付け（GraphQL `addCloseIssueReferences`）、Board への報告は、この追記を書いた時点では未実施。実施した時は下に追記する。
-- PR #118 の本文は修正の前の内容（13 件・`ui/open-link` の仮置き）のままである。
+- 修正の commit `cac234a` は `origin/test/98-registration-ui` へ push した（実施済み。push の後に local と remote の head が一致する事を見た）。
+- PR #118 と Issue #98 の Development の紐付けは実施した（GraphQL `addCloseIssueReferences`、引数は `issueId`・`pullRequestIds`）。実施の後、PR #118 の `closingIssuesReferences` に #98 が出る事を見た。1 回目は引数の名前を誤って失敗し、2 回目で成功した。
+- PR #118 の本文は、修正の後の内容（14 件・専用の認可 WebView の adapter・UI-14）に更新した（実施済み。本文の読み戻しで確認）。
+- Board への報告（指示 bb-f3yf62 への reply。固定した head と試験の変更）は、この追記の commit を push した直後に送る。この追記を書いた時点では未送信で、送信の成否はこの文書に記録していない。報告する head は、この追記の commit である（`cac234a` との差分はこの文書だけ）。
+- Sam の独立レビューの結果と merge は未実施（待ち）。
 
 ### 再開の手順
 
