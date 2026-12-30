@@ -68,7 +68,10 @@
 
 ### 追記（第 2 版）
 
-- （commit・push・PR の更新の後に足す）
+- 2026-12-31（push の後）: 試験 file を含む commit は `5d579de7661823a39f191a5ef6524a83e5431cf7`（`fad1f83` からの fast-forward。force は使っていない）。push の直後、origin の `test/108-npm-use` と PR #127 の head は、どちらもこの SHA だった。この追記は、その後の引継ぎ文書だけの commit である（PR の head はこの追記の commit になる。試験 file は `5d579de` から変わらない）。
+- Development の紐付け: push の直後も PR #127 の `closingIssuesReferences` は空だった。repository の default branch は `main`、PR #127 の base は `develop` である。同じ base の PR #133 は #111 に紐付いている（その手段は、この追記の時点で確かめていない）。紐付けは未成立のままで、完了としていない。確かめ方: `gh pr view 127 --repo agent-hand/superbash --json closingIssuesReferences`。
+- PR #127 の本文の更新、Board と Sam への報告は、この追記の後に行う（この追記の時点では未実施）。
+- PR #127 に review・check は付いていない。Actions は使っていない。
 
 ## 2026-12-31 第 1 版・試験の commit の時点（古い状態。経緯として残す）
 
