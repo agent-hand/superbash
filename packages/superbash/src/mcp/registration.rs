@@ -21,9 +21,9 @@ pub const STEP_STDERR_LIMIT: usize = 65536;
 pub const CONTEXT_LIMIT: usize = 32768;
 /// 登録処理の期限の既定。
 pub const DEFAULT_TTL: Duration = Duration::from_secs(10 * 60);
-/// `retryAfterMs` の範囲。仕様（P-21）に値が無いので、実装の仮の値である。
-pub const RETRY_AFTER_MIN_MS: u64 = 1;
-pub const RETRY_AFTER_MAX_MS: u64 = 10 * 60 * 1000;
+/// `retryAfterMs` の範囲。承認済みの 1〜30 秒（Board 指示 bb-aydt8q）。
+pub const RETRY_AFTER_MIN_MS: u64 = 1_000;
+pub const RETRY_AFTER_MAX_MS: u64 = 30_000;
 /// 画面の欄の数の上限（実装の仮の値）。
 const MAX_FIELDS: usize = 64;
 const MAX_URL_LEN: usize = 8192;
@@ -567,7 +567,7 @@ impl View {
             m.insert("screen".into(), screen.to_json());
         }
         if let Some(url) = &self.action_url {
-            m.insert("action".into(), json!({ "url": url }));
+            m.insert("action".into(), json!({ "type": "open", "url": url }));
         }
         if let Some(ms) = self.retry_after_ms {
             m.insert("retryAfterMs".into(), json!(ms));
@@ -942,6 +942,35 @@ mod tests {
         assert_eq!(reg.view(&id, "conn-a").unwrap().status, Status::Waiting);
         reg.advance(Duration::from_secs(1));
         assert_eq!(reg.view(&id, "conn-a").unwrap().status, Status::Expired);
+    }
+
+    #[test]
+    fn retry_after_is_limited_to_one_to_thirty_seconds() {
+        for ms in [1_000u64, 30_000] {
+            assert_eq!(take_retry(Some(&json!(ms))).ok(), Some(ms));
+        }
+        for ms in [0u64, 1, 999, 30_001, 600_000] {
+            assert!(take_retry(Some(&json!(ms))).is_err(), "{ms}");
+        }
+        assert!(take_retry(None).is_err());
+    }
+
+    #[test]
+    fn view_action_is_an_open_action_with_the_url() {
+        let view = View {
+            registration_id: "r1".into(),
+            status: Status::Waiting,
+            code: None,
+            step_id: None,
+            screen: None,
+            action_url: Some("https://example.test/a".into()),
+            retry_after_ms: None,
+        };
+        let v = serde_json::to_value(view.to_json()).unwrap();
+        assert_eq!(
+            v["action"],
+            json!({ "type": "open", "url": "https://example.test/a" })
+        );
     }
 
     fn outcome(stdout: &str) -> BoundedOutcome {
