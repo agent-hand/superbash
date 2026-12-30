@@ -396,3 +396,46 @@
 2. 再実行は、`git -C repo/impl-47 archive HEAD | tar -x -C .scratch/t82-synth-head`（先に dir を作り直す）の後、この branch の `packages/superbash/src/mcp/register_v12_internal_tests.rs` と `packages/superbash/tests/register_v12_*.rs` を同じ path へ写し、`.scratch/t82-synth-head/packages/superbash` で `CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target` を付けて `cargo test --lib` と `cargo test --test register_v12_{input,manifest,secret,state}`。
 3. callback URL の設定口が決まったら、外の試験の起動にその口を足し、5 件を再実行する。
 4. 判断が出た項目だけ外の試験を直す。未確定の項目は Red のまま残す。PR は作り直さない。
+
+## 追記 2026-12-30T18:53Z: T-07 の観測口と T-49 の基点比較（最新の状態）
+
+上の追記（18:36Z）の後の状態である。worktree `repo/test-82r`、branch `test/82-credential-register-v12`。上の追記の「T-07: `loaded_files` は None を返すままで Red」「T-49（基点との比較）は panic の Red のまま」「T-07・T-49（基点）は観測の口が決まるまで書けない」は古い。
+
+### 実施内容
+
+- commit `eaa1f03`（`test(#82): T-07 observes the files the server process has open via lsof`）: `tests/register_v12_manifest.rs` の `loaded_files` を書いた。listen 中の port から `lsof` で本体の pid を引き、その process が開いている file を読む。本体の実行 file が一覧に無い時は None（観測できていない扱い）。`tests/common/mod.rs` は変えていない。
+- commit `fbaab0c`（`test(#82): T-49 compares tools/list with the measured baseline e4c2e3f`）: `command_list_and_arguments_match_baseline_t49` の本体を書き、基点の実測値 `tests/fixtures/register_v12_baseline_e4c2e3f.json` を足した。
+- 製品の code・公開 API・env・CLI は変えていない。impl-47 の worktree には書いていない。
+
+### 確認できた事実
+
+- 実行した場所は隔離の写し `.scratch/t82-synth-join2`（`origin/join/50-47-registration-events` f57c6aa の tree に、この branch の試験 file を写した物）。`cargo test --test register_v12_manifest` は 6 passed / 0 failed。`rustfmt --edition 2024 --check` は 0。branch の作業 tree の試験 file・fixture は、この写しと `diff -q` で同一。
+- T-07 の実行では pid を 1 つに特定でき、開いた file は 14 件で、本体の実行 file が一覧に在った。
+- 基点 `e4c2e3f`（`.scratch/t82-base-e4c2e3f`）と接合で、同じ合成 toolset の `tools/list` を実測した（dump は `.scratch/t82-dump-{base-nocred,join-nocred,join-cred}.json`、比較の出力は `.scratch/t82-ctx53.txt`）。
+  - `superbash-command`・`register_tool` は基点と接合で同一。
+  - `register_submit` は `inputSchema` だけが違う（`registrationId`・`stepId` の追加、`values` の `additionalProperties` が true、`required` は `values` だけ）。
+  - 道具 `tools_list` は説明文と結果が違う（接合は `register` 宣言の無い葉も出す。Issue #83 の変更で、`origin/develop` の `apps.rs` にも入っている）。
+  - 接合では `credentialRef` の有無で既存の 4 道具と `tools_list` の結果は変わらず、有る時だけ `register_status`・`register_cancel` が増える。
+- 基点は `credentialRef` 付きの toolset を読めない（`unknown field credentialRef`）。fixture は、合成 toolset から `credentialRef` を除いた物で取った。fixture に `/Users/`・`/tmp/` の語は無い。
+- 接合の `registration.rs` に `DEFAULT_TTL`（10 分）、`server.rs` に `DEFAULT_STEP_TIMEOUT`（10 分）と `with_step_timeout` が在る。期限・clock を変える口は `#[cfg(test)]` の内部 fixture で、外の試験からは使えない。`main.rs` の起動 option・env の grep 結果は基点と接合で同じ（`XDG_STATE_HOME`・`HOME` だけ）。
+
+### 未検証・未実施
+
+- T-07 の限界: `lsof` は呼んだ時点で開いている file だけを見る。開いて閉じた file は検出できない。Darwin でだけ実行した。
+- T-49: 道具 `tools_list` の差（#83）は assert に入れていない。仕様 607 行の「基点と同じ」に含めるかは未判断。`register_submit` の `inputSchema` は、引数の名前（基点の物と `registrationId`・`stepId` だけ）・`additionalProperties: false`・`uri` の型だけを固定した。`values` の型と `required` の差が 5.2 の範囲かは照合していない。toolset を変えた時は fixture の取り直しが要る。
+- 残る未確定の stub（Red のまま）: secret の `server_log`・`registration_record_dump`・期限を過ぎさせる方法・保存したレコードの読み方、state の時間切れの上限・資格情報の宣言の形・`callbackUrl` を渡さない登録処理の作り方、manifest の T-04 の URI の作り方と「画面を返さない」の表し方。
+- secret・state・input の 3 本と lib は、この 2 commit の後に取り直していない。clippy も取り直していない。#47 の最新 head との合成では実行していない（接合 branch の写しだけ）。
+- 18:36Z の追記の「新しく失敗した 5 件」の扱いは Board の判断待ちのまま。PR #124 のレビューは受けていない。
+
+### 残作業・阻害要因
+
+1. `tools_list` の差を T-49 の比較に含めるかの判断（Board・Sam）。
+2. log・記録の検査口・期限を縮める口は、外の試験から使える物が製品に無い。口が決まるまで書けない。期待は弱めない。
+3. callback URL の設定口（`bb-mv8dx1`）と 5 件の扱い。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam・SB-47 の返信を読む。
+2. 再実行は `.scratch/t82-synth-join2/packages/superbash` で `CARGO_TARGET_DIR=<root>/.scratch/t82-synth/target cargo test --test register_v12_manifest`（先に、この branch の `tests/register_v12_*.rs` と `tests/fixtures/register_v12_baseline_e4c2e3f.json` を同じ path へ写す）。
+3. fixture の取り直しは `.scratch/t82-gen-dump.py`（`nocred`）で基点の写しに dump 試験を作り、`T82_DUMP_OUT` を付けて実行する。
+4. 判断が出た項目だけ試験を直す。未確定の項目は Red のまま残す。PR は作り直さない。
