@@ -216,3 +216,33 @@
 - PR #139 の本文を、上の節の実測・反映・未達に合わせて更新した。読み戻して送った本文と一致する事を確認した。draft・OPEN のまま。古い本文は `.scratch/keep/pr139-body-old.md`（未追跡）に退避してある。戻す時は `gh pr edit 139 --repo agent-hand/superbash --body-file .scratch/keep/pr139-body-old.md`。
 - PR の本文の「`d7a499b` の試験 file」は、試験 file を最後に変えた commit を指す。この追記の commit は引継ぎ文書だけを変える。
 - 残作業は上の節のまま: #96・#112 の統合後の接合と再実測、反映していない 3 件（GU-07・GU-08 の URL・GU-04 の localhost）の採否（Sam へ判断を依頼済み）、修正後の試験の独立照合。
+
+## 追記（2026-12-31 05:50 JST 頃、Board の指示 `bb-8dh7ix`。これが最新。上の節の「反映していない 3 件の採否（判断待ち）」は古い状態）
+
+### Board の指示 `bb-8dh7ix`（sam-http 由来）
+
+- 試験はこれ以上反復しない。採否未決の 3 点は、仕様の本文と既存の assert の範囲だけで結論する。GU-21 の秘密の非露出が未観測である事を明示する。
+- PR #139 の本文を、最終候補の固定 SHA、葉 16/16、Server 6/3（候補枝、未組込）と正規化の未達の区別に更新し、製品変更なしを確認する。Sam の最終レビューへ出す。
+- #96・#112 の統合が要る 9 件は候補枝に保全し、今は PR #139 に混ぜない。新しい I/F・試験の弱化はしない。
+- 受領は返信済み。
+
+### 実施した事・確認できた事実（この節では試験を 1 件も走らせていない。試験 file も変えていない）
+
+- 採否未決の 3 点の結論（全て「試験の変更なし」）:
+  - GU-07 の既存ケースの追加: 不要。既存の `publish.test.js` の `setup`（43 行目）は `baseEnv`（`helpers/publish.js:103`）だけで env を組み、親の env を引き継がない。`giteaSetup`（464 行目）も `SUPERBASH_PROJECT_STATE` を足さない。既存の `:477`〜`:584` がそのまま仕様の条件に当たる。
+  - GU-08 の asset 失敗の URL の末尾一致: 不足ではない。現行の `publish.test.js:600` も同じ `endsWith('/releases/tag/v1')` で、仕様の期待は「現行と同じ結果」。
+  - GU-04 の localhost の到達性: 過剰ではない。host の大文字は仕様 383 行目が求める条件。localhost が 127.0.0.1 に解決しない環境ではこの 1 件が落ちる。
+- 製品変更なしの確認: merge-base `806dc98` からの `git diff --stat` と PR の file 一覧は、`docs/handoff-110-gitea-use-test.md` と `packages/commands/tests/gitea-use.test.js` の追加だけ。候補 branch は `5ed346b` からの差分が `gitea_use_server.rs` 554 行だけ。
+- PR #139 の本文を更新し、読み戻して送った本文と一致する事を確認した。draft・OPEN のまま。直前の本文は `.scratch/keep/pr139-body-v2.md`（未追跡）。
+- 固定 SHA: 葉試験を最後に変えた commit は `d7a499b`。候補 branch は `2fe260b`。この追記の commit は引継ぎ文書だけを変える。
+
+### 未達・未検証（変わらない）
+
+- GU-21 の秘密の非露出は観測していない。
+- Server の 9 件は 6 passed・3 failed（GU-25 (a) の正規化、#96 の未達）。候補 branch の上では未実行、PR #139 に未組込。
+- 修正後の試験の独立照合、`cargo test` の全件、`8999ca4`・統合 branch での実行はしていない。
+
+### 次に再開する手順
+
+1. `check_messages` で Sam の最終レビューの結果を読む。この追記の後に Sam と Board へ最終報告を送る（送信の成否は会話の記録で確かめる。この文書を書いた時点では未送信）。
+2. #96・#112 が統合 branch に入ったら、上の節の手順 3 で候補の試験を接合し、再実測する。
