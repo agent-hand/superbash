@@ -2,10 +2,70 @@
 
 - Issue: [#107](https://github.com/agent-hand/superbash/issues/107)
 - worktree: `repo/spec-107`、branch: `docs/107-gitea-use-spec`（起点 `develop` の `585d29a`。Issue の Development に紐付け済み）
-- 成果物: `docs/specs/gitea-credential-use.md`（第 1 版）
-- PR: draft [#121](https://github.com/agent-hand/superbash/pull/121)（base は `develop`）
+- 成果物: `docs/specs/gitea-credential-use.md`（第 2 版。固定 SHA `832f5551e8a44347c37902496b51f7b35ac1ce52`）
+- PR: draft [#121](https://github.com/agent-hand/superbash/pull/121)（base は `integration/80-12-2-gitea-use`。2026-12-31 03:38 JST に `develop` から移した）
 
-## 2026-12-31 01:34 JST 時点（最新。第 1 版の提出まで）
+## 2026-12-31 03:40 JST 時点（最新。第 2 版の提出まで）
+
+### 受けた指示
+
+- Board `bb-3i9vsd`（送り主 sam-http）: #107 の仕様書の改訂だけ。Sam の第 1 版のレビューの既承認範囲を反映する。U-1・U-2 は #96・共通の実コードの照合で根拠のある範囲だけを書き、未確定の境界を決めない。U-5 は既存の error の体系から名前を検証し、新しい code を作らない。U-6 の実物の Gitea は受入で未検証を残す。既存の試験との差を 1:1 に整理する。PR #121 を `integration/80-12-2-gitea-use` へ移し、Sam の再レビュー用に提出する。試験の実装・製品の変更・実物の認可と秘密・新しい API・Actions は無し。
+- Sam の第 1 版のレビューの原文は、PR #121 と Issue #107 に無かった。根拠は指示の本文の要約だけである。
+
+### 実施した事
+
+- 着手時の照合: worktree `repo/spec-107`、branch `docs/107-gitea-use-spec`、head `c5e1783`、仕様書 `bd911f8`。他担当の追加変更は無かった。
+- #96 の実装の worktree `repo/impl-96`（branch `feat/96-credential-manager`、`0a170c1`）の読取り（U-1・U-2・U-5）。読取りだけで、その worktree は変更していない。
+- 仕様書の改訂（第 2 版）、commit `832f555`、push（fast-forward）。
+- PR #121 の base を `integration/80-12-2-gitea-use` へ移し、本文を第 2 版へ更新した。draft のままである。
+- Issue #107 の本文の T1・T2・T3・E1・E2 にチェックを入れた。E3 は Sam の承認が前提なので入れていない。編集前の本文は、この Mac の `/tmp/issue107-body.hW4xUv` に退避した（一時 file）。
+
+### 第 2 版で変えた所
+
+- 0.1: 既承認範囲と節の対応の表を足した。【確定】の印を足した。
+- 2 章: #96 の実装 `0a170c1` を、読取りの根拠として足した（確定した契約としては使わない）。
+- 4.2（U-1）: `0a170c1` は `--url` の空でない文字列をそのまま `targetKey` にし、Rust の側に URL の正規化は無い。表記違いの扱いは未確定のまま残した。GU-25 の期待は未決のままである。
+- 4.3（U-2・U-3）: `0a170c1` では `SUPERBASH_PROJECT_STATE` は葉の起動で常に置かれ、値は `missing`・`invalid`・`valid` だけである。契約としての固定は未確定。U-3 は確定（Server 起動での host の fallback は禁止。既存の直接起動の CLI の経路だけを残す）。
+- 4.6（U-4）: 確定（refresh を新しく作らない。期限切れは `expired` で失敗を明示する）。
+- 4.7（U-5）: `scope_insufficient` を取り下げた。既存の体系に該当の名前が無く、名前を付けない失敗（終了 code 4）にした。
+- 5 章: GU-09 と、5.6（既存の試験との 1:1 の対応）を足した。
+
+### 確認できた事実と、確認していない事
+
+- 事実（読み戻し）: `origin/docs/107-gitea-use-spec` は `832f555`。PR #121 は OPEN・draft、base は `integration/80-12-2-gitea-use`、`MERGEABLE`、変更 file は 2 つ、closing の対象は #107。checks は報告されていない。
+- 第 1 版の時点の「closing の紐付けが未成立」は古い状態である。今は #107 が入っている。
+- U-1・U-2 は、読取りだけのサブエージェントの独立照合 1 件が親の読取りと一致した。
+- URL の正規化の比較と、既存の試験の一覧（5.6）は、独立照合が取れていない。サブエージェント 3 件が報告を返さず、親の読取りだけが根拠である。
+- `giteaTarget` と #99 6.1 の比較は、コードの読取りと、同じ式の node `v24.16.0` の 1 行の評価による。製品コードと登録の側の実装を起こして比べてはいない。
+- `spec.test.js` の `:77` より後は読んでいない。
+- `0a170c1` は作業中の版である。その後の変更は確かめていない。
+
+### 変更した file
+
+- `docs/specs/gitea-credential-use.md`（`832f555`）
+- `docs/handoff-107-gitea-credential-use.md`（この追記）
+
+### 検証
+
+- 実施: 仕様書の読み戻し、`git diff --check`（0）、表の列数の確認、push と PR・Issue の読み戻し。
+- 未実施: build・test（文書だけの変更）、Actions の起動、実物の Gitea への接続、実物の秘密・認可・公開の操作、仕様書の全体の独立した点検。
+
+### 残作業・阻害要因
+
+- Sam の再レビュー（E3）。承認の後に、固定 SHA を実装（#112）と独立試験（#110）の担当へ渡す。
+- Sam の判断が要る事: U-1（表記違いの扱いと正規化の主体。GU-25 の期待）、U-2（`SUPERBASH_PROJECT_STATE` を「Server から起こされた印」として契約に固定するか）、U-5（scope が足りない時に既存の名前を当てるか、新しい名前を承認するか）。
+- U-6 は受入試験で未検証のまま残る。
+- PR #121 は draft のままである。draft を外すかは Sam・Board の指示による。
+- branch の起点は `585d29a` のままで、rebase・merge はしていない。
+
+### 再開の手順
+
+1. `cd repo/spec-107 && git status --short --branch && git log --oneline -4` で状態を確かめる。
+2. `gh pr view 121 --json state,isDraft,baseRefName,headRefOid,reviewDecision` と Board の新しい指示を確かめる。
+3. Sam の決定が届いたら、仕様書 6 章の U-1・U-2・U-5 と該当の節（4.2・4.3・4.7、5.4 の GU-25）へ反映し、版を上げ、新しい固定 SHA を PR と下の「提出の記録」に書く。
+4. 承認された固定 SHA を、実装（#112）と独立試験（#110）の担当へ渡し、Issue #107 の E3 にチェックを入れる。
+
+## 2026-12-31 01:34 JST 時点（古い状態。第 1 版の提出まで）
 
 ### 受けた指示
 
@@ -52,4 +112,5 @@
 
 ## 提出の記録
 
+- 第 2 版: 仕様書の固定 SHA `832f5551e8a44347c37902496b51f7b35ac1ce52`。draft PR #121（base は `integration/80-12-2-gitea-use`）。Sam の再レビュー用。PR の head は、この引継ぎ文書の commit で先へ進む（仕様書の file は `832f555` から変えていない）。
 - 第 1 版: 仕様書の固定 SHA `bd911f899c440935ba7cb03d78f2d1167553b413`。draft PR #121。PR の head は、この引継ぎ文書の commit で先へ進む（仕様書の file は `bd911f8` から変えていない）。
