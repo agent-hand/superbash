@@ -1,0 +1,502 @@
+'use strict';
+// Issue #110: gitea repo create・gitea release create が、Server から stdin で渡された登録済み資格情報を使う事の独立試験。
+// 仕様: docs/specs/gitea-credential-use.md（#107 第 3 版）5.1〜5.3 の GU-01〜GU-17。
+// 登録の処理は起こさない。合成の Gitea（127.0.0.1）・合成の git・合成の値だけを使う。
+// GU-20〜GU-25（Server を通す条件）は #96 の受渡しが要るので、この file には無い。
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const { EXIT } = require('../src/lib/errors.ts');
+const { rmTmp } = require('./helpers/env');
+const H = require('./helpers/publish');
+
+// 合成の値（実在しない）。A: 登録済みの access token、R: refresh token、HOST: host の認証の罠。
+const A = 'synthetic-access-AAAAAAAAAAAAAAAA0110';
+const R = 'synthetic-refresh-RRRRRRRRRRRRRRRR0110';
+const HOST = 'synthetic-hosttrap-HHHHHHHHHHHHHHHH0110';
+const SECRETS = [A, R, HOST];
+const USER = H.FAKE.giteaUser;
+const ALL_SCOPES = ['write:organization', 'write:repository', 'write:user'];
+// 既存の code の名前（src/lib/credentials.ts と Server の code）と、取り下げた名前。scope の不足の文に出てはいけない。
+const CODE_NAMES = ['scope_unbound', 'scope_invalid', 'target_not_allowed', 'invalid_input', 'expired', 'not_registered', 'handler_failed', 'store_failed', 'invalid_step', 'scope_insufficient'];
+
+const REPO = ['gitea', 'repo', 'create'];
+const REL = ['gitea', 'release', 'create'];
+// Server が葉を起こす時の env（project の scope）。
+const SERVER_ENV = { SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'proj-a' };
+
+const after = (sec) => new Date(Date.now() + sec * 1000).toISOString();
+const line = (credentials, credentialRef = 'gitea') => JSON.stringify({ credentialRef, credentials }) + '\n';
+const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
+
+/** dir の下の全ての file の相対 path（並べ替え済み）。 */
+function listFiles(dir, base = dir, out = []) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) listFiles(p, base, out);
+    else out.push(path.relative(base, p));
+  }
+  return out.sort();
+}
+
+/**
+ * 作業 dir（HOME はその下）、合成の git（起動を record に書き、credential fill に HOST を返す）、合成の Gitea。
+ * env には host の認証の罠（GITEA_TOKEN など）を置く。
+ */
+async function useSetup(t, serverOpts = {}) {
+  const work = H.makeTmp('gitea-use-test-');
+  t.after(() => rmTmp(work));
+  const bin = H.makeFakeBin(path.join(work, 'bin'), ['git']);
+  const { home } = H.makeFakeHome(work);
+  const record = path.join(work, 'record');
+  fs.mkdirSync(record);
+  const server = await H.startFakeGitea({ token: A, ...serverOpts });
+  t.after(() => server.close());
+  const env = H.baseEnv({
+    home,
+    bin,
+    work,
+    extra: {
+      FAKE_RECORD: record,
+      FAKE_STDOUT: `username=trap\npassword=${HOST}`,
+      FAKE_CRED_VALUE: HOST,
+      // credential helper が起きたら cred.log に残る（assertClean が無い事を見る）
+      FAKE_CRED_RECORD: path.join(work, 'cred.log'),
+      GITEA_TOKEN: HOST,
+      GITEA_ACCESS_TOKEN: HOST,
+      GIT_PASSWORD: HOST,
+    },
+  });
+  /** 合成の資格情報 C0（仕様 5.1）。over で一部を変える。 */
+  const c0 = (over = {}) => ({
+    version: 1,
+    url: server.url,
+    access_token: A,
+    refresh_token: R,
+    expires_at: after(3600),
+    scopes: ALL_SCOPES,
+    scopes_verified: true,
+    login: USER,
+    ...over,
+  });
+  /** 葉を Server 起動の env で起こす。input は stdin（undefined なら閉じた stdin）。 */
+  const run = (cmd, args, { input, url = server.url, state = SERVER_ENV, more = {} } = {}) =>
+    H.runPublish([...cmd, '--url', url, ...args], { env: { ...env, ...state, ...more }, cwd: work, input });
+  const gitCalls = () => H.readRecords(record).filter((x) => x.name === 'git');
+  return { work, home, record, env, server, c0, run, gitCalls };
+}
+
+/** 非露出と fallback 無し: 出力・結果・作業 dir と HOME の下の file に A・R・HOST が無い。合成の git は起きない。HOST は Gitea に届かない。 */
+function assertClean(ctx, r, label, servers = [ctx.server]) {
+  for (const s of SECRETS) {
+    assert.ok(!r.stdout.includes(s), `${label}: stdout に ${s}`);
+    assert.ok(!r.stderr.includes(s), `${label}: stderr に ${s}`);
+    assert.ok(!JSON.stringify(r.json).includes(s), `${label}: 結果に ${s}`);
+  }
+  for (const f of listFiles(ctx.work)) {
+    const text = fs.readFileSync(path.join(ctx.work, f), 'latin1');
+    for (const s of SECRETS) assert.ok(!text.includes(s), `${label}: file ${f} に ${s}`);
+  }
+  assert.equal(ctx.gitCalls().length, 0, `${label}: 合成の git が起きた`);
+  assert.ok(!fs.existsSync(path.join(ctx.work, 'cred.log')), `${label}: credential helper が起きた`);
+  for (const srv of servers) {
+    for (const q of srv.requests) {
+      // H は Authorization だけでなく、URL・他の header・body のどこにも無い
+      const whole = [q.method, q.url, JSON.stringify(q.headers), q.body.toString('latin1')].join('\n');
+      assert.ok(!whole.includes(HOST), `${label}: host の token が Gitea に届いた（${q.method} ${q.url}）`);
+      assert.ok(!q.url.startsWith('/login/oauth/'), `${label}: OAuth の endpoint への要求: ${q.url}`);
+    }
+  }
+}
+
+/** 失敗の結果: 終了 code、ok が偽、error の文（code の名前を含む）、stderr にも同じ code。 */
+function assertRejected(r, label, { exit = EXIT.ENV, code } = {}) {
+  assert.notEqual(r.status, 0, `${label}: 成功にしない`);
+  assert.equal(r.status, exit, `${label}: 終了 code: ${r.stderr}`);
+  assert.ok(r.json, `${label}: 結果が JSON でない: ${r.stdout}`);
+  assert.equal(r.json.ok, false, `${label}: ok が偽`);
+  assert.equal(typeof r.json.error, 'string', `${label}: error の文`);
+  if (code) {
+    // code の名前は全角の括弧で入る（仕様 4.7。現行の `（<code>）` と同じ形）
+    assert.ok(r.json.error.includes(`（${code}）`), `${label}: error に （${code}）: ${r.json.error}`);
+    assert.ok(r.stderr.includes(`（${code}）`), `${label}: stderr に （${code}）: ${r.stderr}`);
+  }
+  // 終了 code 4 は数値でも固定する（EXIT.ENV が製品の側で変わっても気付けるように）
+  if (exit === EXIT.ENV) assert.equal(r.status, 4, `${label}: 終了 code は 4`);
+}
+
+/** GU-03 と同じ条件（asset 付きの release create）の引数と asset の file。 */
+const ASSET_ARGS = ['--assets', 'a.bin', '--', 'example-org/repo', 'v1'];
+const putAsset = (ctx) => fs.writeFileSync(path.join(ctx.work, 'a.bin'), 'AAA-asset-content');
+
+/** GU-03 と同じ成功: n 件目からの要求が release の POST と asset の POST の 2 回で、両方の header が token A。 */
+function assertReleaseWithAsset(ctx, r, n, label) {
+  assert.equal(r.status, 0, `${label}: ${r.stderr}`);
+  assert.equal(r.json.ok, true, label);
+  assert.deepEqual(r.json.uploaded, [path.join(ctx.work, 'a.bin')], label);
+  const got = ctx.server.requests.slice(n);
+  assert.equal(got.length, 2, `${label}: 要求の数`);
+  assert.deepEqual([got[0].method, got[0].url], ['POST', '/api/v1/repos/example-org/repo/releases'], label);
+  assert.equal(got[1].method, 'POST', label);
+  assert.match(got[1].url, /^\/api\/v1\/repos\/example-org\/repo\/releases\/\d+\/assets\?name=a\.bin$/, label);
+  assert.ok(got[1].body.toString().includes('AAA-asset-content'), `${label}: asset の中身`);
+  for (const q of got) assert.equal(q.headers.authorization, `token ${A}`, label);
+}
+
+// ---- 5.2 成功と既存の動作の維持 ----
+
+test('GU-01・GU-06: stdin の資格情報で本人の repo を作る（GET /user と POST /user/repos。header は token A。git は起きない）', async (t) => {
+  const ctx = await useSetup(t);
+  const r = await ctx.run(REPO, ['--visibility', 'public', '--description', 'desc', `${USER}/mine`], { input: line(ctx.c0()) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.json, { ok: true, repo: `${USER}/mine`, visibility: 'public', url: `${ctx.server.url}/${USER}/mine` });
+  assert.equal(ctx.server.requests.length, 2);
+  const [who, req] = ctx.server.requests;
+  assert.deepEqual([who.method, who.url], ['GET', '/api/v1/user']);
+  assert.deepEqual([req.method, req.url], ['POST', '/api/v1/user/repos']);
+  for (const q of ctx.server.requests) assert.equal(q.headers.authorization, `token ${A}`);
+  assert.deepEqual(JSON.parse(req.body.toString()), { name: 'mine', private: false, description: 'desc' });
+  assertClean(ctx, r, 'GU-01');
+});
+
+test('GU-02・GU-06: owner が本人でなければ organization の repo を作る', async (t) => {
+  const ctx = await useSetup(t);
+  const r = await ctx.run(REPO, ['example-org/theirs'], { input: line(ctx.c0()) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.ok, true);
+  assert.deepEqual(ctx.server.requests.map((q) => [q.method, q.url]), [['GET', '/api/v1/user'], ['POST', '/api/v1/orgs/example-org/repos']]);
+  for (const q of ctx.server.requests) assert.equal(q.headers.authorization, `token ${A}`);
+  assert.equal(JSON.parse(ctx.server.requests[1].body.toString()).private, true, '既定は private');
+  assertClean(ctx, r, 'GU-02');
+});
+
+test('GU-03・GU-06: scopes が write:repository だけの資格情報で release を作り asset を添付する', async (t) => {
+  const ctx = await useSetup(t);
+  fs.writeFileSync(path.join(ctx.work, 'a.bin'), 'AAA-asset-content');
+  const r = await ctx.run(REL, ['--title', 'Rel', '--assets', 'a.bin', '--', 'example-org/repo', 'v1.0.0'], { input: line(ctx.c0({ scopes: ['write:repository'] })) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.url, `${ctx.server.url}/example-org/repo/releases/tag/v1.0.0`);
+  assert.deepEqual(r.json.uploaded, [path.join(ctx.work, 'a.bin')]);
+  assert.deepEqual(Object.keys(r.json).sort(), ['assets', 'draft', 'ok', 'prerelease', 'repo', 'tag', 'uploaded', 'url']);
+  // 結果の形と値は現行（publish.test.js の release create の成功）と同じ
+  assert.equal(r.json.repo, 'example-org/repo');
+  assert.equal(r.json.tag, 'v1.0.0');
+  assert.equal(r.json.draft, false);
+  assert.equal(r.json.prerelease, false);
+  assert.deepEqual(r.json.assets, [path.join(ctx.work, 'a.bin')]);
+  const [rel, a] = ctx.server.requests;
+  assert.equal(ctx.server.requests.length, 2);
+  assert.deepEqual([rel.method, rel.url], ['POST', '/api/v1/repos/example-org/repo/releases']);
+  assert.equal(a.url, '/api/v1/repos/example-org/repo/releases/100/assets?name=a.bin');
+  assert.match(a.headers['content-type'], /^multipart\/form-data; boundary=/);
+  assert.ok(a.body.toString().includes('AAA-asset-content'));
+  for (const q of ctx.server.requests) assert.equal(q.headers.authorization, `token ${A}`);
+  assertClean(ctx, r, 'GU-03');
+});
+
+test('GU-04: --url の表記違い（末尾の /、scheme の大文字、host の大文字）でも、正規化の後の照合で成功する', async (t) => {
+  const ctx = await useSetup(t);
+  const { port } = ctx.server;
+  const cases = [
+    ['末尾の /', `${ctx.server.url}/`, ctx.server.url],
+    ['末尾の ///', `${ctx.server.url}///`, ctx.server.url],
+    ['scheme の大文字', `HTTP://127.0.0.1:${port}`, ctx.server.url],
+  ];
+  // host の大文字は、名前の host（localhost）でだけ作れる。この環境で localhost が 127.0.0.1 の合成の server に届く時だけ足す。
+  const reach = await fetch(`http://localhost:${port}/api/v1/user`, { signal: AbortSignal.timeout(5000) }).then(() => true, () => false);
+  ctx.server.requests.length = 0;
+  if (reach) cases.push(['host の大文字と末尾の /', `http://LOCALHOST:${port}/`, `http://localhost:${port}`]);
+  else t.diagnostic('localhost が合成の server に届かないので、host の大文字の条件は走らせていない');
+  for (const [label, url, registered] of cases) {
+    const n = ctx.server.requests.length;
+    putAsset(ctx);
+    const r = await ctx.run(REL, ASSET_ARGS, { url, input: line(ctx.c0({ url: registered, scopes: ['write:repository'] })) });
+    assertReleaseWithAsset(ctx, r, n, label);
+    assertClean(ctx, r, `GU-04 ${label}`);
+  }
+  assert.ok(reach, 'host の大文字の条件を走らせられなかった（localhost が届かない）');
+});
+
+test('GU-05: expires_at が無い・scopes_verified が false・refresh_token が無い・知らない key がある資格情報でも成功する', async (t) => {
+  const ctx = await useSetup(t);
+  const base = ctx.c0({ scopes: ['write:repository'] });
+  const cases = [
+    ['expires_at 無し', without(base, 'expires_at')],
+    ['scopes_verified が false', { ...base, scopes_verified: false }],
+    ['refresh_token と expires_at 無し', without(without(base, 'refresh_token'), 'expires_at')],
+    ['知らない key', { ...base, future_field: 'x' }],
+  ];
+  for (const [label, cred] of cases) {
+    const n = ctx.server.requests.length;
+    putAsset(ctx);
+    const r = await ctx.run(REL, ASSET_ARGS, { input: line(cred) });
+    assertReleaseWithAsset(ctx, r, n, label);
+    assertClean(ctx, r, `GU-05 ${label}`);
+  }
+});
+
+test('GU-07: SUPERBASH_PROJECT_STATE の無い env（直接起動）は git credential fill の token を使い、stdin の資格情報を使わない', async (t) => {
+  const DIRECT = 'synthetic-direct-DDDDDDDDDDDDDDDD0110';
+  const work = H.makeTmp('gitea-use-test-');
+  t.after(() => rmTmp(work));
+  const bin = H.makeFakeBin(path.join(work, 'bin')); // git は本物。HOME の偽の credential helper が DIRECT を返す
+  const { home } = H.makeFakeHome(work);
+  const server = await H.startFakeGitea({ token: DIRECT });
+  t.after(() => server.close());
+  const credRecord = path.join(work, 'cred.log');
+  const env = H.baseEnv({ home, bin, work, extra: { FAKE_CRED_VALUE: DIRECT, FAKE_CRED_RECORD: credRecord } });
+  const cred = { version: 1, url: server.url, access_token: A, refresh_token: R, expires_at: after(3600), scopes: ALL_SCOPES, scopes_verified: true, login: USER };
+  for (const input of [undefined, line(cred)]) {
+    const n = server.requests.length;
+    const r = await H.runPublish([...REPO, '--url', server.url, `${USER}/mine`], { env, cwd: work, input });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.json, { ok: true, repo: `${USER}/mine`, visibility: 'private', url: `${server.url}/${USER}/mine` });
+    assert.equal(server.requests.length, n + 2);
+    for (const q of server.requests.slice(n)) assert.equal(q.headers.authorization, `token ${DIRECT}`);
+    for (const s of [DIRECT, A, R]) assert.ok(!r.stdout.includes(s) && !r.stderr.includes(s), `出力に ${s}`);
+  }
+  const fills = fs.readFileSync(credRecord, 'utf8').trim().split('\n');
+  assert.equal(fills.length, 2, '直接起動は毎回 git credential fill を使う');
+  assert.ok(JSON.parse(fills[0]).includes(`host=${server.host}\n`));
+});
+
+test('GU-08: stdin の資格情報でも、url 無しの応答は null・redirect は追わない・asset の失敗は作成済みの release を返す', async (t) => {
+  const noUrl = await useSetup(t, { handler: (req) => (req.method === 'POST' ? { status: 201, body: { name: 'x' } } : null) });
+  const n = await noUrl.run(REPO, [`${USER}/x`], { input: line(noUrl.c0()) });
+  assert.equal(n.status, 0, n.stderr);
+  assert.equal(n.json.ok, true);
+  assert.equal(n.json.url, null);
+  assertClean(noUrl, n, 'GU-08 url 無し');
+
+  const other = await H.startFakeGitea({ token: A });
+  t.after(() => other.close());
+  const redir = await useSetup(t, { handler: () => ({ status: 307, body: {}, headers: { Location: `${other.url}/api/v1/user` } }) });
+  const d = await redir.run(REPO, [`${USER}/x`], { input: line(redir.c0()) });
+  assertRejected(d, 'GU-08 redirect', { exit: 1 });
+  assert.match(d.json.error, /HTTP 307/);
+  assert.equal(other.requests.length, 0, 'redirect の先へ要求が行かない');
+  assert.equal(redir.server.requests.length, 1);
+  assertClean(redir, d, 'GU-08 redirect', [redir.server, other]);
+
+  const fail = await useSetup(t, { handler: (req) => (req.url.includes('name=bad.bin') ? { status: 500, body: { message: `boom ${A}` } } : null) });
+  fs.writeFileSync(path.join(fail.work, 'ok.bin'), '1');
+  fs.writeFileSync(path.join(fail.work, 'bad.bin'), '2');
+  const f = await fail.run(REL, ['--assets', 'ok.bin,bad.bin', 'example-org/repo', 'v1'], { input: line(fail.c0()) });
+  assertRejected(f, 'GU-08 asset', { exit: 1 });
+  assert.ok(f.json.url.endsWith('/releases/tag/v1'));
+  assert.deepEqual(f.json.uploaded, [path.join(fail.work, 'ok.bin')]);
+  assert.equal(f.json.failedAsset, path.join(fail.work, 'bad.bin'));
+  assertClean(fail, f, 'GU-08 asset');
+});
+
+test('GU-09: SUPERBASH_PROJECT_STATE の値（missing・invalid）で scope を判定しない。SUPERBASH_PROJECT が無くても stdin の資格情報で成功する', async (t) => {
+  const ctx = await useSetup(t);
+  for (const value of ['missing', 'invalid']) {
+    const n = ctx.server.requests.length;
+    putAsset(ctx);
+    const r = await ctx.run(REL, ASSET_ARGS, { state: { SUPERBASH_PROJECT_STATE: value }, input: line(ctx.c0({ scopes: ['write:repository'] })) });
+    assertReleaseWithAsset(ctx, r, n, value);
+    assertClean(ctx, r, `GU-09 ${value}`);
+  }
+});
+
+// ---- 5.3 拒否・失敗・非露出 ----
+
+test('GU-10・GU-17: stdin が空・形式に合わない時は invalid_input（終了 code 4）。Gitea へ何も送らず、git へ fallback しない', async (t) => {
+  const ctx = await useSetup(t);
+  const c = ctx.c0();
+  const raw = (o) => JSON.stringify(o) + '\n';
+  const cases = [
+    // 仕様 5.3 の GU-10 に挙がる条件
+    ['stdin が閉じている', undefined],
+    ['stdin が空', ''],
+    ['JSON でない', 'not json\n'],
+    ['credentialRef が gitea でない', line(c, 'github')],
+    ['version が 2', line({ ...c, version: 2 })],
+    ['access_token が無い', line(without(c, 'access_token'))],
+    ['access_token が空', line({ ...c, access_token: '' })],
+    ['access_token が改行を含む', line({ ...c, access_token: `${A}\nX-Injected: 1` })],
+    ['url が無い', line(without(c, 'url'))],
+    ['scopes が配列でない', line({ ...c, scopes: 'write:repository' })],
+    // 仕様 4.4 の 1 の他の条件
+    ['改行だけ', '\n'],
+    ['JSON の配列', raw([{ credentialRef: 'gitea', credentials: c }])],
+    ['credentialRef が無い', raw({ credentials: c })],
+    ['credentials が無い', raw({ credentialRef: 'gitea' })],
+    ['credentials が object でない', raw({ credentialRef: 'gitea', credentials: A })],
+    ['version が無い', line(without(c, 'version'))],
+    ['url が空', line({ ...c, url: '' })],
+    ['login が無い', line(without(c, 'login'))],
+    ['login が空', line({ ...c, login: '' })],
+    ['scopes が無い', line(without(c, 'scopes'))],
+    ['scopes の要素が文字列でない', line({ ...c, scopes: ['write:repository', 1] })],
+    ['scopes_verified が真偽値でない', line({ ...c, scopes_verified: 'true' })],
+    ['access_token が空白を含む', line({ ...c, access_token: `${A} x` })],
+    ['access_token が文字列でない', line({ ...c, access_token: 12345 })],
+    ['refresh_token が文字列でない', line({ ...c, refresh_token: 1 })],
+    ['expires_at が時刻として読めない', line({ ...c, expires_at: 'not-a-time' })],
+    ['expires_at が文字列でない', line({ ...c, expires_at: 4102444800 })],
+  ];
+  const before = listFiles(ctx.work);
+  for (const [label, input] of cases) {
+    for (const [cmd, args] of [[REPO, [`${USER}/x`]], [REL, ['example-org/repo', 'v1']]]) {
+      const name = `${label}（${cmd.slice(1).join(' ')}）`;
+      const r = await ctx.run(cmd, args, { input });
+      assertRejected(r, name, { code: 'invalid_input' });
+      assert.equal(ctx.server.requests.length, 0, `${name}: Gitea への要求は 0`);
+      assertClean(ctx, r, name);
+      assert.deepEqual(listFiles(ctx.work), before, `${name}: 新しい file が無い`);
+    }
+  }
+});
+
+test('GU-10: 引数の誤り（終了 code 2）は、stdin の検査より先で現行のまま', async (t) => {
+  const ctx = await useSetup(t);
+  const noUrl = await H.runPublish([...REPO, 'a/b'], { env: { ...ctx.env, ...SERVER_ENV }, cwd: ctx.work, input: line(ctx.c0()) });
+  assert.equal(noUrl.status, EXIT.USAGE, noUrl.stderr);
+  assert.match(noUrl.stderr, /--url/);
+  const bad = await ctx.run(REPO, ['a/b'], { url: 'ftp://x.example.invalid/', input: '' });
+  assert.equal(bad.status, EXIT.USAGE, bad.stderr);
+  assert.equal(ctx.server.requests.length, 0);
+  assert.equal(ctx.gitCalls().length, 0);
+});
+
+test('GU-11・GU-17: credentials.url が --url と scheme・host・port・path のどれかで違えば target_not_allowed。どこへも送らない', async (t) => {
+  const ctx = await useSetup(t);
+  const other = await H.startFakeGitea({ token: A });
+  t.after(() => other.close());
+  const { port } = ctx.server;
+  const cases = [
+    // [条件, --url, credentials.url]
+    ['scheme だけ違う', ctx.server.url, `https://127.0.0.1:${port}`],
+    ['host だけ違う', ctx.server.url, `http://localhost:${port}`],
+    ['port だけ違う', ctx.server.url, other.url],
+    ['path だけ違う（登録の側に path）', ctx.server.url, `${ctx.server.url}/gitea`],
+    ['path だけ違う（--url の側に path）', `${ctx.server.url}/gitea`, ctx.server.url],
+    ['path の大文字と小文字', `${ctx.server.url}/Gitea`, `${ctx.server.url}/gitea`],
+  ];
+  const before = listFiles(ctx.work);
+  for (const [label, url, registered] of cases) {
+    for (const [cmd, args] of [[REL, ['example-org/repo', 'v1']], [REPO, [`${USER}/x`]]]) {
+      const name = `${label}（${cmd.slice(1).join(' ')}）`;
+      const r = await ctx.run(cmd, args, { url, input: line(ctx.c0({ url: registered })) });
+      assertRejected(r, name, { code: 'target_not_allowed' });
+      assert.equal(ctx.server.requests.length, 0, `${name}: --url の server への要求は 0`);
+      assert.equal(other.requests.length, 0, `${name}: 別の server への要求は 0`);
+      assertClean(ctx, r, name, [ctx.server, other]);
+      assert.deepEqual(listFiles(ctx.work), before, `${name}: 新しい file が無い`);
+    }
+  }
+});
+
+/** scope の不足の失敗: 終了 code 4、code の名前が無く、足りない scope の名前がある。 */
+function assertScopeShort(r, label, missing) {
+  assertRejected(r, label);
+  assert.match(r.json.error, missing, `${label}: 足りない scope の名前: ${r.json.error}`);
+  // code の名前は全角の括弧で入る形なので、一覧に無い名前でも括弧つきの code があれば落とす
+  assert.ok(!/（[A-Za-z0-9_]+）/.test(r.json.error), `${label}: error に括弧つきの code: ${r.json.error}`);
+  // stderr は error の文を写した `gitea:` の行だけを見る（進行表示の行の `（private）` などは code ではない）
+  const errLines = r.stderr.split('\n').filter((l) => l.startsWith('gitea:')).join('\n');
+  assert.ok(errLines.length > 0, `${label}: stderr に gitea: の行が無い: ${r.stderr}`);
+  assert.ok(!/（[A-Za-z0-9_]+）/.test(errLines), `${label}: stderr に括弧つきの code: ${errLines}`);
+  for (const code of CODE_NAMES) {
+    assert.ok(!r.json.error.includes(code), `${label}: error に code の名前 ${code}: ${r.json.error}`);
+    assert.ok(!r.stderr.includes(code), `${label}: stderr に code の名前 ${code}: ${r.stderr}`);
+  }
+}
+
+test('GU-12・GU-17: API の前に分かる scope の不足は終了 code 4。code の名前を付けず、足りない scope の名前を出す。要求は 0', async (t) => {
+  const ctx = await useSetup(t);
+  const before = listFiles(ctx.work);
+  const rel = await ctx.run(REL, ['example-org/repo', 'v1'], { input: line(ctx.c0({ scopes: ['read:user'] })) });
+  assertScopeShort(rel, 'release・read:user だけ', /write:repository/);
+  assert.equal(ctx.server.requests.length, 0);
+  assertClean(ctx, rel, 'GU-12 release');
+  assert.deepEqual(listFiles(ctx.work), before, 'GU-12 release: 新しい file が無い');
+
+  const repo = await ctx.run(REPO, [`${USER}/x`], { input: line(ctx.c0({ scopes: ['read:user', 'write:repository'] })) });
+  assertScopeShort(repo, 'repo・write:user も write:organization も無い', /write:(user|organization)/);
+  assert.equal(ctx.server.requests.length, 0);
+  assertClean(ctx, repo, 'GU-12 repo');
+  assert.deepEqual(listFiles(ctx.work), before, 'GU-12 repo: 新しい file が無い');
+
+  const empty = await ctx.run(REL, ['example-org/repo', 'v1'], { input: line(ctx.c0({ scopes: [] })) });
+  assertScopeShort(empty, 'release・scopes が空', /write:repository/);
+  assert.equal(ctx.server.requests.length, 0);
+  assertClean(ctx, empty, 'GU-12 空');
+  assert.deepEqual(listFiles(ctx.work), before, '新しい file が無い');
+});
+
+test('GU-13・GU-17: owner で決まる scope の不足は、GET /user の 1 回だけの後に終了 code 4。POST は送らない', async (t) => {
+  const ctx = await useSetup(t);
+  const before = listFiles(ctx.work);
+  const mine = await ctx.run(REPO, [`${USER}/mine`], { input: line(ctx.c0({ scopes: ['read:user', 'write:organization', 'write:repository'] })) });
+  assertScopeShort(mine, '本人の repo・write:user が無い', /write:user/);
+  assert.deepEqual(ctx.server.requests.map((q) => [q.method, q.url]), [['GET', '/api/v1/user']]);
+  assertClean(ctx, mine, 'GU-13 本人');
+  assert.deepEqual(listFiles(ctx.work), before, 'GU-13 本人: 新しい file が無い');
+
+  ctx.server.requests.length = 0;
+  const org = await ctx.run(REPO, ['example-org/theirs'], { input: line(ctx.c0({ scopes: ['write:repository', 'write:user'] })) });
+  assertScopeShort(org, 'organization の repo・write:organization が無い', /write:organization/);
+  assert.deepEqual(ctx.server.requests.map((q) => [q.method, q.url]), [['GET', '/api/v1/user']]);
+  assertClean(ctx, org, 'GU-13 organization');
+  assert.deepEqual(listFiles(ctx.work), before, '新しい file が無い');
+});
+
+test('GU-14・GU-17: 期限切れ（過去・60 秒の余裕の内側）は expired（終了 code 4）。要求は 0 で、refresh もしない', async (t) => {
+  const ctx = await useSetup(t);
+  const cases = [
+    ['過去・refresh_token あり', ctx.c0({ expires_at: after(-3600) })],
+    ['過去・refresh_token 無し', without(ctx.c0({ expires_at: after(-3600) }), 'refresh_token')],
+    ['30 秒後', ctx.c0({ expires_at: after(30) })],
+  ];
+  const before = listFiles(ctx.work);
+  for (const [label, cred] of cases) {
+    for (const [cmd, args] of [[REL, ['example-org/repo', 'v1']], [REPO, [`${USER}/x`]]]) {
+      const name = `${label}（${cmd.slice(1).join(' ')}）`;
+      const r = await ctx.run(cmd, args, { input: line(cred) });
+      assertRejected(r, name, { code: 'expired' });
+      assert.equal(ctx.server.requests.length, 0, `${name}: 要求は 0`);
+      assertClean(ctx, r, name);
+      assert.deepEqual(listFiles(ctx.work), before, `${name}: 新しい file が無い`);
+    }
+  }
+});
+
+test('GU-15・GU-17: Gitea の 401・403 は終了 code 1。呼び直さず、refresh せず、git へ fallback しない', async (t) => {
+  for (const status of [401, 403]) {
+    const ctx = await useSetup(t, { handler: () => ({ status, body: { message: 'denied' } }) });
+    const before = listFiles(ctx.work);
+    const repo = await ctx.run(REPO, [`${USER}/x`], { input: line(ctx.c0()) });
+    assertRejected(repo, `${status} repo`, { exit: 1 });
+    assert.match(repo.json.error, new RegExp(`HTTP ${status}`));
+    assert.deepEqual(ctx.server.requests.map((q) => [q.method, q.url]), [['GET', '/api/v1/user']], `${status}: 同じ API を呼び直さない`);
+    assertClean(ctx, repo, `GU-15 ${status} repo`);
+    assert.deepEqual(listFiles(ctx.work), before, `GU-15 ${status} repo: 新しい file が無い`);
+
+    ctx.server.requests.length = 0;
+    const rel = await ctx.run(REL, ['example-org/repo', 'v1'], { input: line(ctx.c0()) });
+    assertRejected(rel, `${status} release`, { exit: 1 });
+    assert.deepEqual(ctx.server.requests.map((q) => [q.method, q.url]), [['POST', '/api/v1/repos/example-org/repo/releases']], `${status}: 同じ API を呼び直さない`);
+    assertClean(ctx, rel, `GU-15 ${status} release`);
+    assert.deepEqual(listFiles(ctx.work), before, '新しい file が無い');
+  }
+});
+
+test('GU-16・GU-17: 失敗の応答の message に A・R が混ざっても、結果と stderr に出さない', async (t) => {
+  const ctx = await useSetup(t, {
+    handler: (req) => (req.method === 'POST' ? { status: 409, body: { message: `repo exists (${A}) refresh=${R}` } } : null),
+  });
+  const before = listFiles(ctx.work);
+  const r = await ctx.run(REPO, [`${USER}/dup`], { input: line(ctx.c0()) });
+  assertRejected(r, 'GU-16', { exit: 1 });
+  assert.match(r.json.error, /HTTP 409/);
+  assert.equal(ctx.server.requests.length, 2);
+  assertClean(ctx, r, 'GU-16');
+  assert.deepEqual(listFiles(ctx.work), before, '新しい file が無い');
+});
