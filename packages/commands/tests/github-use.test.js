@@ -1,13 +1,13 @@
 'use strict';
 // github repo create・github release create の、登録済み資格情報の利用の試験（Issue #109）。
-// 基準: docs/specs/github-credential-use.md 第 2 版（5dc01fbd。PR #117）の 8 章 GU-01〜GU-35 と、Board の判断 bb-3kc0h5。
+// 基準: docs/specs/github-credential-use.md 第 3 版（898621eaa4337097de7b8092b24f38be959ef421。PR #117 で統合済み）の 8 章 GU-01〜GU-35 と、Board の判断 bb-3kc0h5。
 // 葉の単体: stdin に {credentialRef, credentials} の 1 行の JSON を与え、合成の API server が受けた request を調べる。
 // 実在の token・account・repository、実際の GitHub、実際の gh は使わない。PATH に gh は無い。
 //
 // この file で確かめていない物:
 //  - GU-15・GU-16（Server 経由）。owner の取出し（UQ-1）が共通 I/F の確定待ち（仕様 8.4）。
 //  - GU-24 の「応答が来ない」（時間切れ）。葉の時間切れの長さが未定のため、接続の拒否と切断だけを確かめる。
-//  - GU-25 の後始末の request の有無。#52 の初回の gh の実装の確認の後に固定する。今は「行うなら今回の draft だけ」を確かめる。
+//  - GU-25 の後始末の、実際の GitHub での実証（合成の server では「今回作った draft だけを DELETE 1 回」を確かめる）。
 //  - account.type の値（helpers/github.js の ACCOUNT_TYPE）は、#52 の初回の照合までの仮の値。
 
 const assert = require('node:assert/strict');
@@ -85,7 +85,7 @@ function assertNoCall(r, server, code, label) {
 // 後始末（今回作った draft だけを DELETE）は、GitHub の公式資料の応答例・既存の gh の source・合成の server で確かめた物を採っている。
 // 実際の GitHub（外部）での実証は未確定。UQ-1・UQ-6、GU-15・GU-16、GU-24 の実際の時間切れは試験していない。
 
-// F-5 の失敗で合成の server が返す応答の body。error・stderr に入ってはならない（HTTP status・固定の文・asset の basename だけ）。
+// F-5 の失敗で合成の server が返す応答の body。error・stderr に入ってはならない（第 3 版: error は既存の形と固定の文だけ）。
 const F5_MARKS = ['body-marker-f5', 'marker_code_f5'];
 const F5_BODY = { message: 'Validation Failed body-marker-f5', errors: [{ code: 'marker_code_f5', message: 'detail body-marker-f5' }] };
 const assertNoF5Body = (r) => {
@@ -415,53 +415,87 @@ test('GU-24 接続できない宛先・切断は終了 code 1', async (t) => {
   }
 });
 
-for (const [label, failOn] of [['2 つ目の asset の添付', (q) => G.kindOf(q) === 'upload:b.zip'], ['公開への更新', (q) => G.kindOf(q) === 'publish']]) {
-  test('GU-25 部分失敗（' + label + 'が失敗）: 終了 code 1、欄は増えず、後始末は今回の draft だけ', async (t) => {
-    const handler = (q) => (failOn(q) ? { status: 422, body: F5_BODY } : undefined);
-    const existing = [{ id: 77, owner: ORG, repo: 'repo', tag_name: 'v0.9.0', name: 'old', body: '', target_commitish: 'main' }];
-    const { run, server, work } = await ghSetup(t, { handler, existing });
-    writeAssets(work);
-    const r = await run(['release', 'create', '--assets', 'a.zip,b.zip', ORG + '/repo', 'v1.0.0'], { input: G.stdinOf(G.credentials()) });
-    assert.equal(r.status, EXIT.FAIL, r.stderr);
-    assert.equal(r.json.ok, false);
-    assert.ok(Object.keys(r.json).every((key) => REL_KEYS.includes(key) && key !== 'url'), '欄が増えた: ' + Object.keys(r.json).join(','));
-    assert.match(r.json.error, FAIL_FORM);
-    const draftId = server.state.created[0];
-    const k = kinds(server);
-    assert.deepEqual(k.slice(0, 2), ['create', 'upload:a.zip']);
-    assert.equal(server.state.created.length, 1, 'release の作成は 1 回');
-    if (label.startsWith('2')) {
-      assert.ok(!k.includes('publish'), '公開への更新は 0 回');
-      assert.ok(r.json.error.includes('b.zip'), 'error に失敗した asset の basename');
-    }
-    assert.ok(r.json.error.includes('422'), 'error に HTTP status: ' + r.json.error);
-    assertNoF5Body(r);
-    // 後始末（UQ-7）: 今回作った draft だけを、ちょうど 1 回 DELETE する。既存の release・tag は消さない。
-    const deletes = mutating(server).filter((x) => x.method === 'DELETE');
-    assert.equal(deletes.length, 1, '後始末の DELETE は 1 回: ' + k.join(','));
-    assert.equal(deletes[0].host, G.API_HOST);
-    assert.equal(deletes[0].path.toLowerCase(), '/repos/' + ORG + '/repo/releases/' + draftId, '今回の draft 以外を消そうとした');
-    assertAuth(deletes[0], G.TOKENS.shaped.access);
-    assert.deepEqual(server.state.otherDeletes, [], 'tag・ほかの物を消そうとした');
-    assert.ok(server.state.releases.has(77), '既存の release を消した');
-    assert.equal(server.state.releases.get(77).tag_name, 'v0.9.0');
-    assert.ok(!server.state.releases.has(draftId), '今回作った draft が残っている');
-  });
+// GU-25（第 3 版 898621e の 5.7 F-5、bb-8rpgnc）: error は既存の形（「<何>が失敗: <理由>」）で、理由は固定の文（失敗した段と、今回の draft を後始末できたかどうか）だけ。
+// 応答の message・body、asset の basename・path は error に入らない。合成の token の文字列を含めた名前の asset でも同じ。失敗した asset を示す欄は足さない。
+const F5_SECOND = { '通常': 'b.zip', 'token を含む': 'leakmark-' + G.TOKENS.shaped.access + '.zip' };
+const f5Existing = () => [{ id: 77, owner: ORG, repo: 'repo', tag_name: 'v0.9.0', name: 'old', body: '', target_commitish: 'main' }];
+
+function writeF5Assets(work, second) {
+  writeAssets(work);
+  if (second !== 'b.zip') fs.writeFileSync(path.join(work, second), 'asset-b-bytes!');
 }
 
-test('GU-25 部分失敗（明示の --draft、2 つ目の asset の添付が失敗）: 終了 code 1、その release を消さない', async (t) => {
-  const handler = (q) => (G.kindOf(q) === 'upload:b.zip' ? { status: 422, body: F5_BODY } : undefined);
-  const existing = [{ id: 77, owner: ORG, repo: 'repo', tag_name: 'v0.9.0', name: 'old', body: '', target_commitish: 'main' }];
-  const { run, server, work } = await ghSetup(t, { handler, existing });
-  writeAssets(work);
-  const r = await run(['release', 'create', '--draft', '--assets', 'a.zip,b.zip', ORG + '/repo', 'v1.0.0'], { input: G.stdinOf(G.credentials()) });
+/** F-5 の失敗の形。error に、応答の body・asset の basename・path・token の断片が無い。欄は増えない。 */
+function assertF5Error(r, work, second) {
   assert.equal(r.status, EXIT.FAIL, r.stderr);
   assert.equal(r.json.ok, false);
   assert.ok(Object.keys(r.json).every((key) => REL_KEYS.includes(key) && key !== 'url'), '欄が増えた: ' + Object.keys(r.json).join(','));
   assert.match(r.json.error, FAIL_FORM);
-  assert.ok(r.json.error.includes('b.zip'), 'error に失敗した asset の basename');
-  assert.ok(r.json.error.includes('422'), 'error に HTTP status: ' + r.json.error);
   assertNoF5Body(r);
+  const banned = ['a.zip', second, 'leakmark', G.TOKENS.shaped.access.slice(4, 10), work, path.basename(work)];
+  banned.forEach((s, i) => assert.ok(!r.json.error.includes(s), 'F-5 の error に asset の basename・path・token の断片がある（' + i + ' 番目）'));
+}
+
+const f5Args = (second, extra = []) => ['release', 'create', ...extra, '--assets', 'a.zip,' + second, ORG + '/repo', 'v1.0.0'];
+const f5FailKind = (stage, second) => (stage === 'upload' ? 'upload:' + second : 'publish');
+
+for (const [label, stage] of [['2 つ目の asset の添付', 'upload'], ['公開への更新', 'publish']]) {
+  for (const [nameKind, second] of Object.entries(F5_SECOND)) {
+    test('GU-25 部分失敗（' + label + 'が失敗、asset の名前は' + nameKind + '）: 終了 code 1、欄は増えず、error に basename・path・応答が無く、後始末は今回の draft だけ', async (t) => {
+      const handler = (q) => (G.kindOf(q) === f5FailKind(stage, second) ? { status: 422, body: F5_BODY } : undefined);
+      const { run, server, work } = await ghSetup(t, { handler, existing: f5Existing() });
+      writeF5Assets(work, second);
+      const r = await run(f5Args(second), { input: G.stdinOf(G.credentials()) });
+      assertF5Error(r, work, second);
+      const draftId = server.state.created[0];
+      const k = kinds(server);
+      assert.deepEqual(k.slice(0, 2), ['create', 'upload:a.zip']);
+      assert.equal(server.state.created.length, 1, 'release の作成は 1 回');
+      if (stage === 'upload') assert.ok(!k.includes('publish'), '公開への更新は 0 回');
+      // 後始末（UQ-7）: 今回作った draft だけを、ちょうど 1 回 DELETE する。既存の release・tag は消さない。
+      const deletes = mutating(server).filter((x) => x.method === 'DELETE');
+      assert.equal(deletes.length, 1, '後始末の DELETE は 1 回');
+      assert.equal(deletes[0].host, G.API_HOST);
+      assert.equal(deletes[0].path.toLowerCase(), '/repos/' + ORG + '/repo/releases/' + draftId, '今回の draft 以外を消そうとした');
+      assertAuth(deletes[0], G.TOKENS.shaped.access);
+      assert.deepEqual(server.state.otherDeletes, [], 'tag・ほかの物を消そうとした');
+      assert.ok(server.state.releases.has(77), '既存の release を消した');
+      assert.equal(server.state.releases.get(77).tag_name, 'v0.9.0');
+      assert.ok(!server.state.releases.has(draftId), '今回作った draft が残っている');
+    });
+  }
+}
+
+test('GU-25 F-5 の error は固定の文: HTTP status・asset の名前が違っても同じで、失敗した段と後始末の結果で変わる', async (t) => {
+  const once = async ({ stage, second = 'b.zip', status = 422, cleanup = true }) => {
+    const handler = (q) => {
+      const kind = G.kindOf(q);
+      if (kind === f5FailKind(stage, second)) return { status, body: F5_BODY };
+      if (kind === 'delete' && !cleanup) return { status: 500, body: F5_BODY };
+      return undefined;
+    };
+    const { run, server, work } = await ghSetup(t, { handler, existing: f5Existing() });
+    writeF5Assets(work, second);
+    const r = await run(f5Args(second), { input: G.stdinOf(G.credentials()) });
+    assertF5Error(r, work, second);
+    assert.ok(server.state.releases.has(77), '既存の release を消した');
+    assert.deepEqual(server.state.otherDeletes, [], 'tag・ほかの物を消そうとした');
+    return r.json.error;
+  };
+  const upload = await once({ stage: 'upload' });
+  assert.equal(await once({ stage: 'upload', second: F5_SECOND['token を含む'], status: 500 }), upload, '添付の失敗の error が、HTTP status・asset の名前で変わった');
+  const publish = await once({ stage: 'publish' });
+  assert.equal(await once({ stage: 'publish', status: 503 }), publish, '公開への更新の失敗の error が、HTTP status で変わった');
+  assert.notEqual(publish, upload, '失敗した段（添付／公開への更新）が error で区別できない');
+  assert.notEqual(await once({ stage: 'upload', cleanup: false }), upload, '今回の draft を後始末できたかどうかが error で区別できない');
+});
+
+test('GU-25 部分失敗（明示の --draft、2 つ目の asset の添付が失敗）: 終了 code 1、その release を消さない', async (t) => {
+  const handler = (q) => (G.kindOf(q) === 'upload:b.zip' ? { status: 422, body: F5_BODY } : undefined);
+  const { run, server, work } = await ghSetup(t, { handler, existing: f5Existing() });
+  writeAssets(work);
+  const r = await run(f5Args('b.zip', ['--draft']), { input: G.stdinOf(G.credentials()) });
+  assertF5Error(r, work, 'b.zip');
   const k = kinds(server);
   assert.deepEqual(k.slice(0, 2), ['create', 'upload:a.zip']);
   assert.equal(server.state.created.length, 1, 'release の作成は 1 回');
