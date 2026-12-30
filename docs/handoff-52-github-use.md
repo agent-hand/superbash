@@ -36,7 +36,8 @@
 - UQ-1（owner の取出しの共通 I/F）・UQ-6（refresh の永続化）は未確定で、実装していない。GU-15・GU-16（Server 経由）、Server との実際の接合は実施していない。葉の単体だけを確かめた。
 - GU-24 の時間切れ、GU-25 の後始末の実際の GitHub での実証は、#109 の試験が確かめていない物として挙げている。
 - 実の API・実の秘密・本番・Actions は使っていない。
-- push と PR #134 の本文の更新は、この追記の commit の後に行う。その結果はこの文書に書いていない（下の手順 1 の読み戻しで確かめる）。
+- push と PR #134 の本文の更新（`a8f50c3` の時点で確かめた結果）: 通常の push で remote は `71e8a0c..a8f50c3`（fast-forward、force なし）。PR #134 は head `a8f50c35f6f1f24750d9727f2af8e5a07aa506c8`、OPEN、draft、`mergeable` は `MERGEABLE`、`mergeStateStatus` は `CLEAN`、base `integration/80-12-1-github-use`、`closingIssuesReferences` に #52、`changedFiles` 9、`statusCheckRollup` は空（checks の報告は無い）。本文は `scratch-52/pr-52-body-v3.md` で更新し、読み戻しとの差は末尾の空行 1 行だけ。
+- この行を足した commit（docs だけ）はその後の物で、その push の結果はこの文書に書いていない（下の手順 1 の読み戻しで確かめる）。
 - draft の解除・merge は Sam が行う。この担当はしていない。
 
 ### 次に再開する手順
