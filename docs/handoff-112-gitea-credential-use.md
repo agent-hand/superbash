@@ -70,7 +70,7 @@
 - 補足 3 の送信の直後の `check_messages` は新着なし。判断を仰ぐ 3 点の返事はまだ無い。
 - code・試験・manifest は `dbef04c` から変えていない。その後の commit は全てこの文書への追記。
 
-### Board の判断 bb-70lx32 の後の状態（2026-12-31 04:40 JST 頃。これが最新）
+### Board の判断 bb-70lx32 の後の状態（2026-12-31 04:40 JST 頃。古い状態。最新は末尾の「ADR 0001 対応（指示 bb-fq1qk5）」）
 
 Board の指示 `bb-70lx32`（Sam 由来、2026-12-30T19:24:50Z 受信）を受領し、返信した。内容と対応は次の通り。
 
@@ -107,7 +107,7 @@ Board の指示 `bb-70lx32`（Sam 由来、2026-12-30T19:24:50Z 受信）を受�
 - `origin/test/110-gitea-use` は `0ab2d5d` のままで、統合 branch との差に試験が無い。`origin/feat/96-credential-manager` は `origin/integration/80-12-2-gitea-use`（`806dc98`）に入っていない。
 - この担当で進められる作業は残っていない。上の残件 1〜5 は、別の担当か Board／Sam の指示を待つ。
 
-再開する時（最新の手順。下の古い手順より優先）:
+再開する時（古い手順。末尾の「ADR 0001 対応（指示 bb-fq1qk5）」の手順を優先）:
 
 1. `cd repo/impl-112 && git fetch origin && git status -sb` で head を確かめる。
 2. `check_messages` で Board／Sam の指示を読む。指示が無ければ何もしない。
@@ -121,3 +121,30 @@ Board の指示 `bb-70lx32`（Sam 由来、2026-12-30T19:24:50Z 受信）を受�
 3. #110 の試験が `test/110-gitea-use` に入ったら、この branch に重ねて全件を走らせ、結果を PR に書く（E3）。試験のコードは変えない。
 4. #96 が統合 branch に入ったら、`gitea_scope_e2e.rs` を仕様 5 章の期待（GU-20〜GU-25）へ書き換えるかを Sam に確かめてから行う。
 5. 検証は `cd packages/commands && npm run build && node --test`、`cd packages/superbash && cargo test`。
+
+### ADR 0001 対応（指示 bb-fq1qk5。2026-12-31。これが最新）
+
+Board の指示 `bb-fq1qk5`（Sam 由来、2026-12-30T22:00:16Z 受信）を受領し、返信した。この節は別の branch・別の worktree の記録である。
+
+- branch: `feat/112-gitea-use-adr-0001`。worktree: `repo/impl-112-adr`。基点: `feat/112-gitea-use` の `d727c69`。
+- 保全: `feat/112-gitea-use`（`d727c69`）・PR #138（draft・OPEN）・候補 `f822b62` は変えていない。
+- 変更（commit `e306f1d`、1 file、+2 −4）: `packages/commands/.manifest/toolconfig.json` の `gitea repo create`・`gitea release create` の `targetBinding` から `targetArg` の行だけを除いた。`credentialRef` は `gitea` のまま。code・試験・説明文・dist は変えていない。
+- 読んで確かめた事（実行しての確認ではない）:
+  - MCP の経路（`gitea.ts` の `prepare`、90〜97 行）は、`SUPERBASH_PROJECT_STATE` が在る時に `stdinCredential` だけを呼び、`fetchToken`（git credential fill）へ進まない。`projectToken` は `src/gitea/lib/credential.ts:91` の定義だけが残り、`gitea.ts` からは呼ばれていない（`git grep` で、`packages/commands/src` の中の `projectToken` はこの定義の 1 行と `credential.ts:3` の comment の記述だけ）。定義の削除は今回の変更に入れていない。
+  - `use.ts` は stdin の `{credentialRef, credentials}` を読み、欠落・不正は `invalid_input`、`credentials.url` と `--url` の正規化した値が違えば `target_not_allowed`、scope・期限の検査も在る（終了 code 4）。この動きは変えていない。
+  - `origin/candidate/96-adr-0001-command-key`（`f1e2b48`）の `config.rs` の `TargetBinding` は `targetArg` が任意（`Option`、`default`）で、`mcp/server.rs:321` は `manager.get(&scope, top_name)` で取る。`targetArg` の無い宣言は型の上で受けられる。この候補と重ねての実行はしていない。
+  - `git grep targetArg -- ':!docs'` はこの branch で 0 件。
+- 実測（変更の後、1 回）: `packages/commands` で `npm run build`（終了 0）、`node --test` は 138 件・137 pass・0 fail・1 skipped。`node_modules` は `repo/impl-112` の物へ symlink を張って走らせ、後で消した。この条件の build は dist の comment に symlink の path を入れるので、dist の 8 file の差は `git checkout` で戻した（manifest の変更による dist の差では無い）。
+- 未実施・未達:
+  - `packages/superbash` の `cargo test` は、この branch では走らせていない。
+  - #96 の候補・#110 の独立試験（`origin/test/110-gitea-use` `29b1f29`）と重ねての確認はしていない（指示は、両方の固定の後）。
+  - `gitea_scope_e2e` の 2 件・GU-20〜GU-25・実機の Gitea・E3 は、上の節の残件のまま。
+  - PR は作っていない。merge・draft の解除はしていない。
+- #107 の利用仕様の注記: 別の branch `docs/107-gitea-use-spec-adr-0001`（worktree `repo/spec-107-adr`、基点 `a06dfd9`）に、冒頭の注記 1 つを足した commit `1843bbb` が local に在る。push していない。この branch（製品の側）には入れていない。
+
+再開する時（最新の手順）:
+
+1. `cd repo/impl-112-adr && git fetch origin && git status -sb` で head を確かめる。
+2. `check_messages` で Board／Sam の指示を読む。
+3. #96 の候補と #110 の独立試験が固定されたら、使い捨ての worktree で重ねて `npm run build && node --test` と `cargo test` を 1 回ずつ走らせる。試験の code は変えない。
+4. PR の作成・#138 への反映・#107 の注記の push は、指示を受けてから行う。
