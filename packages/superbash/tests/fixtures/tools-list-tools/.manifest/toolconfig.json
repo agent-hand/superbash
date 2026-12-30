@@ -1,0 +1,127 @@
+{
+  "name": "tools-list-tools",
+  "description": "tools_list（Issue #85）の test 用の合成 toolset。register の宣言あり・なしの葉、群とその子を混ぜる。command は起動の痕跡を残すだけ",
+  "owner": {
+    "name": "example"
+  },
+  "tools": {
+    "mark-cli": {
+      "entry": "main.js"
+    }
+  },
+  "commands": [
+    {
+      "name": "leaf-ready",
+      "description": "利用できる宣言の葉。",
+      "tool": "mark-cli",
+      "spec": {
+        "subcommand": "ready",
+        "usage": "mark-cli ready"
+      },
+      "register": {
+        "available": true,
+        "screen": {
+          "title": "leaf-ready の登録"
+        }
+      }
+    },
+    {
+      "name": "leaf-blocked",
+      "description": "利用できない宣言の葉。",
+      "tool": "mark-cli",
+      "spec": {
+        "subcommand": "blocked",
+        "usage": "mark-cli blocked"
+      },
+      "register": {
+        "available": false,
+        "unavailable_reason": "合成の宣言: 利用できない",
+        "screen": {
+          "title": "leaf-blocked の登録"
+        }
+      }
+    },
+    {
+      "name": "leaf-plain",
+      "description": "register を宣言しない葉。",
+      "tool": "mark-cli",
+      "spec": {
+        "subcommand": "plain",
+        "usage": "mark-cli plain"
+      }
+    },
+    {
+      "name": "grp-reg",
+      "tool": "mark-cli",
+      "register": {
+        "available": true,
+        "screen": {
+          "title": "grp-reg の登録"
+        }
+      },
+      "subcommands": [
+        {
+          "name": "child-blocked",
+          "description": "register ありの群の子（利用できない宣言）。",
+          "spec": {
+            "usage": "mark-cli grp-reg child-blocked"
+          },
+          "register": {
+            "available": false,
+            "unavailable_reason": "合成の宣言: 子は利用できない",
+            "screen": {
+              "title": "grp-reg child-blocked の登録"
+            }
+          }
+        },
+        {
+          "name": "child-plain",
+          "description": "register ありの群の子（register なし）。",
+          "spec": {
+            "usage": "mark-cli grp-reg child-plain"
+          }
+        }
+      ]
+    },
+    {
+      "name": "grp-plain",
+      "description": "register を宣言しない群。",
+      "tool": "mark-cli",
+      "subcommands": [
+        {
+          "name": "child-ready",
+          "description": "register なしの群の子（利用できる宣言）。",
+          "spec": {
+            "usage": "mark-cli grp-plain child-ready"
+          },
+          "register": {
+            "available": true,
+            "screen": {
+              "title": "grp-plain child-ready の登録"
+            }
+          }
+        },
+        {
+          "name": "child-plain",
+          "description": "register なしの群の子（register なし）。",
+          "spec": {
+            "usage": "mark-cli grp-plain child-plain"
+          }
+        },
+        {
+          "name": "sub",
+          "description": "register なしの群の下の群。",
+          "subcommands": [
+            {
+              "name": "deep",
+              "description": "3 段目の葉（register なし）。",
+              "spec": {
+                "usage": "mark-cli grp-plain sub deep"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
