@@ -56,4 +56,14 @@
 
 ## 提出の記録
 
-- この節を書いた時点では、commit・push・PR・#45 のチェック・Board への完了の報告は未実施。結果はこの下に追記する。
+- （旧）この節を最初に書いた時点では、commit・push・PR・#45 のチェック・Board への完了の報告は未実施だった。下が最新である。
+- 2026-12-31 02 時台 JST: 実装の commit は `dafb5695790b8626534c1e55285cf68605ef51d4`（実装・試験・dist・この文書の初版。実装の固定 SHA）。commit の直前に、試験 3 file の blob が固定 SHA `2427769` と同じである事を `git hash-object` と `git rev-parse` で確かめた。
+- 同: branch `feat/45-gitea-registration` を origin へ push した（新規の branch）。push の後、`git ls-remote` で origin の先頭が `dafb569` である事を確かめた。
+- 同: PR [#129](https://github.com/agent-hand/superbash/pull/129) を作成した（base `develop`、OPEN、draft ではない、本文の 1 行目は `Closes #45`）。
+- 同: Development の紐付け。base が `develop`（既定 branch は `main`）なので、本文の `Closes #45` だけでは紐付かなかった（`closingIssuesReferences` は空）。新規の branch は禁止なので `gh issue develop` は使わず、GraphQL の `addCloseIssueReferences`（引数は `issueId` と `pullRequestIds`）で紐付けた。1 回目は引数の名前を誤って失敗し（何も変わっていない）、2 回目で通った。読み戻しで、PR #129 の `closingIssuesReferences` に #45、#45 の `closedByPullRequestsReferences` に 129 がある事を確かめた。外す時は GitHub の画面の Development 欄から行う。merge で #45 が自動で閉じるかは確かめていない（base が既定 branch でない。`docs/handoff-exec.md` には手で閉じた先例がある）。
+- 同: #45 の T1〜T5・E1〜E5 の 10 件にチェックを付け、読み戻しで確かめた（未チェック 0、Issue は OPEN）。元の本文は worktree の外の `.issue-45-body.before.md`（作業ディレクトリの直下。repo には入れていない）に残した。戻す時は `gh issue edit 45 --body-file <その file>`。
+  - チェックの根拠は、合成の認可先での 69 件の合格と code の読取りである。実装そのものへの Sam のレビューは受けていない。
+  - T5 の「#102 承認済み」: PR #123 は OPEN で、Sam の承認の有無をこの担当は確かめていない。試験は Board の指示 `bb-c3hqhw` が指定した固定 SHA `2427769` の物を使った。
+- Board（`bantou-board`、`bb-c3hqhw` への reply）と Sam（peer `sam`）への完了の報告: この行を書いた時点では送っていない。送信の結果はこの下に追記する。追記が無ければ未送信として扱い、`gh pr view 129 --json headRefOid,state,isDraft` で PR head を確かめてから送る。
+- 状態: Sam のレビュー待ち。PR の merge・#45 の Close・後片付けは Sam が行う（#45 の作業規約）。
+- 次の手順: `check_messages` で Sam・Board の返信を読む。指摘があれば直し、69 件をやり直し、新しい SHA を PR #129・Sam・Board へ伝える。client の設定の置き場（env `SUPERBASH_GITEA_OAUTH_CLIENTS_FILE`）の扱いは Sam の決定を待つ。
