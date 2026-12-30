@@ -80,6 +80,7 @@ test('toolconfig.json の tools と、入れ子の commands の木', () => {
       'macbuild upload',
       'macbuild release',
       'npm publish',
+      'npm credential register',
       'github repo create',
       'github release create',
       'gitea repo create',

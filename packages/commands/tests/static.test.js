@@ -53,8 +53,19 @@ test('宛先を持たない: src/ と tools/ の code と manifest に、設定 
     /['"`]https?:\/\/[A-Za-z0-9]/, // URL の文字列（定数・組み立て）。gh の出力から拾う正規表現は除く
     /\$\{[^}]*(baseUrl|BASE_URL)[^}]*\}\/\$\{/, // Gitea の url を組み立てる
   ];
+  // npm の登録（#49）だけは、正規の registry の 1 つに固定する（docs/specs/npm-credential-registration.md 4 章）。
+  // 定数を置く 1 file と、それを中に含む npm の dist の 2 file に限り、定数の文字列そのもの（引用符付きの完全一致）だけを除いてから、同じ禁止を全て当てる。
+  const npmFixed = ['https://registry.npmjs.org/', 'registry.npmjs.org'];
+  const npmFixedFiles = new Set([
+    path.join(ROOT, 'src', 'npm', 'lib', 'registry.ts'),
+    path.join(ROOT, 'tools', 'npm', 'dist', 'cli.mjs'),
+    path.join(ROOT, 'tools', 'npm', 'dist', 'main.mjs'),
+  ]);
   for (const f of files) {
-    const text = fs.readFileSync(f, 'utf8').replace(/"\$schema":\s*"[^"]*"/, '');
+    let text = fs.readFileSync(f, 'utf8').replace(/"\$schema":\s*"[^"]*"/, '');
+    if (npmFixedFiles.has(path.resolve(f))) {
+      for (const v of npmFixed) for (const q of ["'", '"']) text = text.split(q + v + q).join(q + q);
+    }
     for (const re of forbidden) assert.equal(re.test(text), false, `${path.relative(ROOT, f)} に ${re}`);
   }
   // host の設定の読み込み（github・gitea・npm の config）は無い。
