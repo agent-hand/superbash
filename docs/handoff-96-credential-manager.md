@@ -102,7 +102,7 @@
 2. #116 の更新を取り込み、上の 1 件を再実行する。
 3. 結果をこの文書と Board へ記録する。
 
-## 2026-12-31 第 3 版（最新の状態。PR 提出の後）
+## 2026-12-31 第 3 版（古い状態。最新は下の第 4 版）
 
 ### 実施内容
 
@@ -120,3 +120,24 @@
 ### 残作業・再開の手順
 
 - 第 2 版の「残作業」「再開の手順」のまま。PR #132 のレビューの指摘が来たら、この branch で対応する。
+
+## 2026-12-31 第 4 版（最新の状態。SB-97 の fixture 修正の連絡の後）
+
+### 確認できた事実
+
+- PR #132 は OPEN、mergeable は MERGEABLE、mergeStateStatus は CLEAN（`gh pr view 132` で読んだ）。レビューの判定はまだ無い。
+- SB-97（#97 の試験担当、peer `7pjvtqdl`）から、Board 指示 `bb-73dvp6` に基づく T40 fixture の限定修正の連絡を受けた。内容: `--sandbox` の試験の記録 dir を `target/tmp/<name>/record` から `/tmp/superbash-test-97/<name>/record` へ移す。期待値は変えない。`repo/impl-96` の未追跡の `packages/superbash/tests/credential_manager.rs` を修正版で上書きし、`cargo test -p superbash --test credential_manager t40_` を 1 回実行する、との事。差し支えなしと返信した。
+- 上書きの後の未追跡 file は blob `ec2a924b`（固定版 `550b5079` は `510257a7`）。差は 30 行で、読んだ範囲では `sandbox_record_dir` の追加、`try_root` の時の記録 dir の切替、保存の根が `/tmp` 類の中に無い事の assert。
+- `/tmp/superbash-test-97` が在る。
+
+### 未検証・未実施
+
+- 修正版での `t40_sandbox_denies_writes_to_the_root` の結果は未確認（SB-97 の実行結果と固定 SHA が未着。#96 側では実行していない）。
+- 第 3 版の未実施の項目（commit の後の全体の試験・fmt・clippy、#47 との統合）はそのまま。
+- 追跡 file はこの版で変えていない（この文書だけ）。
+
+### 再開の手順
+
+1. `check_messages` で SB-97 の結果と固定 SHA を読む。
+2. 結果が通過なら、Board `bb-ecuc30` の「1 件だけ再実行」を #96 側で重ねるかを結果を見て決め、Board と `sam` へ報告する。失敗なら panic の行と記録の行数を SB-97 から受け取り、製品側の sandbox 許可を緩めない範囲で原因を切り分ける。
+3. 結果をこの文書へ足す。
