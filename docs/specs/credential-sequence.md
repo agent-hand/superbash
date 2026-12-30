@@ -57,6 +57,38 @@ sequenceDiagram
 - SuperbashはURI中のcommand名を解決し、そのコマンドのmanifestの `register.screen.title`、`description`、`fields[]`（`name`、`label`、`type: text/password`、`required`、`description`）を読み、サーバー側の共通レンダラーでタイトル・入力欄・登録ボタンを含むHTMLを生成する。外部認可方式では共通の認可開始ボタンを生成する（OAuth宣言の具体I/Fは#88）。コマンド独自のHTMLは置かない。
 - `resources/read` は生成済みのHTMLを返す。Appは読み取ったHTMLを表示するだけで、manifestを解析してフォームをクライアントのJSで再生成しない。入力値の送信は`register_submit({uri,values})`。
 
+## 具体例：宣言が共通登録処理を駆動する仕組み
+
+コマンド側のmanifest（`toolconfig.json` の `commands[]` の対象要素）に次のように宣言する。追加の定義は、共通管理で参照する `credentialRef` と接続先を識別する `targetFields`。他の欄は既存の `register.screen` の形を維持する。
+
+```json
+{
+  "name": "gitea",
+  "register": {
+    "available": true,
+    "credentialRef": "gitea",
+    "targetFields": ["url"],
+    "screen": {
+      "title": "Gitea登録",
+      "fields": [
+        {"name":"url", "label":"接続先URL", "type":"text", "required":true},
+        {"name":"token", "label":"トークン", "type":"password", "required":true}
+      ]
+    }
+  }
+}
+```
+
+1. `register_command({command:"gitea"})` は、この `register` の定義に対応する画面URIを返す。
+2. 動的URIの `resources/read` は `register.screen` を読み、Superbash本体の共通HTMLレンダラーが2欄と登録ボタンを含むHTMLを生成する。
+3. 登録操作は `register_submit({uri, values:{url,token}})` を呼ぶ。SuperbashはURIから同じ宣言を解決し、必須、型、未宣言項目を検証する。
+4. 共通側は接続contextからscopeId、`credentialRef` からcredentialの識別子、`targetFields` が指定する `url` の値からtargetKeyを決める（受け取った値で別scopeを指定させない）。
+5. **登録処理は `CredentialManager.put(scopeId, "gitea", targetKey, {token})`。** 共通側が保管し成否を返す。個別コマンドを起動しない。旧 `register.submit.command` による個別登録コマンド起動は、今回の責務訂正により新設計では使用しない。
+
+外部認可は同じ `register` 内の `authorization` 宣言によって分岐する。OAuth側で取得した資格情報を同じ共通 `put` へ渡す。認可内部は#88の責務である。
+
+利用する個別コマンドは、manifest上の `credentialRef:"gitea"` と `targetBinding:{"url":"url"}` で既存の登録定義および実行引数の対応を宣言する。共通側が `CredentialManager.get(scopeId,"gitea",targetKey)` を実行し、対象entryに資格情報をstdinで渡す。
+
 ## 2. 実行時の資格情報取得と受渡し
 
 ```mermaid
