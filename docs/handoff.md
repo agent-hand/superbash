@@ -2,11 +2,28 @@
 
 作業別の引継ぎは `docs/handoff-*.md` にある。この文書は、作業別の文書を持たない作業の引継ぎを新しい順に追記する。
 
-## 2026-12-30 #84 tools_list 詳細仕様書（第 2 版を提出。Sam の承認待ち。未承認）
+## 2026-12-30 #84 tools_list 詳細仕様書（第 2 版を Sam が承認。PR #87 は未 merge、Issue は OPEN）
 
-状態: 未完了。S01〜S04 は完了（Issue #84 の S01〜S04・E01〜E04 はチェック済み）。S05・E05（Sam の承認、承認済み SHA の固定）は未実施。対象 branch は `docs/84-tools-list-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-84`、PR は #87（`develop` 宛、OPEN）。
+状態: 担当分（S01〜S05・E01〜E05）は完了。PR #87 の merge、Issue #84 の close、worktree・branch の後片付けは親の作業で未実施。対象 branch は `docs/84-tools-list-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-84`、PR は #87（`develop` 宛、OPEN）。
 
-### 最新の状態（第 2 版。この項が最新で、下の「実施内容」以降は第 1 版の時点の記録）
+### 最新の状態（承認済み・親への統合引継ぎ。この項が最新で、下の項は承認前の記録）
+
+- Sam が PR #87 の comment（https://github.com/agent-hand/superbash/pull/87#issuecomment-8223622477 、2026-12-30T14:14:13Z）で第 2 版を承認した。
+- 承認済み仕様書: `docs/specs/tools-list.md`（第 2 版）。固定 commit は `46f4fbe67485e087fd8dc168f4809caee29391fe`、仕様書の blob は `daa5b708075e526cca9678f8a7548ca0e5ebe1d7`。
+- `46f4fbe` より後の commit は `docs/handoff.md` だけを変えている。仕様書の blob が承認時と同じことは `git rev-parse <commit>:docs/specs/tools-list.md` で確かめられる。
+- Issue #84 の本文で S05・E05 をチェックし、「S05/E05 承認記録」の節に上の commit・blob・承認 comment の URL を記録した（bantou-board の指示 bb-46g4tm。読み戻しで確認済み）。Issue は OPEN のまま。
+- PR #87 の本文に `Closes #84` があるが、`develop` 宛のため `closingIssuesReferences` は空で、merge 時の自動 close は成立しない。
+- コード・テスト・配備・GitHub Actions の変更は無い。build と試験は実行していない（文書だけの変更のため）。
+
+### 親が行う残作業（未実施）
+
+1. PR #87 を `develop` へ merge する。merge の前に、PR の先端の `docs/specs/tools-list.md` の blob が `daa5b708` のままであることを確かめる。
+2. Issue #84 を明示的に close する（自動 close はされない）。
+3. merge の後、worktree `repo/spec-84` とリモート branch `docs/84-tools-list-spec` を片付ける。
+4. 仕様書の実質的な変更は Sam の再レビューの対象。承認済みの blob を変える時は、Issue #84 の承認記録も更新する。
+5. #85（独立テストコード。#83 とは別の実装者）と #83（実装）は、この承認済み仕様書を基にする別作業で、未着手。
+
+### 承認前の状態（第 2 版の提出時点の記録。下の「実施内容」以降は第 1 版の時点の記録）
 
 - Sam が PR #87 の comment（2026-12-30T14:11:16Z、対象 `0d2a7b3`）で第 1 版をレビューし、Q0〜Q5 の全てに回答した。
 - その回答を `docs/specs/tools-list.md` に反映し、第 2 版（205 行）を commit `46f4fbe` として push した。local と remote の一致を確認済み。
@@ -16,7 +33,7 @@
 - 検証: 仕様書が引く行番号と `toolconfig.schema.json`・fixture の項目を worktree の実ファイルと突き合わせた。build と試験の実行はしていない（文書だけの変更のため）。
 - 未実施: 第 2 版に対する Sam の承認。承認済み SHA は未固定。
 
-### 最新の残作業と再開の手順（第 2 版）
+### 承認前の残作業と再開の手順（第 2 版の提出時点の記録。4 までは実施済み）
 
 1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-84 && git fetch origin && git status -sb` で branch の状態を確かめる。
 2. PR #87・Issue #84 のコメントと、agent-messenger の sam-http・bantou-board からの返信を読み、第 2 版への指摘または承認を確かめる。
