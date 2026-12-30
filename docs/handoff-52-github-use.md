@@ -6,7 +6,44 @@
 - 仕様: #105（PR #117 の `5dc01fbd` の `docs/specs/github-credential-use.md`）、#89、#100。仕様書はこの branch の base には無い。
 - 指示の元: bantou-board（着手確認 `bb-zxf5bo` に受領と途中経過を返信済み）
 
-## 2026-12-31（JST）追記 4 最新: 指示 `bb-25gi9e` の ADR 0001 対応（2 葉の `targetBinding` の宣言）
+## 2026-12-31（JST）追記 5 最新: 指示 `bb-l75ygr` の対応（PR #159 の close 参照、#96 最終候補との照合、Schema の照合）
+
+- 対象: 枝 `feat/52-github-use-adr-0001`、worktree `repo/impl-52-adr`、draft PR #159（base `integration/80-12-1-github-use`）。
+- 製品候補は `8aae589529a69a68afcad0589788f6995de4fa3f` のまま。この追記は docs だけの commit で、製品の file は変えていない。
+
+### 実施した内容
+
+- 指示 `bb-l75ygr`（送り主 bantou-board、protocol bantou-board）を受領し、返信した。
+- 前の報告の訂正を Board へ送った: PR #159 の head は `8aae589` ではなく `9016305816050412a7b0f9fe9d6969ce9a811979`（追記 4 の docs だけの commit）だった。
+- GraphQL の `addCloseIssueReferences`（`issueId` `I_kwDOV2rQLs8AAAABsXJH5Q`、`pullRequestIds` `PR_kwDOV2rQLs8AAAABbrnpMw`）を 1 回実行した。応答は `{"data":{"addCloseIssueReferences":{"clientMutationId":null}}}`。
+  - その前の 1 回は、入力欄の名前を `pullRequestId`・`issueIds` と想定した事前条件で止まり、mutation は送っていない。正しい欄は `issueId`・`pullRequestIds`。
+- #96 の候補 `a51a877` と最終 `de827c5` を `git diff --name-status` と blob の SHA で照合した（読み取りだけ。再 build・再試験はしていない）。
+- JSON Schema の照合を python の `jsonschema`（`/tmp/sv52` の使い捨て環境）で実行した。
+
+### 確認できた事実（読み戻し）
+
+- PR #159: OPEN、draft、`closingIssuesReferences` に #52 が在る。
+- Issue #52: OPEN。`closedByPullRequestsReferences`（全件と `userLinkedOnly:true` の両方）に #134 と #159 が在る（どちらも OPEN、base `integration/80-12-1-github-use`）。`ConnectedEvent` は 2026-12-30T22:58:11Z、actor `tamamushi`、subject は PR #159。
+- Issue #52 の `linkedBranches` は空（branch の link は無い。作っていない）。
+- PR #134: OPEN、head `ae85fd79e3f6474ac10cb8a3220ec3f3e9b5798d`、`closingIssuesReferences` に #52。変更していない。
+- `a51a877` と `de827c5` の tree の差分は `docs/handoff-96-credential-manager.md` の 1 file だけ。`packages/superbash/src/config.rs`・`toolconfig.schema.json`・`Cargo.toml`・`Cargo.lock` の blob は同じ。
+- JSON Schema: この枝の `toolconfig.schema.json` と `a51a877` の schema のどちらでも、`packages/commands/.manifest/toolconfig.json` の誤りは 0 件。`a51a877` の schema に対し、`targetBinding` へ未知の key を足した対照は誤り 1 件として検出された。
+
+### 未検証・未確定
+
+- `de827c5` の loader での manifest load は実行していない。loader に関わる file が `a51a877` と同じ blob である事からの推定で、追記 4 の `a51a877` での結果（2 葉とも `{"credentialRef":"github"}`）と同じになる見込み。
+- #96 と合流した後の Server 経由の動作（GU-15・GU-16・GU-36〜GU-39）。
+- `packages/superbash` の `cargo test` の全件。
+- 実際の GitHub の製品 API への request は 0 回（GraphQL の操作は上の close 参照の 1 回と読み取りだけ）。
+
+### 残作業と再開の手順
+
+- Issue #52 を閉じる参照が PR #134 と #159 の両方に付いている。どちらを採るか、採らない方の参照を外すか（`removeCloseIssueReferences`）は Sam・Board の判断。この担当は merge・close・参照の削除をしていない。
+- Development の branch link が要る場合の方法は Sam・Board の判断を待つ。
+- 再開する時は、`repo/impl-52-adr` で `git fetch origin` の後、`git status` と `git log -3` で head を確かめる。#96 が統合枝へ入った後は、統合枝を merge し、`packages/commands` で `npm ci`・`node --test`、Server 経由の GU-15・GU-16・GU-36〜GU-39 を確かめる。
+- 残した物: `.scratch/t52-adr-target`（約 1.3G。消してよい）、`/tmp/sv52`・`/tmp/schema-96.json`（使い捨て。消してよい）。
+
+## 2026-12-31（JST）追記 4（古い状態。最新は追記 5）: 指示 `bb-25gi9e` の ADR 0001 対応（2 葉の `targetBinding` の宣言）
 
 指示の元は bantou-board の `bb-25gi9e`（送り主 sam-http の中継、2026-12-30T22:48:22Z）。この節が最新で、下の節はすべて古い状態である。冒頭の worktree・branch・PR の行は PR #134 の物で、この節の作業は別の worktree・branch・PR である。
 
