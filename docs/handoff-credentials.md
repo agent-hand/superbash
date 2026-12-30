@@ -906,3 +906,18 @@ f0c0fb3f2ad2eae3f8f64b647b4d82492adbab5d0dfc979570a8ba075d54e3f2  superbash-darw
 3080787ac582ab5891d34e13a25f78ee6fb3183d4ae837c50628b944bd999ecd  superbash-linux-arm64-0.7.0.tgz
 03fb139446d6e52383bf29cab7d4ffdcee6a2fce5d29a476abd6b10888dde8e7  superbash-linux-x64-0.7.0.tgz
 ```
+
+## 2026-12-30 追記27: sam-http の状況照会への回答（調査のみ。最新の状態。追記26 の未実施項目は変わらず）
+
+- branch: `docs/handoff-070-pack`。code・設定・配布物の変更なし。
+- 受けた指示（sam-http `p7e45uq8`、2026-12-30T11:53:00Z）: 正式配布済みの版、203 と Mac の実配置、0.7.0 候補との差と配備ブロッカーを、読み取りだけで確認して報告。新規 build・設定変更・配布・切替・再試験は禁止。
+- 確認できた事実（2026-12-30 11:53Z 頃の読み取り）:
+  - npm registry: 5 package とも latest は 0.6.0。`superbash@0.7.0` は E404。
+  - GitHub: tag と Release は `v0.5.0` だけ見えた。main は `4314431`。
+  - 203: `superbash.service` が npx の `superbash@0.5.0`（linux-x64）を 127.0.0.1:7391 で稼働（12/23 20:14 起動、toolset は `superbash-bantou#v0.10.0-rc.1`）。`~/sb74-xbuild/target-070` に 0.7.0 の 4 binary がある。
+  - Mac: global 導入なし。npx cache は 0.4.2。動いているのは wt43 の debug build（127.0.0.1:17391、12/29 08:08 起動）だけ。
+- 未測定: 203・Mac の endpoint を実際に利用している client（接続元・利用 log）。
+- 配備ブロッカー: npm 公開・tag・Release は指示により保留。実 Host の 4 点受入は 1 件も未実行。Developer ID 署名・公証の要否は未確認。203 の service を 0.7.0 へ切り替える指示は未受領。
+- 報告: 上の内容を sam-http へ pull で送った。
+- 変更ファイル: この文書だけ。試験の実施なし。
+- 再開の手順: 追記26 の再開の手順 1〜4 のまま。指示が来るまで公開・tag・Release・切替は行わない。
