@@ -317,3 +317,8 @@
 1. #111 の修正の head が決まったら、その `packages/commands` の写しにこの試験 file を重ね、`node scripts/build.mjs` の後に `node --test tests/npm-credential-use.test.js` を 1 回実行し、18 件が通るかを見る。
 2. 3.7 の【共通】routing が決まったら、他の registry の MCP の経路の期待を足す。
 3. merge・Close・旧 PR #127 の扱いは Board の判断による（この作業では行っていない）。
+
+### 第 6 版の追記（PR の提出）
+
+- 試験の commit `2c0c962` を origin の `test/108-npm-use-adr-0001` へ push し、PR #163（base `integration/80-12-3-npm-use`。本文の先頭に `Closes #108`）を出した。merge・Close は行っていない。
+- この追記の commit は docs だけで、試験 file は `2c0c962` と同じである。
