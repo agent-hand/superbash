@@ -173,7 +173,7 @@
 
 - Issue #102 の E4 は未チェックのまま。Sam の承認は「部分承認」なので付けていない。付けてよいかは Board へ指示を求めた。返答は未着。
 - 試験の後段の assert（#45 の実装が無いので未実行）、`node_modules` を入れた `npm test`、`JUNCTION` が #45 の実装と合うか、`addCloseIssueReferences` の取り消しの方法は、変わらず未検証。
-- Board への担当終了の報告は、この追記の push の直後に送る。送信の結果はこの文書には記録していない。
+- Board への担当終了の報告（instructionId `bb-qz86ym` への reply）は、head `fb4c2e4` の push の後に送り、送信は成功の応答を得た。その後に check_messages で読んだ時点で、Board・Sam・#45 からの返答は未着（未読 0 件）。E4 の可否の返答も未着。この 1 行の訂正の commit で PR #123 の head はもう 1 つ進む（最新の head は `gh pr view 123 --json headRefOid` で読む）。
 
 ### 次に再開する手順（この担当は停止。再開は指示が来た時だけ）
 
