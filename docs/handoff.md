@@ -2,7 +2,61 @@
 
 作業別の引継ぎは `docs/handoff-*.md` にある。この文書は、作業別の文書を持たない作業の引継ぎを新しい順に追記する。
 
-## 2026-12-30 #81 PR #86 の `develop` への統合、#81 の close、専用 worktree と branch の撤収
+## 2026-12-30 #82 独立テスト T-01〜T-15 の追加と PR #92 の提出（#82 の最新の状態）
+
+状態（最新）: テスト専用の PR #92 を `develop` 宛てに作成し、Sam のレビュー待ち。merge はしていない。T-08（MCP 経由・既定待ち）と T-12・T-13・T-15 は不合格のまま提出している。製品コードは変えていない。#47（実装）は未着手（この担当は着手しない）。
+
+対象 branch は `test/82-credential-register`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/test-82`。基点は `c8b4ac5`、commit は `51a4920ec6144dc93246fa5de341a66c076d210a`（push 済み）。指示の元は sam-http（T-08 の進捗の照会と、「追加の長時間試験はせず、`51a4920` のテスト専用 PR をすぐ作成する」という指示）。
+
+### 実施内容
+
+- 仕様書 `docs/specs/credential-register-tool.md`（`5ba723d`）を基に、テストを 3 file 足した（下の「変更 file」）。既存のテストと製品コードは変えていない。
+- `test/82-credential-register` を push した（基点 `c8b4ac5` に commit を 1 個足す fast-forward。force は使っていない）。
+- PR #92 を作成した: https://github.com/agent-hand/superbash/pull/92 （base `develop`、head `51a4920`、3 file、+809/-0）。本文に、実行手順、項目ごとの結果、T-08 の不合格と根拠、commands 側の不合格の理由を書いた。
+- sam-http へ、T-08 の実測結果、指示の受領、PR の URL を報告した（3 通）。
+- T-08 の原因の確認用に作った使い捨ての `tests/zz_probe_keepalive.rs`（330 秒待ち）は、Sam の指示で実走を途中で取り消し、file を削除した。commit していない。結果は得ていない。
+
+### 確認できた事実（基点 `c8b4ac5` の製品コードに対する実測）
+
+- Rust 側 `cargo test --test register_submit`（既定）: 3 件合格・1 件 ignore。合格は `register_submit_contract_t01_to_t11`（T-01〜T-07・T-09〜T-11）、`submit_route_timeout_short_t08`（T-08 の補助）、`generated_package_keeps_register_fields_t14`（T-14）。
+- T-08（MCP 経由・既定待ち、`register_submit_timeout_t08`、`#[ignore]`）: **不合格**。テスト側の上限 18 分を待っても結果が返らず、1081.20 秒で終了した。葉 `recv-slow` の起動は記録に 1 回残っている。
+- T-08 の補助（`Runner::run_scoped_stdin` を直接呼ぶ、待ち 8 秒）: 合格。時間切れの結果を返す。
+- commands 側 `node --test`（`npm ci` の後、全体）: 142 件中 137 件合格・4 件不合格・1 件 skip。不合格は新規の T-12・T-13・T-15（2 件）だけ。導出関数が未実装のため。
+- commands 側 `node --test tests/credential-manifest.test.js`: 5 件中 1 件合格・4 件不合格。
+- `register_submit` の入口は待ち時間を `resolve_timeout(None)`（既定 10 分）に固定している（`packages/superbash/src/mcp/server.rs:154`）。MCP から縮める手段は無い。
+- 本体の session は `LocalSessionManager::default()`（`packages/superbash/src/mcp/http.rs:242`）。rmcp 3.11.0 の既定 `keep_alive` は 300 秒。
+- 読み戻し（PR 作成の後）: PR #92 は `OPEN`、head は `51a4920`、レビューの判定は空、コメントは 0 件。`repo/test-82` は clean。確認用テストの残プロセスは無い。
+
+### 未確定・未検証
+
+- T-08 が MCP 経由でだけ結果を返さない原因は未確定。rmcp の session の無通信切断（既定 300 秒）は候補で、実行では確かめていない。テスト側の不備の可能性も排除していない。
+- T-12・T-13・T-15 は、導出関数の実装の後の再実行をしていない。
+- `test/82-credential-register` は `c8b4ac5` を基点にしていて、`develop` の先端（`f98faa2` より後）を取り込んでいない。PR #92 が競合なく merge できるかは確かめていない。
+- Linux での実行、clippy、fmt は実施していない。
+
+### 変更 file
+
+- `packages/superbash/tests/register_submit.rs`（T-01〜T-11・T-14。branch `test/82-credential-register`）
+- `packages/commands/tests/credential-manifest.test.js`（T-12・T-13・T-15。同上）
+- `packages/commands/tests/helpers/credential-manifest.js`（導出関数を読む接点。同上）
+- `docs/handoff.md`（この節と、下の節の見出しの注記。`develop` へ直接 commit した）
+- git の管理外: `/Users/koube/work/mcp-tools/superbash/.scratch/t82-pr-body.md`（PR 本文の元）
+
+### 残作業・阻害要因
+
+- PR #92 の Sam のレビュー待ち。指摘が来たら同じ branch へ commit を足す。
+- T-08 の MCP 経由の不合格の原因調査と修正は、Sam の指示で #47 の担当へ渡す。追加の長時間試験はしない。
+- 導出関数（#47）が `packages/commands/src/lib/credential-manifest.ts` の `deriveCredentialManifest` 以外の名前・file で実装された時は、`tests/helpers/credential-manifest.js` の `MODULE` と `EXPORT` の 2 行だけを合わせる。
+
+### 再開の手順
+
+1. `check_messages` で sam-http の返信を確かめる。
+2. `gh pr view 92 --repo agent-hand/superbash --json state,reviewDecision,headRefOid,mergeable,comments` で PR の状態を読む。
+3. 修正が要る時は `cd /Users/koube/work/mcp-tools/superbash/repo/test-82`、`git status -sb` で clean と `origin` との差を確かめてから始める。
+4. Rust 側は `cd packages/superbash && cargo test --test register_submit`。T-08 の既定待ちは `-- --ignored` で、1 回に約 10〜18 分かかる。Sam の指示が無い限り走らせない。
+5. commands 側は `cd packages/commands && npm ci && node --test`。
+
+## 2026-12-30 #81 PR #86 の `develop` への統合、#81 の close、専用 worktree と branch の撤収（#81 については最新。#82 の状態は上の節が最新で、この節の「#82 は未着手」は旧い記述）
 
 状態（最新）: PR #86 を `develop` へ merge し、#81 を閉じ、専用の worktree と branch を撤収した。#81 の作業はこれで終わり。#82・#47 は未着手（この担当は着手しない）。文書だけの統合で、製品の完了では無い。
 
