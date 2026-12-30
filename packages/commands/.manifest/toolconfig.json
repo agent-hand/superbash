@@ -668,6 +668,7 @@
       ],
       "register": {
         "available": true,
+        "credentialRef": "gitea",
         "screen": {
           "title": "Gitea接続",
           "description": "Gitea の URL を入れて接続を始める。認可は Gitea の画面で行う。",
