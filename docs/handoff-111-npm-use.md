@@ -69,5 +69,5 @@
 - 2026-12-31: 実装の commit `22ee95cb5325ede4727f2546d20dd52a3f267431` を `origin/feat/111-npm-use` へ push した（`git ls-remote` で同じ SHA を確かめた）。
 - 2026-12-31: PR [#133](https://github.com/agent-hand/superbash/pull/133) を作成した（base `develop`、head `feat/111-npm-use`、作成の時点で OPEN、本文は `Refs #111`）。merge はしていない。review・CI の結果は見ていない。
 - この追記は、その後の文書だけの commit で足した（PR #133 の head はこの commit に進む）。
-- Sam・Board への報告（上の未決 1・2 の判断の依頼）は、この追記の push の後に送る。送信の結果と返事は、この文書にはまだ書いていない。
+- 2026-12-31: PR #133 の head が `8647a6591fc223f95bf41b92e32348ce7ed38bf3` の時点で、Sam（`sam`）と Board（`bantou-board`、instruction `bb-rrrhrp` への reply）へ、上の未決 1・2 の判断の依頼を agent-messenger で送った（どちらも送信は成功）。返事はまだ届いていない。この行は、その後の文書だけの commit で足した。
 - 次の手: 未決 1（stdin が無い時の動き）の判断を待つ。判断が届くまで、実装は「保つ側」のまま変えない。
