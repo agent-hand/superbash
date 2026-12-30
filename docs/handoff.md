@@ -2,9 +2,57 @@
 
 作業別の引継ぎは `docs/handoff-*.md` にある。この文書は、作業別の文書を持たない作業の引継ぎを新しい順に追記する。
 
-## 2026-12-30 #81 credential 登録 MCP ツールの詳細仕様書（草案）の作成と PR #86 の提出
+## 2026-12-30 #81 仕様書の第 2 版（PR #86 のレビュー差戻しへの修正）
 
-状態: S01〜S05 は提出済みで、Sam のレビュー待ち。S06（承認済み SHA の固定）は未実施。仕様は承認されていない。
+状態（最新）: 差戻しの必須 4 点を受けて仕様書を書き直し、同じ branch へ commit を足して再提出した。Sam の再レビュー待ち。仕様は承認されていない。S06（承認済み SHA の固定）は未実施。#82・#47 は未着手（禁止されている）。
+
+対象 branch は `docs/81-credential-register-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-81`、PR は #86（宛先 `develop`）。指示の元は bantou-board の `bb-g0y7j8`（Sam の差戻しの中継）。差戻しの内容は [PR #86 のコメント](https://github.com/agent-hand/superbash/pull/86#issuecomment-8223141170)。
+
+### 実施内容
+
+- `docs/specs/credential-register-tool.md` を第 2 版として全体を書き直した（444 行 → 377 行、0〜11 章）。仕様書とこの追記は同じ commit（`8851ea2` の次）に入れた。force push はしていない。
+- 必須 1: 【合意】を、Sam が会話の原文を再照合した物（R1・R6・R7a・R7b・R8・R9）だけにした。Issue の本文や引継ぎだけにある記載（旧版の R2〜R5・R10、R7 の header の名前と型）は【Issue 記録】（I 番号。未確定）へ移した。
+- 必須 2: `tools_list` と画面の提供を 10 章の参照事項にし、#81・#82 の終了条件から外した。
+- 必須 3: 宣言の二重管理を 3.1・3.2 に図と型で書いた。一元化の候補を 1 つだけ【提案】（未承認）として 6.1 に出した（正本を toolconfig の `register` にし、`CredentialManifest` を test で照合する）。入口・結果・委譲は現行を流用する案（6.2〜6.4）で、道具・認可方式・引数の制約は足していない。
+- 必須 4: 【合意】だけの仕様項目（S-01〜S-06。5 章）と、提案を承認した場合のテスト条件（T-01〜T-12。7 章）を別の表に分け、入口・入力・期待結果・異常条件を付けた。
+- 旧版の未確定 13 件（U1〜U13）は、Sam に求める判断 4 件（J1〜J4。9 章）と、仕様にしない物（8 章）に整理した。旧版の番号との対応は 11 章。
+
+### 確認できた事実（基点 `c8b4ac5` のコードを読んだ結果）
+
+- `packages/commands/.manifest/toolconfig.json` は git で管理された手書きの file で、README は manifest を正本としている。`CredentialManifest`（TS の source）はここから作られておらず、両者を照合する仕組みは無い。
+- Gitea の例: toolconfig の欄は `url` と `token`、`CredentialManifest` の欄は `token` だけ。
+- 本体は葉の stdout・stderr を取り込むが、`register_submit` の結果には `ok`・`exit_code`・`timed_out` しか使わない。
+- `CredentialProvider` を持つ command は Gitea だけ。
+- 読み戻し（script）: 377 行、表の列数の不揃いは無い、【未確定】の残りは 0。
+
+### 未確定・未検証
+
+- 6 章の提案（P-DEC・P-IF・P-RES・P-DLG）は未承認。7 章の条件は、承認された提案に対応する行だけが有効になる。
+- 2.1 の R 番号は、PR コメントにある Sam の再照合の結果の引用で、作成者は会話の原文を見ていない。
+- 5 章の S-02 の異常条件と、S-05・S-06 を合わせた読みは、作成者の読み取り（J4 で確認を求めている）。
+- 3.2 の mermaid の図は、GitHub の上での表示を確かめていない。
+- build・test は実施していない（文書だけの変更）。
+
+### 変更 file
+
+- `docs/specs/credential-register-tool.md`（全体を書き直した）
+- `docs/handoff.md`（この追記と、下の旧い節の見出しの注記）
+
+### 残作業・阻害要因
+
+- Sam の再レビューと、J1〜J4 の判断。これが無いと S06 へ進めない。
+- S06 は承認の後だけ行う。PR #86 の merge は行っていない。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-81`、`git fetch origin`、`git status -sb` で `origin/docs/81-credential-register-spec` との差が無い事を確かめる。
+2. `gh pr view 86 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences,reviews,comments` で、再レビューの状態を読む。
+3. 指摘を受けたら、指摘の範囲だけを直して同じ branch へ commit を足す（force はしない）。J1・J2 が承認されたら、7 章の T 番号と #47 のタスクの対応を付け直す（旧版の 8.5 は削ってある）。
+4. 承認を受けたら、その時の head SHA を S06 として #81 と Sam へ報告する。
+
+## 2026-12-30 #81 credential 登録 MCP ツールの詳細仕様書（草案）の作成と PR #86 の提出（旧い状態。最新は上の節）
+
+状態（提出の時点。今は上の節のとおり差戻しを受けて第 2 版を再提出した）: S01〜S05 は提出済みで、Sam のレビュー待ち。S06（承認済み SHA の固定）は未実施。仕様は承認されていない。
 
 対象 branch は `docs/81-credential-register-spec`（基点は `develop` の `c8b4ac5`）、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-81`。PR は #86（宛先 `develop`、OPEN）。指示の元は bantou-board の `bb-w0ww2k` と sam-http の補足。
 
