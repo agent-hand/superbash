@@ -9,7 +9,124 @@
 
 新しい状態を上に足す。古い節は経緯として残す。
 
-## 2026-12-31 第 3 版: 最終レビュー判断の本文への反映と PR の base の変更（bb-fwjv36。最新）
+## 2026-12-31 第 4 版の承認の反映と、PR #154 と #105 の close 参照の追加（bb-qqhmbl。最新）
+
+- branch: `docs/105-github-use-t4-credential-key`
+- worktree: `/Users/koube/work/mcp-tools/superbash/repo/spec-105-t4`
+- PR: [#154](https://github.com/agent-hand/superbash/pull/154)（base `integration/80-12-1-github-use`）
+
+### 実施内容
+
+- Board の指示 `bb-qqhmbl`（送り主 sam-http の中継）を開封し、受領を返信した。
+- 指示の記載: `80a9f382` の ADR による補正を Sam が確認した。PR #134 の `github.ts` 73〜88 行の `credentialRef`・owner・`account.type`・`features` の葉の側の検証と一致する。GU-15・GU-36〜GU-39 の管理の軸と既存の拒否の区分は妥当である。仕様を承認する。第 4 版の冒頭の「Sam のレビュー未実施」の表記と E4 の表を承認済みに更新する（本文の仕様は変えない）。GU-39 は、独立の合成（#137）で他の top の拒否が `not_registered` と観測されている事と、実際の GitHub の結合が未である事を区別する。既存の #109 の葉の試験と結合試験を区別する。PR #154 から #105 への公式の `addCloseIssueReferences` を 1 回行い、双方を読み戻す。権限の拒否を迂回しない。merge・Close は Sam が行う。製品の変更と試験の再走はしない。
+- 仕様本文の 5 行を更新した（commit `a29227d`。5 行の追加、5 行の削除）。変えたのは状態と試験の区別の記述だけで、仕様は変えていない。
+  - 4 行（冒頭の第 4 版の行）: Sam の承認済みに直した。
+  - 342 行（GU-39 の結果の欄）: #137 の合成の葉の試験での観測と、実物の `github` の葉と Server の結合が未である事を分けた。
+  - 359 行（8.4 の末尾の注記）: #109 の葉の試験、#137 の共通の独立試験、実物の葉と Server の結合試験の 3 つを区別した。
+  - 386 行（9 章の T4/E4 の行）: Sam の承認済みに直した。
+  - 503 行（12.3 の GU-36〜GU-39 の行）: GU-39 の観測と結合の区別を足した。
+- GraphQL の `addCloseIssueReferences`（issueId `I_kwDOV2rQLs8AAAABuHKd6g`、pullRequestIds `PR_kwDOV2rQLs8AAAABbrYJrA`）を 1 回実行した。応答は `issue{number:105,state:OPEN}` で、終了 code は 0 だった。
+
+### 確認できた事実
+
+- Sam が承認した仕様本文は `80a9f38214485b897c0c6f7800b851c60e8a436b` である。承認の後の状態の更新を含む仕様本文の固定 SHA は `a29227d7aaabcb148ae3f4b01be3fa478d0810f8`（`git log -1 --format=%H -- docs/specs/github-credential-use.md`）。この後の commit は引継ぎ文書だけを変える。
+- mutation の直後の読み戻し（1 回の GraphQL の読取り）:
+  - Issue #105: `state: OPEN`。`closedByPullRequestsReferences` は PR #117（MERGED）と PR #154（OPEN）。`linkedBranches` は `docs/105-github-use-spec` と `docs/105-github-use-t4-credential-key`。
+  - PR #154: `state: OPEN`、`isDraft: false`、`mergeable: MERGEABLE`、base `integration/80-12-1-github-use`、`closingIssuesReferences` は Issue #105（OPEN）。その時点の head は `08eb12d90a7c0aa74216326000d179f5dea71fdc`。
+- mutation の前の読取りでは、PR #154 の `closingIssuesReferences` は空だった。
+- #137 の独立試験は読んだだけで、実行していない。PR #153 は読んだ時点で OPEN の draft、head は `1d8befcee18a0e20b712d795bbcb97d5ecc4f6a9`、base は `integration/80-06-credential-manager` だった。
+  - `target_key_137.rs` 608〜610 行: 同じ接続元で別の最上位 command の葉の background に、`not_registered` を期待として持つ。
+  - `credential_scope_137_seed.rs` 485〜495 行: 別の最上位 command 名（`credprobe2`）への供給が無い事を見て、`not_registered` は観測として出す（code は期待に入れていない）。
+  - どちらも合成の葉で、実物の `github` の葉は通らない。
+
+### 変更ファイル
+
+- `docs/specs/github-credential-use.md`（commit `a29227d`）
+- `docs/handoff-105-github-use-spec.md`（この文書。この節の追記と、下の節の見出し）
+- 製品コード・試験コードは変えていない。
+
+### 検証
+
+- 実施: 置換が各 1 か所に当たる事の確認（外れた時は何も書かない一時スクリプト）。`git diff --check` の終了 code 0。変更の hunk が 4・342・359・386・503 行の 5 つである事。古い表記（「第 4 版の本文への Sam のレビューは、提出の時点で受けていない」「と見込むが」）の検索が 0 件である事。変えた表の行の区切りの数（342 行 6、386 行 4、503 行 5）。close 参照の双方の読み戻し。
+- 未実施: build・test の実行。#137 の試験の実行（読んだだけ）。実物の `github` の葉と Server の結合試験。実際の GitHub への通信。GitHub の画面での Markdown の表示の確認。
+- 行っていない事: 製品・試験コードの変更、試験の再走、Actions、実 API（GitHub の Issue・PR の読取りと上の mutation 1 回を除く）、PR の merge、Issue の Close。
+
+### 残作業・阻害要因
+
+- PR #154 の merge と #105 の Close は Sam が行う。
+- PR #154 の本文は提出の時点のままで、「第 4 版の本文への Sam のレビューは、提出の時点で受けていない」と、固定 SHA `80a9f38` が書いてある。指示の範囲が docs 2 件なので、本文は変えていない。
+- 下の節の「残作業・阻害要因」のうち、close 参照が空である点と Sam のレビューが未である点は、この節で解消した。ほか（葉の宣言の差をどの Issue で行うか、Server 経由の GU の結合、UQ-6 と ADR 0001 D4・D1 の未確定、`.pr-105-t4-body.md`）は残っている。
+
+### 次に再開する手順
+
+1. `gh pr view 154 --repo agent-hand/superbash --json state,baseRefName,mergeable,headRefOid,closingIssuesReferences` で PR の状態を読む。
+2. Board の未読があれば `check_messages` で読み、受領を返す。
+3. 紐付けを戻す時は、`removeCloseIssueReferences` に上の 2 つの ID を渡す。
+4. 追加の修正の指示が来た時だけ、worktree `repo/spec-105-t4` で直し、固定 SHA を更新して、この文書に節を足す。
+
+## 2026-12-31 第 4 版: ADR 0001・credential-key.md による補正と PR #154 の提出（bb-ietvkj。T4/E4。古い状態。上の節が最新）
+
+- branch: `docs/105-github-use-t4-credential-key`（基点 `integration/80-12-1-github-use` の `e6a7746a86183c9f727033015aeee1e775a6d519`。`gh issue develop 105` で #105 に紐付けて作った）
+- worktree: `/Users/koube/work/mcp-tools/superbash/repo/spec-105-t4`
+- PR: [#154](https://github.com/agent-hand/superbash/pull/154)（base `integration/80-12-1-github-use`。本文の先頭は `Closes #105`）
+- 冒頭の branch・worktree・PR の行（`docs/105-github-use-spec`、`repo/spec-105`、#117）は第 3 版までの物である。PR #117 は統合枝へ merge 済みである。
+
+### 実施内容
+
+- Board の指示 `bb-ietvkj`（送り主 sam-http の中継）を開封し、受領と実着手を返信した。session の名前は `SB-105-github-use-spec`。
+- 指示の内容: #105 T4/E4 だけを行う。専用の worktree・branch を `integration/80-12-1-github-use` から作り、#105 に紐付ける。既存の #117 と、PR #134・#109 の実コード・試験を読んで照合する。ADR 0001（`develop` の `0b8ae795`、`docs/specs/credential-key.md`）を優先する。保存・取得のキーは `X-Superbash-Project` と最上位の command だけで、target・権限は資格情報の内容の検証であり保存の軸ではない。同じキーの別 session、別のキー・別の最上位 command の分離、既存の葉の stdin・`credentialRef`、GitHub の既存の API・権限と失敗の条件を仕様へ反映する。旧仕様と実装の差分・独立試験の対応表を書く。#107 の PR #151 の整理を参考にする。仕様書だけ。`Closes #105` の仕様 PR を機能別枝へ提出し、Sam のレビュー用の SHA を報告して終わる。
+- 仕様本文を第 4 版にした（359 行 → 506 行）。変えた箇所:
+  - 冒頭: 第 4 版の行を足した。
+  - 0 章: 【未確定】の行を直し、【正本】・【撤回】の区分を足した。0.1（第 4 版の補正の一覧）を新設した。
+  - 1.2、2 章（R-7〜R-10 を足した）、4 章（管理キーと葉の宣言を正本の記述へ直した）。
+  - 5.2: 節を書き換えた。管理キーは接続元キーと `github` の 2 つ。葉の宣言は `targetBinding: {"credentialRef": "github"}` だけで、`targetArg` は書かない。owner の照合は葉の使用時検証だけである。対象キーが owner の単位である事、変換の場所の未確定（UQ-1）、案 A・案 B は撤回した。
+  - 5.3 の 6（説明だけ）、5.7 の Server の側の表（S-1・S-2 と注記）、7 章。
+  - 8.3: GU-15（登録と違う owner は、葉が起きて E-3）と GU-16（根拠）を直し、GU-36〜GU-39 を足した。8.4 の末尾の注記。
+  - 9 章（T4/E4 の行）、10 章（UQ-1 を【撤回】に。10.2 を新設）、11 章。
+  - 12 章（新設）: 第 3 版・第 4 版・実装（`ae85fd7`）・独立試験（`a478143`）の対応表と、GU と試験の対応表。
+  - 変えていない節: 3 章、5.1、5.4〜5.6、5.8、6 章、8.1、8.2、8.5、8.6、10.1。
+- 専用枝へ push し、PR #154 を作った。
+
+### 確認できた事実
+
+- 仕様本文の固定 SHA は `80a9f38214485b897c0c6f7800b851c60e8a436b`（第 4 版。`git log -1 --format=%H -- docs/specs/github-credential-use.md`）。この後の commit は引継ぎ文書だけを変える。第 3 版の固定 SHA は `898621eaa4337097de7b8092b24f38be959ef421`。
+- 着手の時点で、統合枝の先頭 `e6a7746` の仕様書は `898621e` と差分が無かった。
+- PR #134（`feat/52-github-api`）は読んだ時点で OPEN、head は `ae85fd79e3f6474ac10cb8a3220ec3f3e9b5798d` で、`e6a7746` の祖先ではない。
+- `a478143` は `e6a7746` の祖先である。`tests/github-use.test.js`・`tests/helpers/github.js`・`tests/helpers/github-fixture.mjs` は `a478143` と `e6a7746` で差分が無い。
+- `ae85fd7` の `github.ts` を `targetBinding`・`X-Superbash`・`scope` で、`a478143` の `github-use.test.js` を `targetKey`・`targetArg`・`targetBinding`・`scopeId`・`X-Superbash`・`session` で検索した結果は、どちらも 0 件だった。
+- `e6a7746` と `ae85fd7` の manifest の差分は、`github` の説明の文と `exitCodes` の `4` の説明だけで、`targetBinding` の行は無い。
+- ADR 0001 と `credential-key.md` は `origin/develop`（`0b8ae795`）に在り、統合枝の `e6a7746` には無い。
+- PR #154 は、作成の直後の読取りで `state: OPEN`、`baseRefName: integration/80-12-1-github-use`、`mergeable: MERGEABLE`、files は `docs/specs/github-credential-use.md` の 1 件（170 行の追加、23 行の削除）、head は `80a9f38` だった。
+- PR #154 の `closingIssuesReferences` は、作成の直後の読取りで空だった。理由は確かめていない（PR #117 でも同じで、base は既定 branch で無い）。
+
+### 変更ファイル
+
+- `docs/specs/github-credential-use.md`（commit `80a9f38`）
+- `docs/handoff-105-github-use-spec.md`（この文書。この節の追記と、下の節の見出し）
+- 製品コード・試験コードは変えていない。worktree `repo/impl-52`・`repo/test-109`・`repo/spec-105` には触れていない。
+
+### 検証
+
+- 実施: 置換が各 1 か所に当たる事の確認（外れた時は何も書かない一時スクリプト）。新設の表の列数が節ごとに揃う事。`git diff --check` の終了 code 0。12 章に書いた `github.ts` の行番号、試験の題の行番号、manifest の差分、祖先関係、検索 0 件を、実物（`ae85fd7`・`a478143`・`e6a7746`）と突き合わせた。PR #154 の作成の後の読取り。
+- 未実施: build・test の実行（試験の合否は確かめていない）。`github.ts` と試験の全文の通読（読んだ範囲は仕様 12.1）。GU-36〜GU-39 を含む Server 経由の期待の、#96 の実装での確認。GitHub の公式資料の読み直し。GitHub の画面での Markdown の表示の確認。第 4 版の本文への Sam のレビュー。
+- 行っていない事: 製品・試験コードの変更、登録フロー・App の秘密、Actions の実行、実際の API の呼出し、実秘密の読み出し、PR の merge、Issue の Close。
+
+### 残作業・阻害要因
+
+- PR #154 のレビューと merge は Sam の判断である。この作業ではしていない。
+- 仕様 12 章の照合で見つかった、実装（#52）に要る差は、葉の宣言（`targetArg` を書かない `targetBinding`）だけである。それをどの Issue で行うかは、この作業では決めていない。
+- Server 経由の GU-15・GU-16・GU-36〜GU-39 は、共通の側（#96）の修正が統合枝に入った後に行う。GU-39 の結果の形（`not_registered`）は見込みで、確かめていない。
+- 未確定: UQ-6（更新した token を保存し直す I/F）、ADR 0001 D4 の 2 点、D1 が決めていない 2 点（仕様 10.2）。
+- 作業ディレクトリ直下（repository の外）に、PR #154 の本文の写し `.pr-105-t4-body.md` が在る。
+
+### 次に再開する手順
+
+1. `gh pr view 154 --repo agent-hand/superbash --json state,baseRefName,mergeable,headRefOid,reviews,comments` で PR の状態を読む。
+2. Board の未読があれば `check_messages` で読み、受領を返す。
+3. レビューで修正の指示が来た時は、worktree `repo/spec-105-t4` で仕様本文を直し、版と固定 SHA を更新して、この文書に節を足す。
+4. 提出を取り消す時は、PR #154 を close する。枝は `e6a7746` が基点である。
+
+## 2026-12-31 第 3 版: 最終レビュー判断の本文への反映と PR の base の変更（bb-fwjv36。古い状態。上の節が最新）
 
 ### 実施内容
 
