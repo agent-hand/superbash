@@ -41,7 +41,16 @@
 
 ### 統合の finish gate と未達（成功として扱わない）
 
-- 統合先 `integration/80-09-npm-registration` は #96 の schema・`config.rs` を含まない。PR #131 を今の統合先へ入れると、schema の照合は不合格で、`RegisterDef` が `credentialRef` を拒む見込みである（PR の branch 単独では `gitea_scope_e2e` の 2 件が失敗した。統合先へ merge した tree での `cargo test` は走らせていない）。#96 を統合先（またはその上流）へ先に入れる順が要る。扱いは Sam の判断を仰ぐ。
+- 統合先 `integration/80-09-npm-registration` は #96 の schema・`config.rs` を含まない。PR #131 を今の統合先へ入れた tree は、schema の照合が不合格で、`gitea_scope_e2e` の 2 件が失敗する（下の表。実測）。#96 を統合先（またはその上流）へ先に入れる順が要る。扱いは Sam の判断を仰ぐ。
+- 統合先へ merge した tree での実測（追記。local だけ、push していない）: worktree `repo/cand-49-on-80-09`、branch `candidate/49-on-integration-80-09`、head `9b2f602b8d24fa8be979b86b53bf87dd3a3c1c30`。統合先 `575a303` へ PR head `d39fc1b` を `git merge --no-ff` した物で、衝突は無かった。schema・`config.rs` の blob は統合先と同じ（`0ac5127`・`86c708e`）、manifest の blob は PR head と同じ（`b21a00c`）、試験 3 file の blob は `3a62f0a` と同じ。消す時: `git -C repo/develop worktree remove ../cand-49-on-80-09` と `git -C repo/develop branch -D candidate/49-on-integration-80-09`。
+
+| 対象（`9b2f602`、macOS、local。全て合成） | 結果 |
+|---|---|
+| manifest の全体 対 この tree の schema（`validate.cjs`） | 不合格 1 件（`$.commands[1].register: additional property credentialRef`） |
+| `packages/superbash` の `cargo test --no-fail-fast` | `gitea_scope_e2e` の 2 件が失敗（`toolconfig.json の形が不正: unknown field credentialRef`）。他の target は失敗 0 |
+| `node --test tests/npm-register.test.js` | 21 件中 成功 21・失敗 0 |
+| `packages/commands` 全体の `node --test` | この tree では走らせていない |
+
 - 登録の入口から共通の CredentialManager への保存までの通し（`register_submit` → 葉 `npm credential register` → 保存）は未検証。candidate で確かめたのは、manifest を読めて既存の試験が通る事までである。
 - N-2（発行の成功の応答の key）は未確定のまま。fixture `res.issueOk` は変えていない。
 - Linux での実行、実の registry・認可・2FA・publish は未実施。
