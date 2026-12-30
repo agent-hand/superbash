@@ -304,15 +304,84 @@ Bantouの認可WebView内の公式画面でログイン・2FAした後、共通A
 
 2025年12月以降、`npm login` で発行されるのは2時間のセッションTokenであり、package単位に制限されたGranular Tokenではない（[公式発表](https://blog.github.com/changelog/2025-12-09-npm-classic-tokens-revoked-session-based-auth-and-cli-token-management-now-available/)）。対象package/scope選択はSuperbashでの使用範囲の制御にしかならず、Token自体がその範囲に狭まるとはみなさない。登録成功と2FAが必要な後続publish成功は別。後続publishの公式認証チャレンジとの接合は未実証、2FAの省略・迂回や永続自動publishを約束しない。
 
-### 6.4 Granular Token型（対象と権限を実際に限定する方式）
+### 6.4 Granular Token発行（ログイン後の具体的なシーケンス）
 
-npmの個別コマンドが、必要なpackageまたは`@scope`、読み書き権限、期限などの候補を共通画面へ返す。organization管理権限はpackage publishの権限とは別なので、publish用途に不要なorganization管理権限は要求しない。候補は [npm公式Token仕様](https://docs.npmjs.com/about-access-tokens/)、[npm token create](https://docs.npmjs.com/cli/v12/commands/npm-token/) に基づく。
+npmの個別コマンドが、必要なpackageまたは`@scope`、読み書き権限、期限などの候補を返す。organization管理権限はpackage publishの権限とは別なので、publish用途に不要なorganization管理権限は要求しない。
 
-**未成立の理由:** 公式CLIの実装はtoken発行APIへのPOSTでパスワードを要求し、EOTPの場合2FA認証を実施する（[token.js:181–231](https://github.com/npm/cli/blob/latest/lib/commands/token.js#L181-L231)、[auth.js](https://github.com/npm/cli/blob/latest/lib/utils/auth.js#L5-L29)）。したがってWebログインだけで選択権限のGranular Tokenを取得できるとは断定できない。公式WebのToken発行画面は存在するが、生成結果をSuperbashへ手入力させず自動受渡しできる公式経路は未確認。現行MCP App入力経路に認証パスワードやTokenを送ることを前提にせず、安全な認証経路が確定し実証されるまでこの方式を登録可能扱いしない。
+#### 事実と設計の区別
+
+- 公式Webログインで受け取るのは短命のsession token（第1段階）。これを一時状態として保持する。Granular Tokenを取得したという扱いにはしない。
+- Granular Token発行は公式CLIの `npm token create` と同じ発行APIを使う（第2段階）。[公式CLI実装 token.js](https://github.com/npm/cli/blob/latest/lib/commands/token.js#L146-L231) が示す通り、選択された権限情報に加え **パスワードの再入力が必要**。2FAチャレンジが返る場合は公式の認証フローを実行する。
+- パスワード再入力を公式ログイン画面と同じものとして黙って省略しない。現行の通常MCPツールの値送信は秘密入力経路として未実証。以下の **保護された再認証用入力経路** は具体設計案であり、Host／Server側で非記録・非露出・一時保持を実証してから採用する。そこがなければGranular Tokenの自動発行は未成立と明示する。ユーザーに生成済みTokenをコピーして貼り付けさせる代替は行わない。
+
+```mermaid
+sequenceDiagram
+    participant U as 利用者
+    participant UI as 共通App / Bantou Host
+    participant S as Superbash
+    participant N as npm個別コマンド
+    participant P as npm公式registry/WebView
+    Note over S,N: 6.2-6.3のWebログイン完了、session token取得済み
+    N-->>S: input(package/scope・権限・期限の定義)
+    S-->>UI: 共通選択画面HTML
+    U->>UI: 対象と権限を選択
+    UI->>S: register_submit(registrationId,stepId,values)
+    S->>N: resume(input,context)
+    N->>N: 選択範囲を検証しToken発行パラメータを組み立て
+    N-->>S: 再認証の要求（password）
+    alt 保護された秘密入力経路が実証済み
+        S-->>UI: Hostの再認証入力を要求
+        U->>UI: npmパスワード再入力
+        UI->>S: 保護された一時入力経路で渡す
+        S->>N: 同一登録処理で個別コマンドに引渡し
+        N->>P: POST /-/npm/v1/tokens（session認証＋選択内容＋password）
+        alt EOTP + authUrl/doneUrl
+            P-->>N: 公式2FA認証チャレンジ
+            N-->>UI: S経由 interaction(authUrl, wait=poll)
+            UI->>P: Host認可WebViewで公式2FA画面を開く
+            U->>P: 公式2FAを承認
+            N->>P: GET doneUrl（完了照会）
+            P-->>N: OTP結果
+            Note over UI,S: 完了検知後WebViewを閉じ共通Appへ自動復帰
+            N->>P: 同じToken発行リクエストをOTP付きで再送
+        end
+        alt 発行成功
+            P-->>N: Granular Token と発行設定
+            N->>N: 選択した対象・権限との一致を確認
+            N-->>S: completed(target,credentials)
+            S->>S: 共通保管し、一時password・OTP・session状態を破棄
+            S-->>UI: 登録完了（Token非表示、手入力なし）
+        else 発行失敗・未対応チャレンジ
+            N-->>S: failed（秘密のない理由）
+            S-->>UI: 未登録
+        end
+    else 保護入力経路未成立
+        S-->>UI: 未登録（再認証の接合未成立）
+    end
+```
+
+#### 発行リクエストの具体内容
+
+次は公式CLIソースで実際に使用されているAPI形状に基づいた例。対象・期限は例示であり、未合意の既定値にはしない。
+
+```json
+{
+  "name": "superbash-project-registration",
+  "password": "<再認証時にのみ取得する値>",
+  "packages": ["example-package"],
+  "packages_and_scopes_permission": "read-write",
+  "expires": 30
+}
+```
+
+- API: `POST https://registry.npmjs.org/-/npm/v1/tokens`。個別npmコマンドが一時session認証を利用し、`packages`/ `scopes`、`packages_and_scopes_permission`、`expires` 等の選択結果をリクエストに設定する。不要な `packages_all`・`orgs`・`bypass_2fa` は勝手に追加しない。Tokenを実際に発行するのはnpm registry。
+- [公式CLIの2FA処理](https://github.com/npm/cli/blob/latest/lib/utils/auth.js#L5-L29) は `EOTP` にproviderの `authUrl` と `doneUrl` があればWeb認証結果を取得してOTP付きで同じ要求を実行する。Serverはこの間のpassword等を当該登録に紐付く一時状態で扱い、成功・中断・期限切れのいずれでも破棄する。classic OTPのみ要求する場合は別の承認済み経路が確立しない限り未登録。OTP・password・Tokenはログ・モデル・通常MCPツール結果に出さない。
+- 発行結果で選択対象・権限と照合できることを実証する。発行したGranular Tokenだけを共通側のCredentialManagerへ引き渡し、登録完了通知は値を含まない。
+- 表示・保護入力・WebView制御・一時状態の管理は共通側、どの入力が必要か、権限候補と発行APIの要求・2FA応答・結果検証はnpm個別コマンドの責務。パスワードを通常入力の `register_submit` に追加するのは安全性実証前には行わない。具体的な秘密入力I/FはHostとの契約確定が必要。
 
 **公開運用の制約:** npmは2027年2月28日を目標に2FA-bypass Granular Tokenによる直接publishを終了すると[2026年12月14日付で公式発表](https://blog.github.com/changelog/2026-12-14-npm-ending-bypass-2fa-direct-publishing-feb-28-2027-whats-next-ga/)。2FA付き直接publishは継続可能とされる。stage-only Tokenは直接publish不可、staged publish後の2FA承認が必要で、今回の現行publishとは別。Trusted Publishingやstage-onlyへの切替は本Issueの登録仕様を越えるため追加しない。
 
-実際のnpm認可・token発行・直接publish試験は行っていない。自動的で権限限定された永続登録を完成扱いしない。
+実際のnpm認可・token発行・直接publish試験は行っていない。登録専用の保護入力・公式2FA・Granular Token受領の一連の実証を終了条件として扱う。自動的で権限限定された永続登録を完成扱いしない。
 
 ## 7. 共通管理と実行時受渡し
 
