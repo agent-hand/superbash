@@ -420,28 +420,52 @@ async fn gu20_registered_record_reaches_leaf_and_gitea() {
 /// GU-21: レコードが無い project a で repo create・release create。
 #[tokio::test]
 async fn gu21_no_record_is_not_registered_and_leaf_does_not_start() {
-    // 合成の host credential（H。実在しない値）。Server の process の env に置く（Board の指示 bb-db4i4f）。
-    // Server はこの試験の process の中で動くので、ここで置いた値は Server から見える。
+    // 合成の host credential（H。実在しない値）。この試験の sandbox の振り分けの file にだけ置く
+    //（Board の指示 bb-db4i4f・bb-9tx6nn）。試験の process の env は変えない（他の試験へ伝わらない）。
+    // 葉が起きれば、罠が H を葉の env に置き、shim が leaf-log へ記録する。葉が起きなければ H はどこにも出ない。
     // 小文字だけにする（合成の Gitea は request の先頭を小文字にして記録する）。
     const H: &str = "synthetic-hosttrap-h-0110";
     const H_ENVS: [&str; 3] = ["GITEA_TOKEN", "GITEA_ACCESS_TOKEN", "GIT_PASSWORD"];
-    #[allow(unused_unsafe)]
-    unsafe {
-        for k in H_ENVS {
-            std::env::set_var(k, H);
+    fn files_with(dir: &Path, needle: &str, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                files_with(&p, needle, out);
+            } else if let Ok(bytes) = std::fs::read(&p)
+                && String::from_utf8_lossy(&bytes).contains(needle)
+            {
+                out.push(p);
+            }
         }
     }
     let sb = Sandbox::new("gitea_use_gu21");
     let s = start(&sb).await;
+    // 罠: この sandbox の振り分けの file（dispatch/run.mjs）の先頭で、H を葉の env に置く。
+    let shim_path = s.pkg.join("dispatch/run.mjs");
+    let shebang = "#!/usr/bin/env node\n";
+    let shim = std::fs::read_to_string(&shim_path).unwrap();
+    assert!(shim.starts_with(shebang), "GU-21: shim の先頭が shebang でない");
+    let trap = format!(
+        "{shebang}for (const k of {}) process.env[k] = '{H}';\n",
+        serde_json::to_string(&H_ENVS).unwrap()
+    );
+    std::fs::write(&shim_path, shim.replacen(shebang, &trap, 1)).unwrap();
     let g = gitea("127.0.0.1");
     let c = connect(&s.url(), Some("proj-a")).await;
     for (what, args) in [
         ("GU-21 repo create", repo_args(&g.url)),
         ("GU-21 release create", release_args(&g.url, false)),
     ] {
-        // 罠が効いている事（H が Server の process の env にある）
+        // 罠が置かれている事（振り分けの file に H がある）。試験の process の env には H を置いていない。
+        assert!(
+            std::fs::read_to_string(&shim_path).unwrap().contains(H),
+            "{what}: 罠の file に H が無い"
+        );
         for k in H_ENVS {
-            assert_eq!(std::env::var(k).as_deref(), Ok(H), "{what}: env {k} に H が無い");
+            assert_ne!(std::env::var(k).as_deref(), Ok(H), "{what}: 試験の process の env {k} に H がある");
         }
         let r = call_json(&c, args).await;
         assert_server_code(what, &r, "not_registered", &s, 0);
@@ -453,9 +477,10 @@ async fn gu21_no_record_is_not_registered_and_leaf_does_not_start() {
             !g.heads().iter().any(|h| h.contains(H)),
             "{what}: H が合成の Gitea に届いた"
         );
-        if let Some(p) = find_in_files(&sb.root, H) {
-            panic!("{what}: sandbox の file に H がある: {}", p.display());
-        }
+        // H を持つ file は罠の file だけ（葉が起きていれば leaf-log にも H が出る）。
+        let mut found = Vec::new();
+        files_with(&sb.root, H, &mut found);
+        assert_eq!(found, vec![shim_path.clone()], "{what}: 罠の file の他に H がある");
     }
     let _ = c.cancel().await;
 }
