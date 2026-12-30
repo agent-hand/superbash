@@ -310,3 +310,56 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 1. この担当（SB-96-target-binding）は、固定 SHA と URL を Board へ報告して停止する。
 2. 案B の採否は Sam が決める。承認された時は第 7 版の「再開の手順」2 から行う。承認まで code は変更しない。
 3. 上の N-1〜N-5 は #97 の独立担当が試験にする。
+
+## 2026-12-31 第 9 版（最新の状態。担当 SB-96-target-binding、Board bb-bkbsgz・bb-xtypl7・bb-zszdf6 の後）
+
+第 8 版までは古い状態。この版が最新。
+
+### 実施内容
+
+- #89 5.9 に合わせ、保存の根を tool の process へ渡さない最小修正を `packages/superbash/src/mcp/exec.rs` だけに入れた（5 insertions / 34 deletions）。`Runner::with_credential_root` と、sandbox の write へ scope dir を足す処理を除いた。
+- Board bb-zszdf6（Sam の判断）に従い、専用の branch `candidate/96-no-credential-root-env` を `19c3188` から作り、`exec.rs` だけを局所 commit した。固定 SHA は `8999ca4eb7503fa385ab1690498f2489d3de7c0d`。push していない。
+- PR #132 の本枝 `feat/96-target-binding` は local・origin とも `19c3188` のまま（commit の後に `git rev-parse` で確認）。
+- #137 担当（SB-137-target-key-test）と #110 担当（SB-110-gitea-use-test）へ、下の旧 call サイトと fixture の差を agent-messenger で共有した。
+
+### 確認できた事実（実測）
+
+- `cargo check --lib --bins`: exit 0。warning / error の行なし。
+- `cargo fmt --check`: exit 0。`cargo test --lib`: 66 passed / 0 failed。固定試験 `credential_manager`（未追跡の複写。commit しない）: 16 passed / 0 failed。compile できた他の試験 file は全て 0 failed。/tmp の残り 0 個。
+- `cargo check --tests`: exit 101。E0599（`Runner` に `with_credential_root` が無い）で次の 3 試験が compile 不能。試験は変更していない。
+  - `tests/sandbox_credential_scope.rs:58`
+  - `tests/exec_project_env.rs:81` と `:87`
+  - `tests/gitea_scope_e2e.rs:79`
+- 上の 3 file は `repo/test-137`・`repo/test-110` の同名 file と内容が同じ（`diff -q`）。
+
+### 旧 3 試験の fixture が期待している旧契約（新契約と合わない行）
+
+- `exec_project_env.rs`: 37 行（fixture が `SUPERBASH_CREDENTIAL_ROOT` を stderr へ出す）、78〜84 行（決めた根の絶対 path が葉へ渡る事を期待）、86〜88 行（相対 path の根を起動の前に拒否）。75 行（根を決めない時は `root=<unset>`）は新契約と同じ向き。
+- `sandbox_credential_scope.rs`: 1〜2 行の趣旨と 63〜79 行（自分の project の scope dir へ tool が書ける事、server が 0700 で作る事を期待）。81〜99 行（他の project の dir・根の直下・scope 無しでは書けない）は新契約と同じ向き。
+- `gitea_scope_e2e.rs`: 76〜79 行（`with_credential_root(cred)` の Runner で gitea の葉を通す）。
+- `packages/commands/tests/publish.test.js`: 612〜620・657〜675・706〜710 行が `SUPERBASH_CREDENTIAL_ROOT` を葉へ渡す。620 行は、根の env が無い時に葉の error がその名前を含む事を期待する。
+- 葉の側 `packages/commands/src/gitea/lib/credential.ts:23` に `CREDENTIAL_ROOT_ENV` の定義が残っている。葉の code は変更していない。
+
+### 未実施・未検証
+
+- clippy は Finished の行までしか見ていない（warning の有無は未確認）。
+- candidate の SHA で、Server 経由の実物の gitea の葉が project scope で動くかは未確認（葉は根の env を前提にした code が残る。stdin から資格情報を読む実行の経路は grep で見つかっていない）。
+- 旧 3 試験の置換え・新契約の独立試験は未実施（この担当は試験を書かない。削除もしない）。
+- 案B（対象キーの解決）は未承認のまま。実装していない。
+
+### 残作業・阻害要因
+
+- 承認済みの新契約の独立試験（#137・#110 の担当）が接合された後、合流の判断を Sam が行う。それまで candidate を PR #132 の本枝へ入れない。
+- 製品の権限の緩和と試験の削除は禁止（bb-zszdf6）。
+
+### 変更 file（この版）
+
+- `packages/superbash/src/mcp/exec.rs`（`8999ca4`）
+- `docs/handoff-96-credential-manager.md`（この追記。candidate branch の上の別 commit）
+
+### 再開の手順
+
+1. `repo/impl-96-tb` で `git switch candidate/96-no-credential-root-env`、`git log --oneline -3` で `8999ca4` を確かめる。
+2. agent-messenger の `check_messages` で Board・#137・#110 の返信を読む。
+3. 独立試験が届いたら、candidate の上で `cargo check --tests` と全試験を実行し、結果を Board へ報告する。合流の可否は Sam の判断を待つ。
+4. 取り消す時: `git switch feat/96-target-binding && git branch -D candidate/96-no-credential-root-env`。
