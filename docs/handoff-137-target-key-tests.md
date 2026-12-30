@@ -109,7 +109,7 @@
 2. `gh pr view 140 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences,reviews` で PR の状態とレビューを確かめる。
 3. 返信が A の試験の追加を求める時は、`packages/superbash/tests/target_key_137.rs` へ足し、1.6 の 4 の手順で `measure-137` で実測してから commit する。返信が無い間は、追加の作業をしない。
 
-## 4. 2026-12-31 JST 指示 bb-76rn06（A・B）の作業の後の状態（この節が最新）
+## 4. 2026-12-31 JST 指示 bb-76rn06（A・B）の作業の後の状態（旧: 指示 bb-885rxp の前の記録。最新は 5 節）
 
 対象: branch `test/137-target-key`（worktree `repo/test-137`）、PR #140（base `integration/80-06-credential-manager`）。
 
@@ -156,3 +156,53 @@
 2. 結果報告は送信済み（4.5）。`check_messages` で Board・Sam の返信を確かめる。再送はしない。
 3. 再実測: scratch `.scratch/t137-join/packages/superbash` で `cargo test --no-fail-fast --test gitea_stdin_137 --test exec_project_env --test sandbox_credential_scope --test target_key_137 --test gitea_target_137`。scratch が無い時は、`e7f7c5d` を checkout し、`f822b62` と `test/137-target-key` を merge して作る。
 4. Sam の判断を待つ事: gitea の登録が候補の上で成立しない件の扱い（#112 と #96 の側）、PR #140 の base。返信が無い間は、追加の作業をしない。
+
+## 5. 2026-12-31 JST 指示 bb-885rxp（T3 の fixture の修正）の作業の後の状態（この節が最新）
+
+対象: branch `test/137-target-key`（worktree `repo/test-137`）、PR #140（base `integration/80-06-credential-manager` のまま）。
+
+### 5.1 指示の要点（bb-885rxp、Sam 由来・Board の中継）
+
+- A（`gitea_stdin_137`）は現行の証拠を保持し、再試験しない。
+- B の `gitea_target_137.rs` の `register()` は旧 `{url,token}` 入力と旧 `ok/exit_code` を期待しており、確定 #89/#99 の登録の契約と異なる。4 節の「登録が終了 code 4」は #96/#112 の製品不具合と結論しない（4.4・4.5 のこの件の記述はこの判断で置き換える）。
+- T3 は、登録 UI を通さず既存 `CredentialManager` の `put` で合成の credential を置く fixture にする。判定（A/B・末尾 `/`・sub path・非露出）は維持する。端からの登録 → 利用の通しは #80 の統合へ分離する。
+- 新しい公開 I/F・製品変更・実秘密・Actions は無し。実測は T3 の 3 件だけを 1 回。
+
+### 5.2 実施内容・変更ファイル
+
+- `packages/superbash/tests/gitea_target_137.rs` だけを変更した（commit `431e49f`、push 済み。local と `origin/test/137-target-key` の一致を確認）。
+  - `register()` を、server と同じ `CredentialManager` へ `put` する形に替えた。scopeId は `ScopeId::Project("proj-a")`、credentialRef は `gitea`、targetKey と `credentials.url` は末尾の `/` を落とした URL（sub path は含む）。credential は version 1 の型で、値は全て合成。
+  - `start_server` が共通の保存（`Arc<CredentialManager>`）も返すようにした。`register_submit` と登録の画面の URI は使わない。
+  - 試験 3 件の assert（`assert_not_registered`・`assert_called_with`・runs の file の検査）は変えていない。
+- 製品の src、他の試験、既存の登録の試験は変えていない。
+
+### 5.3 実測（scratch `.scratch/t137-join` = 候補 `e7f7c5d` + #112 `f822b62` + `44339a9`、HEAD `6504835`、2026-12-31、1 回、`--test-threads=1`）
+
+`cargo test --no-fail-fast --test gitea_target_137`: 1 passed・2 failed。log は `.scratch/t137-t3-run.log`。
+
+- 成功: `t3_real_gitea_uses_only_the_token_registered_for_the_same_target`（A/B の分離、token の非露出）。
+- 失敗（Red）: `t3_real_gitea_trailing_slash_is_the_same_target_in_register_and_use`。「/ 付きで登録・/ 無しで利用」は通り、「/ 無しで登録・/ 付きで利用」が `not_registered`。
+- 失敗（Red）: `t3_real_gitea_sub_path_is_a_separate_target`。「sub-a を登録・sub-b を利用」「sub-a を登録・path 無しを利用」の `not_registered` は通り、「sub-a を登録・sub-a/ を利用」が `not_registered`。
+- 3 件とも、登録の段階では止まらず判定まで届いた。
+
+### 5.4 確認できた事実と、未確認の事
+
+- 読み取りで確認: `packages/superbash/src/mcp/server.rs` 327 行付近は、`targetBinding` の対象の引数（`args.url`）の文字列をそのまま targetKey にして `manager.get` を呼ぶ。src に対象キーを正規化する関数は見つからなかった（`fn (normalize|target_key|canonical)` の検索は 0 件）。
+- 失敗した 2 か所はどちらも末尾 `/` 付きの URL での利用で、上の読み取りと合う。ただし、正規化を足して通る事は確かめていない（製品変更は指示の範囲の外）。原因は「合う」までで、断定はしていない。
+- sub path の Red の内容は旧 `0a170c1` の時と変わった。旧: sub-a の token が sub-b へ使われる。今回: sub path の分離は通り、末尾 `/` の違いだけで落ちる。
+- fmt は `rustfmt --edition 2024 --check` で指摘なし。clippy は、この file への指摘は出ていない（`gitea_scope_e2e` が候補の src で compile できず、`cargo clippy --tests` の全体は完走していない）。
+
+### 5.5 未実施・未検証
+
+- branch `test/137-target-key` 単体では compile できない（4.5 と同じ。#96 候補 `e7f7c5d` 以降の src と #112 `f822b62` 以降の葉が前提）。CI は設定されていない。
+- A と他の試験は今回は再実行していない（指示どおり）。4.3 の結果が最新。
+- 端からの登録 → 利用の通しは見ていない（#80 の統合へ分離）。
+- T4/E4（Sam のレビュー、実装者による全件の完走）は未実施。Issue #137 の T/E のチェックは付けていない。
+- `bb-885rxp` の結果報告（Board・Sam）は、この節を書いた時点では未送信。
+
+### 5.6 次に再開する手順
+
+1. `gh pr view 140 --repo agent-hand/superbash --json state,baseRefName,headRefOid,reviews` で PR の head が branch の先頭と同じかを確かめる。
+2. 結果報告が未送信なら、Board（`bb-885rxp` への reply）と Sam へ、固定 SHA・5.3 の実測・5.4 の未達（対象キーの正規化が server の側に無い）を送る。送信したらこの節に記録する。
+3. 再実測が要る時: `.scratch/t137-join/packages/superbash` で `cargo test --no-fail-fast --test gitea_target_137 -- --test-threads=1`。scratch が無い時は、`e7f7c5d` を checkout し、`f822b62` と `test/137-target-key` を merge して作る。
+4. 返信を待つ。返信が無い間は、追加の作業をしない。
