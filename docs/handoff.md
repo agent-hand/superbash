@@ -2,7 +2,55 @@
 
 作業別の引継ぎは `docs/handoff-*.md` にある。この文書は、作業別の文書を持たない作業の引継ぎを新しい順に追記する。
 
-## 2026-12-30 #81 仕様書の承認と S06 の記録、親（`develop`）への統合の引継ぎ
+## 2026-12-30 #81 PR #86 の `develop` への統合、#81 の close、専用 worktree と branch の撤収
+
+状態（最新）: PR #86 を `develop` へ merge し、#81 を閉じ、専用の worktree と branch を撤収した。#81 の作業はこれで終わり。#82・#47 は未着手（この担当は着手しない）。文書だけの統合で、製品の完了では無い。
+
+対象 branch は `develop`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/develop`。指示の元は bantou-board の `bb-ki8t99`（統合の指示）と `bb-oraiwk`（統合対象の補足。`5ba723d` からの差分が handoff だけなら `11a5e20` を統合対象にしてよい）。
+
+### 実施内容
+
+- merge の前の確認（読み取りだけ、2026-12-30T14:16:04Z）: Actions は `enabled: false`、`.github/workflows` の file は head と `develop` のどちらも 0、run は `5ba723d` と `11a5e20` のどちらも 0 件、PR #86 は `MERGEABLE` / `CLEAN`、差分は `docs/handoff.md` と `docs/specs/credential-register-tool.md` の 2 file、`5ba723d..11a5e20` の差分は `docs/handoff.md` だけ、仕様書の blob は `c59a88c80b71ccbf37b1b78b0a364d7cccbdd9c6`、#81 の紐付けは PR #86。
+- PR #86 を merge commit 方式で merge した（`gh pr merge 86 --merge --match-head-commit 11a5e2016db35bcded0a062477cf0fd6bf9e236b`）。merge commit は `f98faa2493cd63c48382f7e290224c3408074a19`、時刻は 2026-12-30T14:16:46Z。`CONTRIBUTING.md` は merge 方式を定めていないので、承認済みの commit `5ba723d` を履歴に残す方式を選んだ。
+- #81 は merge では自動で閉じなかった（宛先が `develop` で既定 branch が `main`）。手で閉じた（理由は completed、2026-12-30T14:17:17Z）。
+- 撤収: worktree `repo/spec-81` を `git worktree remove` で外し、local の branch `docs/81-credential-register-spec` を `git branch -d` で消し、remote の同じ branch を `git push origin --delete` で消した。先端の `11a5e20` は `develop` に含まれるので、SHA から復元できる。
+- local の `develop` を `f98faa2` へ fast-forward した。
+
+### 確認できた事実（読み戻し、2026-12-30T14:17:23Z）
+
+- PR #86 は `MERGED`、merge commit は `f98faa2`。
+- `origin/develop` の先端は `f98faa2`。`5ba723d` と `11a5e20` はどちらも `develop` の祖先。
+- `c8b4ac5..f98faa2` の差分は `docs/handoff.md` と `docs/specs/credential-register-tool.md` の 2 file だけ。
+- `develop` の上の `docs/specs/credential-register-tool.md` の blob は `c59a88c80b71ccbf37b1b78b0a364d7cccbdd9c6`（承認済みと同じ）。
+- #81 は `CLOSED`（`COMPLETED`）。
+- `f98faa2` の Actions の run は 0 件。Actions は `enabled: false`。
+- `git worktree list` は `repo/develop`・`repo/spec-84`・`repo/test-82` の 3 個。`repo/spec-81` は無い。`*81-credential*` の branch は local にも remote にも無い。
+
+### 未確定・未検証
+
+- 本体が生成した package に `register` が残る事は、コードを読んだだけで、実行では確かめていない（仕様書の T-14 で確かめる事項）。
+- 仕様書の mermaid の図は、GitHub の上での表示を確かめていない。
+- build・test は実施していない（文書だけの変更）。
+- `git merge-tree --write-tree` による競合の試算は終了コード 128 で失敗した。原因は調べていない。競合が無い事は、`develop` の先端が merge-base と同じ `c8b4ac5` だった事と、GitHub の `MERGEABLE` / `CLEAN` で判断した。
+- `repo/spec-84` と `repo/test-82` は別の作業の worktree で、この担当は触れていない。`repo/test-82` は `c8b4ac5` のままで、`f98faa2` を取り込んでいない。
+
+### 変更 file
+
+- `docs/handoff.md`（この節と、下の節の見出しの注記。`develop` へ直接 commit した）
+
+### 残作業・阻害要因
+
+- #81 の残作業は無い。
+- #82（独立試験）は、承認済みの仕様書（commit `5ba723d`、blob `c59a88c`）を基に別の担当が行う。#47（実装）は #82 の後。
+- 最終の PR で仕様書が承認内容から変わる場合は、Sam の再レビューが必須。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/develop`、`git fetch origin`、`git status -sb` で `origin/develop` との差が無い事を確かめる。
+2. `git rev-parse origin/develop:docs/specs/credential-register-tool.md` が `c59a88c80b71ccbf37b1b78b0a364d7cccbdd9c6` を返す事を確かめる。
+3. #82 に着手する担当は、`repo/test-82` で `develop` の先端を取り込んでから始める。
+
+## 2026-12-30 #81 仕様書の承認と S06 の記録、親（`develop`）への統合の引継ぎ（旧い状態。最新は上の節。この節の「merge はしていない」は merge の前の記述）
 
 状態（最新）: 仕様書の第 3 版を Sam が承認した。#81 の S01〜S06・E01〜E06 にチェックを入れ、承認済みの固定 SHA と blob を #81 に記録した。PR #86 は OPEN のままで、merge はしていない。#82・#47 は未着手（この担当は着手しない。#82 は別の担当が行う）。文書だけの承認で、製品の完了では無い。
 
