@@ -178,3 +178,52 @@
 1. agent-messenger の `check_messages` で、Board・Sam・`ppciv1nu` の返信を読む。
 2. `gh pr view 124 --json state,reviews,headRefOid` で PR の状態を確かめる。PR は作り直さない。
 3. 返信の判断に沿って、上の「残作業」2〜4 を進める。
+
+## 追記 2026-12-30T17:41Z: fixture の補正と #47 合成の結果（最新の状態。Board 指示 bb-5cfuoj）
+
+試験の commit は `2d7e4ab`（branch `test/82-credential-register-v12`、worktree `repo/test-82r`、PR #124）。上の追記は、この追記より前の状態である。
+
+### 実施内容（試験 4 file だけ。`src` の変更は無い）
+
+- fixture を仕様どおりに補正した（#47 の 02:28 実測の 3 点）: `register_v12_state.rs` の option `target` に `flag: "--target"`、`register_v12_secret.rs` の pending に `retryAfterMs: 1000`、`probe-input-reg` の欄に `type: 'select'`。
+- `register_v12_state.rs` の `raw_call` の要求先を `POST /mcp?repo=acme@consumer` にした（`common::Server::url()` と同じ query。query が無いと、製品は scope の判定より前に 400 を返す）。
+- `assert_put_calls`（4 file、呼出し 20 か所）を「何も検査しない」から panic（Red）に変えた。put の回数を数える内部の口が無い事を、黙って通さない為。
+- ignored だった 6 件の `#[ignore]` を外した。口が無い間は panic で Red になる。代替の検査は足していない（実契約が確定したケースが無い為）。
+- 期待値は弱めていない。
+
+### 確認できた事実
+
+- SB-47（`59tl31rx`）の回答: `with_credential_put` は外した。残るのは `Runner::with_credentials(manager, root)` だけ。put の回数を数える口は未実装・未確定。`with_step_timeout` は `SuperbashServer` の method で、`ConnectionServer` 経由では届かない。`callbackUrl` が None になる登録処理を in-process で作れるかは未検証。ttl を外から変える入口・記録の検査口・log の読取りは #47 に無い。
+- SB-96（`lymwgw0b`）の回答: `CredentialManager` の pub は `new`・`put`・`get` だけで、回数を数える口は無い。置き場所は Board/Sam の判断が要る。
+- #47 合成の実行（local。製品 = `repo/impl-47` の `feat/47-registration-with-96`、HEAD `9eb6c8c` + 未 commit 22 file、MERGE_HEAD `0a170c1`、つまり merge 途中の写し。試験 = この commit の 1 つ前の内容で、違いは panic の文言だけ）:
+
+| file | 結果 | Red の理由 |
+|---|---|---|
+| manifest | 2 passed / 4 failed | T-01・T-48 は put 回数、T-07 は読み込んだ file を調べる口が無い、T-49（基点比較）は基点の一覧の得方が未確定 |
+| input | 0 passed / 7 failed | 7 件とも put 回数（T-05/06・T-08・T-43〜T-47） |
+| state | 2 passed / 6 failed | T-23・T-30（失敗・不正応答）・T-59 は put 回数、T-26 は callbackUrl 無しの作り方が無い、T-30（時間切れ）は 30 秒待っても返らない（timeout 注入の入口が無い）。T-39・T-58 は passed |
+| secret | 3 passed / 7 failed | T-53・T-55（取消・失敗・credentials に pw）・T-56 は put 回数、T-55（記録）は期限を過ぎさせる口が無い、log の試験は log を読む口が無い。T-28・T-29・T-54 は passed |
+
+- 診断（scratch の写しだけで `assert_put_calls` を空にした実行。commit には入れていない。製品の写しは上より少し前の時点）: manifest 4/2、input 7/0、state 6/2、secret 7/3。put 回数の他の Red は上の 6 件と、`credentials_equal_to_password_are_rejected_t55` の 1 件（製品が `status=completed` を返し、試験の期待は `failed`）。この 1 件は、merge 後の #47 で取り直していない。
+- `rustfmt --check` は 4 file で exit 0。`gh pr view 124` は OPEN、base `develop`、reviews 0。
+
+### 未検証・未実施
+
+- put の実呼出し回数（20 か所すべて）。数える口の持ち主と形が未確定。
+- T-19（違う state の callback）: この branch に試験が無い。callback の route は #50 の範囲。
+- T-07、T-26、T-30（時間切れ）、T-49（基点比較）、T-55（期限・記録）、log の検査（T-28・T-29・T-53・T-54 の log の分）。
+- #47 の merge が commit された後の合成。上の結果は merge 途中の写しに対する物。
+- GitHub Actions は使っていない（この repo に workflow は無い）。実秘密・本番は使っていない。
+
+### 残作業・阻害要因
+
+1. put の回数を数える内部の口の置き場所と形（Board/Sam の判断待ち）。決まったら 4 file の `assert_put_calls` だけを繋ぐ。
+2. timeout 注入の `ConnectionServer` 経由の入口、callbackUrl 無しの作り方、ttl・記録の検査口・log の読取り（#47/#50 の側の決定待ち）。
+3. #47 の merge commit の SHA が出たら、合成を取り直す。T-55（credentials に pw）の `completed` が残るかを確かめ、残れば #47 へ知らせる（製品は #82 では直さない）。
+4. PR #124 のレビュー（Sam）。
+
+### 再開の手順
+
+1. agent-messenger の `check_messages` で Board・Sam・SB-47・SB-96 の返信を読む。
+2. `rsync -a --delete --exclude target --exclude .git --exclude node_modules repo/impl-47/ .scratch/t82-synth/` の後、`repo/test-82r/packages/superbash/tests/register_v12_*.rs` を写し、`.scratch/t82-synth/packages/superbash` で `cargo test --test register_v12_<名前> --no-fail-fast` を 4 本走らせる。
+3. 口が決まった項目だけ、該当の補助関数を実装する。未確定の項目は Red のまま残す。
