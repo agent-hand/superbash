@@ -201,3 +201,42 @@
 2. `gh pr view 120 --json headRefOid,closingIssuesReferences` で head と紐付けを読む。
 3. 追加の修正の指示があれば `repo/spec-106` で直す。2 章の `file:行` を変えた時は code と突き合わせ直す。
 4. E3 のチェックは、Sam の承認と固定 SHA の #111・#108 への引渡しを確かめた後にだけ付ける。
+
+### 2026-12-30T16:42Z（UTC） Development の正式な紐付けと、作業の終了
+
+#### 実施内容
+
+- 16:40Z の節の commit `ce48f5e` を push した後、Board へ、指示 `bb-ih28tb` への reply として固定 SHA `ce48f5e41ee55f0d71b44beb4e4c532c2b9e173d` を報告した。
+- Board から指示 `bb-zie4hk`（Sam 由来の中継）を受け取り、受領を reply した。指示の内容: 未確定の共通の target の解決と、他の registry の既存の経路は、Sam が共通の 3 仕様で照合する。結果の JSON の新しい key は今は足さない（既存の error の形を保つ）。#111・#108 へは部分の判断を渡して先行を始めた。文書の反復は止める。PR #120 の正式な紐付けだけを GraphQL の `addCloseIssueReferences` で行い、両側を読み戻して最終の報告をして終わる。
+- GraphQL の `addCloseIssueReferences` を 1 回実行し、PR #120 と Issue #106 を紐付けた。入力は `issueId`（#106 の node ID）と `pullRequestIds`（#120 の node ID の配列）である。
+- 第 2 版の独立の照合（読取専用のサブエージェント。run 869）を、指示 `bb-zie4hk` を受け取る前に始めた。
+
+#### 確認できた事実（読み戻し。2026-12-30T16:40:52Z）
+
+- 1 回目の試みは、mutation を実行していない。入力の型を先に読むと、項目は `issueId`・`pullRequestIds` で、実行の条件にした `pullRequestId`・`issueIds` と違ったためである。2 回目に実際の型に合わせて実行し、終了 code 0、応答は `{"data":{"addCloseIssueReferences":{"clientMutationId":null}}}` だった。
+- PR #120 の `closingIssuesReferences` に #106（OPEN）が入った。Issue #106 の `closedByPullRequestsReferences` に #120（OPEN）が入った。#106 の `ConnectedEvent` は 2026-12-30T16:40:44Z、actor `tamamushi`、subject は PR #120 である。
+- PR #120 は OPEN、base `develop`、MERGEABLE、merged は false、変更 file は 2 つ、Actions の起動は 0 件だった。その時点の head は `ce48f5e` で、local と remote が一致していた。
+- 仕様書 `docs/specs/npm-credential-use.md` は `ce48f5e` から変えていない。
+
+#### 未実施・未検証
+
+- build・test、6 章の試験の期待の実行、実の npm への要求。
+- 第 2 版の独立の照合（run 869）の結果は、この節を書いた時点で受け取っていない。指摘が出ても、指示 `bb-zie4hk`（文書の反復の停止）により仕様書は直さない。結果は会話の記録に残る。
+- #105・#107 の仕様書との照合（Sam が共通の 3 仕様で照合する）。
+- 第 2 版の本文の全体の承認。#106 の E3 のチェックは付けていない。
+- Markdown の表示。
+
+#### 残作業・阻害要因
+
+- 仕様書の 4.2 は、識別子を結果の JSON の key `code` として足す案を【提案】のまま書いている。指示 `bb-zie4hk` の判断（新しい key は今は足さない）は、仕様書の本文に反映していない（文書の反復の停止のため）。実装・試験の担当は、この判断を優先する。
+- 未確定のまま: U-1 の残り、U-2 の残り（どちらも Sam の照合）、U-3（#111）、U-4 の残り、U-9、U-11。
+- この追記の commit で PR の head は `ce48f5e` より 1 つ進む。Sam・#111・#108 へ渡っている固定 SHA は `ce48f5e` で、仕様書の本文はそこから変わらない。最新の head は `gh pr view 120 --json headRefOid` で読む。
+- この commit の push の後に、Board へ最終の報告を送る予定である（この節を書いた時点では未送信）。
+- merge・Close・後片付けは Sam が行う。この作業では行っていない。
+
+#### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `gh pr view 120 --json headRefOid,closingIssuesReferences,state` で状態を読む。
+3. 仕様書を直す指示が新しく来た時だけ `repo/spec-106` で直す（4.2 の key `code` の案の取下げを含む）。2 章の `file:行` を変えた時は code と突き合わせ直す。
+4. E3 のチェックは、Sam の承認と固定 SHA の #111・#108 への引渡しを確かめた後にだけ付ける。
