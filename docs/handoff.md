@@ -2,9 +2,27 @@
 
 作業別の引継ぎは `docs/handoff-*.md` にある。この文書は、作業別の文書を持たない作業の引継ぎを新しい順に追記する。
 
-## 2026-12-30 #84 tools_list 詳細仕様書の草案（Sam のレビュー待ち。未承認）
+## 2026-12-30 #84 tools_list 詳細仕様書（第 2 版を提出。Sam の承認待ち。未承認）
 
-状態: 未完了。S01〜S04 の成果を提出した段階で、S05（Sam のレビューと承認、承認済み SHA の固定）は未実施。対象 branch は `docs/84-tools-list-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-84`、PR は #87（`develop` 宛、OPEN）。
+状態: 未完了。S01〜S04 は完了（Issue #84 の S01〜S04・E01〜E04 はチェック済み）。S05・E05（Sam の承認、承認済み SHA の固定）は未実施。対象 branch は `docs/84-tools-list-spec`、worktree は `/Users/koube/work/mcp-tools/superbash/repo/spec-84`、PR は #87（`develop` 宛、OPEN）。
+
+### 最新の状態（第 2 版。この項が最新で、下の「実施内容」以降は第 1 版の時点の記録）
+
+- Sam が PR #87 の comment（2026-12-30T14:11:16Z、対象 `0d2a7b3`）で第 1 版をレビューし、Q0〜Q5 の全てに回答した。
+- その回答を `docs/specs/tools-list.md` に反映し、第 2 版（205 行）を commit `46f4fbe` として push した。local と remote の一致を確認済み。
+- 回答は仕様書 2.3 に「Sam の技術判断（J0〜J5）」として記録した。本人による新規の合意とは書いていない（Sam の指示どおり）。内容の正本は仕様書 2.3 と PR #87 の comment。
+- 第 2 版に【未確定】の記述は残っていない（`grep 未確定` で、区分の説明と 8 章の第 1 版の記録の 2 行だけであることを確認）。8 章は第 1 版の問いの記録で、要件では無い。
+- 変更ファイルは `docs/specs/tools-list.md` と `docs/handoff.md` だけ。コード・テスト・配備・GitHub Actions の変更は無い。
+- 検証: 仕様書が引く行番号と `toolconfig.schema.json`・fixture の項目を worktree の実ファイルと突き合わせた。build と試験の実行はしていない（文書だけの変更のため）。
+- 未実施: 第 2 版に対する Sam の承認。承認済み SHA は未固定。
+
+### 最新の残作業と再開の手順（第 2 版）
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-84 && git fetch origin && git status -sb` で branch の状態を確かめる。
+2. PR #87・Issue #84 のコメントと、agent-messenger の sam-http・bantou-board からの返信を読み、第 2 版への指摘または承認を確かめる。
+3. 指摘があれば、指摘された項目だけを仕様書に反映して commit・push し、head SHA を Sam へ報告する。判断の無い事は決めない。
+4. 承認が出たら、承認された SHA を Issue #84（S05・E05 のチェック）とこの文書に記録する。Issue の close は親の明示操作（`develop` 宛の PR は `Closes #84` で自動 close されない）。
+5. #85（独立テストコード。#83 とは別の実装者）と #83（実装）は承認後に着手する別作業で、未着手。
 
 ### 実施内容
 
