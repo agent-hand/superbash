@@ -363,3 +363,66 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`、head `80fd7f9`
 1. `check_messages` で `bantou-board`・SB-50・SB-82 の返信を読む。
 2. (c) が「戻す」なら `git revert 80fd7f9` の `server.rs` の分だけを戻して push し、全件を 1 回実行して 5 件が Red へ戻る事を確かめる。「保つ」なら (a)(b) の決定に沿って繋ぎを足す。
 3. その後は上の節の再開の手順 2〜4 に同じ。
+
+## 2026-12-31 追記 6: Board `bb-gejpgg` の判断、SB-82 の `1f60046` の取り込み、callback URL の設定口の調査（最新）
+
+branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の commit の親は `f047c71`。PR #135 は draft のまま。
+
+### Board `bb-gejpgg`（sam-http 由来）の判断
+
+- (c) Host header からの推測へ戻さない。`80fd7f9` の向きを保つ（P-HK-14、#89 T26）。追記 5 の再開の手順 2（「戻す」の場合）は不要になった。
+- (b) #50 の `Events` を state・相関・callback URL・待ち期限の単一の正本とする。#47 の `Registry` は登録記録と put の責務に限り、`with_events` の接合に寄せる。`with_callback_url` を独立した二重の正本にしない。#50 の担当ソースは直接変えず、候補 patch を受けて統合する。
+- (a) 実配備で callback URL を供給する既存の正式な設定・起動 I/F の有無を read-only で確かめる。無ければ新しい公開 I/F は作らず、最小の設定口の案を報告する。
+- #95 は別担当。長い sleep・poll は足さない。終われば報告して停止する。
+
+### 実施した事
+
+- SB-82 の `test/82-credential-register-v12` の `1f6004625a90df2bdf7489b313c37edb5d3b724e` から 5 file を取り込んだ。`src/mcp/register_v12_internal_tests.rs` は sha256 `d490d1eeb97dc1596e65c32f240ef93ed02b0945cf9af556b67c9115da21a29d`（SB-82 の通知の値と一致、1056 行・26 件）。外の 4 本（`tests/register_v12_{input,manifest,secret,state}.rs`）は同じ commit の物で、`assert_put_calls` は 0 件。試験 file は手で変えていない。
+- この節の commit に入れたのは、crate 内試験とこの文書の 2 file だけ。外の 4 本と `tests/credential_manager.rs` は未追跡の写しのまま（#82・#97 の担当の物）。
+- 製品のソースは `80fd7f9` から変えていない。`with_events` への寄せ替えは未実施。
+
+### 検証の結果（親 `f047c71` + 取り込みの作業 tree で実行して確認した物）
+
+- `cargo check --lib --bins --tests`: errors 0。`cargo fmt --check`: 差分なし。
+- 全件を 1 回（34 本）: `register_v12_*` 以外は失敗 0。lib 99 通過、crate 内試験 26 件通過。
+- 外の 4 本: 20 通過・11 失敗（input 4/3、manifest 4/2、secret 8/2、state 4/4）。SB-82 の隔離合成の実測と同じ。
+  - `registration_failed` の 5 件: T-44・T-45・T-47（input 502・548・650 行）、T-23・T-59（state 478 行）。製品の起動から callback URL が渡らない事に当たる（下記 (a)）。
+  - 外の試験の側に手段が無い 5 件: T-49（manifest 461 行）、T-07（manifest 351 行）、T-55 の期限（secret 781 行）、server の log（secret 834 行）、T-26（state 531 行）。
+  - 時間切れ 1 件: T-30（state 596 行、`Elapsed`）。
+- release の binary の `strings`: `put_calls`・`advance_registration_clock`・`with_registration_ttl`・`with_step_timeout`・`register_v12_internal` は 0 件（対照の `listening on` は 1 件）。
+- `src` の口の属性: `put_calls`（`credential.rs` 111 行）・`with_registration_ttl`・`advance_registration_clock`（`server.rs` 88・98 行）は `#[cfg(test)]`。`with_step_timeout`（`server.rs` 69 行）は `pub` で `cfg(test)` が付いていない。
+
+### (a) callback URL の設定口の調査（read-only。値と秘密は読んでいない）
+
+読んだ範囲では、callback URL を供給する既存の正式な設定・起動 I/F は見つからなかった。
+
+- 起動の引数: `packages/superbash/src/cli.rs` の `--sandbox`・`--host`・`--port` の 3 つだけ。`--host`・`--port` は待ち受けの設定で、P-HK-14 はここからの推測を禁じる。
+- 環境変数: `main.rs` が読むのは `XDG_STATE_HOME`・`HOME`（資格情報の保存の根）だけ。`src` に callback URL を読む環境変数は無い。
+- 起動の call-site: `main.rs` 86 行 `http::serve_connections(server, &cli.host, cli.port)`。#47 の `with_callback_url` の呼出しは定義の他に無い。
+- #50（`00ec4dd`）: `http.rs` の `bind` の既定は `Events::new(None)`。`Bound::with_events` は定義だけで、試験の外に呼出しは無い。`main.rs`・`cli.rs` は #50 でも SB-50 の scratch（`.scratch/join-50-47-v2`）でも差分が無い。
+- 配備手順: `README.md`（起動の引数 61 行、launchd 117 行〜）と `contrib/launchd/io.example.superbash.plist` の引数は `--host`・`--port` だけ。plist に `EnvironmentVariables` の key は在るが、callback の語は無い。
+- 仕様: P-HK-14（`docs/specs/oauth-authorization-flow.md` 671 行）は「既存の設定のどこを使うかは #50 の初めの実装と試験で照合する」、742 行は「設定の置き場所と形は決めていない」、969 行は未決の項目として挙げる。
+- 帰結: 実 binary では `begin` に `callbackUrl` が渡らず、callback 型の登録は `registration_failed` になる（P-HK-14 の「設定が無い時」の扱い）。実 binary での callback は未達。
+
+### 最小の設定口の案（未合意・未実装。Board の判断待ち）
+
+- 起動の引数を 1 つ足す（名前の案 `--callback-url <絶対 URL>`。既定は無し）。`cli.rs` は「起動の引数は server の運用の設定だけ」としており、既存の 3 つと同じ置き場になる。
+- `main.rs` でその値から `Events::new(<値>)` を 1 つ作り、HTTP の側（`Bound::with_events`）と登録の側（`with_events`）へ同じ物を渡す。`with_callback_url` は `with_events` への寄せ替えの時に削る。
+- 理由: P-HK-14 が明示の値を求める事、Host・`--host`・`--port` からの推測が不可である事、値の出所を 1 つにできる事。
+- 構文の検査（P-CL-5 と同じにするか）と、`README.md`・plist の雛形の追記は未検討。
+
+### 残作業・阻害要因
+
+1. 設定口の案への Board の判断（未着）。決まるまで外の 5 件（T-44・T-45・T-47・T-23・T-59）は通らない。
+2. `with_events` への寄せ替え: SB-50 の候補 patch を受けて統合する（未受領）。#50 の `00ec4dd` 単独の `http_endpoint_origin_and_host_checks` の失敗の修正は、SB-50 の scratch の local commit だけで、#50 の branch へは未反映。
+3. 外の 6 件（T-49・T-07・T-55・log・T-26・T-30）: SB-82 の切り分け・移し替え待ち。#47 の側で試験 file は変えない。
+4. `with_step_timeout` が `cfg(test)` で無い事の扱いは未判断。
+5. 使い捨ての worktree `repo/trial-47-50`・`repo/only-50` が残っている（commit なし。`git worktree remove --force` で消せる）。
+
+### 再開の手順
+
+1. `check_messages` で `bantou-board`・SB-50・SB-82 の返信を読む。
+2. `cd repo/impl-47 && git status --short && git log --oneline -3` で head と未追跡の写しを確かめる。
+3. SB-50 の候補 patch が届いたら、sha を照合して `with_events` へ寄せ替え、`with_callback_url` を削る。全件を 1 回実行する。
+4. 設定口が決まったら `cli.rs`・`main.rs` に足し、外の 5 件が `waiting` に入る事を全件の実行で確かめる。
+5. SB-82 の新しい版が届いたら、sha256 を照合して 5 file を同じ commit の物に揃える。
