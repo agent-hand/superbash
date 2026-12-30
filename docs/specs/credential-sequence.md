@@ -99,6 +99,35 @@ sequenceDiagram
 - 利用者がURLを入力して認可を開始すると `authorize_start({uri, values:{url}})`。URLを初期設定として共通側で検証し、宣言の取得定義で標準OAuthを進める（詳細は#88）。認可結果からTokenを取得した後、**共通側の `CredentialManager.put(scopeId,"example",targetKey,{token})`** へ渡す。個別コマンドを起動して登録しない。
 - 登録先は共通側がscopeId・credentialRef・targetKeyで決める。Tokenを利用者へ入力させるfallbackは設けない。OAuth以外のToken取得方式が必要なら、取得方式の宣言と共通処理を明確にした上で別途仕様化する。
 
+### Giteaのように初回入力のURLで認可先が変わる場合
+
+```json
+{
+  "name": "gitea",
+  "register": {
+    "available": true,
+    "credentialRef": "gitea",
+    "targetFields": ["url"],
+    "screen": {
+      "title": "Gitea接続",
+      "fields": [
+        {"name":"url","label":"Gitea URL","type":"text","required":true}
+      ]
+    },
+    "authorization": {
+      "baseUrlField": "url",
+      "authorization_path": "/login/oauth/authorize",
+      "token_path": "/login/oauth/access_token",
+      "client": "gitea"
+    }
+  }
+}
+```
+
+共通側は初回入力の `url` を使い、この同じGiteaインスタンスを基点として認可先・交換先を解決する。動的な実行や個別コマンドの呼出しによってURLを取得するのではなく、上記の宣言を処理する。clientの実値は対象インスタンスに対応する登録済みOAuth Application設定から参照する（Client ID・redirect URIの事前登録が必要）。ユーザーにTokenを手入力させない。URLだけでOAuth ApplicationのClient IDが得られるとはみなさず、設定がない場合にToken入力へ切り替えない。
+
+実際の認可要求・callback・交換は共通OAuth #88。公式根拠: [Gitea OAuth2 Provider](https://docs.gitea.com/development/oauth2-provider/)。
+
 ## 2. 実行時の資格情報取得と受渡し
 
 ```mermaid
