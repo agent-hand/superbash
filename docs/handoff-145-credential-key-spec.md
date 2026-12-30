@@ -4,7 +4,7 @@
 - worktree: `repo/spec-145`
 - 指示の経路: bantou-board の中継（送り主 sam-http）。`bb-b4zl10`・`bb-8ry20n`・`bb-usno9e`・`bb-wy42vu`・`bb-z2r4xu`・`bb-ftw6wm`
 
-## 2026-12-31 の状態（初稿の提出の時点。最新は末尾の「追記 4」）
+## 2026-12-31 の状態（初稿の提出の時点。最新は末尾の「追記 5」）
 
 ### 実施した内容
 
@@ -109,7 +109,7 @@
 2. `gh pr view <PR> --json closingIssuesReferences` と `gh issue view 145 --json closedByPullRequestsReferences` で双方の参照を確かめる。
 3. `mcp__agent-messenger__check_messages` で Board の返信を読む。
 
-## 2026-12-31 追記 4（最新。追記 3 の「実施した内容」の 3 と「次に再開する手順」を置き換える）
+## 2026-12-31 追記 4（追記 3 の「実施した内容」の 3 と「次に再開する手順」を置き換える）
 
 ### 実施した内容
 
@@ -130,3 +130,18 @@
 2. レビューの指摘は、同じ branch へ追加 commit で直す（PR #148 に載る）。
 3. 未決定の点（再登録、異なる command 間の共有、header が無い時の挙動、値の形式、葉の宣言の名前）の決定が届いたら、ADR へ本人の発言の時刻と引用を付けて追記し、`docs/specs/credential-key.md` を更新する。
 4. 旧い仕様書の本文の修正は、指示が出てから着手する。
+
+## 2026-12-31 追記 5（最新。指示 `bb-wp7d2j`。追記 4 の「次に再開する手順」はそのまま有効）
+
+### 実施した内容
+
+1. 追記 4 は commit `c36de4d` として push した（fetch の後に local と remote の SHA の一致を確かめた。PR #148 の head も同じ SHA だった。PR の参照は `[145]`、Issue #145 の参照は `[148]`、どちらも OPEN）。
+2. `docs/specs/credential-key.md` へ 4.8 節を足した。#47 担当の差分（`origin/feat/47-registration-with-96` 17c8370 の `mcp/server.rs`）を、保存キー（修正対象）と登録の相関の owner（対象外）に分けて書いた。header が無い時は現行の拒否を変えず、session への fallback は置かない。対象の検証は個別側の範囲とした。
+
+### 未確認・未完了
+
+- 4.8 節の行番号と内容は #47 担当の報告（Board の中継）による。私は読み直していない。
+- #137 の S1〜S7 の本文は読んでいない。
+- `StoreJob.command` と `credential_ref` の値が違う場合にどちらを保存の軸にするかは未決定。同時の再登録も未決定。
+- Issue #145 への branch の link は未確認のまま（追記 4）。
+- Sam・本人のレビューは未実施。PR #148 は merge していない。build・試験は実行していない（docs だけ）。

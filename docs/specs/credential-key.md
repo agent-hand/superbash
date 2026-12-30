@@ -1,6 +1,6 @@
 # 資格情報の管理キーの最小仕様（初稿）
 
-- 状態: 第 2 稿（2026-12-31。指示 `bb-n621dy` を受けて 1.4 節・2 章の G-3・4.5〜4.7 節を訂正・追加した。レビュー前。Sam・本人の確認は未実施）
+- 状態: 第 2 稿（2026-12-31。指示 `bb-n621dy` を受けて 1.4 節・2 章の G-3・4.5〜4.7 節を訂正・追加した。指示 `bb-wp7d2j` を受けて 4.8 節を追加した。レビュー前。Sam・本人の確認は未実施）
 - 対象 Issue: #145
 - 基点: `origin/develop` 0ab2d5d
 - 上位の決定: [ADR 0001](../adr/0001-credential-connection-source-key.md)（D1〜D4）
@@ -202,6 +202,25 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 | 同 | 905 | `t58_no_header_and_no_session_is_scope_unbound` | 条件に「MCP セッションも無い」を含む。期待が変わるかは【未確認】 |
 | 同 | 162・175 | helper `leaf(name, options, binding)`・`registrable(name, credential_ref, fields, submit)` | `binding` の中の `targetArg` を除く |
 | `target_key_137.rs`（`origin/test/137-target-key`） | 143 | helper `leaf(name, options, binding)` | 同上 |
+
+### 4.8 #47 担当の差分の反映（指示 `bb-wp7d2j`）
+
+この節の行番号と内容は、#47 担当の報告（Board の中継 `bb-wp7d2j`、対象は `origin/feat/47-registration-with-96` 17c8370）による。この文書の作成者は、この節の行を読み直していない（【未確認】）。4.6 節の行番号は作成者が読んだ範囲で、範囲の取り方が違う。
+
+| 箇所（`packages/superbash/src/mcp/server.rs`） | 担当の報告 | この仕様での位置づけ |
+|---|---|---|
+| 533〜554 行（caller） | header が無い時に session scope へ fallback する | 修正対象（D2）。header が無い時は、現行の拒否（`scope_unbound`）を変えない。session への fallback は置かない |
+| 553 行（owner） | 登録の相関に使う MCP session ID | 保存キーとは別の物である。D2 が否定するのは保存キーとしてのセッション ID で、登録の相関の owner は対象に入れない |
+| 305〜339 行（store） | `Scope::Session`・`target_key`・`put` | 修正対象（D2・D3）。4.6 節の `put`・`get` の変更と同じ箇所である |
+| 初期の `input.target` と `completed.target` の仮の比較 | 登録の入力と完了の対象を比べる | 対象の検証は、保存キーではなく個別側（資格情報の内容と使用時検証）の範囲である（1.2 節）。保存キーには使わない |
+| 登録の state（`Step::Completed`・`StoreJob.target`・apply 407〜420・620・854〜876 行） | 登録の完了から保存までに `target` を運ぶ | `target` を保存キーへ渡す経路は修正対象（D3）。`target` を資格情報の内容として運ぶ事は妨げない |
+| `StoreJob.command` | 未使用で、`credential_ref` を保存の軸に使っている | 1.4 節の単位（既存の Gitea はトップレベルの command `gitea`）と合わせる箇所である。`gitea` では command 名と `credentialRef` の値が同じである。値が違う場合にどちらを軸にするかは、この文書は決めない |
+
+境界と未決定:
+
+- #96 の側の境界は、scope・`put`・`get`・`record_path`・`targetBinding` である（担当の報告）。4.6 節の表と同じ範囲である。
+- Registry の create は登録 ID の単位である（担当の報告）。同時の再登録の扱いは未決定で、この文書は足さない（D4）。
+- #137 の独立試験の担当は、S1〜S7 の場合分けを整理済みである（Board の記載: 同じキーで別の session、異なるキー、複数の対象が共存できない事、非露出）。S1〜S7 の本文は、この文書の作成者は読んでいない（【未確認】）。4.7 節の試験の変更は、この整理に合わせて確かめる。
 
 ## 5. 次に決める事（決める人: 本人。確認の経路: Sam）
 
