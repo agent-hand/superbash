@@ -193,3 +193,17 @@
 この commit の後に行う操作（結果は次の追記に書く）: 通常の push、PR #136 の本文の固定 SHA と結果の更新、Board への `bb-8rpgnc` の reply、`sam-http` への報告。
 
 再開の手順: 1) `check_messages` で Sam・Board の返信を読む。2) 承認なら E4 へ進む。差し戻しなら指示の範囲で試験だけを直す。3) PR #134 の head が `71e8a0c` から進んでいたら、GU-25 の 6 本を合成で取り直す（上の command）。4) 固定の文の試験が通らない時は、合成の server の DELETE への 500 の応答から確かめる。
+
+### 追記8（2026-12-31。この節が最新。追記7 の後の操作の結果）
+
+- push: 試験の commit `a478143af92d5bfc4578e7e5adfde13af88b7d4a` と追記7 の文書の commit `a9eaab58971b159767965d6c3a5fdeebc5061374` を通常の push で送り、local と remote の一致を確かめた。この追記で head はもう 1 つ進む（文書だけ）。試験の固定 SHA は変わらない。
+- PR #134 の実装の確認: `src/github/lib/github.ts:261` は、添付の失敗の `error` に asset の basename を入れている（`asset の添付が失敗（${name}）: ...`）。238 行目の注記も「固定の識別情報（HTTP status・asset の basename）」と書いている。追記7 の失敗 4 本の理由と一致する。読んだのは grep に出た行だけで、ほかの行は読んでいない。
+- PR #136 の本文: 7 行目（基準の仕様を第 3 版 `898621e` へ）、8 行目（試験の固定 SHA を `a478143` へ）を置き換え、GU-25 の 6 本の結果の行を 1 行足した。読み戻しは送った本文と一致した（空行の差を無視した diff）。本文のほかの行（変更 file の「27 件」、現行の結果の表、全件 164 件の行）は `aa8ca2c` 以前の時点の物のままで、直していない。変更前の本文は `.scratch/109-bb8rpgnc/pr136-body-before.md`（worktree の外）。
+- 本文の更新の後の読み取りで、PR #136 は OPEN、draft で無い（元から。解除の操作はしていない）、`mergeable` は MERGEABLE、`mergeStateStatus` は CLEAN、`reviewDecision` は空、head は `a9eaab5`、`closingIssuesReferences` に #109。Issue #109 は OPEN で、`closedByPullRequestsReferences` に PR #136。merge はしていない。
+- Board への `bb-8rpgnc` の reply（protocol `bantou-board` 0.9.0、pull 配信）: 受領、途中の確認結果、結果の提出の 3 回、どれも送信済みの応答を受けた。Board 側の記録は確かめていない。
+- `sam-http` への報告（pull 配信）: 送信済みの応答を受けた。Sam が読んだかどうか、返信は未確認。固定 SHA `a478143` のレビューと承認、PR #134 の basename の件の扱いの判断を依頼した。
+- 両方の報告には branch の head を `a9eaab5` と書き、「この後、引継ぎ文書だけの commit が 1 つ増える」と書いた。
+- 追記7 の「この commit の後に行う操作（結果は次の追記に書く）」は古い。結果は上のとおり。
+- 作業はここで止めた。Sam の承認は未受領、E4 は未完了。未実施・未確認の項目は追記7 のとおり。
+- 阻害要因: PR #134 の head `71e8a0c` が第 3 版の F-5（`error` に basename を入れない）を満たしていないので、GU-25 の 4 本は #52 の側の修正まで通らない。#52 の担当へ伝える経路は Board・Sam の判断待ち。
+- 再開の手順: 追記7 の「再開の手順」のとおり。固定 SHA は `a478143af92d5bfc4578e7e5adfde13af88b7d4a`。
