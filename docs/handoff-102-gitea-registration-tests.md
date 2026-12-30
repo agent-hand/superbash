@@ -143,9 +143,40 @@
 3. Sam のレビューの指摘が来たら、この worktree で直し、`cd packages/commands && node --test tests/gitea-registration-*.test.js` で流し直して、新しい固定 SHA を Board へ報告する。
 4. #45 の実装が来たら、`tests/helpers/gitea-registration.js` の `JUNCTION` を実装に合わせ、後段の assert を初めて実行して確かめる。
 
-## 2026-12-31 T4 の続き: Board への報告と Issue のチェック（最新の状態。上の T4 の章の「未実施」のうち下の 2 点を更新）
+## 2026-12-31 T4 の続き: Board への報告と Issue のチェック（古い状態。最新は末尾の「担当終了」の章）
 
 - Board（bantou-board、instructionId `bb-c8w874`）へ、PR #123・試験 code の固定 SHA `2427769`・現行の合否・紐付け・未検証の点を報告した。送信は成功の応答を得た。Board と Sam からの返答は未着。
 - Issue #102 の T4 にチェックを付け、読み戻しで確かめた。E4 は未チェックのまま（Sam の独立レビューの承認と、固定 SHA の #45 への引渡しが未）。
 - PR #123 の head は、この追記の commit で進む。試験 code の 3 file は `2427769` から変えていない。最新の head は `gh pr view 123 --json headRefOid` で読む。
 - 残作業と再開の手順は、上の T4 の章の「次に再開する手順」のとおり（手順 2 の T4 のチェックは済み）。
+
+## 2026-12-31 担当終了: Sam の部分承認と #45 への引渡し（最新の状態）
+
+対象: worktree `repo/test-102`、branch `test/102-gitea-registration`、PR #123（base `develop`）。
+
+### 受けた指示
+
+- Board の instruction `bb-qz86ym`（Sam 由来、2026-12-30T16:47:01Z）。要旨: PR #123 の試験 `2427769`（head `1cb3d73`）の差分をレビュー済みで、独立試験として部分承認。69 件の Red は未実装のためで、後段は未検証。`JUNCTION` の仮置き（client 設定の env・file・CLI）は製品の公開仕様にせず、#45（r63aera6）との内部 fixture の接点だけ合わせる。実行結果により期待を弱めない。固定 SHA と 69 件の完走を #45 へ引き渡す。Development の紐付けは維持する。追加の branch 削除・PR reopen・試験の反復は不要。担当終了を報告して停止する。
+
+### 実施した事
+
+- Board へ受領を返信した（送信は成功の応答を得た）。
+- #45 の担当（peer `r63aera6`）へ、固定 SHA `2427769597931e4f4745c580d6147e3cbe009095`、試験 3 file、流し方、現行の結果（69 件が全て不合格、T2 の時点の実行）、`JUNCTION` の内容と「仮置きで公開仕様ではない」事、「期待を弱めない」事を message で引き渡した（送信は成功の応答を得た。相手が読んだかは未確認）。
+- この指示の後、branch の削除・PR の reopen・試験の流し直しはしていない。試験 code の 3 file は `2427769` から変えていない。
+
+### 確かめた事（読み戻し、引渡しの直後）
+
+- PR #123: OPEN、`closingIssuesReferences` は `[102]`。Issue #102: OPEN、`closedByPullRequestsReferences` に #123（OPEN）。
+- local と remote の branch は同じ commit で、作業 tree に変更は無かった。
+
+### 未実施・未検証
+
+- Issue #102 の E4 は未チェックのまま。Sam の承認は「部分承認」なので付けていない。付けてよいかは Board へ指示を求めた。返答は未着。
+- 試験の後段の assert（#45 の実装が無いので未実行）、`node_modules` を入れた `npm test`、`JUNCTION` が #45 の実装と合うか、`addCloseIssueReferences` の取り消しの方法は、変わらず未検証。
+- Board への担当終了の報告は、この追記の push の直後に送る。送信の結果はこの文書には記録していない。
+
+### 次に再開する手順（この担当は停止。再開は指示が来た時だけ）
+
+1. `gh pr view 123 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences,reviews,comments` で状態を読む。
+2. E4 のチェックの指示が来たら、Issue #102 の本文の `- [ ] E4（T4）` の 1 行だけを `[x]` にして読み戻す。
+3. #45 から `JUNCTION` の接点の相談が来たら、`tests/helpers/gitea-registration.js` の `JUNCTION` だけを合わせる。試験の期待は仕様 `docs/specs/gitea-credential-registration.md` の G-01〜G-59 のままにし、実行結果に合わせて弱めない。変えたら `cd packages/commands && node --test tests/gitea-registration-*.test.js` で流し、新しい固定 SHA を Board へ報告する。
