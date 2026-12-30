@@ -420,6 +420,17 @@ async fn gu20_registered_record_reaches_leaf_and_gitea() {
 /// GU-21: レコードが無い project a で repo create・release create。
 #[tokio::test]
 async fn gu21_no_record_is_not_registered_and_leaf_does_not_start() {
+    // 合成の host credential（H。実在しない値）。Server の process の env に置く（Board の指示 bb-db4i4f）。
+    // Server はこの試験の process の中で動くので、ここで置いた値は Server から見える。
+    // 小文字だけにする（合成の Gitea は request の先頭を小文字にして記録する）。
+    const H: &str = "synthetic-hosttrap-h-0110";
+    const H_ENVS: [&str; 3] = ["GITEA_TOKEN", "GITEA_ACCESS_TOKEN", "GIT_PASSWORD"];
+    #[allow(unused_unsafe)]
+    unsafe {
+        for k in H_ENVS {
+            std::env::set_var(k, H);
+        }
+    }
     let sb = Sandbox::new("gitea_use_gu21");
     let s = start(&sb).await;
     let g = gitea("127.0.0.1");
@@ -428,9 +439,23 @@ async fn gu21_no_record_is_not_registered_and_leaf_does_not_start() {
         ("GU-21 repo create", repo_args(&g.url)),
         ("GU-21 release create", release_args(&g.url, false)),
     ] {
+        // 罠が効いている事（H が Server の process の env にある）
+        for k in H_ENVS {
+            assert_eq!(std::env::var(k).as_deref(), Ok(H), "{what}: env {k} に H が無い");
+        }
         let r = call_json(&c, args).await;
         assert_server_code(what, &r, "not_registered", &s, 0);
         assert!(g.heads().is_empty(), "{what}: 要求が届いた: {:?}", g.heads());
+        // H の非露出: tool の結果（content・structuredContent の全体）、合成の Gitea、sandbox の下の全ての file
+        //（runs・pkg と leaf-log・保存の根・home）に H が無い。
+        assert!(!r.to_string().contains(H), "{what}: 結果に H が出ている: {r}");
+        assert!(
+            !g.heads().iter().any(|h| h.contains(H)),
+            "{what}: H が合成の Gitea に届いた"
+        );
+        if let Some(p) = find_in_files(&sb.root, H) {
+            panic!("{what}: sandbox の file に H がある: {}", p.display());
+        }
     }
     let _ = c.cancel().await;
 }

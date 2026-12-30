@@ -500,3 +500,77 @@ test('GU-16・GU-17: 失敗の応答の message に A・R が混ざっても、�
   assertClean(ctx, r, 'GU-16');
   assert.deepEqual(listFiles(ctx.work), before, '新しい file が無い');
 });
+
+// ---- 5.4 GU-25 (a) 既定の port の対照（Board の指示 bb-db4i4f）----
+// port 80・443 は試験で待ち受けない。network へ出る前の所（stdin の資格情報の検査）までを、実関数で確かめる。
+// Server の側（--url を書き換えずに葉を起こし、同じレコードを stdin で渡す事）は、
+// packages/superbash/tests/gitea_use_server.rs の gu25a_default_port_gets_the_record_server_side_only が見る。
+
+test('GU-25 (a) 既定の port: http の :80・https の :443 の省略と明示は、同じ認証の対象として検査を通る（network へ出ない）', async (t) => {
+  const ctx = await useSetup(t);
+  // 上の 16 件の file の読込みを変えないよう、実関数はこの試験の中で読む。
+  const common = require('../src/lib/common.ts');
+  const { stdinCredential } = require('../src/gitea/lib/use.ts');
+  // [条件, --url, credentials.url]
+  const same = [
+    ['http: 明示の :80', 'http://localhost:80', 'http://localhost'],
+    ['http: port の省略', 'http://localhost', 'http://localhost'],
+    ['http: 明示の :80 と末尾の /', 'http://localhost:80/', 'http://localhost'],
+    ['https: 明示の :443', 'https://localhost:443', 'https://localhost'],
+    ['https: port の省略', 'https://localhost', 'https://localhost'],
+  ];
+  const differ = [
+    ['http の :443（既定でない port）', 'http://localhost:443', 'http://localhost'],
+    ['https の :80（既定でない port）', 'https://localhost:80', 'https://localhost'],
+    ['http の :8080', 'http://localhost:8080', 'http://localhost'],
+    ['https の :443 と http の登録（scheme が違う）', 'https://localhost:443', 'http://localhost'],
+  ];
+  const before = listFiles(ctx.work);
+
+  // (1) 実物の normalizeUrl と stdinCredential を直接呼ぶ。
+  //     giteaTarget は export が無いので、baseUrl は giteaTarget と同じ式で作る（実物の giteaTarget は (2) が通る）。
+  const baseUrlOf = (url) => {
+    const u = common.normalizeUrl(url, '--url');
+    return (u.origin + u.pathname).replace(/\/+$/, '');
+  };
+  const check = async (url, registered, leaf) => {
+    const secrets = [];
+    const got = await stdinCredential({ baseUrl: baseUrlOf(url) }, { addSecret: (v) => secrets.push(v) }, leaf, { readInput: async () => line(ctx.c0({ url: registered })) });
+    return { got, secrets };
+  };
+  for (const leaf of ['gitea release create', 'gitea repo create']) {
+    for (const [label, url, registered] of same) {
+      const name = `${label}（${leaf}・直接）`;
+      assert.equal(baseUrlOf(url), registered, `${name}: 正規化した値`);
+      const { got, secrets } = await check(url, registered, leaf);
+      assert.deepEqual(got, { token: A, scopes: ALL_SCOPES }, name);
+      assert.deepEqual(secrets, [A, R], `${name}: 伏せる対象`);
+    }
+    for (const [label, url, registered] of differ) {
+      const name = `${label}（${leaf}・直接）`;
+      await assert.rejects(
+        check(url, registered, leaf),
+        (e) => {
+          assert.ok(e.message.includes('（target_not_allowed）'), `${name}: ${e.message}`);
+          for (const s of SECRETS) assert.ok(!e.message.includes(s), `${name}: error の文に ${s}`);
+          return true;
+        },
+        name,
+      );
+    }
+  }
+
+  // (2) 葉を起こす（実物の giteaTarget と stdinCredential を通る）。期限切れの資格情報にして、対象の照合の後・network へ出る前で止める。
+  //     検査の順は 形式 → 対象 → scope → 期限なので、対象が同じなら expired、違えば target_not_allowed になる。
+  const cases = [...same.map((c) => [...c, 'expired']), ...differ.map((c) => [...c, 'target_not_allowed'])];
+  for (const [cmd, args] of [[REL, ['example-org/repo', 'v1']], [REPO, [`${USER}/x`]]]) {
+    for (const [label, url, registered, code] of cases) {
+      const name = `${label}（${cmd.slice(1).join(' ')}・葉）`;
+      const r = await ctx.run(cmd, args, { url, input: line(ctx.c0({ url: registered, expires_at: after(-3600) })) });
+      assertRejected(r, name, { code });
+      assert.equal(ctx.server.requests.length, 0, `${name}: 合成の Gitea への要求は 0`);
+      assertClean(ctx, r, name);
+      assert.deepEqual(listFiles(ctx.work), before, `${name}: 新しい file が無い`);
+    }
+  }
+});
