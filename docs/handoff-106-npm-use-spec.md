@@ -84,3 +84,32 @@
 #### 再開の手順
 
 - 上の「再開の手順」1〜4 と同じ。加えて、最初に `gh api graphql` で PR #120 の `closingIssuesReferences` を読み、#106 が入っているかを確かめる。
+
+### 2026-12-30T16:30Z（UTC） Board への報告と、紐付けの手段の確認
+
+#### 実施内容
+
+- Board（`bantou-board`）へ、指示 `bb-jtlu4w` への reply を送った（protocol `bantou-board`、delivery pull）。内容は、PR #120、head `e6d1a8615a8fb04e72287cf5146ecb0374b8d8d2`（その時点）、実施した検証と未実施の項目、closing の紐付けが未了である事、Sam の判断が要る点（U-1・U-2・U-4・U-7・U-8）、E3 が未了である事。
+- 送信の後に `check_messages` を 1 回読んだ。
+- PR #120 と #106 の状態を GraphQL で読み直した。
+- GraphQL の schema の mutation の名前を、`link|connect|closing|development`（大小を区別しない）で絞って読んだ。
+
+#### 確認できた事実（読み戻し。2026-12-30T16:29:35Z）
+
+- `check_messages` の結果は `No new messages.` で、Board・Sam の返信は届いていない。
+- PR #120 は OPEN、base `develop`、head `e6d1a86`、`reviewDecision` は null、comment・review は 0 件。`closingIssuesReferences` は空のままである。
+- #106 は OPEN。`closedByPullRequestsReferences` は空で、`ConnectedEvent`・`DisconnectedEvent` は 0 件である。
+- 上の絞り込みに当たった mutation の名前は、`createLinkedBranch`・`deleteLinkedBranch`・`linkProjectV2ToRepository`・`linkProjectV2ToTeam`・`unlinkProjectV2FromRepository`・`unlinkProjectV2FromTeam` の 6 つだけだった。PR と Issue を直接つなぐ名前は、この絞り込みでは見つからなかった（他の名前の mutation や REST は調べていない）。
+- Actions の起動は 0 件。local と remote の head は一致していた。
+
+#### 残作業・阻害要因
+
+- closing の紐付けは未了のままである。この作業で使えた手段（本文の `Closes #106`、linked branch）では `closingIssuesReferences` に入らなかった。PR #120 の画面の Development から #106 を手動で紐付ける対応を、Board へ依頼済みである（返信は未着）。
+- 仕様は未承認、E3 は未了、merge はしていない（変わらない）。
+- この追記の commit で、PR の head は `e6d1a86` より 1 つ進む。仕様書の本文は `419beaf` から変わらない。最新の head は `gh pr view 120 --json headRefOid` で読む。
+
+#### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. PR #120 の `closingIssuesReferences` を読む。
+3. 返信に仕様の修正の指示が在れば、`repo/spec-106` で直し、2 章の `file:行` を変えた時は code と突き合わせ直す。
