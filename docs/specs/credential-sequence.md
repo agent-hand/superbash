@@ -1,6 +1,6 @@
 # クレデンシャル登録・受渡し仕様案
 
-対象: [#89](https://github.com/agent-hand/superbash/issues/89) / [#88](https://github.com/agent-hand/superbash/issues/88)。2026-12-31 00:10 本人指示に基づき、現行実装と実際の3サービスの認可経路を照合して再設計した。以下は具体的な設計案であり、未実証の接合を完成済みまたはADR合意済みとはしない。公開・配備を含まない。
+対象: [#89](https://github.com/agent-hand/superbash/issues/89) / [#88](https://github.com/agent-hand/superbash/issues/88)。2026-12-31 00:10、00:22 本人指示に基づき、現行実装と実際の3サービスの認可経路を照合して再設計した。以下は具体的な設計案であり、未実証の接合を完成済みまたはADR合意済みとはしない。公開・配備を含まない。
 
 ## 1. 現行実装と設計の差
 
@@ -41,16 +41,28 @@ sequenceDiagram
     K-->>R: 1行JSONのRegistrationStep
     R-->>S: 検証済みの内部応答へ
     loop 取得途中
-        S-->>UI: 登録ID、認可画面URL、待機状態
-        UI->>P: HostのopenLinkで公式認可画面を開く
-        U->>P: ログイン・公式画面で承認
-        alt OAuth等のcallback型
-            P->>S: ブラウザ経由の登録済みcallback URL
-            S->>S: state照合、登録IDに結果を保存
-        else npm型の完了照会
-            Note over P,S: callbackは来ない
+        alt 個別コマンドが追加入力を要求
+            S-->>UI: 登録ID、stepId、共通画面取得URI
+            UI->>S: readServerResource(uri)
+            S-->>UI: 個別コマンドの入力定義を共通HTML化
+            U->>UI: 権限・設定などを選択
+            UI->>S: register_submit({registrationId,stepId,values})
+            S->>S: 入力候補とstepを検証
+        else 新規外部認可アクション
+            S-->>UI: 登録ID、認可URL、待機状態
+            U->>UI: 認可画面を開く
+            UI->>P: HostのopenLinkで公式画面を開く（各action一度）
+            U->>P: ログイン・公式画面で承認
+            alt OAuth等のcallback型
+                P->>S: ブラウザ経由の登録済みcallback URL
+                S->>S: state照合、登録IDに結果を保存
+            else npm型の完了照会
+                Note over P,S: callbackは来ない
+            end
+            UI->>S: register_status({registrationId})
+        else 認可結果待ち・照会待ち
+            UI->>S: register_status({registrationId})
         end
-        UI->>S: register_status({registrationId})
         S->>R: 条件成立時のみ再起動（stdin: resume, event, context）
         R->>K: completeRegistration(event,context)
         K-->>S: Runner経由の次のRegistrationStep
@@ -69,6 +81,7 @@ sequenceDiagram
 
 - `register_command` は今回の設計上の名称、現行 `register_tool` は固定UI URI `ui://superbash/register` と動的画面URIを返す。その既存経路を維持し、名前変更は別途整合する。
 - `register_submit({uri,values})` は初期非秘密入力だけを受け、登録IDを作って開始。登録結果は `{registrationId,status,action?}`。actionには利用者に開かせるURLだけを入れる。秘密値・認可コード・内部contextは出さない。
+- 個別コマンドが追加選択入力を要求した場合、Serverは返却された項目定義を共通HTMLへ変換して画面URIを返す。UIは同じ共通App内で表示し、`register_submit({registrationId,stepId,values})` でその入力結果を返す。Serverは登録ID・stepId・入力候補の一致を検証し、個別コマンドに継続操作として渡す。個別コマンド固有の選択肢・権限判定をServerへ組み込まない。
 - 共通Appは `app.callServerTool()` の戻り値で画面表示を更新する。公式外部認可URLは、ユーザー操作により `app.openLink({url})` でHostに開かせる。iframe内への外部サイト埋込みや親DOMの操作を前提にしない。
 - `register_status({registrationId})` は共通Appの待機中に登録状態を取得する。Server側でcallbackが到着、または個別コマンドが指定する照会時刻に達した時だけ、次の登録処理を起動する。UIが閉じた場合は有効期限で処理を終了。期限・照会頻度は #88 の実証で決め、無制限の待機は行わない。
 - 外部認可サービスがブラウザを戻す先は、実環境のブラウザから到達可能な、対象OAuth Appへ事前登録したSuperbashのHTTP callback endpointとする。候補ルート `GET /credential/callback` は現行未実装。Mac上のlocalhostやHostのiframeから直接戻るという仮定は禁止。callback応答は「元の登録画面に戻る」の共通HTMLのみ。UI側はstatusで完了を知る。
@@ -83,12 +96,17 @@ Superbashは既存manifestの `register.submit.command` が指す登録専用コ
 各登録用コマンドの実行プロセスが、stdinの操作から内部の `beginRegistration`／`completeRegistration` を呼び分ける。これは個別コマンド内部のメソッドであり、SuperbashがJSコードを直接importするI/Fではない。
 
 ```ts
+type InputField = { name: string; label: string; type: "text" | "select" | "multiselect";
+  required: boolean; options?: { value: string; label: string }[] };
+
 type RegistrationRequest =
   | { op: "begin"; input: Record<string, string>; context: StartContext }
   | { op: "resume"; event: { type: "callback"; params: Record<string, string> }
-                           | { type: "poll" }; context: unknown };
+                           | { type: "poll" }
+                           | { type: "input"; values: Record<string, string | string[]> }; context: unknown };
 
 type RegistrationStep =
+  | { kind: "input"; screen: { title: string; fields: InputField[] }; context: unknown }
   | { kind: "interaction"; url: string;
       wait: { type: "callback" } | { type: "poll"; retryAfterMs: number };
       context: unknown }
@@ -143,12 +161,30 @@ sequenceDiagram
     G->>C: 対象インスタンスのOAuth Application設定を参照
     alt 登録済み設定とcallback URIあり
         C-->>G: client ID・許可済みcallback設定
-        G->>G: PKCE challengeとverifierを生成
-        G->>G: インスタンス固有の認可URLを構成
-        G-->>S: interaction(url, wait=callback, context)
+        G->>G: 利用可能scope候補と各機能の対応を整理
+        G-->>S: input(権限候補の選択画面定義, context)
     else 設定未登録・callback不一致
         G-->>S: failed(client設定不足)
     end
+```
+
+### 4.3 scope選択と認可開始（個別コマンド責務）
+
+本人00:22指摘：Gitea固有の権限候補・選択値の検証・必要権限の決定は個別コマンドの責務。Gitea公式の認可画面は要求scopeを表示し、「承認/キャンセル」のみで個別scope選択を提供しない（[公式実装](https://github.com/go-gitea/gitea/blob/main/templates/user/auth/grant.tmpl#L13-L28)）。scope一覧のカテゴリと意味は[公式仕様](https://docs.gitea.com/development/oauth2-provider/#scopes)。したがってscopeの選択が必要なら、URL入力後に個別処理から入力定義を返し、Superbashの共通画面で選択する。個別コマンドが機能と利用可能scopeの対応、提示候補、選択値の検証を実装する。必要scopeと実機の対応範囲は未検証。Giteaのscopeを省略すると全アクセスになる仕様があるため、省略せず明示して認可URLを組み立てる。org単位で限定するかどうかは別論点であり、OAuthのscopeが特定orgへ限定されるとはみなさない。
+
+```mermaid
+sequenceDiagram
+    participant S as Superbash
+    participant UI as 共通MCP App
+    participant U as 利用者
+    participant G as Gitea個別コマンド
+    S->>UI: scope候補から生成した共通画面HTML
+    U->>UI: 利用権限を選択
+    UI->>S: register_submit(registrationId,stepId,values)
+    S->>G: Runner経由 resume(input,context)
+    G->>G: 選択値と対象機能・scopeを照合
+    G->>G: 明示scope、state、PKCEで認可URLを生成
+    G-->>S: interaction(url,wait=callback,context)
 ```
 
 Gitea OAuth Applicationの登録およびredirect URIの一致が必要という事実を省略しない。URL入力だけでClient IDを生成できるとはしない。対象インスタンスに対するclient設定の取得経路が無い場合は未登録。個別コマンドが保持する設定知識は資格情報の保存先とは別である。
@@ -259,7 +295,7 @@ sequenceDiagram
 
 - [ ] 現行Runnerで3種の合成登録コマンドを論理名から起動し、開始と継続をstdinで指定、stdoutの型付き応答をServer内へだけ保持。直接コード読込みなし。
 - [ ] MCP Appで初期画面→公式リンクを開く→認可待ち→完了/失敗の遷移。実Bantou HostのopenLink/Server tool/リソースI/Fと、実ブラウザからのcallback到達が成立する。
-- [ ] Gitea型callback・GitHub型複数callback・npm型pollingを各合成サービスで通す。別接続/state不一致、重複、期限/取消、不正Token、callback未到達を試験。正しい結果だけ共通保管。
+- [ ] URL入力後の個別コマンドからの追加入力定義を共通Appで表示・選択・再送し、個別側で選択肢の検証後に認可URLを発行する。Gitea型callback・GitHub型複数callback・npm型pollingを各合成サービスで通す。別接続/state不一致、重複、期限/取消、不正Token、callback未到達を試験。正しい結果だけ共通保管。
 - [ ] Token・code・途中状態・stderrなどを通常MCP応答、モデル、ログ、別接続へ露出させない。Appから送る初期入力はTokenなし。
 - [ ] 取得結果の保管・別接続分離・対象コマンドへの受渡しを検証。各provider実物の前提（Gitea client設定、GitHub App設定、npm Token実利用条件）も証拠として明記する。
 
