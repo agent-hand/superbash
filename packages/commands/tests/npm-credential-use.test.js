@@ -394,6 +394,9 @@ test('npm credential use: 期限の過ぎた credential は断る。dry-run で�
     for (const [name, expiresAt] of [
       ['1 秒前', new Date(Date.now() - 1000).toISOString()],
       ['1 年前', new Date(Date.now() - 365 * DAY).toISOString()],
+      // K-06・U-11: 猶予の時間は無い。起動の直前の時刻（葉が確かめる時には数 ms 過ぎている）でも断る。
+      // `expiresAt` が実行の時刻とちょうど同じ場合は、CLI に時刻を渡す口が無いので、ここでは確かめていない（未確認）。
+      ['起動の直前', new Date().toISOString()],
     ]) {
       const ctx = setup(t);
       const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
@@ -437,13 +440,15 @@ test('npm credential use: 対象の違う package へは使わない（K-03・K-
   refused(ctx, r, '読めない tarball', { noPing: true });
 });
 
-test('npm credential use: npmjs 固定の credential を、他の registry への publish に渡さない（K-08・K-09）', async (t) => {
+test('npm credential use: npmjs 固定の credential を、他の registry への publish に渡さない（K-08b・K-09）', async (t) => {
   // 他の registry への publish そのものの扱いは未確定（U-1）。ここでは、Token が渡らない事だけを確かめる。
   const notDelivered = (ctx, r, label) => {
     for (const rec of [...publishes(ctx), ...pings(ctx)]) {
       assert.equal(rec.config.tokenMatch, false, `${label}: Token の入った設定で npm を起動した`);
       assert.ok(!JSON.stringify({ args: rec.args, env: rec.env }).includes(TOKEN), `${label}: npm の argv か env に Token がある`);
     }
+    // K-08b: Token の入った一時の設定を作って残していない。
+    assert.deepEqual(fs.readdirSync(ctx.tmp), [], `${label}: 一時の置き場に物が残っている`);
     hostUntouched(ctx, label);
     noLeak(ctx, r, label);
   };
@@ -489,6 +494,22 @@ test('npm credential use: 2FA の要求に当たる失敗を成功として扱�
     assert.ok(r.json, `stdout が JSON でない: ${r.stdout}`);
     assert.equal(r.json.ok, false);
     delivered(ctx, r, `2FA の要求${extra.length ? '（dry-run）' : ''}`);
+  }
+});
+
+test('npm credential use: npm を起動できない時は失敗として返し、一時の設定を残さない（K-12・S-3）', async (t) => {
+  // PATH に実行できる npm はあるが、interpreter が無く spawn が失敗する（起動の誤り）。偽の npm は 1 度も動かない。
+  // 時間切れは、葉の時間切れ（ping 15 秒・publish 9 分）を短くする口が無いので、ここでは確かめていない（未確認）。
+  for (const extra of [[], ['--dry-run']]) {
+    const ctx = setup(t);
+    const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
+    fs.writeFileSync(path.join(ctx.base, 'bin', 'npm'), '#!/nonexistent-interpreter-for-test/node\n');
+    const label = `npm を起動できない${extra.length ? '（dry-run）' : ''}`;
+    const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dir], { input: stdinOf(cred()) });
+    assert.ok(r.json, `${label}: stdout が JSON でない: ${r.stdout}`);
+    assert.equal(r.json.ok, false, `${label}: ok:false で無い`);
+    // 終了 code 1、一時の置き場が空、Token がどこにも無い、host の設定はそのまま、新しい key が無い。
+    refused(ctx, r, label, { exit: EXIT.FAIL });
   }
 });
 
