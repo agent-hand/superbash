@@ -78,3 +78,52 @@
 1. `gh pr view 141 -R agent-hand/superbash --json headRefOid,mergeable,mergeStateStatus,state` で PR の状態を確かめる。
 2. agent-messenger の `check_messages` で Board の返信を読む。
 3. #137 は `repo/measure-137`（`.scratch/preserve-96-20261231/` に保全の複製が在る）と PR #140 から確認を始める。試験コードは変えない。
+
+## 第 3 版（2026-12-31 JST）: #141 の統合の後、80-08・80-09 への取り込み PR と Development 紐付け
+
+ここから下が最新である。上の第 1・2 版は PR #141 の merge の前の状態である。指示は Board の `bb-rnjwda`（送り主 sam-http）。
+
+### 実施内容
+
+- PR #141 は Sam が `integration/80-06-credential-manager` へ統合した（merge `9cac5c6c71402272a4f04d931c6073bd35b1e6e8`）。
+- `7069bec3f04a6640b105d6f0112147a36d9f6b1c`（`toolconfig.schema.json` +1、`packages/superbash/src/config.rs` +21）だけを、2 つの機能統合枝へ `cherry-pick -x` した最小 PR を作った。作業は 2 つのサブエージェントが並行で行い、親が読み戻した。
+- PR #132 と Issue #96 の Development の紐付けを GraphQL で設定し、読み戻した。
+
+### 確認できた事実（親の読み戻し）
+
+| PR | base（作成時と読み戻し時の先頭） | head | 状態 |
+|---|---|---|---|
+| #142（#45 向け） | `integration/80-08-gitea-registration` `97670e4166366ee2101e7cee14261480fcc310a6` | `candidate/96-register-credential-ref-schema-on-80-08` `9edca31315fa64907d83c6f6859b0127f3285046` | OPEN、draft でない、MERGEABLE / CLEAN、2 file +22/-0、closing 空 |
+| #143（#49 向け） | `integration/80-09-npm-registration` `575a3032bb9580b2c77b7dbff49c0ad93de94b9e` | `candidate/96-register-credential-ref-schema-on-80-09` `7c9399d8237d75fdde5211966c11848b78458459` | OPEN、draft でない、MERGEABLE / CLEAN、2 file +22/-0、closing 空 |
+
+- 衝突は無かった。`git patch-id --stable` は `7069bec3`・`9edca313`・`7c9399d8` の 3 つとも `2c579bdc3c812ccaccae3ca05b248d5a9fdf94c2`。
+- 本文の 1 行目は `Refs #96, Refs #45` と `Refs #96, Refs #49`。Closes・Fixes・Resolves の語は無い。
+- PR #129（head `7310f64`、closing #45）と PR #131（head `1b24188`、closing #49）は変えていない。
+- worktree: `repo/cand-96-schema-on-80-08`、`repo/cand-96-schema-on-80-09`。
+- Development: `addCloseIssueReferences`（`issueId` = #96、`pullRequestIds` = [PR #132]）。1 回目は入力の形の誤り（`issueIds`・`pullRequestId`）で失敗し、状態は変わらなかった。2 回目で成功した。
+  - 設定の前: PR #132 の `closingIssuesReferences`、#96 の `closedByPullRequestsReferences`・`linkedBranches` は全て空。
+  - 設定の後: PR #132 の `closingIssuesReferences` は #96。#96 の `closedByPullRequestsReferences` は #132（OPEN、base `develop`）。`linkedBranches` は空のまま（`gh issue develop --list 96` も空）。
+  - PR #132 は OPEN、base `develop`、head `0a170c1` のままである。
+  - この紐付けは closing の参照である。PR #132 が既定の枝へ merge されると #96 が閉じ得る。外す時は `removeCloseIssueReferences`。
+
+### 変更 file
+
+- PR #142・#143: `toolconfig.schema.json`、`packages/superbash/src/config.rs`（各 1 commit）。
+- この枝: この文書だけ（PR #141 の merge の後の commit で、統合枝には入っていない）。
+
+### 試験・検証
+
+- 実施: patch-id の一致、変更 file の一覧、PR の状態の読み戻し。
+- 未実施: PR #142・#143 の head での build・test・fmt・clippy、schema 照合の再実行（指示により再試験不要。根拠は PR #141 の証跡）。`gh pr checks` は 2 本とも「no checks reported」。80-08・80-09 の既存の code と合わせて compile できる事は確かめていない。
+
+### 残作業・阻害要因
+
+- PR #142・#143 の merge、製品全体の統合は Sam が行う。この担当は merge・close をしない。
+- Board へ結果を送った（`bb-rnjwda` への reply）。返信はまだ受けていない。
+- #96 の対象キー（登録と利用で URL の正規化が一致しない件。#137 の T3 の Red 2 件）は未解決である。読み取りで分かった事: 候補 `e7f7c5d` の `server.rs` は `targetArg` の引数の文字列をそのまま `targetKey` にし、Rust の側に URL の正規化は無い。利用仕様（#107 第 3 版、`f822b62` の `docs/specs/gitea-credential-use.md` 4.2）は、期待（U-1）を確定とし、共通の側の実現の方法を未確定としている。案B（`proposal-96-target-resolve.md`）は未承認。製品は変更していない。
+
+### 次に再開する手順
+
+1. `gh pr view 142 -R agent-hand/superbash --json state,headRefOid,mergeable,mergeStateStatus`（143 も同じ）で、head が上の SHA のままかを確かめる。
+2. base が動いて衝突した時は、解消せずに Board と Sam へ報告する。
+3. #96 の対象キー: `docs/handoff-96-credential-manager.md`（枝 `candidate/96-no-credential-root-env`、worktree `repo/impl-96-tb`）と `docs/proposal-96-target-resolve.md` を読み、U-1 の実現の方法について Sam の判断を得てから製品を変える。
