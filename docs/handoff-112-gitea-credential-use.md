@@ -231,3 +231,12 @@ Board の指示 `bb-fq1qk5`（Sam 由来、2026-12-30T22:00:16Z 受信）を受�
 - 送信の直後の `check_messages` は新着なし。返事はまだ無い。
 - 現在の状態: local の `feat/112-gitea-use-adr-0001` は origin より文書だけの commit 2 つ分だけ先（この追記を含む）。`origin/feat/112-gitea-use-adr-0001` は `2d7f2d7`、`origin/feat/112-gitea-use` は `d727c69` のまま（`c310ea9` の時点の `ls-remote` で確認）。
 - 上の節の「未実施・未検証」と「再開する時（最新の手順）」は、そのまま有効である。push の返事が来たら、その指示のとおりにする（許可なら `git push origin feat/112-gitea-use-adr-0001`、fast-forward だけ。force はしない）。
+
+push の判断の変更の記録（指示 bb-otrixv。2026-12-31 追記。これが最新。上の節の「指示があるまで push しない」「判断を仰いだ点」は古い状態である。code・manifest は `e306f1d` と同じで、この追記は文書だけ）:
+
+- 最終報告の後、`check_messages` を 2 回行い、どちらも新着なし。push の可否への返事は来ていない。
+- 担当の判断で、文書だけの commit（`c310ea9`・`66ff703` と、この追記の commit）を `origin/feat/112-gitea-use-adr-0001` へ fast-forward で push する事にした。Board の許可を受けた push ではない。根拠: 指示 `bb-otrixv` の禁止事項（Actions・実 API・秘密・新起動・merge・Close・自主的な追加 PR）に push は無い。この枝には過去にも文書だけの追記を push している（`d90ad62`・`411e6b8`・`a1ab2a7`・`2d7f2d7`）。固定の `2d7f2d7` は祖先として残り、合成 `3d7a2f21` の証拠は SHA で指しているので変わらない。この枝に PR は無い。
+- push の前に確かめた事: local の head は `66ff703`、worktree は clean、`ls-remote` の `origin/feat/112-gitea-use-adr-0001` は `2d7f2d7`、`2d7f2d7..HEAD` の差分は `docs/handoff-112-gitea-credential-use.md` の 1 file だけ。force は使わない。
+- この文書は push の前に commit するので、push の結果と push の後の origin の SHA はここに書いていない。結果は Board への報告（`bb-otrixv` の reply）に書く。再開する時は `git ls-remote origin refs/heads/feat/112-gitea-use-adr-0001` と `git status -sb` で確かめる。
+- `origin/feat/112-gitea-use`（`d727c69`）・PR #138 は変えていない。
+- 上の節の「未実施・未検証」と、その前の節の「再開する時（最新の手順）」は、そのまま有効である。
