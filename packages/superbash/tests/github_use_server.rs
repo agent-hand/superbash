@@ -5,7 +5,7 @@
 //! 実物の GitHub へは 1 件も送らない。github の葉は宛先が `https://api.github.com` に固定なので、
 //! 振り分けの file（dispatch/run.mjs）の前に置いた shim が、葉の process の `fetch` を合成の物に差し替える。
 //! 合成の `fetch` は network を使わず、method・URL・`Authorization` の sha256・JSON の body を
-//! `<pkg>/fetch-log.jsonl` に記録する（token の値は記録しない）。葉の argv・env は `<pkg>/leaf-log.jsonl` に記録する。
+//! `<pkg>/fetch-log.jsonl` に記録する（token の値は記録しない）。葉の argv と、env のキーの一覧・判定の結果（env の値は記録しない）は `<pkg>/leaf-log.jsonl` に記録する。
 //!
 //! 第 4 版（ADR 0001）の前提:
 //! - 保存の軸は接続元キー（header `X-Superbash-Project`）と最上位 command 名 `github` だけ。owner はキーでない。
@@ -45,7 +45,7 @@ const A: &str = "synthetic-github-access-a-0001";
 const G: &str = "synthetic-gitea-access-g-0001";
 const ROOT_ENV: &str = "SUPERBASH_CREDENTIAL_ROOT";
 
-/// 葉を起こす前に argv と env を記録し、`fetch` を合成の物に差し替えてから実物の振り分けを読み込む。
+/// 葉を起こす前に argv と env のキーの一覧（値は記録しない）を記録し、`fetch` を合成の物に差し替えてから実物の振り分けを読み込む。
 /// github 以外の葉では stdin を読み切り、長さと sha256 だけを記録する（資格情報が渡っていない事を見る）。
 const SHIM: &str = r#"#!/usr/bin/env node
 import fs from 'node:fs';
@@ -55,7 +55,18 @@ const leafLog = new URL('../leaf-log.jsonl', here);
 const fetchLog = new URL('../fetch-log.jsonl', here);
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const argv = process.argv.slice(2);
-const entry = { argv, env: process.env };
+// 合成の秘密（Rust 側の A・G と同じ値）。この file に値がそのまま残らないよう、分けて書く。
+const SECRET_A = ['synthetic-github-access', 'a-0001'].join('-');
+const SECRET_G = ['synthetic-gitea-access', 'g-0001'].join('-');
+const envHas = (s) => Object.entries(process.env).some(([k, v]) => k.includes(s) || String(v).includes(s));
+// env の値は記録しない（試験と関係の無い host の値を log に残さない）。キーの一覧と判定の結果だけを残す。
+const entry = {
+  argv,
+  envKeys: Object.keys(process.env).sort(),
+  rootEnvPresent: 'SUPERBASH_CREDENTIAL_ROOT' in process.env,
+  envHasA: envHas(SECRET_A),
+  envHasG: envHas(SECRET_G),
+};
 if (argv[0] !== 'github') {
   let text = '';
   try { text = fs.readFileSync(0, 'utf8'); } catch {}
@@ -357,11 +368,14 @@ fn assert_leaf_clean(what: &str, s: &Srv, launches: usize) {
     assert_eq!(log.len(), launches, "{what}: 葉を起こした回数が違う");
     for e in &log {
         assert!(
-            !e.to_string().contains(A),
+            !e.to_string().contains(A) && e["envHasA"] == json!(false),
             "{what}: 葉の argv・env に A がある"
         );
         assert!(
-            e["env"].get(ROOT_ENV).is_none(),
+            e["rootEnvPresent"] == json!(false)
+                && e["envKeys"]
+                    .as_array()
+                    .is_some_and(|ks| !ks.contains(&json!(ROOT_ENV))),
             "{what}: 保存の根が葉の env に渡っている"
         );
     }
@@ -654,11 +668,14 @@ async fn gu39b_github_record_only_then_gitea_leaf_does_not_receive_it() {
     );
     for e in s.leaf_log() {
         assert!(
-            !e.to_string().contains(A),
+            !e.to_string().contains(A) && e["envHasA"] == json!(false),
             "GU-39 逆: 葉の argv・env に A がある"
         );
         assert!(
-            e["env"].get(ROOT_ENV).is_none(),
+            e["rootEnvPresent"] == json!(false)
+                && e["envKeys"]
+                    .as_array()
+                    .is_some_and(|ks| !ks.contains(&json!(ROOT_ENV))),
             "GU-39 逆: 保存の根が葉の env に渡っている"
         );
         assert_eq!(
