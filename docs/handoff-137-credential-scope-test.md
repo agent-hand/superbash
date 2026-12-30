@@ -41,7 +41,7 @@
 | 変更後の試験（合成 seed / 正式 I/F 版の S-1〜S-7、T1/T2） | 未作成 | #96 candidate の固定 SHA（未提供） | 未作成・未実行 |
 
 - 基点 Red の実行ログの写し: `docs/logs/137-credential-scope-baseline-red-0ab2d5d.log`（2 回目の実行。worktree の絶対パスだけ `<worktree>` に置き換えた。他は原文のまま）。
-- この文書・試験 file・ログの写しを `test/137-credential-scope` へ commit・push する（SHA は `git log` と Board への報告を参照。push の成否はこの文書の執筆時点では未確認）。
+- この文書・試験 file・ログの写しは commit `7f91783`（`7f917830d6a8298647d6917fe7ec3a64d900f1be`）として `origin/test/137-credential-scope` へ通常 push 済み（force 無し）。push 後に `git ls-remote` で remote の head が同じ SHA である事を確認した。その時点で `origin/develop` は `0ab2d5d` のまま、`repo/test-137` は HEAD `0e9754d`・変更 0 件。PR は未作成。この行の修正は、後続の文書だけの commit に入る。
 
 ### 次に再開する手順（最新）
 
