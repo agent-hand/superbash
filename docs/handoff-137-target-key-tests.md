@@ -5,7 +5,7 @@
 - 指示: Board `bb-16906v`（送り主 sam-http）。製品の code は変えない。Actions・実秘密・実認可・本番は使わない。既存の #97 の試験は変えない。PR は `Closes #137`。
 - 実測用の worktree: `repo/measure-137`（detached、`8286268` に #96 の実装 `0a170c1f2bb71b0354c7715d0dc18bd3e555a4b7` との差分 11 file を stage した物。commit・push はしない。試験 file は `test-137` から copy している）
 
-## 1. 2026-12-31 JST 試験 code を書いた後の状態（この節が最新）
+## 1. 2026-12-31 JST 試験 code を書いた後の状態（旧: PR の作成の前の記録。1.6 の残作業の最新は 2 節）
 
 ### 1.1 実施内容
 
@@ -63,3 +63,27 @@
 2. Board（`bb-16906v`）と Sam へ、固定 SHA・実測・Red・未実施（1.4）を報告する。
 3. 「stdin 不足・不正」の試験を足すかどうか、足す時の観測の方法（公開 I/F を発明しない範囲）を Sam に確認する。
 4. 再実測の手順: `repo/measure-137/packages/superbash/tests/` へ 2 file を copy し、`cargo test --test target_key_137 -- --test-threads=2`、`cargo test --test gitea_target_137 -- --test-threads=2` を走らせる。`gitea_target_137` は `packages/commands/tools/gitea/dist/main.mjs` が要る。
+
+## 2. 2026-12-31 JST PR の提出の後の状態（この節が最新）
+
+### 2.1 実施内容・確認できた事実
+
+- commit `b42a2cfe197a547856caa5cde2a54a504a91a6aa`（試験 2 file と、この文書の 1 節）を `origin/test/137-target-key` へ push した。試験 code の固定 SHA はこの commit である。この後の commit は、この文書だけを変える。
+- PR #140（https://github.com/agent-hand/superbash/pull/140）を作った。統合先は `integration/80-06-credential-manager`、状態は OPEN（draft ではない）、本文に `Closes #137`。
+- Development の紐付け: 作成の直後は PR #140 の `closingIssuesReferences` が空だった（repo の既定 branch は main で、統合先が既定 branch ではない）。GraphQL の `addCloseIssueReferences`（Issue #137 の id と PR #140 の id）で紐付けた。読み戻しで、PR #140 の `closingIssuesReferences` に #137、Issue #137 の `closedByPullRequestsReferences`（`userLinkedOnly:true`）に `#140 OPEN integration/80-06-credential-manager` を確認した。Issue #137 の `linkedBranches` は空のままである。
+- `b42a2cf` の試験 2 file は、1.2 の実測に使った file と同じ内容である（clippy の指摘の修正の後に `measure-137` へ copy して実測した）。
+
+### 2.2 未実施・未検証（1.4 から変わらない物を含む）
+
+- Issue #137 T2 のうち「stdin 不足・不正時の fail closed・host fallback 不実行」の試験は無い（E2 のこの分は未達）。
+- T3 は、実物のコマンドでは stdin の受渡しを見ていない。sub path の試験は Red のままである。
+- T4/E4（Sam のレビュー、#96 の実装者による全件の完走）は未実施。Issue #137 の T/E のチェックは付けていない。
+- PR #140 の merge の時に Issue #137 が自動で閉じるかは確かめていない。
+- Board・Sam への結果報告は、この節を書いた時点では未送信である（送った後に 3 節へ足す）。
+
+### 2.3 次に再開する手順
+
+1. `gh pr view 140 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences` で PR の状態を確かめる。
+2. 3 節が無ければ、Board（`bantou-board`、instruction `bb-16906v`）へ、固定 SHA・実測（1.2）・Red（1.3）・未実施（2.2）を報告する。
+3. Sam の判断を待つ事: 「stdin 不足・不正」の試験を足すか（公開 I/F を発明しない観測の方法）、sub path の Red の扱い（gitea の実装の側の Issue）。
+4. 再実測の手順は 1.6 の 4。
