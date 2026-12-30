@@ -1,6 +1,7 @@
 # GitHub 既存コマンドの登録済み資格情報利用 詳細仕様書
 
 - 状態: 第 3 版。第 1 版（`1b5369e7879e4164e01c9dfe02a7a27fce364314`）は Sam が実レビュー済みで、Board の指示 `bb-941nxf`（送り主 sam-http）が UQ-1〜UQ-11 を整理し、第 2 版（`5dc01fbd798776537470ab999f6b2da8483f8c23`）がその決定を反映した。第 3 版は、第 2 版への Sam の最終レビュー判断（Board の指示 `bb-r487d5`、送り主 sam-http。本文への反映の指示は `bb-fwjv36`）を本文へ反映した物である: E-4 は終了 code 4、F-5 の `error` は既存のエラー形式と固定の識別情報だけで、raw の応答と秘密を入れない。第 3 版で変えたのは、5.7、GU-18・GU-25、0 章・9 章・10 章の状態と判断の表、11 章である。`bb-941nxf` は、個別 API・入出力・非露出の承認済みの範囲は #52・#109 を並行して開始できる、とする。UQ-1 と UQ-6 だけが共通 I/F の確定待ちで残る（10 章）。葉の単体で実施できる仕様と、共通 I/F の確定待ちの物の区別は 10 章に書く。この第 3 版の本文への Sam のレビューは、提出の時点で受けていない。
+- 第 4 版（Board の指示 `bb-ietvkj`、送り主 sam-http）: ADR 0001（`docs/adr/0001-credential-connection-source-key.md`）と `docs/specs/credential-key.md`（どちらも `origin/develop` の `0b8ae795` で読んだ）を正本として補正した。撤回した物は 4 つである。保存キーの対象の軸（`targetKey`）、Server が引数の owner から保存キーを作る事（旧 UQ-1）、葉の宣言の `targetArg`、セッション単位の scope。補正の一覧は 0.1 に、第 3 版・実装（PR #134）・独立試験（#109）の対応は 12 章に書く。上の「状態」の行は第 3 版の時点の記述で、そこに書いた UQ-1 の確定待ちは第 4 版で撤回した。変えたのは、0 章、1.2、2 章、4 章、5.2、5.3 の 6、5.7 の Server の側の表、7 章、8.3・8.4、9 章、10 章、11 章で、12 章を足した。5.4〜5.6、5.8、6 章、8.2、8.5 は変えていない。この第 4 版の本文への Sam のレビューは、提出の時点で受けていない。
 - Issue: [#105](https://github.com/agent-hand/superbash/issues/105)（一覧 #80 の項目 12）
 - 基点: `develop` の `585d29ab656b2cba0b5ce66f2c9ccf2c69560bd4`（この文書の「現行」は、branch `docs/105-github-use-spec` の worktree でこの commit のコードを読んだ結果）
 - 共通 I/F: #89 の `credential-interface.md` 第 12 版（commit `41a857d8b74583b1d1c8021ad7c963fcd636695f`）と、同じ commit の `credential-sequence.md`。この文書は図と共通 I/F を変更しない。
@@ -19,7 +20,28 @@
 | 【#100 第 2 版】 | #100 第 2 版（`4d8b6de`）の記述。credential の型は Sam の先行承認、GQ の【決定】は同 10.1 による。そのほかの【提案】は承認の有無を読み取れず、変わり得る |
 | 【提案】 | この文書の案。Sam の承認の前は確定で無い |
 | 【決定】 | Board の指示 `bb-941nxf`（UQ-1〜UQ-11）と `bb-r487d5`（第 2 版への最終レビュー判断）による Sam の決定。どちらも送り主は sam-http。10 章に一覧にする |
-| 【未確定】 | 決まっていない事。この版では、共通 I/F の確定待ちの UQ-1・UQ-6 だけである（10 章） |
+| 【未確定】 | 決まっていない事。第 4 版では、更新した token を保存し直す I/F（UQ-6）と、ADR 0001 D4・credential-key.md 1.3 の未決定（10.2）である。UQ-1 は第 4 版で撤回した |
+| 【正本】 | ADR 0001（D1〜D4）と credential-key.md（`origin/develop` の `0b8ae795`）。【#89】・【#100 第 2 版】・この文書の他の記述と食い違う時は、正本を優先する（第 4 版） |
+| 【撤回】 | 第 3 版までに書き、第 4 版で取り下げた記述 |
+
+### 0.1 第 4 版の補正（ADR 0001 と credential-key.md）
+
+Board の指示 `bb-ietvkj` による。正本は ADR 0001（D1〜D4）と credential-key.md（1.1〜1.4、4.6、4.7）である。この表と他の節が食い違う時は、正本とこの表を優先する。
+
+| 項目 | 第 3 版まで | 第 4 版 | 正本 | 節 |
+|---|---|---|---|---|
+| 管理キー | `(scopeId, credentialRef, targetKey)` の 3 軸。`targetKey` は owner の単位 | 接続元キー（HTTP ヘッダー `X-Superbash-Project` の値）と、トップレベルの command 名 `github` の 2 つ。同じ接続元キーと `github` に対する資格情報は一件である | ADR 0001 D1〜D3、credential-key.md 1.1・1.4・4.6 | 4 章、5.2 |
+| 葉の宣言 | `targetBinding: {credentialRef: "github", targetArg: "repo"}` | 既存の `credentialRef`（`github`）の宣言だけにする。`targetArg` は書かない | credential-key.md 4.6 | 5.2 |
+| 引数の owner から保存キーを作る変換（旧 UQ-1） | 行う場所が共通 I/F の確定待ち | 撤回した。対象（account・owner）は、保存にも lookup にも使わない。変換は要らない | ADR 0001 D3、credential-key.md 1.1・1.2 | 5.2、10 章 |
+| owner と権限の一致 | Server のキーと、葉の再確認の二重 | 葉の使用時検証だけで確かめる。合わない時は葉が拒否する（E-3・E-4） | credential-key.md 1.2・4.6 | 5.2、5.3 |
+| 登録と違う owner での実行 | Server が `not_registered` を返し、葉は起きない | 葉が起きて E-3（終了 code 4）で拒否する。request は 0 回 | credential-key.md 1.2 | 5.2、5.7、GU-15 |
+| 同じ接続元キーの別の session | 記述なし | 同じ資格情報を受け取る | ADR 0001 D2 | 5.2、GU-36 |
+| 別の接続元キー、別のトップレベルの command | 記述なし | 分かれる。他のキー・他の command の資格情報を受け取らない | credential-key.md 1.1・1.3・4.6 | 5.2、GU-37・GU-39 |
+| header が無い時 | `scope_unbound`（S-2。「scopeId を決められない」） | `scope_unbound` で、葉は起きない。型に合わない時は `scope_invalid`。セッション単位の scope へ fallback しない | ADR 0001 D2、credential-key.md 1.3・4.6 | 5.7、GU-38 |
+| stdin の形 | `{credentialRef, credentials}` | 変えない | credential-key.md 4.6 | 4 章、5.3 |
+| 葉の stdin の検査、API、権限、失敗、非露出 | 5.3〜5.8、6 章 | 変えない（5.3 の 6 の説明だけを直した） | — | 5.3〜5.8、6 章 |
+| 更新した token の保存（UQ-6） | 共通 I/F の確定待ち | 未確定のままである | — | 5.6、10 章 |
+| 再登録の扱い、異なる command 間の共有 | 記述なし | 未決定のままである。この文書は足さない | ADR 0001 D4、credential-key.md 1.3 | 10.2 |
 
 ## 1. 対象と対象外
 
@@ -31,7 +53,7 @@
 ### 1.2 対象外
 
 - 登録（`github credential register`、認可、インストール、`completed` の作成）。#100・#46。
-- `(scopeId, credentialRef, targetKey)` の確定、`get`、stdin への配置、sandbox。#89・#96。この文書は、葉が受け取る側の前提として引くだけである。
+- 管理キー（接続元キーと、トップレベルの command 名）による保存と取得、stdin への配置、sandbox。#96（正本は ADR 0001 と credential-key.md。第 3 版は「`(scopeId, credentialRef, targetKey)` の確定」と書いていた。第 4 版で直した）。この文書は、葉が受け取る側の前提として引くだけである。
 - `macbuild release`。【現行】host の gh を PATH から探して使う（`packages/commands/src/macbuild/lib/release.ts:62-63`）。Issue #52 の責務は「既存GitHub repo create/release create+assets公開コマンド」で、`macbuild` を挙げていない。この文書は `macbuild release` を変えない。`macbuild` は範囲外である（UQ-10 の【決定】）。
 - 新しい論理コマンド、新しい引数、出力の欄の追加。
 
@@ -45,6 +67,10 @@
 | R-4 | #89 第 12 版の 5.6・5.7・5.9・5.10、8.3 の T-31〜T-42、9 章の U-6・U-10、10 章の P-2・P-12・P-27 | `docs/specs/credential-interface.md` |
 | R-5 | 図 7 章「共通管理と実行時受渡し」 | `docs/specs/credential-sequence.md` |
 | R-6 | #100 第 2 版の 3 章（現行）、4 章（公式資料に基づく API・権限・token）、6 章（credential の型と対象キー）、7 章（期限・refresh）、9 章（#105 への引継ぎ）、10 章（10.1 の決定、GQ-1〜GQ-19） | `docs/specs/github-credential-registration.md`（#100 の branch） |
+| R-7 | ADR 0001（D1〜D4、7 章）と credential-key.md（1 章、4.5〜4.9）。第 4 版の正本 | `origin/develop` の `0b8ae795` の `docs/adr/0001-credential-connection-source-key.md`、`docs/specs/credential-key.md` |
+| R-8 | #52 の実装（PR #134。未 merge） | `origin/feat/52-github-api` の `ae85fd79e3f6474ac10cb8a3220ec3f3e9b5798d` |
+| R-9 | #109 の独立試験（PR #136 で統合枝へ merge 済み） | `a478143` の `packages/commands/tests/github-use.test.js`、`tests/helpers/github.js` |
+| R-10 | Gitea の利用仕様 第 4 版（PR #151。補正の整理の参考） | `origin/docs/107-gitea-use-t4-credential-key` の `docs/specs/gitea-credential-use.md` |
 
 ## 3. 現行の契約（【現行】。棚卸しの結果）
 
@@ -103,14 +129,19 @@
 
 - これらは偽の gh（`tests/helpers/publish.js:25-56`）を PATH に置いて行う。API 実行へ置き換えると、gh の argv を見る試験と、終了 code 4 の説明を固定する試験は、そのままでは成り立たない（8.4）。
 
-## 4. 共通側から受け取る物（【#89】。この文書は写すだけで決めない）
+## 4. 共通側から受け取る物（【正本】と【#89】。この文書は写すだけで決めない）
 
-- 管理キーは `(scopeId, credentialRef, targetKey)`。実行の時は、接続 context と実行引数から Server が確定する（5.6、図 7 章）。
+- 【正本】管理キーは、接続元キー（クライアントが接続の時に HTTP ヘッダー `X-Superbash-Project` で指定する値）と、トップレベルの command 名の 2 つである。GitHub では `github` である。同じ接続元キーと同じ command に対する資格情報は一件である（ADR 0001 D1〜D3、credential-key.md 1.1・1.4）。
+- 【正本】「同じ接続元」は接続元キーの同一性で、セッション ID の同一性ではない。キーが同じなら、セッションが変わっても同じ接続元である（ADR 0001 D2）。
+- 【正本】認可対象と権限は資格情報の内容で、保存キーではない。実行の対象と内容が合うかを確かめるのは使用時検証で、個別の側が行う（credential-key.md 1.2）。
+- 【正本】header が無い時は `scope_unbound`、型に合わない時は `scope_invalid` の既存の拒否を維持し、セッション単位の scope へ fallback しない（credential-key.md 1.3・4.5・4.6）。
+- 【撤回】第 3 版の「管理キーは `(scopeId, credentialRef, targetKey)`。実行の時は、接続 context と実行引数から Server が確定する（#89 5.6、図 7 章）」。
 - Server が `get` し、登録済みの時だけ、既存の Runner で通常のコマンドを起こして stdin で資格情報を渡す。未登録は `not_registered` で、葉を起こさない（5.9、5.10）。
 - stdin の形は 1 行の JSON `{credentialRef, credentials}`（10 章 P-27 の【確定】）。8.3 の T-31 が「stdin に 1 行の JSON」を期待している。
 - 起動の argv の形は変えない。秘密を argv・env に載せない。`SUPERBASH_CREDENTIAL_ROOT` を葉へ渡さない（5.9、T-40）。
 - 未登録・scope の誤りの時、別の接続・別の対象・host の既存認証へ fallback しない（5.9）。
-- 葉の宣言は `targetBinding: {credentialRef, targetArg?}`。`targetArg` を書かないのは、対象を持たない credential だけ（P-12 の確定。5.6）。正規化は、登録と実行で一致する規則を個別仕様で固定する（P-2 の確定。#100 第 2 版 6.2 の引用による）。
+- 【正本】既存の `register.credentialRef` と、葉の `targetBinding.credentialRef` は、接続と資格情報の要否の宣言として維持する。除くのは、`targetArg` による保存先の選択だけである。`credentialRef` の値は、トップレベルの command 名と同じ値を使う。新しい manifest の I/F は作らない（credential-key.md 4.6）。
+- 【撤回】第 3 版の「葉の宣言は `targetBinding: {credentialRef, targetArg?}`」と、保存キーの正規化を個別仕様で固定するという記述（#89 の P-12・P-2 による）。
 - 通常の実行の background は既存の動作を維持し、資格情報を stdin で渡す（9 章 U-6 の【確定】。T-42）。U-6 は、その経路が「現行は読んだ範囲に無い」とも書いている。
 - 期限切れ・更新・取消しの扱いは図に無い。provider の期限・refresh は個別の定義（#99・#100・#101）で扱い、「期限の失効を成功として扱わない」（9 章 U-10 の【確定】）。
 
@@ -124,14 +155,39 @@
 4. 葉は資格情報を保存しない。保存先を探さない。受け取った値を書き換えて Server へ返す経路は、この版では持たない（5.6）。
 5. 引数の検査（3.1）は現行の処理をそのまま使う。検査は stdin を読む前に行い、誤りは現行どおり終了 code 2 にする。
 
-### 5.2 manifest の宣言と対象キー
+### 5.2 manifest の宣言、管理キー、対象の照合
 
-- 2 つの葉の両方に `targetBinding: {credentialRef: "github", targetArg: "repo"}` を書く（【#100 第 2 版】5.1 の `register.credentialRef` は `github`、6.2 の葉の宣言）。
-- 対象キーは owner の単位である（【#100 第 2 版】6.2: `target` は installation の account の login、1 登録 ＝ 1 account。正規化は ASCII の小文字）。実行の時は、引数 `repo`（`owner/name`）の `/` より前を ASCII の小文字にした文字列を `targetKey` にする。
-- **この変換を行う場所は【未確定】である（UQ-1。#100 の GQ-11）**。#89 の `targetBinding` は引数の名前を書く形で、値の一部を取り出す規則を書く欄が、読んだ範囲に無い。#100 の 10.1 の GQ-11 の【決定】は「登録は owner を target として確定し、変更しない」で、変換は「共通の `targetBinding` の現在の I/F では足りない」として #105 へ論点として引き渡された。UQ-1 の【決定】: owner の取出しは、3 つの provider の利用仕様の共通の接点を統一して検討するまで未確定とする。登録の owner の `target` と公開の引数は変えない。共通 I/F を勝手に増やさない。個別の API の部分は、合成の fixture（stdin に `credentials` を直接与える葉の単体）で先に進める。下の 2 つの案は検討の材料として残すだけで、この文書はどちらも採っていない。
-  - 案 A: `targetBinding` に、値から対象を取り出す規則の欄を足す（例: 区切り `/` の前）。Server が変換する。
-  - 案 B: Server は引数の値の全体から `targetKey` を作り、登録の側が repository の単位で `target` を返す。これは #100 第 2 版 6.2 の「repository の単位にしない」と、GQ-11 の【決定】に合わない。
-- login の大文字・小文字と改名の扱いは、#100 の 10.1 の GQ-12 の【決定】による: ASCII の小文字に正規化する。account の id を照合する。改名の時は自動で移行せず、登録し直す。実行の引数からは account の id を得られないので、葉が行う照合は login だけである（5.3 の 6）。UQ-2 の【決定】: GitHub の公式の REST は owner・repo の大文字と小文字を区別しない（指示が根拠に挙げた資料は `https://docs.github.com/en/rest/releases/assets`。この文書の作成ではその頁を読み直していない）。よって、小文字への正規化で別の account が同じキーになる事は無い物として扱う。
+【正本】ADR 0001 D1〜D3、credential-key.md 1.1・1.2・1.4・4.6。
+
+- 管理キーは、接続元キー（`X-Superbash-Project` の値）と、トップレベルの command 名 `github` の 2 つである。同じ接続元キーと `github` に対する資格情報は一件である。
+- 2 つの葉（`github repo create`・`github release create`）は、同じトップレベルの command `github` の下に在る。同じ接続元キーなら、同じ一件の資格情報を受け取る。MCP のセッションが変わっても、接続元キーが同じなら同じ一件である。
+- 接続元キーが違えば、別の資格情報である。他の接続元キーの資格情報は受け取らない。
+- 別のトップレベルの command（`gitea`・`npm`）の資格情報は受け取らない。異なる command 間の共有は未決定で、決定が出るまで足さない（credential-key.md 1.3 の Q-2）。
+- 対象（installation の account。引数では owner）と権限（`features`・`repositorySelection`・`repositories`）は、資格情報の内容である。保存キーではない。引数 `repo` と登録の `completed.target` は、保存にも lookup にも使わない。
+
+【提案】（第 4 版）2 つの葉の両方に、次を書く。
+
+```json
+"targetBinding": {"credentialRef": "github"}
+```
+
+- `targetArg` は書かない。第 3 版の `targetArg: "repo"` は撤回した。
+- `credentialRef` の値 `github` は、トップレベルの command 名と同じである（【#100 第 2 版】5.1 の `register.credentialRef` も `github`）。
+- 新しい manifest の I/F は作らない。
+
+【撤回】第 3 版までの次の記述は、第 4 版で撤回した。原文は、PR #117 で merge した版（`898621e`）の同じ節に在る。
+
+- 対象キーが owner の単位で、実行の時に引数 `repo` の `/` より前を ASCII の小文字にした文字列を `targetKey` にする事。
+- その変換を行う場所の【未確定】（UQ-1）と、検討の材料として残した案 A（`targetBinding` に取り出す規則の欄を足す）・案 B（repository の単位の `target`）。保存キーに対象が無いので、変換そのものが要らない。
+- 5.3 の 6 の「Server がキーで引いているので通常は起きない」。
+
+【提案】葉の側の照合（使用時検証。第 3 版の 5.3 の 6 の規定を維持した）
+
+- 葉は、`credentials.account.login` を ASCII の小文字にした値と、引数 `repo`（`owner/name`）の owner を ASCII の小文字にした値を比べる。同じ時だけ先へ進む。違う時は E-3（終了 code 4）で失敗とし、API を 1 回も呼ばない。
+- この照合が、対象の一致を確かめる唯一の所である。Server は owner を見ず、同じ接続元キーと `github` の一件を葉へ渡す。共通の側に provider 固有の比較は足さない。
+- 帰結: 登録した account と違う owner を引数に与えた実行は、葉が起きた上で E-3 になる。第 3 版の、Server が `not_registered` を返す形ではない。
+- 資格情報は一件なので、同じ接続元キーで 2 つの account の資格情報を同時には持てない。2 つ目の登録の扱い（置換か拒否か）は未決定で、この文書は決めない（ADR 0001 D4）。
+- login の大文字・小文字と改名の扱いは、#100 の 10.1 の GQ-12 の【決定】による: ASCII の小文字に正規化する。account の id を照合する。改名の時は自動で移行せず、登録し直す。実行の引数からは account の id を得られないので、葉が行う照合は login だけである（5.3 の 6）。UQ-2 の【決定】: GitHub の公式の REST は owner・repo の大文字と小文字を区別しない（指示が根拠に挙げた資料は `https://docs.github.com/en/rest/releases/assets`。この文書の作成ではその頁を読み直していない）。よって、小文字への正規化で別の account が同じ値として照合される事は無い物として扱う。
 - `description`・manifest の説明の文から「host の gh の認証を使う」を除く。文の確定は実装の PR で行う。
 
 ### 5.3 stdin の読取りと検査
@@ -143,7 +199,7 @@
 3. `credentials.kind` が `github-app-user-token` で無い時は誤り（【#100 第 2 版】6.1）。
 4. `credentials.accessToken` が空で無い文字列で無い時は誤り。
 5. `accessToken`、および `refreshToken`（あれば）を、他の何を出力するより前に `addSecret` で redactor へ登録する（3.6）。
-6. `credentials.account.login` を ASCII の小文字にした値と、引数の owner を ASCII の小文字にした値が一致しない時は誤り（E-3）。Server がキーで引いているので通常は起きない。葉は、受け取った値を別の owner に使わない事を自分でも確かめる（#89 5.6「別の接続・別の対象への資格情報の流用は禁止」、図 7 章「個別側は対象の検証・利用を担当」）。
+6. `credentials.account.login` を ASCII の小文字にした値と、引数の owner を ASCII の小文字にした値が一致しない時は誤り（E-3）。第 4 版: この照合は使用時検証で、対象の一致を確かめる唯一の所である（5.2）。Server は owner を見ないので、登録した account と違う owner を引数に与えた実行では、この誤りになる。葉は、受け取った値を別の owner に使わない。
 7. `credentials.account.type` が、5.5 で固定する 2 つの値のどちらでも無い時は誤り（E-2）。endpoint の選択に使うのは `repo create` だけだが、型の検査として 2 つの葉の両方で行う。
 8. `credentials.features` が配列で無い、または実行する葉に対応する機能の文字列を含まない時は誤り（E-4）。対応は、`github repo create` が `repo.create`、`github release create` が `release.create` である（【#100 第 2 版】5 章の利用機能の候補の語）。
 
@@ -190,10 +246,13 @@ Server の側（葉は起きない。結果の形は #89 5.10 による。この
 
 | 記号 | 条件 | 結果 |
 |---|---|---|
-| S-1 | そのキーに登録が無い（未登録、別の owner、別の scope） | `not_registered` |
-| S-2 | header が型に合わない／scopeId を決められない | `scope_invalid`／`scope_unbound` |
+| S-1 | 接続元キーと `github` に登録が無い（未登録、登録の無い別の接続元キー） | `not_registered` |
+| S-2 | `X-Superbash-Project` の header が型に合わない／header が無い | `scope_invalid`／`scope_unbound`。セッション単位の scope へ fallback しない |
 | S-3 | 実行引数が宣言に合わない | `invalid_input` |
 | S-4 | 読取ができない | `store_failed` |
+
+- 第 4 版: 登録した account と違う owner での実行は、S-1 に入らない。葉が起きて E-3 になる（5.2）。第 3 版の S-1 の「別の owner」は撤回した。
+- 第 4 版: `targetArg` を撤回したので、対象の引数から保存先を決める処理は無い。S-3 に当たる条件が GitHub の葉に残るかは、この文書では確かめていない。
 
 葉の側:
 
@@ -241,8 +300,8 @@ Server の側（葉は起きない。結果の形は #89 5.10 による。この
 | 事 | 担当 |
 |---|---|
 | 登録、`completed` の欄、`target` | #100・#46 |
-| キーの確定、`get`、未登録の判定、stdin への配置、background の経路 | #89・#96 |
-| stdin の検査、owner の再確認、API の呼出し、出力・終了 code、非露出 | この文書（実装は #52） |
+| 管理キー（接続元キーと `github`）による保存・取得、未登録と header の判定、stdin への配置、background の経路 | #96（正本は ADR 0001 と credential-key.md 4.6。#89 の設計案のうち正本と矛盾する箇所は #145 の修正対象） |
+| stdin の検査、owner の照合（使用時検証。対象の一致を確かめる唯一の所）、`features` の確認、API の呼出し、出力・終了 code、非露出 | この文書（実装は #52） |
 | 試験コード | #109（実装者は承認済みの試験を変えない。R-2） |
 | token の更新 | refresh による取得は個別の責務（#100 10.1 の GQ-14・15）。永続化の I/F は未定（U-10）。この版の葉は行わない（5.6） |
 
@@ -273,10 +332,14 @@ Server の側（葉は起きない。結果の形は #89 5.10 による。この
 | GU-12 | stdin が空／JSON で無い／`credentialRef` が違う／`kind` が違う／`accessToken` が無い／`account.type` が固定した値で無い | E-1・E-2（終了 code 4）。request は 0 回。環境変数の token があっても使わない | 5.3、5.7 |
 | GU-13 | `account.login` と違う owner を引数に与える（葉の単体） | E-3（終了 code 4）。request は 0 回 | 5.3 |
 | GU-14 | `account.login` と引数の owner が大文字・小文字だけ違う | 一致として扱い、成功する | 5.2、5.3 |
-| GU-15 | Server 経由。登録の無い scope／登録と違う owner で実行 | `not_registered`。葉は起きない。request は 0 回 | 4 章、5.7 S-1 |
-| GU-16 | Server 経由。登録した owner の別の repository 名で 2 つの葉を実行 | どちらも同じ登録の値を受け取る（キーは owner の単位） | 5.2 |
+| GU-15 | Server 経由。(a) 接続元キーと `github` に登録が無い状態で実行。(b) 登録した account と違う owner で実行（第 4 版で期待を変えた） | (a) `not_registered`。葉は起きない。request は 0 回。(b) 葉が起きて E-3（終了 code 4）。request は 0 回。Server の `not_registered` ではない | 5.2、5.7 S-1・E-3 |
+| GU-16 | Server 経由。同じ接続元キーで、登録した owner の別の repository 名で 2 つの葉を実行 | どちらも同じ一件の資格情報を受け取る（管理キーは接続元キーと `github`。第 3 版の「キーは owner の単位」は撤回した） | 5.2 |
 | GU-17 | `repositorySelection` が `selected` で、`repositories` に無い repository へ `release create` | 葉は拒否せず request を送る。結果は合成の server の応答に従う | 5.3 |
 | GU-18 | `features` が `release.create` だけの fixture で `repo create`、`repo.create` だけの fixture で `release create`、`features` が無い fixture で両方 | E-4（終了 code 4。`bb-r487d5` の【決定】）。失敗の形で、欄は増えない。request は 0 回。合成の server が成功を返す設定でも変わらない | 5.3、5.7 E-4 |
+| GU-36 | Server 経由。同じ `X-Superbash-Project` の値の、別の MCP セッションで葉を実行（第 4 版で足した） | 登録した時のセッションと同じ資格情報を受け取る | 5.2、ADR 0001 D2 |
+| GU-37 | Server 経由。登録の在る接続元キー A と、登録の無い接続元キー B。B で葉を実行（第 4 版で足した） | `not_registered`。葉は起きない。A の資格情報を受け取らない | 5.2、5.7 S-1 |
+| GU-38 | Server 経由。header が無い／型に合わない（第 4 版で足した） | `scope_unbound`／`scope_invalid`。葉は起きない。セッション単位の scope へ fallback しない | 5.7 S-2 |
+| GU-39 | Server 経由。同じ接続元キーに、別のトップレベルの command（例: `gitea`）の登録だけが在る状態で `github` の葉を実行。逆に、`github` の登録だけが在る状態で別の command の葉を実行（第 4 版で足した） | 別の command の資格情報を受け取らない。結果の形は S-1（`not_registered`）と見込むが、#96 の実装では確かめていない | 5.2、credential-key.md 1.3・4.6 |
 
 ### 8.4 失敗・期限・権限
 
@@ -293,7 +356,7 @@ Server の側（葉は起きない。結果の形は #89 5.10 による。この
 | GU-26 | どの失敗でも | gh・git を起動しない。環境変数の token での再試行をしない | 5.7 |
 
 - `tests/exitcodes.test.js:60-63` は、manifest の説明の変更に対応する期待だけを直す（UQ-8 の【決定】）。gh の argv を見る `tests/publish.test.js:395-430` の置換は #109 が行う。GU-25 の後始末の request の具体の形は、#52 の初回の gh の実装の確認の後に #109 が固定する。
-- Server 経由の GU-15・GU-16 は、owner の取出し（UQ-1）が共通 I/F の確定待ちなので、その確定の後に行う。それまでは、葉の単体（stdin に直接与える合成の fixture）で先に進める。
+- 第 4 版: Server 経由の GU-15・GU-16・GU-36〜GU-39 は、共通の側（#96）の修正（credential-key.md 4.6）が統合枝に入った後に行う。第 3 版の「owner の取出し（UQ-1）の確定待ち」という理由は撤回した。#109 の試験（`a478143`）は、葉の単体だけで、これらを含まない（12.3）。葉の単体（stdin に直接与える合成の fixture）の期待は変えていない。
 
 ### 8.5 非露出
 
@@ -320,14 +383,15 @@ Server の側（葉は起きない。結果の形は #89 5.10 による。この
 | E2 登録処理と分離 | 1.2、7 章。登録の欄は #100 第 2 版の引用に留めた |
 | E2 API 置換は既存 #52 の範囲のみ | 1.1、1.2、5.1 の 3 |
 | E3 Sam 仕様レビュー承認、固定 SHA の引渡し | 第 1 版 `1b5369e` は Sam が実レビュー済み（`bb-941nxf`）。個別 API・入出力・非露出の承認済みの範囲は #52・#109 を開始できる。第 2 版 `5dc01fb` への最終レビュー判断は `bb-r487d5`（E-4 の終了 code 4、F-5 の `error`）で、第 3 版はそれを本文へ反映した。UQ-1・UQ-6 は共通 I/F の確定待ち。この版の固定 SHA は PR #117 と引継ぎ文書に書く |
+| T4/E4（Board の指示 `bb-ietvkj`。ADR 0001 による補正と、旧仕様・実装・独立試験の対応表） | 0.1、4 章、5.2、5.3 の 6、5.7、GU-15・GU-16・GU-36〜GU-39、10.2、12 章。第 4 版の本文への Sam のレビューは、提出の時点で受けていない。固定 SHA は PR と引継ぎ文書に書く |
 
 ## 10. UQ の決定と、残る未確定
 
-UQ-1〜UQ-11 は Board の指示 `bb-941nxf`（送り主 sam-http）による。第 2 版への最終レビュー判断（`bb-r487d5`、送り主 sam-http）は 10.1 に書く。共通 I/F の確定待ちは UQ-1 と UQ-6 だけで、ほかの実装（#52・#109）を止めない。UQ-1・UQ-6 の行には、葉の単体で実施できる物と、確定待ちの物を分けて書く。
+UQ-1〜UQ-11 は Board の指示 `bb-941nxf`（送り主 sam-http）による。第 2 版への最終レビュー判断（`bb-r487d5`、送り主 sam-http）は 10.1 に書く。第 4 版で UQ-1 は撤回した（10.2）。共通 I/F の確定待ちは UQ-6 だけで、ほかの実装（#52・#109）を止めない。
 
 | 記号 | 内容 | 状態 | 決定の要点 | 場所 |
 |---|---|---|---|---|
-| UQ-1 | 引数 `owner/name` の owner から `targetKey` を作る変換を行う場所と、`targetBinding` の書き方 | 【未確定】共通 I/F の確定待ち | 3 つの provider の利用仕様の共通の接点を統一して検討するまで決めない。登録の owner の `target` と公開の引数は変えない。共通 I/F を勝手に増やさない。個別の API は合成の fixture で先に進める。葉の単体で実施できる物: stdin の検査と owner の照合（5.3 の 6、E-3、GU-13・GU-14）。確定待ちの物: 変換を行う場所、`targetBinding` の書き方、Server 経由の GU-15・GU-16 | 5.2、5.3、8.3、8.4 |
+| UQ-1 | （旧）引数 `owner/name` の owner から `targetKey` を作る変換を行う場所と、`targetBinding` の書き方 | 【撤回】（第 4 版） | ADR 0001 D3 により、対象は保存キーではない。変換は要らない。`targetArg` は書かない。owner の一致は、葉の使用時検証（5.3 の 6、E-3、GU-13・GU-14）だけで確かめる。Server 経由の GU-15・GU-16 の期待は第 4 版で直した | 0.1、5.2、5.3、8.3 |
 | UQ-2 | login の大文字と小文字 | 【決定】 | GitHub の公式の REST は owner・repo の大文字と小文字を区別しない | 5.2、5.3 |
 | UQ-3 | `account.type` の値 | 【決定】 | GitHub の公式の応答の値を照合して型を固定する（照合は #52 の初回） | 5.3、5.5 |
 | UQ-4 | `features` を実行の可否に使うか | 【決定】 | 登録の時に選んだ `features` の外のコマンドの利用は拒否する。provider の許可とローカルの機能の選択は別である。語は #100 の `repo.create`・`release.create`。葉の失敗は E-4 で、終了 code は 4（`bb-r487d5` の【決定】。10.1） | 5.3、5.7 E-4、GU-18 |
@@ -349,6 +413,18 @@ Board の指示 `bb-r487d5`（送り主 sam-http）による。第 2 版（`5dc0
 | F-5 の `error` に書く内容 | 【決定】 | 既存のエラー形式と固定の識別情報だけ。raw の応答と秘密を入れない。asset の basename は入力の値だが秘密の断片が混ざり得るので、raw の文字列・伏せていない文字列として出さない。エラーの欄・公開の I/F を足さない | 5.7 F-5、GU-25 |
 | UQ-1・UQ-6 | 【未確定】 | 未確定の扱いを維持する（共通 I/F の確定待ち） | 5.2、5.6 |
 
+### 10.2 第 4 版（ADR 0001）による変更と、残る未決定
+
+Board の指示 `bb-ietvkj`（送り主 sam-http）による。10.1 の表の「UQ-1・UQ-6 は未確定の扱いを維持する」は第 2 版への判断の記録で、UQ-1 については下の行が新しい。
+
+| 対象 | 状態 | 要点 | 場所 |
+|---|---|---|---|
+| UQ-1 | 【撤回】 | 保存・取得のキーは、接続元キーと `github` だけである。owner は資格情報の内容の検証で、保存の軸ではない | 5.2 |
+| UQ-6 | 【未確定】 | 更新した token を保存し直す I/F。第 3 版から変えていない | 5.6 |
+| 同じ接続元キーと `github` への 2 回目の登録（置換か拒否か） | 【未確定】 | ADR 0001 D4、credential-key.md 1.3 の Q-1。この文書は決めない | 5.2 |
+| 異なる command 間の資格情報の共有 | 【未確定】 | ADR 0001 D4、credential-key.md 1.3 の Q-2。決定が出るまで共有は足さない | 5.2、GU-39 |
+| header が無い時の挙動、値の形式の制約 | 【未確定】 | ADR 0001 D1 が決めていない点（credential-key.md 1.3 の Q-3・Q-4）。既存の拒否（`scope_unbound`・`scope_invalid`）を維持する | 5.7 S-2、GU-38 |
+
 ## 11. 確認の範囲
 
 - 読んだ物: 2 章の R-1〜R-6。コードは `packages/commands/src/github/`、`src/lib/` の `common.ts`・`runtime.ts`・`errors.ts`・`secrets.ts`・`proc.ts`、manifest の `github` の部分、`tests/` の該当箇所、`src/macbuild/lib/release.ts` の gh を使う箇所。
@@ -356,4 +432,75 @@ Board の指示 `bb-r487d5`（送り主 sam-http）による。第 2 版（`5dc0
 - #100 は、第 2 版（`4d8b6de`）の 4.1・5.1・6 章・7.3・9 章・10 章を読んだ。全文の通読はしていない。
 - 第 2 版で反映した `bb-941nxf` の決定のうち、公式資料・gh の manual・gh の実装を根拠に挙げる物（UQ-2・UQ-7）は、指示の記載をそのまま引いた。この文書の作成では、その 3 つの URL の内容を読んでいない。`account.type` の値、必要権限、gh の後始末の細部は、#52 の初回の照合に送った。
 - 第 3 版で反映した `bb-r487d5` の判断は、反映を指示した Board の指示 `bb-fwjv36`（送り主 sam-http）の記載と、引継ぎ文書の `bb-r487d5` の受領の記録から引いた。F-5 の「固定の識別情報」を、失敗した段と後始末の結果の 2 つとしたのは、この 2 つの指示の範囲でのこの文書の整理である。
-- この文書の 5 章〜8 章は、どれも実装・実証されていない。
+- 第 3 版の時点では、この文書の 5 章〜8 章は、どれも実装・実証されていなかった。第 4 版の時点の実装（PR #134）と独立試験（#109）の状態は 12 章に書く。
+- 第 4 版で読んだ物: ADR 0001 の全文、credential-key.md の 1 章と 4.5〜4.9（`0b8ae795`）。Gitea の利用仕様 第 4 版の冒頭・0.3・4.1・4.2 と、PR #151 の差分の一部。#52 の実装と #109 の試験は、12.1 に書いた範囲だけである。
+- 第 4 版で行っていない事: build、試験の実行、製品コード・試験コードの変更、実際の GitHub への通信、実際の認可、実秘密の読み出し、GitHub の公式資料の読み直し。
+- 第 4 版の Server の側の期待（GU-15・GU-16・GU-36〜GU-39、5.7 の S-1・S-2）は、正本の記述からの整理で、#96 の実装では確かめていない。統合枝の先頭（`e6a7746`）の `packages/superbash/src` を `targetArg`・`target_key`・`DEFAULT_TARGET_KEY`・`ScopeId::Session`・`scope_unbound` で検索した結果は 0 件だった。
+
+## 12. 第 3 版・実装・独立試験の対応（第 4 版）
+
+### 12.1 読んだ物と状態
+
+- 第 3 版: `898621eaa4337097de7b8092b24f38be959ef421`。PR #117 は統合枝 `integration/80-12-1-github-use` へ merge 済みである。この branch の基点（統合枝の `e6a7746`）の仕様書は、`898621e` と差分が無い。
+- 実装: PR #134（`feat/52-github-api`、head `ae85fd7`）。読んだ時点で OPEN で、`ae85fd7` は統合枝の `e6a7746` の祖先ではない（未 merge）。
+- 独立試験: PR #136（`test/109-github-use`）は統合枝へ merge 済みである。`a478143` は `e6a7746` の祖先で、`tests/github-use.test.js`・`tests/helpers/github.js`・`tests/helpers/github-fixture.mjs` は `a478143` と `e6a7746` で差分が無い。同じ 3 つの file は `ae85fd7` の tree にも在る。
+- 読み方: `ae85fd7` の `packages/commands/src/github/lib/github.ts` は、語の検索の結果と、14〜40 行・90〜158 行・214〜272 行である。manifest は、`e6a7746` との差分である。試験は、題の一覧、1〜96 行、helper の検索の結果である。どれも全文は通読していない。試験は実行しておらず、合否は確かめていない。
+- 下の表の行番号は、`github.ts` は `ae85fd7`、試験は `a478143` の物である。
+
+### 12.2 第 3 版・第 4 版・実装の対応
+
+| 項目 | 第 3 版 | 第 4 版 | 実装（`ae85fd7`） | 独立試験（`a478143`） |
+|---|---|---|---|---|
+| 管理キー | 3 軸（owner の単位の `targetKey`） | 接続元キーと `github` | 葉は管理キーを扱わず、stdin だけを読む（`github.ts:2-3`）。`github.ts` を `targetBinding`・`X-Superbash`・`scope` で検索した結果は 0 件 | `targetKey`・`targetArg`・`targetBinding`・`scopeId`・`X-Superbash`・`session` で検索した結果は 0 件。試験していない（GU-36〜GU-39） |
+| 葉の宣言 | `targetBinding` に `targetArg: "repo"` | `{"credentialRef": "github"}` だけ | manifest の `github` の部分に `targetBinding` の行は無い。`e6a7746` との差分は、説明の文と `exitCodes` の `4` の説明だけである。宣言を足す作業をどの Issue で行うかは、この文書は決めない | 無し |
+| owner の照合 | Server のキーと、葉の再確認 | 葉の使用時検証だけ（E-3、終了 code 4） | `github.ts:78-79`。ASCII の小文字で比べ、違えば終了 code 4。第 4 版との差は無い | GU-13（277 行）、GU-14（285 行） |
+| 登録と違う owner（Server 経由） | `not_registered`、葉は起きない | 葉が起きて E-3 | 葉の側の挙動は上の行と同じ。Server の側は #96 | GU-15 は試験していない（冒頭の注記 8 行） |
+| 同じ owner の 2 つの葉（Server 経由） | 同じ登録の値（キーは owner の単位） | 同じ一件（キーは接続元キーと `github`） | 葉の外 | GU-16 は試験していない（同上） |
+| header が無い・型に合わない | S-2 | `scope_unbound`・`scope_invalid`。セッション単位の scope へ fallback しない | 葉の外 | 無し（GU-38） |
+| stdin の形と `credentialRef` | `{credentialRef, credentials}`、`github` | 変えない | `github.ts:21` の定数、73 行の比較。複数行の stdin は終了 code 4（70 行） | GU-12（240 行） |
+| `kind`・`account.type`・`features` | 5.3 の 3・7・8 | 変えない | `github-app-user-token`（22・75 行）、`Organization`・`User`（24〜25・81 行）、`features`（82 行、終了 code 4） | GU-12、GU-18（307 行）。helper の `ACCOUNT_TYPE` は同じ 2 つの値で、冒頭の注記は「#52 の初回の照合までの仮の値」と書いている |
+| 期限 | F-1（終了 code 1、API を呼ばない）。refresh をしない | 変えない | `github.ts:84-87`。`refreshToken` は `addSecret` に渡すだけである（68 行） | GU-20・GU-21（333 行） |
+| 宛先の固定、redirect | 5.4 | 変えない | `api.github.com`・`uploads.github.com`（14〜15 行）。固定の host 以外へは送らない。`redirect: 'manual'`（90〜158 行の範囲） | GU-27（529 行）、GU-34（609 行） |
+| 版の header | 値は実装の時に決める | 変えない | `X-GitHub-Api-Version: 2022-11-28`（17 行） | 値の形（`YYYY-MM-DD`）だけを確かめる |
+| `Authorization` | header にだけ載せる | 変えない | `Bearer <token>` | `Bearer` と `token` のどちらも通す |
+| asset の手順と後始末 | draft で作成 → 添付 → 公開。今回作った draft だけを後始末 | 変えない | `github.ts:217-268`。`--draft` を付けた時は公開への更新をしない。後始末は今回作った draft の `DELETE` だけである | GU-03（133・167・186 行）、GU-25（444・469・493 行） |
+| F-5 の `error` | 固定の文（失敗した段と後始末の結果） | 変えない | `github.ts:237-270` の固定の文 | GU-25 |
+| 時間切れの長さ | 定めていない | 変えない | 120 秒、asset の添付は 9 分（18〜19 行） | GU-24 の「応答が来ない」は試験していない（冒頭の注記 9 行） |
+| 終了 code 4 の説明 | 「資格情報の不足」へ変える | 変えない | manifest の差分で変わっている | `a478143` の `tests/exitcodes.test.js` 61 行の試験は、終了 code 4 の説明に「資格情報」が在る事と、道具の名前が無い事を確かめる（56〜66 行だけを読んだ） |
+| 試験の差し替え | 内部の fixture の注入だけ | 変えない | 関数の第 3 引数 `deps`（`fetch`・`readStdin`・`now`）だけで、入口は渡さない（`github.ts:5`） | helper の fixture（`github-fixture.mjs`）を通す。中身は読んでいない |
+| 更新した token の保存（UQ-6） | 未確定 | 未確定のまま | 無し | 無し |
+
+### 12.3 GU と独立試験の対応
+
+試験の題と冒頭の注記による対応である。各試験の本体は読んでいない。
+
+| GU | 試験（`github-use.test.js` の行） | 第 4 版での扱い |
+|---|---|---|
+| GU-01・10・11・35 | 98 | 変えていない |
+| GU-02 | 118 | 変えていない |
+| GU-03 | 133・167・186 | 変えていない |
+| GU-04 | 202 | 変えていない |
+| GU-05 | 213 | 変えていない |
+| GU-12 | 240 | 変えていない |
+| GU-13 | 277 | 期待は変えていない。対象の一致を確かめる唯一の所になった（5.2） |
+| GU-14 | 285 | 変えていない |
+| GU-15 | 無し | 期待を変えた。Server 経由で、#96 の修正の後に行う |
+| GU-16 | 無し | 根拠を変えた。同上 |
+| GU-17 | 297 | 変えていない |
+| GU-18 | 307 | 変えていない |
+| GU-20・21 | 333 | 変えていない |
+| GU-22・28 | 352 | 変えていない |
+| GU-23 | 373 | 変えていない |
+| GU-24 | 401（接続の拒否と切断だけ） | 変えていない |
+| GU-25 | 444・469・493 | 変えていない |
+| GU-26 | 510 | 変えていない |
+| GU-27 | 529 | 変えていない |
+| GU-30 | 共通の `run`（35〜56 行）が毎回確かめる | 変えていない |
+| GU-31 | 548・560 | 変えていない |
+| GU-32 | 579 | 変えていない |
+| GU-33 | 593 | 変えていない |
+| GU-34 | 609 | 変えていない |
+| GU-36〜GU-39 | 無し | 第 4 版で足した。Server 経由で、#96 の修正の後に行う。credential-key.md 4.7 の共通の独立試験（#137）の分類（同じキーで別の session、異なるキー）と重なる |
+
+- 第 4 版は、葉の単体の期待（GU-01〜GU-14、GU-17〜GU-35）を変えていない。#109 の試験の期待を変える必要は、この対応からは出ていない。
+- 第 4 版で実装（#52）に要る差は、葉の宣言（`targetArg` を書かない `targetBinding`）だけである。葉の処理の差は見つかっていない。ただし、読んだ範囲は 12.1 のとおりで、全文の照合ではない。
