@@ -266,3 +266,55 @@
 - この追記の commit で PR の head は `fdd0b9a` より 1 つ進む。固定 SHA は `ce48f5e` のままで、仕様書の本文はそこから変わらない。
 - この commit の push の後に、照合の結果を Board へ追報する予定である（この節を書いた時点では未送信）。
 - その他の未実施・未確定・再開の手順は、16:42Z の節と変わらない。
+
+### 2026-12-30T20:50Z（UTC） Sam のレビューの判断（`bb-hqwhzq`）の反映（第 3 版）と、PR #120 の retarget
+
+この節が最新の状態である。上の節（16:45Z まで）の「未確定のまま」「4.2 の key `code` の案が本文に残る」「固定 SHA は `ce48f5e`」は古い状態である。
+
+- branch: `docs/106-npm-use-spec`、worktree: `repo/spec-106`、session 名: `SB-106-npm-use-spec`
+
+#### 実施内容
+
+- Board の指示 `bb-hqwhzq`（from `sam-http`）を受領し、session 名・summary を設定して、受領・着手・ETA を Board へ返信した。
+- `docs/specs/npm-credential-use.md` を第 3 版にした（commit `5a86354a80d934f28d7200958c39bdf07c5aa486`。121 行の追加、82 行の削除。変更はこの 1 file だけ）。
+  - 0 章: 印【共通】・【受入】を足した。
+  - U-1: 3.1・3.7。npmjs に限る、他の registry へ送らない、host fallback なし、既存の他の registry の機能は廃止しない。routing の未確定は【共通】へ分けた。
+  - U-2: 3.2・3.3。新しい公開の引数・`targetArg` を足さない。対象の解決は共通の #96 で未確定と書いた。
+  - U-3: 3.6 を安全の条件（S-1〜S-6）に書き直した。合成の実証は #111。
+  - U-4: 3.9。2FA の要求は失敗、実の publish の成功としない、OTP の中継・権限の拡大を足さない。実の registry の未検証の点は【受入】へ分けた。
+  - U-8: 4.2 の識別子の案（`credential_invalid` など 4 つ）と key `code` の案を取り下げた。既存の JSON・終了 code を保つ。5 章に既存の error の非露出を明記し、K-18 を足した。
+  - U-9: 3.3・3.4。#101 の固定の credential の型・target を根拠とした。
+  - U-11: 3.8・K-06。新しい猶予を決めず、既存の期限の検査だけとした。
+  - 6 章の期待（K-03〜K-08b・K-11・K-13・K-21・K-23）を上に合わせた。7 章を判断の表に置き換え、9 章（個別の仕様の完了と、共通・実 Host の受入の分離）を足した。
+- PR #120 の base を `develop` から `integration/80-12-3-npm-use` へ変えた（`gh api -X PATCH …/pulls/120 -f base=…`）。PR の本文を第 3 版の内容に書き換えた（`Closes #106` と、仕様書の固定 SHA を含む）。
+
+#### 確認できた事実
+
+- 編集の後: 表の列の数の不一致 0、`git diff --check` 終了 0。取り下げた識別子の名前は、4.2 の「取り下げた」の文の 1 行だけに残る。「U-n の残り」の記述は 0 件。
+- retarget の後の読み戻し（`gh pr view 120`）: base `integration/80-12-3-npm-use`、head `5a86354…`、draft で無い、state `OPEN`、`mergeable: MERGEABLE`、`mergeStateStatus: CLEAN`、files は `docs/handoff-106-npm-use-spec.md` と `docs/specs/npm-credential-use.md` の 2 つ、`closingIssuesReferences` は #106。
+- Issue #106 の側（`gh issue view 106`）: state `OPEN`、`closedByPullRequestsReferences` は PR #120。
+- base の head は fetch の時点で `0ab2d5d`、merge-base は `585d29a`。base に上の 2 file は無い。3 点の diff は 2 file の追加だけである。
+- この節の commit の後の head と状態は、下の「再開の手順」の 2 で読む（この節を書いた時点では未確認）。
+
+#### 未実施・未検証
+
+- build・test、6 章の試験の期待の実行、実の npm への要求、Actions、再試験、merge。指示により行っていない。
+- 3.6 の合成の実証（#111）、3.9 の【受入】の点、Markdown の表示の確認。
+- 手元の `git merge-tree --write-tree` は git の版が古く実行できなかった。衝突の無い事は GitHub の `MERGEABLE`/`CLEAN` の表示だけに依る。
+- 第 3 版の本文は Sam のレビューを受けていない。独立の照合も行っていない。
+- 16:45Z の節の独立の照合の指摘のうち、7 章の U-6 の行は書き直した。他の 3 つ（3.1・3.7 の【決定】が registry の URL まで書く事、0 章の【決定】の定義との食い違い、3.7 の `pingSkipped` の文に印が無い事）は、今回の指示に無いので直していない。
+- #108・#111 の code は変えていない。
+
+#### 残作業・阻害要因
+
+- 仕様書の固定 SHA は `5a86354a80d934f28d7200958c39bdf07c5aa486`。この節の commit は引継ぎ文書だけを変え、PR の head は 1 つ進む。
+- 【共通】（#96 の対象の解決、routing、background）と【受入】（実の registry）は、この文書の完了の条件から外した（仕様書の 9 章）。それぞれの先で決める。
+- E3（Sam の承認、固定 SHA の #111・#108 への引渡し）は未了である。merge・Close は Sam が行う。
+- この commit の push の後に、Board へ完了の報告を送る予定である（この節を書いた時点では未送信）。
+
+#### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `cd repo/spec-106 && gh pr view 120 --json baseRefName,headRefOid,mergeable,mergeStateStatus,files,closingIssuesReferences` で状態を読む。
+3. 仕様書を直す指示が新しく来た時だけ直す。retarget を戻す時は `gh api -X PATCH repos/agent-hand/superbash/pulls/120 -f base=develop`。
+4. E3 のチェックは、Sam の承認と固定 SHA の引渡しを確かめた後にだけ付ける。
