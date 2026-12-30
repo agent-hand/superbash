@@ -132,3 +132,26 @@
 | 正規の登録の失敗終端 | `structuredContent` の `status=failed` + code。text に secret を含めない |
 
 未決: TEST 専用の内部注入の入口の名前と形（実装側が決める）。固定 code の文字列は仕様 5.10 の名前による。
+
+## 追記 2026-12-30T16:45Z: push と PR の作成（最新の状態）
+
+上の「残作業 1」のうち push と PR の作成は済んだ。Board・Sam への提出の報告は、この追記の時点では未実施。
+
+### 確認できた事実
+
+- 試験 4 file とこの文書の commit `f9b3443` を `origin/test/82-credential-register-v12` へ fast-forward で push した。
+- PR #124 を作った（https://github.com/agent-hand/superbash/pull/124）。base `develop`、state OPEN、draft では無い、mergeable は MERGEABLE、作成時の head は `f9b3443`。
+- PR #124 の本文 5 行目に `Closes #82` が在る。
+- `gh pr view 124 --json closingIssuesReferences` は空。repo の default branch は `main` で、PR の base は `develop`。旧 PR #92（base `develop`）も同じく空。
+- Issue #82 は OPEN。Development には branch `test/82-credential-register` と `test/82-credential-register-v12` が出ている。
+- `gh pr checks 124` は「no checks reported」。この repo に `.github/workflows` は無い。
+
+### 未確認・未実施
+
+- PR #124 を merge した時に Issue #82 が自動で閉じるかは未確認（`closingIssuesReferences` が空のため）。閉じなければ手で閉じる必要がある。
+- PR #124 のレビューは受けていない。
+- 「残作業」の 2〜4（timeout 注入の入口、ignored の 6 件と `assert_put_calls`、v12 の実装後の走らせ直し）は変わらず残っている。
+
+### 再開の手順（上の手順 2 を置き換える）
+
+- `gh pr view 124 --json state,reviews,closingIssuesReferences` で PR の状態を確かめる。PR は作り直さない。
