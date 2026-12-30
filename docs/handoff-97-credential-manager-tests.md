@@ -102,7 +102,7 @@
 3. Board（`bb-i3dhm4`）へ結果を返信する。`sandbox_credential_scope.rs` が固定している現行の動作と仕様 7 章の食い違い（3 節）も併せて報告する。
 4. 製品の実装（別の担当）が入った後、`cargo test --test credential_manager` を実行し直し、7.3 の未検証の分を条件ごとに確かめる。
 
-### 8. 最新状態（2026-12-31 JST。PR の提出の後）
+### 8. PR の提出の後の状態（8.3 の手順 2 の最新は 9 節）
 
 対象: worktree `repo/test-97`、branch `test/97-credential-manager`、基点 `fcd3e4b`（develop）。
 
@@ -126,3 +126,27 @@
 2. Development の紐付けは、Sam（権限のある人）が Issue #97 の Development 欄から PR #116 を選ぶ必要がある。Board への報告で依頼済みかを、履歴で確かめる。
 3. Sam のレビューの指摘があれば、この branch で直す。製品の code には触れない。
 4. 製品の実装（#96）が入った後、`cargo test --test credential_manager` を実行し直し、7.3 の未検証の分を条件ごとに確かめてから、E2・E3 をチェックする。
+
+### 9. 最新状態（2026-12-31 JST。Board への結果報告の後）
+
+対象: worktree `repo/test-97`、branch `test/97-credential-manager`、PR #116。
+
+#### 9.1 実施した事・確認できた事実
+
+- PR #116 は OPEN、レビュー 0 件、`closingIssuesReferences` は空（`gh pr view` で確認）。
+- Issue #97 のチェックは T1〜T4 と E1 だけ（読み戻しで確認）。E2・E3・E4 は未チェック。
+- Board（`bantou-board`、instruction `bb-i3dhm4`）へ結果報告を送信した（送信の成功を確認。返信は未着）。報告には、検証の結果、未検証の点、Development の紐付けの失敗、`sandbox_credential_scope.rs` と仕様 7 章の食い違いを含めた。
+- 報告で判断を仰いだ事: PR #116 のレビュー、Issue #97 の Development 欄から PR #116 を手で結ぶ操作、E2・E3 を #96 の実装の後の再実行で確かめる進め方。
+- 報告に書いた head は `4b9c7b6`。この節を足す commit で head は 1 つ進む（docs だけの変更。試験 code は `a437058` から変えていない）。
+
+#### 9.2 残作業・阻害要因
+
+- Development の紐付け: 未成立。Sam の操作待ち。
+- E2・E3: 未検証（7.3 のとおり）。#96 の実装待ち。
+- E4: Sam の承認待ち。#96 への固定 SHA の引渡しは未実施。
+
+#### 9.3 次に再開する手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `gh pr view 116 --repo agent-hand/superbash --json state,headRefOid,reviews,closingIssuesReferences` で状態を確かめる。
+3. 以降は 8.3 の手順 3・4 のとおり。
