@@ -357,3 +357,55 @@
 2. `cd repo/spec-106 && gh pr view 120 --json baseRefName,headRefOid,mergeable,mergeStateStatus,files,closingIssuesReferences` で状態を読む。
 3. 仕様書を直す指示が新しく来た時だけ直す。retarget を戻す時は `gh api -X PATCH repos/agent-hand/superbash/pulls/120 -f base=develop`。
 4. E3 のチェックは、Sam の承認と固定 SHA の引渡しを確かめた後にだけ付ける。
+
+### 2026-12-30T22:55Z（UTC） 第 4 版（ADR 0001 の反映。#106 T4/E4）の提出（`bb-jl9bgm`）
+
+この節が最新の状態である。20:51Z の節までの branch・worktree・PR #120 の記述は、第 3 版の時の古い状態である（PR #120 は 2026-12-30T20:52:18Z に merge 済み）。
+
+- branch: `docs/106-npm-use-t4-credential-key`（基点 `integration/80-12-3-npm-use` の `d4aadb6`）、worktree: `repo/spec-106-t4`、session 名: `SB-106-npm-use-spec`
+- 指示: Board の指示 `bb-jl9bgm`（送り主 sam-http）。#106 の T4/E4 だけ。仕様書だけを変える
+
+#### 実施内容
+
+- 指示を開封し、Board へ受領を reply した。その後、Board へもう 1 回 reply を送った（送信の結果はどちらも `Message sent to bantou-board`）。
+- ADR 0001 と `docs/specs/credential-key.md` 第 3 版（develop `0b8ae795` の物）、#111 の実装（PR #133 head `c6797c4`）、#108 の独立試験（PR #127 head `6043a41`）を読取りで照合した。
+- `docs/specs/npm-credential-use.md` を第 4 版にした。保存と取得のキーを、接続元キー（`X-Superbash-Project` の値）とトップレベルの command 名 `npm` の 2 つだけにした。Server の対象の解決・`targetKey` と、K-05・K-23 を【撤回】にした。K-21・K-22 の期待を変え、K-22b〜K-22d を足した。10 章（変更と残る未決定）と 11 章（第 3 版・#111・#108 との差分対応表）を足した。
+- commit `19211f057adf1a2fb1a4827bd5736a5962e72cb0`（仕様書 1 file、114 行の追加・24 行の削除）を push し、PR #158（base `integration/80-12-3-npm-use`、本文の 1 行目は `Closes #106`）を作った。
+- GraphQL の `addCloseIssueReferences` を 1 回実行し、PR #158 と Issue #106 を紐付けた（入力は `issueId` と `pullRequestIds`）。
+- この節を追記した（引継ぎ文書だけの変更。仕様書は変えていない）。
+
+#### 確認できた事実（コマンドの結果。この節の commit の前。head `19211f0` の時点）
+
+- commit の前の検査: 仕様書の表の列数の不一致は 0 件、`git diff --check` は 0 だった。
+- PR #158 の作成の直後は、`closingIssuesReferences` が空だった（base は既定 branch の `main` で無い）。
+- mutation の応答は `issue{number:106,state:OPEN}`、終了 code は 0 だった。
+- mutation の後の読み戻し: PR #158 は `OPEN`、draft で無い、merged は false、`mergeable: MERGEABLE`、base `integration/80-12-3-npm-use`、head `19211f0…`、`closingIssuesReferences` は #106（OPEN）。Issue #106 は `OPEN`、`closedByPullRequestsReferences` は #120（MERGED）と #158（OPEN）。
+- Issue #106 の `linkedBranches` は `docs/106-npm-use-spec` だけである。`docs/106-npm-use-t4-credential-key` は入っていない。
+- head `19211f0` に対する Actions の run は 0 件だった。
+- 作成の時の PR #158 の file は、仕様書の 1 件だけだった。
+
+#### 未実施・未検証
+
+- 第 4 版の本文は Sam のレビューを受けていない。
+- build・test、6 章の期待の実行、実の npm への要求、Actions、merge、Close。
+- #108 の試験の本体の全文、`npm.ts` の 89〜194 行より外、`tools/npm/dist` の中身は読んでいない。#108 の【Red・未検証】の題が今の head で Red のままかは確かめていない。
+- #96・#47・#137 の修正の状態。
+- 第 4 版の独立の照合（別の読み手による照合）。
+- Issue #106 の本文の T4/E4 のチェックは付けていない。
+- この節の commit の後の PR の状態は、この節には書けない。下の手順の 2 で読む。
+
+#### 残作業・阻害要因
+
+- 仕様書の固定 SHA（Sam のレビュー用）は `19211f057adf1a2fb1a4827bd5736a5962e72cb0` である。この節の commit で PR #158 の head は 1 つ進むが、仕様書はそこから変わらない。
+- 新しい branch は `linkedBranches` に入っていない。Development の紐付けは、PR #158 の closing の参照による。branch の側の紐付けが別に要るかは、Board・Sam の判断による。
+- 残る未決定は仕様書の 10.2 に書いた（再登録の扱い、異なる command 間の共有、header が無い時の挙動、葉への宣言の付与、routing、background の stdin、実の registry）。
+- #108 の試験 file の 36 行の注記（「対象を指す実行引数は未確定（U-2）」）は第 4 版と合わない。直すかは決めていない（仕様書の 11.1）。
+- merge・Close は Sam が行う。
+- この節の push の後に、Board へ固定 SHA と読み戻しの結果を報告する（この節を書いた時点では未送信）。
+
+#### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. `cd repo/spec-106-t4 && gh pr view 158 --json state,baseRefName,headRefOid,mergeable,files,closingIssuesReferences` で状態を読む。
+3. 仕様書を直す指示が新しく来た時だけ直す。紐付けを戻す時は GraphQL の `removeCloseIssueReferences`（入力は `issueId` と `pullRequestIds`）。
+4. T4/E4 のチェックは、Sam の承認を確かめた後にだけ付ける。
