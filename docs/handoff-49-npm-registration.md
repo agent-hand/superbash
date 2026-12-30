@@ -44,7 +44,10 @@
 
 - T1 の manifest の `register` 宣言（仕様 4 章。`credentialRef: npm` を含む）は未実装。`toolconfig.schema.json` の `register` は `additionalProperties: false` で `credentialRef` の key を持たず、今の server の `register_submit` は RegistrationRequest を送らない。Board の指示 `bb-jh3ltd` のとおり、#96 の schema との接合を finish gate に残した。
 - Issue #49 の本文の T/E のチェックは付けていない（T1 が上の理由で未完のため。扱いは Sam の判断を仰ぐ）。
-- PR の作成、Development の紐付け、Board への報告は、この文書の commit の後に行う。結果は次の追記に書く（この節を書いた時点では未実施）。
+- PR: #131（https://github.com/agent-hand/superbash/pull/131 、base `develop`、OPEN）。作成の時の head は `0a5eef8ea30c13ea0ef129c9b7af21af4f4b15f0` で、これより後の commit はこの文書の追記だけである。branch `feat/49-npm-registration` は新規に push した（force push はしていない）。PR の本文は `.scratch/t49/pr-body.md`（repo の外）。
+- Development: 作成の直後は `closingIssuesReferences` が空だったので、GraphQL の `addCloseIssueReferences`（`issueId`、`pullRequestIds`）で #49 と PR #131 を紐付け、両側を読み戻した（PR 側 `closingIssuesReferences` に #49、Issue 側 `closedByPullRequestsReferences`（`userLinkedOnly:true`）に #131 OPEN develop）。
+- Board（`bb-jh3ltd` の reply）と Sam への報告は、この追記の push の後に送る。送信の結果は、この文書に記録していない。
+- していない事: PR #131 の merge、Issue #49 の close、Issue #49 の本文の編集、製品 code・試験の変更、Actions の実行。
 
 ### 再開の手順
 
