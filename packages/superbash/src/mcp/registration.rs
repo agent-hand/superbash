@@ -970,7 +970,11 @@ impl Registry {
             .map(str::to_string)
             .collect();
         rec.secrets.extend(secrets);
-        match rec.resume(id, json!({ "type": "input", "values": checked }), &self.events) {
+        match rec.resume(
+            id,
+            json!({ "type": "input", "values": checked }),
+            &self.events,
+        ) {
             Ok(job) => Ok(job),
             Err(_) => {
                 let _ = self.events.cancel(id, owner, now);
@@ -1024,7 +1028,6 @@ impl Registry {
             }
         }
     }
-
 }
 
 #[cfg(test)]
@@ -1093,6 +1096,59 @@ mod tests {
             credential_ref: "probe".into(),
             input,
         }
+    }
+
+    /// `Record.secrets`（`password` 型の欄で受けた値）が、失敗・取消・期限・完了の終端で空に成る事を直接確かめる。
+    #[test]
+    fn terminal_states_discard_record_secrets() {
+        fn seeded() -> Record {
+            let reg = Registry::new(Duration::from_secs(60));
+            let job = reg.create(new_reg()).unwrap();
+            let mut rec = reg.lock().remove(&job.registration_id).unwrap();
+            rec.secrets.push("SYNTH-PW-secrets".into());
+            assert_eq!(rec.secrets.len(), 1);
+            assert!(!rec.status.is_terminal());
+            rec
+        }
+        fn assert_discarded(what: &str, rec: &Record, status: Status) {
+            assert_eq!(rec.status, status, "{what}");
+            assert!(rec.status.is_terminal(), "{what}");
+            assert!(rec.secrets.is_empty(), "{what}: secrets が残っている");
+            assert!(rec.input.is_empty(), "{what}: input が残っている");
+        }
+
+        let mut rec = seeded();
+        rec.terminate(Status::Failed, Some(code::REGISTRATION_FAILED));
+        assert_discarded("failed", &rec, Status::Failed);
+
+        let mut rec = seeded();
+        rec.end_for(EventError::Cancelled);
+        assert_discarded("cancelled", &rec, Status::Cancelled);
+
+        let mut rec = seeded();
+        rec.end_for(EventError::Expired);
+        assert_discarded("expired（Events）", &rec, Status::Expired);
+
+        let mut rec = seeded();
+        let at = rec.expires_at;
+        rec.touch(at);
+        assert_discarded("expired（touch）", &rec, Status::Expired);
+
+        let mut rec = seeded();
+        rec.terminate(Status::Completed, None);
+        assert_discarded("completed", &rec, Status::Completed);
+
+        // `Registry` 越しの期限: 記録が map に在るまま、clock を期限へ進めて `view` で終端にする。
+        let reg = Registry::new(Duration::from_secs(60));
+        let id = reg.create(new_reg()).unwrap().registration_id;
+        reg.lock()
+            .get_mut(&id)
+            .unwrap()
+            .secrets
+            .push("SYNTH-PW-secrets".into());
+        reg.advance(Duration::from_secs(60));
+        assert_eq!(reg.view(&id, "conn-a").unwrap().status, Status::Expired);
+        assert!(reg.lock().get(&id).unwrap().secrets.is_empty());
     }
 
     #[test]
