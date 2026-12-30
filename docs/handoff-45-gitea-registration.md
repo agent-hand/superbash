@@ -89,5 +89,9 @@
   - この担当は `packages/superbash` の試験を変えていない（指示 `bb-9v3txg` の範囲外）。前回の提出（`dafb569`）の時は cargo の試験を走らせておらず、この不合格を報告していなかった。
   - 要る判断: この e2e を新しい登録の経路（#82・#96 など Server 側）に合わせて直す担当と時期。直るまで、PR #129 を `develop` へ merge すると `gitea_scope_e2e` が 1 件落ちる。
 - 未検証（前回から変わらない）: 実機の Gitea・WebView・callback、Server 側（#82・#95・#97・#98）との結合、Linux、merge で #45 が自動で閉じるか。PR の `mergeable` は `d97fbbf` の時点で `MERGEABLE`・`CLEAN` だった。
-- Board・Sam への再提出の報告: この行を書いた時点では送っていない。送信の結果はこの下に追記する。追記が無ければ未送信として扱う。
+- Board・Sam への再提出の報告: （旧）この行を最初に書いた時点では送っていなかった。最新は次の行である。
+- 2026-12-31: 再提出の報告を送った。Board（`bantou-board`、peer id `l5xjc8hf`、`bb-9v3txg` への reply）と Sam（peer `sam`、id `wlkcok91`）の 2 通で、どちらも送信は成功した（delivery は pull）。この行を書いた時点で返信は受けていない。報告に書いた実装の固定 SHA は `25c1af28e9fda7a577ed2a1eb31c8889eda06a3c`、PR head は `e716d5c5ceab761469ba4606830cc1c03b36474f`。この追記の commit で PR head はもう 1 つ進む（その事は報告に書いてある。差はこの文書だけ）。
+  - 報告に書いた要判断: `gitea_scope_e2e` の不合格 1 件を直す担当と時期。`register.credentialRef` は schema・`config.rs` 側が入った後に足す。
+  - 前回の提出の報告への訂正（cargo の試験を走らせていなかった事）も、同じ 2 通に書いた。
+- 状態: 指示 `bb-9v3txg` の範囲の作業は終了。Sam のレビュー・判断待ち。merge・#45 の Close はしていない。
 - 再開の手順: `gh pr view 129 --json headRefOid,state` で head を確かめ、`check_messages` で返信を読む。merge・#45 の Close はしない（Sam が行う）。
