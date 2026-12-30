@@ -4,7 +4,7 @@
 - worktree: `repo/spec-99`、branch: `docs/99-gitea-credential-spec`（起点 `origin/develop` `fcd3e4b`、Issue Development に紐付け済み）
 - 成果物: `docs/specs/gitea-credential-registration.md`（第 1 版）
 
-## 2026-12-31 01:05 JST 時点（最新）
+## 2026-12-31 01:05 JST 時点（旧。第 1 版の提出まで）
 
 ### 受けた指示
 
@@ -53,3 +53,12 @@
 - 2026-12-31 01:04 JST: Sam（agent-messenger の peer `sam`）へレビューの依頼を、Board（`bantou-board`、`bb-bjwt0d` への reply）へ提出の報告を送った。どちらも送信は成功した。返信はまだ受けていない。
 - 状態: Sam のレビュー待ち。仕様書は `ea1db52` から変えていない。この追記より後の commit は引継ぎ文書だけである。
 - 次の手順: `check_messages` で Sam・Board の返信を読む。指摘があれば仕様書を直して版を上げ、新しい固定 SHA を Sam と Board へ報告する。承認されたら、固定 SHA を登録の試験・実装と #107 へ渡す（E4）。
+
+## 2026-12-31 01:05 JST 時点（最新。第 2 版）
+
+- 経緯: 第 1 版（`ea1db52`）の提出の後に、ケース点検のサブエージェント（run 405）の結果が届いた。点検の対象は範囲を縮める前の 418 行の版である。親が現行の版と突き合わせ、登録の側に当たる指摘を反映して第 2 版にした。上の節の「独立した点検は済んでいない」は、この節で置き換える: 点検は 418 行の版に対して済み、第 2 版そのものの独立した点検はしていない。
+- 第 2 版の commit: `658bc42035d0238d313f60e0b8eda4df35d03464`（仕様書だけの commit）。
+- 直した所: 5.3 の 2（空の時の reason は `invalid_scope_selection`）、5.3 の 4（照合の相手は `start.callbackUrl`）、`code_verifier` の出力先、5.5 の禁止の対象（`client_secret` に限定）、8 章の `INVALIDATE_REFRESH_TOKENS=true` の記述と否定条件の 2 つ目、G-17・G-23、G-30〜G-34 の追加、付録 A の A-03〜A-05。試験条件は G-01〜G-34、候補は A-01〜A-09。
+- 反映していない指摘（点検の (B)。本文にあるが試験条件が無い振る舞い）: 版 API の無応答と複数の不正の時の検査の順、認可 URL の `client_id`・`response_type`、交換の時の redirect 非追従と送信項目、host が空の URL、`expires_at` の UTC への変換、Application を自動で作らない事、process をまたぐ状態を持たない事。利用の側（実行の時の stdin の型、60 秒の境界、refresh の送信項目など）は #107 の範囲である。
+- 検証: 実施は grep による行数と該当行の確認、`git diff --check`。未実施は build・test（文書だけの変更）、実機、第 2 版の独立した点検。
+- 次の手順: 下の記録で、Sam・Board へ第 2 版の固定 SHA を報告済みかを確かめる。未報告なら報告する。その後は `check_messages` で返信を読む。
