@@ -374,6 +374,7 @@ impl ToolConfig {
             }
         }
         check_siblings(&self.commands, "")?;
+        check_credentials(&self.commands)?;
         for c in &self.commands {
             let Some(tool) = &c.tool else {
                 bail!("command {} に tool が無い", c.name);
@@ -455,6 +456,30 @@ fn validate_registration(cfg: &ToolConfig) -> Result<()> {
     }
     let mut refs = Vec::new();
     walk(&cfg.commands, "", &mut refs)
+}
+
+/// 資格情報の宣言（`register.credentialRef`・`targetBinding`）の形を確かめる。
+fn check_credentials(commands: &[Command]) -> Result<()> {
+    for c in commands {
+        if let Some(r) = &c.register
+            && r.credential_ref.as_deref() == Some("")
+        {
+            bail!("command {} の register.credentialRef が空", c.name);
+        }
+        if let Some(b) = &c.target_binding {
+            if b.credential_ref.is_empty() {
+                bail!("command {} の targetBinding.credentialRef が空", c.name);
+            }
+            if b.target_arg.as_deref() == Some("") {
+                bail!("command {} の targetBinding.targetArg が空", c.name);
+            }
+            if !c.subcommands.is_empty() {
+                bail!("command {} の targetBinding は葉だけに書ける", c.name);
+            }
+        }
+        check_credentials(&c.subcommands)?;
+    }
+    Ok(())
 }
 
 fn check_siblings(siblings: &[Command], path: &str) -> Result<()> {

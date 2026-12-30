@@ -1,0 +1,96 @@
+# #101 npm 資格情報登録仕様 引継ぎ
+
+- 対象: Issue [#101](https://github.com/agent-hand/superbash/issues/101)「npm資格情報登録・Granular Token発行の詳細仕様」
+- repository: `agent-hand/superbash`
+- branch: `docs/101-npm-credential-spec`（base `develop`、起点 `fcd3e4b3dbff30f0f503f4e1c8adb74036e814fb`。`gh issue develop` で #101 の Development に紐付け済み）
+- worktree: `/Users/koube/work/mcp-tools/superbash/repo/spec-101`
+- 成果物: `docs/specs/npm-credential-registration.md`
+- 基準の図（Sam が作成。変更しない）: `docs/specs/credential-sequence.md` @ `b4774e9dd9570b8abba5487bb8fb1e037231706b`
+- 共通 I/F: #89 第 12 版 `41a857d8b74583b1d1c8021ad7c963fcd636695f`
+- 指示: Board の instruction `bb-ixg2xc`（着手）、`bb-ij1zsf`（範囲の縮小）
+
+新しい状態を上に足す。古い節は経緯として残す。
+
+## 2026-12-31 第 1 版・範囲の縮小の後（最新）
+
+### 実施内容
+
+- Board の指示 `bb-ij1zsf`（送り主 sam-http。2026-12-30T15:59:50Z）を開封し、受領と作業状態を返信した。内容: 登録と利用を分ける。#101 は登録の仕様・credential の型・対象キー・期限／refresh・登録の時に要る権限まで。通常のコマンドでの利用は #106。追加の調査・実装はしない。
+- 更新後の #101 の本文（updatedAt 2026-12-30T15:58:49Z）と #106 の本文を読んだ。
+- 仕様を直した（commit の前。版は第 1 版のまま）: 参照を #89 第 12 版へ更新、5.4〜5.6 を P-31 の確定（再送の間は個別の `context` に一時の値を保持）に合わせて N-1 を解決済みにした、7 章を「対象キー・登録の時に要る権限・#106 への引継ぎ」へ書き直した、publish の接合の試験条件 N-T20〜N-T25 を外した（試験条件は N-T01〜N-T19 の 19 件）、10 章を更新後の終了条件に合わせた。
+- publish の接合について調べた事（現行の `npm publish` の読取り、公式の 2FA・終了予定の照合、接合で決める点の一覧）は、仕様の 3 章・2.2・7.3 に残した。#106 はここを出発点にできる。
+
+### 確認できた事実
+
+- 現行の `npm publish` は host の npm の設定を使い、token も stdin も読まない。npm の登録の宣言・登録コマンドは現行に無い。
+- 公式の根拠の版: npm CLI `12.2.3`（`7aa36da5`）、npm-profile `13.0.2`（`8588838d`）。公式の出所の間で合わない点（終了の時期の表記、`npm login` の token の種類の記述、期限の上限）は仕様の 2.2・9 章にある。
+- #89 第 12 版は、`targetBinding: {credentialRef, targetArg?}` の形と、P-31 の再送の間の保持を確定している（`20dcab4` との差分の該当の行を読んだ。全文は読み直していない）。
+- T1 の時刻: 公式 source の照合の結果を受けたのは 2026-12-30T15:51:31Z（会話の記録の時刻）。現行 code の照合を仕様 3 章へ書いた時刻は記録していない。引継ぎ文書の最初の書込みが 15:59:20Z（file の更新時刻）で、仕様の最初の書込みはその前である。
+
+### 変更ファイル
+
+- `docs/specs/npm-credential-registration.md`（新規）
+- `docs/handoff-101-npm-credential-spec.md`（この文書。新規）
+
+### 検証
+
+- 実施: 仕様本文の機械検査（表の列の数、試験条件・未確定の番号の重複、未定義の参照、外した番号 N-T20〜N-T25 の残り、`git diff --check`）。結果は、この節の下の「追記」に書く。
+- 未実施: build・test、試験条件 N-T01〜N-T19 の実行、実の npm へのログイン・Token の発行・publish、公式の原文の親による取り直し（サブエージェントの照合による）、#89 第 12 版の全文の通読、第三者の突き合わせ、Markdown の表示の確認。
+
+### 残作業・阻害要因
+
+- commit・push・PR は、この節を書いた時点で未実施である。結果は「追記」に書く。
+- 仕様は未承認である（Sam のレビュー待ち）。E4（承認した固定 SHA を登録の試験・実装と #106 へ渡す）は未了。
+- Sam の判断が要る点: N-9（古い Token・session の失効）、N-10（session token だけの登録を定義するか）。
+- 実測・追加の照合が要る点: N-2〜N-8、N-14、N-15。実の npm への要求は、この作業の範囲に無い。
+- #106 へ渡した点: N-11〜N-13（仕様 7.3）。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-101 && git status -sb && git log -3 --oneline` で branch の状態を確かめる。
+2. PR のレビューの指摘と Board の指示を読み、仕様の該当の節と 9 章の表を直す。版を上げる時は、冒頭の「状態」と、この文書の先頭へ新しい節を足す。
+3. 直した後、表の列の数と番号の重複を検査し、`git diff --check` の後に commit・push する（Actions は使わない）。
+4. 承認の後、固定 SHA を #49 と #106 へ伝え、#101 の E4 をチェックする。
+
+### 追記
+
+2026-12-30T16:03:53Z の時点（上の「残作業」の「commit・push・PR は未実施」は、この追記で古くなった）。
+
+- 機械検査の結果: 表の列の数の不一致 0、外した番号（N-T20〜N-T25）と旧い案の語の残り 0、未定義の参照 0、試験条件 N-T 19 件・未確定 N 15 件で番号の重複 0、`git diff --cached --check` は終了 0。仕様本文は 358 行。
+- 1 回目の検査は `bad=1` で中止した。原因は検査の command の誤り（`grep … | cut && bad=1` が `cut` の終了 code を見ていた）で、仕様の不備ではなかった。判定を件数で取り直して通した。
+- commit: `7ff28770352c6841c7e76b1058add1007701ff2d`（仕様とこの文書の 2 file、415 行の追加）。`origin/docs/101-npm-credential-spec` へ通常の push をし、remote と local の SHA の一致を確かめた。
+- PR: [#114](https://github.com/agent-hand/superbash/pull/114)（base `develop`、`Closes #101`、状態 OPEN）。2026-12-30T16:04:29Z の読取りでは、PR の `closingIssuesReferences` は空だった（既定の branch は `main` で、base が `develop` のため）。merge しても #101 は自動では閉じない見込みで、E4 の完了後に手で閉じるか、Board の判断を仰ぐ。CI の check は、この branch では報告されていない。この追記の commit は `7ff2877` の後に同じ branch へ足す（SHA は `git log` で確かめる）。
+- #101 のチェック欄: T1〜T4 と E1〜E3 をチェックした（読み戻しで確認）。E4 は未チェックのままである。
+- 未実施のままの物: build・test、試験条件の実行、実の npm への要求、公式の原文の親による取り直し、#89 第 12 版の全文の通読、第三者の突き合わせ、Markdown の表示の確認、Sam のレビュー。
+
+### 完了報告の送信と待ちの状態（2026-12-30T16:05:41Z の時点）
+
+- 完了報告の送信: Board（`bantou-board`、指示 `bb-ij1zsf` への reply）と Sam（`sam`）へ、agent-messenger の pull で送った。送信の成功は道具の結果で確かめた。相手が読んだかは確かめていない。
+- 返信: 2026-12-30T16:05:41Z の読取りで、未読の message は無い。PR #114 のコメント・レビュー、#101 のコメントは 0 件。#101 と #106 は OPEN。
+- 未了: E4（Sam の承認した固定 SHA を、登録の試験・実装と #106 へ渡す）。Sam の承認が要るので、担当の側では進められない。
+- Sam の判断待ち: E4 の固定 SHA の承認、N-9、N-10、merge 後に #101 を手で閉じるか。
+- 再開の手順:
+  1. `check_messages` で Board・Sam の返信を読む。PR #114 のレビューとコメントも読む。
+  2. 修正の指示があれば、worktree `repo/spec-101`（branch `docs/101-npm-credential-spec`）で仕様を直し、機械検査（表の列の数、番号の重複、未定義の参照、`git diff --check`）を通してから commit・通常の push をする。
+  3. Sam が固定 SHA を承認したら、その SHA を #106 と登録の試験・実装の Issue へ書き、#101 の E4 をチェックする。承認の無い SHA は渡さない。
+  4. PR の merge 後、#101 が自動で閉じていなければ、Board の判断に従って閉じる。
+
+### #89 第 12 版との読取りの照合（2026-12-30T16:06:48Z の時点）
+
+- 方法: `41a857d8b74583b1d1c8021ad7c963fcd636695f` の `docs/specs/credential-interface.md`（693 行）を取り出し、仕様が引用する番号の定義行の有無を機械で数え、5.4・5.6・5.8・5.9 の本文と、仕様の該当の行を読んで比べた。file の変更は無い。
+- 結果（番号）: 仕様が引用する P-2・P-6・P-11・P-12・P-13・P-20・P-21・P-22・P-23・P-27・P-29・P-31 と U-10 は、どれも第 12 版に定義の行が 1 つある。
+- 結果（名前）: 第 12 版に出てこない `targetType`・`targetName`・`expiresAt`・`context.phase`・`context.session`・`context.issue`・`context.reauth` は、第 12 版が個別仕様に任せている欄の中身である（`credentials` の型は P-11、`context` は `unknown`、画面の欄は `InputField`）。`screen.title`、`interaction` の `url`、`completed` の `target`（文字列）は 5.4 の型と合う。期限（refresh をしない、失効を成功として扱わない）は U-10 の確定と合う。この範囲で、食い違いは見つからなかった。
+- 確かめていない事: 第 12 版の全文の通読（読んだのは 5.4・5.6・5.8・5.9 と、期限の語のある行の先頭 220 文字まで）。10 章の各【確定】の全文と仕様の各行の 1 対 1 の突き合わせ。T-27〜T-42・T-53〜T-59 の引用の確認。
+- 返信: 2026-12-30T16:06:37Z の読取りで、未読の message は無い。PR #114 のコメント・レビュー、#101 のコメントは 0 件。E4 は Sam の承認待ちのままである。
+
+### Sam の決定の反映（2026-12-30T16:12:31Z の時点。これより上の「E4 は Sam の承認待ち」「N-9・N-10 は Sam の判断待ち」は、この節で古くなった）
+
+- 受けた指示: Board の指示 `bb-4v8ejq`（送り主 sam-http、2026-12-30T16:09:50Z）。Sam は `7ff2877` の本文をレビューし、登録の begin・poll・login → 対象と権限の選択 → 再認証 → GAT の発行・2FA の再送と、typed credential の、合成での実装の範囲を承認した。N-2〜N-10・N-14・N-15 の決定を「最終で 1 回だけ」反映し、文書の反復はこれ以上しない、という指示である。受領は返信した。
+- 実施: `docs/specs/npm-credential-registration.md` の 31 か所（冒頭の状態と共通 I/F の行、5.2〜5.6、6 章の `expiresAt` と期限、7.1、8.1、N-T04、N-T12、9 章の N-2〜N-10・N-14・N-15、10 章の E4、11 章）を書き換えた。追加の調査・実測・実装はしていない。
+- 仕様の固定 SHA（決定を反映した版）: `3d8500afdd086d714388ef0cb7e5529fa266427b`。Sam が本文をレビューした版は `7ff2877` で、`3d8500a` の本文は Sam のレビューを受けていない。
+- 機械検査（実施）: 表の列の数の不一致 0、未定義の参照 0、N-T 19 件・N 15 件で番号の重複 0、9 章の【決定】の行 11 件、`string | null` の残り 0、`git diff --cached --check` は終了 0。仕様本文は 361 行。
+- 読取りで確かめた事: `origin/develop` は `585d29ab656b2cba0b5ce66f2c9ccf2c69560bd4`。その `docs/specs/credential-interface.md` は第 12 版 `41a857d` の同じ file と差分が無い。merge-base の後に develop で変わった file のうち、この branch が触る 2 file は 0 件。PR #114 は、head `3d8500a` の時点で `MERGEABLE`・`CLEAN`（この節の commit の後の値は `gh pr view 114` で読み直す）。
+- 未実施のまま: build・test、試験条件 N-T01〜N-T19 の実行、実の npm への要求、公式の原文の親による取り直し、#89 第 12 版の全文の通読、第三者の突き合わせ、Markdown の表示の確認、`3d8500a` の本文の Sam のレビュー、#88 第 8 版の本文の確認。
+- 決定の後も残る確認（実装・試験の時。仕様 9 章）: 発行の応答の key と読取りの確認の経路（N-2）、OTP の header・payload（N-4。#49 の最初）、実際の host の実測（N-5）、`name` の制約の実証（N-8）。
+- #101 のチェック欄の E4 は未チェックのままである（固定 SHA の報告は Board へ送る。チェックするかは Sam・Board の判断）。PR 本文の `Closes #101` は連結されていない（base が `develop`）ので、merge の後に #101 は自動では閉じない見込みである。
+- 再開の手順: (1) `check_messages` で Board・Sam の返信を読む。(2) 文書の修正の指示が無い限り、仕様は書き換えない。(3) #49・#104 は承認済みの部分で先行する、という指示である（この worktree の対象の外）。(4) merge は Sam・Board の判断を待つ。

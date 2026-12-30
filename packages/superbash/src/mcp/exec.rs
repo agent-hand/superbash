@@ -160,6 +160,10 @@ pub struct Runner {
     sandbox: Option<Sandbox>,
     /// 資格情報の保存の根（server が決めた絶対 path）。無い時は env を渡さず、tool の側が拒否する
     credential_root: Option<PathBuf>,
+    /// 共通の資格情報の保存（Issue #96）。server が読み書きし、tool の process へは場所を渡さない
+    credentials: Option<Arc<crate::credential::CredentialManager>>,
+    /// 共通の保存の根。sandbox の中の tool からの読取り・書込みを拒否する
+    credential_deny: Option<PathBuf>,
 }
 
 /// `node`・`wrapper`・`package_root` が無い時は明示の誤り（npx・npm でやり直さない）。
@@ -234,7 +238,26 @@ impl Runner {
             seq: AtomicU64::new(0),
             sandbox: None,
             credential_root: None,
+            credentials: None,
+            credential_deny: None,
         }
+    }
+
+    /// 共通の資格情報の保存を渡す（Issue #96）。`root` はその保存の根で、tool の process へは
+    /// env でも渡さず、sandbox の中からは読めず・書けない場所にする。
+    pub fn with_credentials(
+        mut self,
+        manager: Arc<crate::credential::CredentialManager>,
+        root: Option<PathBuf>,
+    ) -> Self {
+        self.credentials = Some(manager);
+        self.credential_deny = root;
+        self
+    }
+
+    /// 共通の資格情報の保存（渡されていない時は None）。
+    pub fn credentials(&self) -> Option<&Arc<crate::credential::CredentialManager>> {
+        self.credentials.as_ref()
     }
 
     /// 資格情報の保存の根を決める（絶対 path。tool の process へ `SUPERBASH_CREDENTIAL_ROOT` で渡す）。
@@ -281,8 +304,10 @@ impl Runner {
                         })?;
                     extra.push(dir);
                 }
+                // 共通の保存の根は、tool の process からは読めず・書けない（Issue #96）
+                let deny: Vec<PathBuf> = self.credential_deny.iter().cloned().collect();
                 let prefix: Vec<String> = sb
-                    .prefix_for_with(top.tool_name(), &extra)?
+                    .prefix_for_deny(top.tool_name(), &extra, &deny)?
                     .iter()
                     .map(|a| a.to_string_lossy().into_owned())
                     .collect();
@@ -523,6 +548,18 @@ impl Runner {
         args_json: &str,
         project: &ProjectScope,
     ) -> Result<Background> {
+        self.start_background_scoped_stdin(name, args_json, project, None)
+            .await
+    }
+
+    /// `start_background_scoped` と同じ。`stdin` がある時は、その bytes を tool の stdin へ書いて閉じる。
+    pub async fn start_background_scoped_stdin(
+        &self,
+        name: &str,
+        args_json: &str,
+        project: &ProjectScope,
+        stdin: Option<&[u8]>,
+    ) -> Result<Background> {
         // 起動できない指定では、job の dir を作る前に誤りで返す。
         check_prepared(&self.prepared)?;
         let millis = SystemTime::now()
@@ -556,8 +593,17 @@ impl Runner {
         let mut cmd = self.command(name, args_json, project)?;
         cmd.stdout(Stdio::from(file.try_clone()?))
             .stderr(Stdio::from(file));
+        if stdin.is_some() {
+            cmd.stdin(Stdio::piped());
+        }
         let mut child = cmd.spawn().context("node を起動できない")?;
         let guard = GroupKill::new(&child);
+        if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
+            use tokio::io::AsyncWriteExt;
+            // 相手が読まずに終わっても誤りにしない（結果は job の状態で見る）
+            let _ = pipe.write_all(bytes).await;
+            let _ = pipe.shutdown().await;
+        }
         write_status(&bg.status, &id, "running", None)?;
 
         let live_status = Arc::new(Mutex::new(json!({

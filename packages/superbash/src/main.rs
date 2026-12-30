@@ -53,13 +53,15 @@ fn serve(cli: &Cli) -> Result<()> {
             "superbash: 警告: 資格情報の保存の根が決まらない（XDG_STATE_HOME・HOME が絶対 path でない）。資格情報を使う tool は拒否する"
         );
     }
+    let credentials = Arc::new(superbash::credential::CredentialManager::new(
+        credential_root.clone(),
+    ));
     // 準備は接続 URL の repo ごと（#36）。Runner は準備済みの toolset ごとに 1 つ（#35・#38）
     let prepare: Arc<dyn Prepare> = Arc::new(NpmPrepare::new(npm));
     let factory: RunnerFactory = Arc::new(move |p: &Arc<PreparedToolset>| {
-        let mut runner = Runner::new(p.clone(), runs_dir.clone());
-        if let Some(root) = &credential_root {
-            runner = runner.with_credential_root(root.clone());
-        }
+        // 資格情報は server の共通の保存が持つ。保存の根は tool の process へ渡さない（Issue #96）
+        let runner = Runner::new(p.clone(), runs_dir.clone())
+            .with_credentials(credentials.clone(), credential_root.clone());
         // `--sandbox` の方針は準備済みの toolset ごとに作る（書ける場所が実行 dir ごとに違う）
         let Some((mech, env)) = &sandbox else {
             return Ok(runner);

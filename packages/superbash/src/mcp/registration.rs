@@ -244,6 +244,19 @@ pub fn validate_values(screen: &Screen, values: &Map<String, Value>) -> Option<M
     Some(out)
 }
 
+/// `credentials` の中に、`password` 型で受けた値と同じ文字列があるか（通常の欄の値との一致は見ない）。
+fn holds_secret(credentials: &Map<String, Value>, secrets: &[String]) -> bool {
+    fn any(v: &Value, secrets: &[String]) -> bool {
+        match v {
+            Value::String(s) => secrets.iter().any(|x| x == s),
+            Value::Array(a) => a.iter().any(|x| any(x, secrets)),
+            Value::Object(m) => m.values().any(|x| any(x, secrets)),
+            _ => false,
+        }
+    }
+    !secrets.is_empty() && credentials.values().any(|v| any(v, secrets))
+}
+
 // ---- step の応答 ----
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -459,6 +472,8 @@ struct Record {
     expires_at: Instant,
     status: Status,
     code: Option<&'static str>,
+    /// `password` 型の欄で受けた値。`completed` の `credentials` との照合にだけ使い、終端で捨てる。
+    secrets: Vec<String>,
 }
 
 impl Record {
@@ -475,6 +490,7 @@ impl Record {
         self.next_at = None;
         self.context = Value::Null;
         self.input = Map::new();
+        self.secrets = Vec::new();
     }
 
     fn touch(&mut self, now: Instant) {
@@ -673,6 +689,7 @@ impl Registry {
             expires_at: now + self.ttl,
             status: Status::Waiting,
             code: None,
+            secrets: Vec::new(),
         };
         let mut records = self.lock();
         // 終端に成って期限をさらに 1 回分過ぎた記録を捨てる。
@@ -750,6 +767,11 @@ impl Registry {
                 target,
                 credentials,
             }) => {
+                // `password` 型で受けた値をそのまま `credentials` に入れた応答は登録失敗（保存しない）。
+                if holds_secret(&credentials, &rec.secrets) {
+                    fail(rec);
+                    return Applied::View(rec.view(id));
+                }
                 rec.candidate_state = None;
                 rec.context = Value::Null;
                 return Applied::Store(Box::new(StoreJob {
@@ -822,11 +844,17 @@ impl Registry {
         if rec.waiting != Waiting::Input || rec.step_id.as_deref() != Some(step_id) {
             return Err(code::INVALID_INPUT);
         }
-        let checked = rec
-            .screen
-            .as_ref()
-            .and_then(|screen| validate_values(screen, values))
-            .ok_or(code::INVALID_INPUT)?;
+        let screen = rec.screen.as_ref().ok_or(code::INVALID_INPUT)?;
+        let checked = validate_values(screen, values).ok_or(code::INVALID_INPUT)?;
+        let secrets: Vec<String> = screen
+            .fields
+            .iter()
+            .filter(|f| f.kind == FieldKind::Password)
+            .filter_map(|f| checked.get(&f.name).and_then(Value::as_str))
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+        rec.secrets.extend(secrets);
         match rec.resume(id, json!({ "type": "input", "values": checked })) {
             Ok(job) => Ok(job),
             Err(_) => {
