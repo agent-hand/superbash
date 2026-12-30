@@ -9,7 +9,55 @@
 
 新しい状態を上に足す。古い節は経緯として残す。
 
-## 2026-12-31 第 7 版（最新）
+## 2026-12-31 第 8 版（最新）
+
+### 実施内容
+
+- Board の指示 `bb-ik6sp0`・`bb-ulldfg`・`bb-qcegoa`（どれも送り主 sam-http）を受領し、返信した。
+- 図を `git merge --ff-only` で 3 回取り込んだ（`8d3ef6c`→`d1a1a17`→`835a434269b55741f3513cdfaa2cfb51a7ff5f33`。force・reset は使っていない）。最新の図の blob は `bd49537e817c76ec3088c77999a6f6835db18581` で、指示の値と一致した。図は変更していない。
+- 仕様本文を第 8 版へ更新した。主な内容:
+  - 個別コマンドが返す追加入力（`RegistrationStep` の `input`、`InputField`）、`stepId`、`register_submit({registrationId, stepId, values})` からの `resume`（`event.type: input`）（5.2・5.4）。
+  - `resume` の `start`（Server が発行する次の state の情報。個別の `context` と分ける）（5.5、P-18）。
+  - 通常の MCP 実行と登録専用プロトコルの境界（5.4、P-23。一覧のフィルタは変えない）。
+  - 認可画面は Bantou Host の認可用 WebView で開く前提（既定 browser を代替にしない）。完了の検知の後に Host が WebView を閉じ、共通 App へ自動で復帰する（5.2、H13）。
+  - 試験条件 T-43〜T-52 を足した。P-15 は取り下げ、P-28〜P-30 を足した。
+- 個別 provider（図 4〜6 章）の内容は写していない。製品の実装、Bantou の変更、追加の issue は無い。
+
+### 確認できた事実
+
+- 図 `835a434` の 2.1 は、Bantou の Host PR #212 の現行の契約（既定の browser を開く openExternal）が WebView の前提と食い違うとしている。この作業では PR #212 を読んでいない。
+- `d1a1a17`→`835a434` の差分は `docs/specs/credential-sequence.md` だけである（`git diff --name-only`）。
+
+### 変更ファイル
+
+- `docs/specs/credential-interface.md`
+- `docs/handoff-89-credential-interface.md`（この文書）
+
+### 検証
+
+- 実施（仕様本文の機械検査）: 試験条件の行の数と番号の重複、T・P の表の列の数、コードブロックの開閉、旧い図の commit の参照の残りの grep、図の blob の照合。
+- 未実施: build・test の実行（仕様書だけの変更）。
+- 未実施: 仕様本文の 8 章の試験条件の実行（図 8 章の実証条件は、どれも未実施）。
+- 未実施: 実 Bantou Host の認可用 WebView の開閉・復帰、3 provider の公式画面の WebView での動作。
+- 未実施: 第 8 版の 5 章の各文を、図の文と 1 つずつ突き合わせる第三者の確認。`835a434` の図は、`d1a1a17` からの差分だけを読んだ。
+- 未実施: GitHub の画面での Markdown の表示の確認。
+
+### 残作業・阻害要因
+
+- 仕様本文は未承認である。PR は [#94](https://github.com/agent-hand/superbash/pull/94)（base `develop`）。第 8 版の commit の SHA は `git log -1 --format=%H -- docs/specs/credential-interface.md` で確かめる。
+- 仕様本文の 9 章（U）と 10 章（P-1〜P-30）は未決である。特に、認可用 WebView を開く要求の I/F と閉じる契機（P-30。Bantou の側の I/F が未確定）、`stepId` と入力待ちの結果の形（P-28）、追加入力の検査の範囲（P-29）、`start` を渡す時（P-18）、`target` と `targetKey`（P-2・P-12）、取消の入口（P-26）。
+- #88 の仕様書（別の worktree）は、この作業では変更していない。`bb-qcegoa` は #88・#89 の共通仕様の該当箇所の反映を求めているので、#88 の側を誰が直すかは Board へ確認中である。
+- 図は短い間隔で更新されている（`c57601e`→`8d3ef6c`→`d1a1a17`→`835a434`）。再開の時は、まず図の commit を確かめる事。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/spec-89`
+2. `git fetch origin` の後、`git status -sb` で remote との差を確かめる。remote が進んでいる時は `git merge --ff-only @{u}` で取り込む（force・reset は使わない）。
+3. `git log -3 --format='%h %s' -- docs/specs/credential-sequence.md` で図の commit を確かめる。`835a434` より新しい時は、差分を読み、仕様本文の冒頭の図の commit・blob と本文を合わせて直し、版を上げる。
+4. `gh pr view 94 --repo agent-hand/superbash` で PR の状態とレビューの指摘を確かめる。
+5. agent-messenger の未読を `check_messages` で確かめ、Board（`bantou-board`）の指示には受領を返信する。
+
+## 2026-12-31 第 7 版（古い状態。経緯）
 
 ### 実施内容
 
