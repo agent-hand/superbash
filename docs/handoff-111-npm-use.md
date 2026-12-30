@@ -10,9 +10,67 @@
 
 新しい状態を上に足す。古い節は経緯として残す。
 
-## 2026-12-31（JST。UTC では 2026-12-30T17:36Z 頃） 最新: 判断 `bb-b313dj` の受領、Development の紐付け、照合と証跡
+## 2026-12-31（JST。UTC では 2026-12-30T21:30Z 頃） 最新: 指示 `bb-gkljju`、U-8 の差異の修正、PR の base の変更
 
-この節が最新。下の節の「未決 1・2」と「次の手」は、この節で置き換わる。code は `22ee95c` から変えていない。
+この節が最新。下の節は経緯として残す（下の節の「code は `22ee95c` から変えていない」「base `develop`」「固定 `ce48f5e`・`fad1f83`」は古い）。
+
+### 受けた指示（Board の instruction `bb-gkljju`、`sam-http` 由来の中継。受領を reply した）
+
+- session 名 `SB-111-npm-use`。#111 の既存の npm publish の利用の接合を個別の完了へ進める。既存の PR・branch・worktree を使い、作り直さない。
+- 仕様の固定は #106 第 3 版 `5a86354a80d934f28d7200958c39bdf07c5aa486`（PR #120 は `integration/80-12-3-npm-use` へ統合済み）。
+- #108 の独立の試験は別の担当。試験は変えない。承認待ちで個別の実装を止めない。
+- 現行の code に対し、確定済みの範囲の差異だけを最小に直す。U-1・U-2 の routing・target の共通の I/F が未確定の所の実装、新しい env・新しい公開の flag は禁止。実の registry の受入は統合の側。
+- PR の base は `integration/80-12-3-npm-use`、`Closes #111`。merge・draft の解除は Sam。Actions・実の npm・実の秘密・本番の変更はしない。
+
+### 実施した内容
+
+- 第 3 版 `5a86354` と、実装が合わせていた `ce48f5e` の `docs/specs/npm-credential-use.md` の差を読んだ（121 行の追加・82 行の削除）。
+- 差異の修正（code の commit `01e8aa58b82de2fdaea914b6c60845420f0085d5`）: 第 3 版 4.2 の U-8（新しい key `code` も新しい error の識別子も公開の結果へ足さない）に合わせ、登録済みの資格情報を使う実行の失敗の結果から `code`（`credential_invalid`・`credential_expired`・`target_mismatch`・`publish_failed`）を除いた。`error` の文・終了 code・他の key は変えていない。
+- `origin/feat/111-npm-use` へ通常の push をした（force は使っていない）。
+- PR #133 の base を `develop` から `integration/80-12-3-npm-use` へ変えた（`gh pr edit 133 --base`。戻す時は `--base develop`）。本文も今の状態に書き換えた。
+
+### 試して取り消した変更（commit していない）
+
+- 「既存の env `SUPERBASH_PROJECT_STATE` が在り、stdin に資格情報が無い時は断る」という guard を `npm.ts` に一度足し、取り消した。理由:
+  - 既存の `publish.test.js` の npm の試験の env へその marker を足した一時の写しで、4 件が fail した（`--registry` が無い時に npm 自身の設定へ任せる既存の動きが断られる）。指示の「既存コマンドと入出力維持」に反する。
+  - どの起動を登録済みの経路と見なすかは、未確定の U-1・U-2 の routing で、実装は禁止されている。
+  - 無改変の #108 の試験は、guard が在っても 14 pass・1 fail のままだった。15 件 pass になったのは、試験の一時の写しへ marker を足した時だけだった。
+
+### 確認できた事実（実行の結果）
+
+- `5a86354` は `origin/integration/80-12-3-npm-use`（`d4aadb6d92538c5064ca952af15b87e79e0887a1`）の祖先。この branch と `integration` の merge-base は `0ab2d5d`。
+- `packages/commands` の全体（guard を取り消し、`code` を除いて build した後の tree）: 137 件中、pass 136・fail 0・skip 1。
+- #108 の試験（`origin/test/108-npm-use` の `83f5cf1d0c46c3d64ede9eed008813fae44815b0` の `npm-credential-use.test.js` を、無改変で `/tmp` の一時の写しに置いて実行。実行の後に消した）: 15 件中、pass 14・fail 1。fail は「【Red・未検証】stdin の無い実行は、登録済みの経路では host の認証へ fallback せず、npm publish を起動しない（K-10。U-1・U-2 が未決）」の 1 件。
+- src と dist に、上の 4 つの識別子の `code:` の行は残っていない（grep で 0 件）。
+- push の後: `git ls-remote` の `refs/heads/feat/111-npm-use` は `01e8aa5` で、手元の HEAD と同じだった。
+- PR #133（push と base の変更の後の読取り）: OPEN、base `integration/80-12-3-npm-use`、head `01e8aa5`、`mergeable` は `MERGEABLE`、`changedFiles` 6、`closingIssuesReferences` に #111、`isDraft` は false（draft の状態は変えていない）、`statusCheckRollup` は空。Issue #111 は OPEN で、`closedByPullRequestsReferences` に #133 が在る。
+
+### 変更ファイル（commit `01e8aa5`）
+
+- `packages/commands/src/npm/lib/credential.ts`
+- `packages/commands/src/npm/lib/npm.ts`
+- `packages/commands/tools/npm/dist/cli.mjs`・`main.mjs`（build の結果）
+- この文書は、その後の文書だけの commit で足した（PR #133 の head はその commit に進む）。
+
+### 未達・未検証（完了としていない）
+
+- K-10 の「stdin が無い」case（#108 の Red の 1 件）。登録済みの経路と既存の未 bound の経路を葉の側で見分ける I/F（U-1・U-2 の routing、#96）が未確定で、入れていない。今の葉は、stdin が `/dev/null`・端末の時は既存の経路（host の npm の設定）として動く。
+- 3.5 の 4（`targetName` と Server の対象の文字列の一致）、`targetBinding` の宣言は入れていない（#96 による）。
+- 第 3 版の差のうち、今回 code を合わせたのは U-8 だけ。他の節（S-1〜S-6、U-7、U-4）は、#108 の試験の 14 件の pass と、下の節の source の照合・合成の実行に依る。今回、それらを 1 件ずつ仕様の条と突き合わせ直してはいない。
+- 実の registry・実の秘密・Actions・実の 2FA、npm 11.13.0 以外の版、sandbox の中、Rust の Server から stdin を渡す経路、stdin が開いたままの空の pipe は未検証。
+- この branch に専用の試験は足していない（試験は #108 の担当）。
+- PR #133 の review・merge は行っていない。checks は報告なし。
+
+### 再開の手順
+
+1. `gh pr view 133 --repo agent-hand/superbash --json state,baseRefName,headRefOid,isDraft,closingIssuesReferences` で状態を読む。
+2. `cd /Users/koube/work/mcp-tools/superbash/repo/impl-111/packages/commands && node scripts/build.mjs && node --test`（137 件中 pass 136・skip 1 が今の状態）。
+3. #108 の試験は `git show origin/test/108-npm-use:packages/commands/tests/npm-credential-use.test.js` を `/tmp` の写しに置いて実行する（worktree の `tests/` には置かない）。
+4. U-1・U-2 の routing の I/F が決まったら、`npm.ts` の `publishInner` の `credIn === undefined` の時の扱いをそれに合わせる。決まるまで code は変えない。
+
+## 2026-12-31（JST。UTC では 2026-12-30T17:36Z 頃） （古い）判断 `bb-b313dj` の受領、Development の紐付け、照合と証跡
+
+（古い。最新は上の `bb-gkljju` の節）下の節の「未決 1・2」と「次の手」は、この節で置き換わる。この節の時点では code は `22ee95c` から変えていない。
 
 ### 受けた判断（Board の instruction `bb-b313dj`、Sam 由来の中継。受領を reply した）
 
