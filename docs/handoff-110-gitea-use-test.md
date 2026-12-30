@@ -246,3 +246,55 @@
 
 1. `check_messages` で Sam の最終レビューの結果を読む。この追記の後に Sam と Board へ最終報告を送る（送信の成否は会話の記録で確かめる。この文書を書いた時点では未送信）。
 2. #96・#112 が統合 branch に入ったら、上の節の手順 3 で候補の試験を接合し、再実測する。
+
+## 追記（2026-12-31 08:05 JST 頃、Board の指示 `bb-2ax07a`。これが最新。上の節の「Server の 9 件は 6 passed・3 failed」「GU-25 (a) の正規化は #96 の未達」「候補 branch に保全し PR #139 に混ぜない」は第 3 版の期待に基づく古い状態）
+
+### Board の指示 `bb-2ax07a`（sam-http 由来）
+
+- #110 の独立試験だけを、#107 第 4 版（ADR 0001、`f85629ee`／PR #151 統合 `1eb6f492`）に合わせる。専用の worktree・branch を使い、旧 #110（`29b1f29`）の成果を保全する。
+- URL の不一致は葉の `target_not_allowed`（終了 code 4、API 0）、同じ key の別 session・別の key、header の不正・欠落の拒否を、合成の登録済み credential で確かめる。登録フローは起こさない。
+- #96 は修正中なので試験コードだけ先行し、既存の固定候補で実行できる分を 1 回だけ実行する。未結合の Red はそのまま。#112 の製品は変えない。
+- 受領と実着手は返信済み。
+
+### 対象
+
+- worktree: `repo/test-110-adr`、branch: `test/110-gitea-use-adr-0001`（base は `origin/integration/80-12-2-gitea-use` `1eb6f492`。`origin/test/110-gitea-use` `29b1f29` を merge した `1511ad1` の上）。
+- PR: #160（draft・OPEN、base `integration/80-12-2-gitea-use`）。https://github.com/agent-hand/superbash/pull/160
+- 旧 PR #139（head `29b1f29`）と `candidate/110-server-tests`（`2fe260b`）は変えていない。
+
+### 実施した事
+
+- `packages/superbash/tests/gitea_use_server.rs` を第 4 版の期待で新しく書いた（11 件、`479dbce`）。旧候補（`2fe260b` の 9 件）との差:
+  - 接続は header `X-Superbash-Project` を付ける。レコードは `CredentialManager::put(&ScopeId::Project(..), "gitea", ..)` で置く（対象はキーでなく `credentials.url`）。
+  - GU-22・GU-25 (b): Server の `not_registered` ではなく、葉が起きて `target_not_allowed`（終了 code 4）。t1・t2・別の server への要求 0。
+  - GU-25 (a): host の大文字・末尾の `/` は成功。既定の port は葉を stub にし、Server が `--url` を書き換えずに葉へ渡し、レコードが stdin で届く所まで。
+  - GU-26（header 無しは `scope_unbound`、`a/b` は `scope_invalid`。葉は起きない）、GU-27（同じ header の別の MCP セッション）を足した。
+- 葉の試験 `packages/commands/tests/gitea-use.test.js` は `29b1f29` から変えていない。
+
+### 実測（1 回だけ）
+
+- 合成の木: `repo/scratch-110-adr-synth`（detached、`9604d55`。`1511ad1` に #96 `origin/feat/96-adr-0001-credential-manager` `de827c5` と #112 `origin/feat/112-gitea-use-adr-0001` `2d7f2d7` を merge。conflict なし。push していない）。試験 file は `479dbce` の物と sha256 が一致（`e0306594…`）。未追跡で置いてある。
+- `cargo test --test gitea_use_server --no-fail-fast -- --test-threads=4`: 11 passed / 0 failed。
+- `node --test --test-reporter=tap tests/gitea-use.test.js`（node v24.16.0）: 16 pass / 0 fail。dist は #112 の commit 済みの物（build し直していない）。
+
+### 確認できた事実
+
+- base からの差分は `docs/handoff-110-gitea-use-test.md`・`packages/commands/tests/gitea-use.test.js`・`packages/superbash/tests/gitea_use_server.rs` の 3 file だけ（製品の変更なし）。
+- `.github/workflows` は無い。push で Actions は起きない。
+- PR #160 の本文の先頭に `Closes #110` を書いたが、`closingIssuesReferences` は空（base が既定 branch `main` でない。#138・#139 と同じ。#151 は同じ base で 107 が入っている）。Issue #110 は OPEN のまま。
+
+### 未達・未検証
+
+- この branch 単体では `gitea_use_server.rs` は `superbash::credential` が無く build できない見込み（未結合 Red）。単体では実行していない。葉の試験もこの branch 単体では今回実行していない。
+- #96 の最終版・#112 が統合 branch に入った後の再実測。
+- GU-25 (a) の既定の port の、葉の正規化による成功。
+- GU-21 の秘密の非露出（レコードが無く A がどこにも無い条件なので観測にならない）。
+- `cargo test` の全件、独立照合。
+- Development の紐付け（上の通り空。UI での手動の紐付けはしていない）。
+
+### 次に再開する手順
+
+1. `check_messages` で Sam・Board の返事を読む。Development の紐付けの扱い（UI での手動の紐付けか、このままか）の判断があれば従う。
+2. #96・#112 が `origin/integration/80-12-2-gitea-use` に入ったら、`git merge origin/integration/80-12-2-gitea-use` で追従し、`packages/superbash` で `cargo test --test gitea_use_server`、`packages/commands` で `node --test tests/gitea-use.test.js` を走らせる。
+3. `repo/scratch-110-adr-synth` は実測用の scratch。消す時は `git worktree remove`（未追跡の試験 file は branch に commit 済み）。
+4. merge・Close・#112 の製品変更・実 API・追加 PR はしない。
