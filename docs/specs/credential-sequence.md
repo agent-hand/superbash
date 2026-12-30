@@ -1,62 +1,81 @@
 # クレデンシャルのシーケンス
 
-対象: [#89 共通資格情報管理と個別コマンドの受渡しI/F](https://github.com/agent-hand/superbash/issues/89)。
+対象: [#89](https://github.com/agent-hand/superbash/issues/89)。2026-12-30 23:42 本人指示を反映。**登録の起点は `register_command`。** 現行コードでは同じ役割のツールが `register_tool` という名前で実装されている。ここでは本人指示の名称で設計を記述する。
 
-**対象は資格情報の取得・登録・管理・受渡しだけ。** 接続開始、MCP初期化、コマンドの処理・実行結果、OAuthの内部手順は含めない。登場する「共通資格情報管理」はSuperbashの論理的な責務を表し、具体クラス・API名、保存形式は本図で決定しない。
+対象はクレデンシャルの登録と取得・受渡しのみ。接続開始、一般コマンドの実行・結果、OAuth内部手順は含めない。
 
-## 1. 資格情報の取得・登録
+## 1. 登録シーケンス
 
 ```mermaid
 sequenceDiagram
     participant A as エージェント
-    participant S as Superbash共通入口
-    participant M as 個別コマンドのmanifest
-    participant U as 共通登録画面・利用者
-    participant C as 共通資格情報管理
+    participant S as Superbash MCP / 共通処理
+    participant M as コマンドmanifest
+    participant UI as 共通MCP App
+    participant U as 利用者
+    participant CM as CredentialManager
 
-    A->>S: 対象コマンドの資格情報登録要求
-    S->>M: 必要な資格情報と取得方式を参照
-    M-->>S: 宣言
-    S->>U: 宣言に基づく資格情報取得画面
+    A->>S: register_command({command})
+    S->>M: commandのregister宣言を取得
+    M-->>S: 入力定義、取得方式、credentialRef
+    S-->>A: 登録画面URI
+    UI->>S: resources/read(URI)
+    S-->>UI: 宣言に基づく登録画面
+    UI->>U: 入力または認可の案内
     alt 手入力
-        U-->>S: 登録入力
+        U->>UI: 必須の資格情報を入力
+        UI->>S: register_submit({uri,values})
     else 外部認可
-        Note over U,S: 共通OAuthによる取得（内部シーケンスは #88）
-        U-->>S: 共通OAuthで取得した結果
+        U->>UI: 認可を開始
+        Note over UI,S: 共通OAuth取得処理（内部は#88）
+        UI-->>S: 共通OAuthの取得済み結果
     end
-    S->>S: 宣言に基づく入力・取得結果の確認
-    S->>C: 接続元／明示project、対象、資格情報
-    C->>C: 対象範囲の資格情報を登録・管理
-    C-->>S: 登録結果
-    S-->>A: 登録成否
+    S->>S: manifestによる入力検証、接続contextの解決
+    S->>CM: put(scopeId,credentialRef,targetKey,values)
+    CM->>CM: 共通側が管理キーを確定して保護保管
+    CM-->>S: 登録結果
+    S-->>UI: 登録成否
+    Note over S,CM: コマンド側は資格情報を配置・保管しない
 ```
 
-## 2. 資格情報の取得・個別コマンドへの受渡し
+## 2. 実行時の資格情報取得と受渡し
 
 ```mermaid
 sequenceDiagram
     participant S as Superbash共通処理
-    participant M as 個別コマンドのmanifest
-    participant C as 共通資格情報管理
+    participant M as コマンドmanifest
+    participant CM as CredentialManager
     participant K as 個別コマンド
 
-    S->>M: 対象コマンドが必要とする資格情報を参照
-    M-->>S: 宣言
-    S->>C: 既存接続元／明示project・対象に対応する資格情報を取得
-    C->>C: 接続元／共有グループと対象を照合
-    alt 対応する資格情報を利用可能
-        C-->>S: 対応する資格情報
-        S->>K: 必要な資格情報のみ受け渡す
-        Note over K: 資格情報の配置・保管・別接続の検索は担当しない
-    else 未登録または利用不可
-        C-->>S: 利用不可
-        Note over S: 必要な場合は図1の登録へ。別接続の資格情報を流用しない
+    Note over S: 対象command・実行引数・接続contextは取得済み
+    S->>M: commandのcredentialRefとtargetKeyの参照定義を取得
+    M-->>S: credentialRef、targetBinding
+    S->>S: scopeIdとtargetKeyを確定
+    S->>CM: get(scopeId,credentialRef,targetKey)
+    alt 登録済み
+        CM-->>S: CredentialValues
+        S->>K: stdinにcredentialRefとCredentialValuesを渡す
+        Note over K: 受け取るだけ。保存先の選択・検索・配置はしない
+    else 未登録
+        CM-->>S: NOT_REGISTERED
+        Note over S: 別接続・別対象へfallbackしない。登録シーケンスへ
     end
 ```
 
-## 責務の境界
+## 3. 具体的な共通契約（Samの設計決定）
 
-- 個別コマンド: 必要な資格情報・取得方式をmanifestで宣言し、受け渡された資格情報を利用する。
-- Superbash共通側: 宣言の解釈、取得の入口、検証、接続元／明示project単位の管理・配置・取得、個別コマンドへの受渡し。
-- 共通OAuthの具体仕様は[#88](https://github.com/agent-hand/superbash/issues/88)。本図のメッセージは論理的な責務の表現であり、具体的なメソッド・データ型・保管先・受渡し形式は#89で確定する。
-- 2026-12-30 23:30の本人訂正に従い、資格情報の配置を個別コマンドの責務とする旧記述は採用しない。
+<table>
+<thead><tr><th>項目</th><th>採用する仕様</th></tr></thead>
+<tbody>
+<tr><td>登録入口</td><td><code>register_command({command:string})</code> で画面取得URIを返す。現行の <code>register_tool</code> 相当。</td></tr>
+<tr><td>登録入力</td><td><code>register_submit({uri:string, values:Record&lt;string,string&gt;})</code>。手入力は既存I/Fを維持。OAuth結果は#88の共通処理から同じ管理入口へ渡す。</td></tr>
+<tr><td>宣言</td><td>入力定義はコマンド側のmanifestの一箇所（現行register宣言）。実行対象側は参照する <code>credentialRef</code> と、登録時の対象識別値に実行引数を対応させる <code>targetBinding</code> を宣言。コマンド固有の保存処理は持たない。</td></tr>
+<tr><td>管理キー</td><td><code>(scopeId, credentialRef, targetKey)</code>。同名資格情報でも別scope・別対象なら別レコード。対象識別値のない資格情報は固定のdefaultキーとする。</td></tr>
+<tr><td>scopeId</td><td>接続設定に明示された <code>X-Superbash-Project</code> があればproject単位で共有。指定なしの場合はSuperbash発行のMCPセッションIDで個別に分離し、別セッションへ流用しない。project headerは信頼環境における明示共有キーであり、利用者本人の認証手段ではない。</td></tr>
+<tr><td>保管</td><td>Superbashサーバーが所有する共通CredentialManager。既存の共通credential rootを使用し、project単位の情報を永続化、セッション単位の情報は当該セッションに限定する。個別コマンドは保管先に直接アクセスしない。</td></tr>
+<tr><td>内部I/F</td><td><code>put(scopeId, credentialRef, targetKey, values)</code> と <code>get(scopeId, credentialRef, targetKey)</code>。管理キーはSuperbashが確定し、モデルや個別コマンドの指定で別scopeを選択させない。</td></tr>
+<tr><td>実行時の受渡し</td><td>コマンド起動時に共通側が取得し、既存のstdin対応Runnerを利用して1行JSON <code>{credentialRef, credentials: {…}}</code> を対象commandへ渡す。argv・MCP実行引数・共通保管先への直接参照は使わない。</td></tr>
+</tbody>
+</table>
+
+この図はクレデンシャルI/Fの設計であり、コマンドの実装・OAuth内部の追加仕様ではない。本人23:30の訂正に従い、旧仕様書の「コマンド側で資格情報を配置・保存」は採用しない。上表の具体名・管理キー・受渡し形式を #89 のレビュー対象とし、現行実装名との整合を同Issueで整理する。
