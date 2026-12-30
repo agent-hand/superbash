@@ -235,7 +235,7 @@ async function releaseCreate(values, ctx, deps = {}) {
 
   const id = release && Number.isSafeInteger(release.id) && release.id > 0 ? release.id : null;
   // 後始末: 今回の実行で作った draft だけを消す。明示の --draft の release・既存の release・tag は消さない。
-  // 添付・公開・後始末の失敗（F-5）の error は、固定の文と固定の識別情報（HTTP status・asset の basename）だけ。GitHub の応答の本文は入れない。
+  // 添付・公開・後始末の失敗（F-5）の error は、固定の文（失敗した段と、今回の draft の後始末の結果）だけ。HTTP status・asset の basename・path・GitHub の応答の本文は入れない。
   const cleanup = async () => {
     if (!draftWhileUploading) return '--draft で作った release は残っている';
     if (id === null) return '今回作った draft は削除できなかった（release の id が応答に無い）';
@@ -244,7 +244,7 @@ async function releaseCreate(values, ctx, deps = {}) {
       return '今回作った draft は削除した';
     } catch (e) {
       if (!(e instanceof GithubError)) throw e;
-      return `今回作った draft は削除できなかった（${e.brief}）`;
+      return '今回作った draft は削除できなかった';
     }
   };
 
@@ -256,9 +256,8 @@ async function releaseCreate(values, ctx, deps = {}) {
       const u = new URL(upload.href);
       u.searchParams.set('name', name);
       await api('POST', u.href, { binary: fs.readFileSync(abs), timeout: UPLOAD_TIMEOUT_MS });
-    } catch (e) {
-      const why = e instanceof GithubError ? e.brief : `file を読めない: ${(e && e.code) || 'error'}`;
-      return fail(EXIT.FAIL, `asset の添付が失敗（${name}）: ${why}。${await cleanup()}`);
+    } catch {
+      return fail(EXIT.FAIL, `asset の添付が失敗。${await cleanup()}`);
     }
   }
   if (!draftWhileUploading) return { exitCode: EXIT.OK, result: { ok: true, ...base, url: webUrl(release, ctx) } };
@@ -268,7 +267,7 @@ async function releaseCreate(values, ctx, deps = {}) {
     return { exitCode: EXIT.OK, result: { ok: true, ...base, url: webUrl(published, ctx) } };
   } catch (e) {
     if (!(e instanceof GithubError)) throw e;
-    return fail(EXIT.FAIL, `公開への更新が失敗: ${e.brief}。${await cleanup()}`);
+    return fail(EXIT.FAIL, `公開への更新が失敗。${await cleanup()}`);
   }
 }
 
