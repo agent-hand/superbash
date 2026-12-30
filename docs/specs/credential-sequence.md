@@ -1,6 +1,6 @@
 # クレデンシャル登録・受渡し仕様案
 
-対象: [#89](https://github.com/agent-hand/superbash/issues/89) / [#88](https://github.com/agent-hand/superbash/issues/88)。2026-12-31 00:10、00:22 本人指示に基づき、現行実装と実際の3サービスの認可経路を照合して再設計した。以下は具体的な設計案であり、未実証の接合を完成済みまたはADR合意済みとはしない。公開・配備を含まない。
+対象: [#89](https://github.com/agent-hand/superbash/issues/89) / [#88](https://github.com/agent-hand/superbash/issues/88)。2026-12-31 00:10、00:22、00:25 本人指示に基づき、現行実装と実際の3サービスの認可経路を照合して再設計した。以下は具体的な設計案であり、未実証の接合を完成済みまたはADR合意済みとはしない。公開・配備を含まない。
 
 ## 1. 現行実装と設計の差
 
@@ -103,7 +103,7 @@ type RegistrationRequest =
   | { op: "begin"; input: Record<string, string>; context: StartContext }
   | { op: "resume"; event: { type: "callback"; params: Record<string, string> }
                            | { type: "poll" }
-                           | { type: "input"; values: Record<string, string | string[]> }; context: unknown };
+                           | { type: "input"; values: Record<string, string | string[]> }; context: unknown; start?: StartContext };
 
 type RegistrationStep =
   | { kind: "input"; screen: { title: string; fields: InputField[] }; context: unknown }
@@ -125,7 +125,7 @@ type StartContext = { registrationId: string; state: string; callbackUrl?: strin
 - Serverが登録ID/stateを推測困難な値として発行し、開始した接続元・対象コマンド・設定と紐付ける。callback状態は使い捨て。次のcallbackが必要ならServerが新しいstateを発行して継続contextに渡す。provider固有検証（PKCEなど）は個別処理側で実施する。
 - 登録専用の子プロセスは型付きの1行JSONをstdinで受け、1行JSONをstdoutへ返す。個別の認可状態・TokenはServerの保護された登録状態にだけ保持し、ログ、Host、MCP結果、通常コマンド出力へ流出させない。Serverはexit code／timeout／出力サイズ／schemaを検査し、異常時は秘密を含まないエラーに変換する。現行Runnerのstdout取込みを利用できるが、この内部結果の分離・非露出は未実証。
 - callbackのURL・state・接続元と対象commandの照合、処理の二重実行防止、期限、取消は共通側。providerへのHTTPアクセス・認可URL構成・client情報の解決・認可結果取得/検証は個別側。
-- `context` は再起動可能な個別処理の途中状態であり、Serverが保管する。UIへは渡さない。登録時に個別コマンドが資格情報を保存・配置することは禁止。
+- `context` は再起動可能な個別処理の途中状態であり、Serverが保管する。UIへは渡さない。登録時に個別コマンドが資格情報を保存・配置することは禁止。複数callbackが必要な場合はServer発行の新しいstate/callback情報を resume.start に保持し、個別contextと混ぜない。
 - `target` は個別側が確認した接続対象の識別値。Serverは元の入力および登録定義に対応することを確認し、scopeId・credentialRef・targetKeyのキーを決定する。別接続・別対象への資格情報の流用は禁止。
 
 ## 4. Gitea
@@ -201,36 +201,63 @@ Gitea OAuth Applicationの登録およびredirect URIの一致が必要という
   "register": {
     "available": true,
     "credentialRef": "github",
-    "screen": {
-      "title": "GitHub App 接続",
-      "fields": []
-    },
+    "screen": {"title":"GitHub App 接続","fields":[]},
     "submit": {"command":"github credential register","args":{"stdinJson":true}}
   }
 }
 ```
 
-対象組織・リポジトリは公式GitHub App画面で選択する。初期画面にPAT、Token、認可コード入力は置かない。登録コマンドは現行にないため #46 の個別実装対象。
+現行は [github/lib/github.ts](https://github.com/agent-hand/superbash/blob/6d378b94b292487f7e3e12cc8d7a552a47c43ffc/packages/commands/src/github/lib/github.ts) でhostの `gh repo create` / `gh release create` を利用し、認証はhostのghログインに依存。新しい登録コマンドは #46、GitHub APIによる実行利用は #52 で対応する。今回の仕様案ではPAT貼付や利用者側CLI起動を要求しない。
 
-### 5.2 beginRegistration 内部
+### 5.2 beginRegistration 内部（個別コマンドが権限・対象選択を管理）
 
 ```mermaid
 sequenceDiagram
     participant S as Superbash
     participant G as GitHub個別コマンド
     participant C as GitHub App設定
-    S->>G: beginRegistration({}, {state,callbackUrl,...})
-    G->>C: 登録済みApp slug/client ID・setup/callback設定を参照
-    alt 設定有効
-        C-->>G: App設定
-        G->>G: 公式インストールURL（App slug・state）を構成
+    S->>G: beginRegistration({}, context)
+    G->>C: 登録済みGitHub Appのslug、client、権限構成、callback設定を参照
+    alt 有効な構成あり
+        G->>G: repo作成・release作成等と必要権限の対応を確認
+        G-->>S: input(利用機能の選択候補, context)
+        S->>G: resume(input, 選択機能)
+        G->>G: 選択機能がApp権限構成で実現可能か検証
+        G->>G: 公式インストールURLを構成
         G-->>S: interaction(url, wait=callback, context)
     else App設定不足
         G-->>S: failed(App設定不足)
     end
 ```
 
-**その後:** 今回は「インストール後、別途ユーザー認可」の構成案を採る。公式画面の組織・repo選択後にsetup callbackを受け、installation_idを一時保持する。次にGitHub AppのユーザーOAuth認可へ誘導し、codeからユーザーaccess tokenを得る。ユーザーaccess tokenで当該installationと許可repoをAPIから照合し、成立した対象だけを `completed` とする。単なるinstallation_idを信頼しない。必要なAppのsetup URLとOAuth callback URLは事前登録。自動ユーザー認可を有効にする構成なら別フローになるため混ぜない。App自身のinstallation tokenが必要なAPIは、App鍵等の準備・更新方式が別途必要である。根拠: [共有URL](https://docs.github.com/en/apps/sharing-github-apps/sharing-your-github-app)、[setup URLの検証注意](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/about-the-setup-url)、[ユーザーToken取得](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)。
+- GitHub Appの**権限カテゴリはApp登録時にApp所有者が定義**する。GiteaのようなOAuth scope文字列の自由指定とは異なる。個別コマンドが動作に必要な権限と登録済みAppの設定を照合する。選んだ機能がApp権限を実際に縮小するとはみなさない。権限の異なるAppが必要かは検証対象。
+- GitHub公式インストール画面で対象のpersonal account／organizationおよびrepoの選択（All repositories または Only select repositories）・Appの要求権限の承認を行う。これはGitHubが提供する画面なので、Superbashで同じ入力画面を作り直さない。
+- Superbashの共通画面はGitHub個別コマンドが求める利用機能選択の表示と値の受渡しのみ。実際のアクセス範囲を検証するのは個別コマンド。
+
+根拠: [App移行の公式説明](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/migrating-oauth-apps-to-github-apps)、[App権限設定](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)。
+
+### 5.3 公式認可後の対象確認・登録
+
+```mermaid
+sequenceDiagram
+    participant G as GitHub個別コマンド
+    participant P as GitHub
+    participant S as Superbash
+    S->>G: resume(setup callback, context)
+    G->>G: installation_idを一時保持（まだ信頼しない）
+    G-->>S: interaction(ユーザー認可URL, wait=callback)
+    S->>G: resume(OAuth callback, context)
+    G->>P: code交換・ユーザーToken取得
+    G->>P: 当該ユーザーのinstallation・repositories照合
+    P-->>G: 確認済み対象・権限
+    G-->>S: input(登録対象の確認/必要時選択, context)
+    S->>G: resume(input, 選択対象)
+    G->>G: 確認済み権限と選択値を照合
+    G-->>S: completed(確認済み対象, credentialValues)
+```
+
+今回はインストール後に別途ユーザー認可する構成案。setup URL とOAuth callback URLは事前登録が必要。ユーザーTokenで当該installation・repoを検証し、候補外の選択を拒否する。選択した対象を登録レコードへ関連付け、実行時も対象を確認する。GitHub側の付与範囲自体を狭める場合は公式インストール設定を変更する必要があり、共通画面の選択だけでToken権限が変わるとはしない。installation token方式を採る場合はApp鍵・対象repository_ids・permissions・有効期限をGitHub個別で管理・照合する必要があるが、今回のユーザーToken案と自動的に混ぜない。既存repo選択と新規repo作成の権限の関係も未検証。
+根拠: [setup URL](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/about-the-setup-url)、[ユーザーToken取得](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)、[installation tokenの権限縮小](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)。
 
 ## 6. npm
 
@@ -248,9 +275,9 @@ sequenceDiagram
 }
 ```
 
-今回の対象はnpmjs.com（固定の公式registry）。別registry対応は合意外。登録コマンドは現行にないため #49 の個別実装対象。
+現行 [npm/lib/npm.ts](https://github.com/agent-hand/superbash/blob/6d378b94b292487f7e3e12cc8d7a552a47c43ffc/packages/commands/src/npm/lib/npm.ts) はhostの `npm publish` に依存し、hostのnpmログイン認証を利用する。登録コマンドは #49 の個別実装対象。今回はnpmjs.comの公式registryに限定した検討で、既存の他registry実行仕様を変更しない。
 
-### 6.2 beginRegistration 内部
+### 6.2 beginRegistration 内部（個別コマンドが権限・取得方式を決定）
 
 ```mermaid
 sequenceDiagram
@@ -258,15 +285,38 @@ sequenceDiagram
     participant N as npm個別コマンド
     participant P as registry.npmjs.org
     S->>N: beginRegistration({}, context)
-    N->>P: POST /-/v1/login
-    P-->>N: loginUrl, doneUrl
-    N->>N: URLの正当性・接続先を確認
-    N-->>S: interaction(loginUrl, wait=poll, context=doneUrl等)
+    N->>N: 対象機能はpublish、利用可能な取得方式・権限を判定
+    N-->>S: input(対象package/scope、登録方式の候補, context)
+    S->>N: resume(input, ユーザー選択)
+    N->>N: 選択方式と対象を検証
+    alt Webログインによる対話型
+        N->>P: POST /-/v1/login
+        P-->>N: loginUrl, doneUrl
+        N->>N: URLと接続先を検証
+        N-->>S: interaction(loginUrl, wait=poll, context)
+    else Granular Token
+        Note over N,S: Token発行の正規認証経路が実証されるまで未成立
+        N-->>S: failed(安全な発行経路未確認)
+    end
 ```
 
-**その後:** npmはブラウザからSuperbashへのOAuth callbackを前提としない。共通Appの状態確認に応じ個別コマンドが `doneUrl` へGET。202ならretry-afterを反映した `pending`、200かつTokenがあれば検証して `completed`。TokenはServerだけに返し保存。手入力・legacy passwordログインへのfallbackは行わない。公式npm実装: [npm-profile lib/index.js](https://github.com/npm/npm-profile/blob/main/lib/index.js#L55-L127)。[公式ブラウザ認証案内](https://docs.npmjs.com/accessing-npm-using-2fa/)。
+npmの「scope」はパッケージ名前空間で、GiteaのOAuth権限カテゴリとは別の概念。個別コマンドはそれらの意味と候補を定義する。Superbashは入力項目・選択結果の受渡しだけを担当する。
 
-Webログインで得たTokenが目的のpublish操作に利用できること・寿命・2FA要件は別途確かめる。登録成功だけで非対話publish成功を保証しない。実publishは試験として勝手に行わない。根拠: [npm publishingの2FA](https://docs.npmjs.com/requiring-2fa-for-package-publishing-and-settings-modification/)。
+### 6.3 Webログイン型（現実に利用できる認証経路）
+
+公式画面でログイン・2FAした後、共通Appの状態確認に応じ個別コマンドが `doneUrl` へGETする。202ならretry-afterを反映した `pending`、200ならTokenを安全に受領し、対象の照合結果・有効期限を共通へ渡す。callbackは不要。既存Webログイン実装は [npm-profile](https://github.com/npm/npm-profile/blob/main/lib/index.js#L55-L127)、[公式案内](https://docs.npmjs.com/accessing-npm-using-2fa/)。
+
+2025年12月以降、`npm login` で発行されるのは2時間のセッションTokenであり、package単位に制限されたGranular Tokenではない（[公式発表](https://blog.github.com/changelog/2025-12-09-npm-classic-tokens-revoked-session-based-auth-and-cli-token-management-now-available/)）。対象package/scope選択はSuperbashでの使用範囲の制御にしかならず、Token自体がその範囲に狭まるとはみなさない。登録成功と2FAが必要な後続publish成功は別。後続publishの公式認証チャレンジとの接合は未実証、2FAの省略・迂回や永続自動publishを約束しない。
+
+### 6.4 Granular Token型（対象と権限を実際に限定する方式）
+
+npmの個別コマンドが、必要なpackageまたは`@scope`、読み書き権限、期限などの候補を共通画面へ返す。organization管理権限はpackage publishの権限とは別なので、publish用途に不要なorganization管理権限は要求しない。候補は [npm公式Token仕様](https://docs.npmjs.com/about-access-tokens/)、[npm token create](https://docs.npmjs.com/cli/v12/commands/npm-token/) に基づく。
+
+**未成立の理由:** 公式CLIの実装はtoken発行APIへのPOSTでパスワードを要求し、EOTPの場合2FA認証を実施する（[token.js:181–231](https://github.com/npm/cli/blob/latest/lib/commands/token.js#L181-L231)、[auth.js](https://github.com/npm/cli/blob/latest/lib/utils/auth.js#L5-L29)）。したがってWebログインだけで選択権限のGranular Tokenを取得できるとは断定できない。公式WebのToken発行画面は存在するが、生成結果をSuperbashへ手入力させず自動受渡しできる公式経路は未確認。現行MCP App入力経路に認証パスワードやTokenを送ることを前提にせず、安全な認証経路が確定し実証されるまでこの方式を登録可能扱いしない。
+
+**公開運用の制約:** npmは2027年2月28日を目標に2FA-bypass Granular Tokenによる直接publishを終了すると[2026年12月14日付で公式発表](https://blog.github.com/changelog/2026-12-14-npm-ending-bypass-2fa-direct-publishing-feb-28-2027-whats-next-ga/)。2FA付き直接publishは継続可能とされる。stage-only Tokenは直接publish不可、staged publish後の2FA承認が必要で、今回の現行publishとは別。Trusted Publishingやstage-onlyへの切替は本Issueの登録仕様を越えるため追加しない。
+
+実際のnpm認可・token発行・直接publish試験は行っていない。自動的で権限限定された永続登録を完成扱いしない。
 
 ## 7. 共通管理と実行時受渡し
 
