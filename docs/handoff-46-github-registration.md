@@ -13,6 +13,10 @@
 - `packages/commands/src/github/lib/register.ts` に `GITHUB_ENDPOINTS`（web は `https://github.com`、api は `https://api.github.com`）を置き、葉の本番の経路（`credentialRegister`）は `io.endpoints ?? GITHUB_ENDPOINTS` を渡す形にした。URL の定数は src ではこの 1 か所だけ。`registration.ts` は宛先を外から受ける形のまま。
 - `tools/github/dist/{cli,main}.mjs` を build し直した（定数が各 1 行入る）。
 - 文字列の分割と、static の規則の緩和はしていない。`tests/static.test.js` は変えていない。
+- 上の配線は commit `d968441` として `feat/46-github-registration` へ push した。remote の branch と draft PR #128 の head が `d968441` で一致する事を読み戻した（draft・OPEN）。この追記の commit で head は進む。
+- PR #128 の本文の末尾に「追記（head d968441）: 公式の GitHub の固定 URL の配線と、既知 Red」の節を足した（読み戻しで「既知 Red」の記載を確認）。元の本文は repo の外の `.scratch/impl46/pr128-body.before.md` に残した。
+- `bb-y7x3tt` の準備操作は実施した（2026-12-30T17:00:38Z）。対象の 1 枠だけに `/new` と enter を各 1 回送り、どちらも終了 0。`--force` は使っていない。送信の後、対象の jai-tui と peer の PID は同じで、画面は空の prompt と「新しい会話」の表示。結果は Board へ返信済み。
+- `bb-vuc90b` への結果の報告（配線・検証の件数・finish gate）も Board へ返信済み。この追記の時点で続報は無い。
 
 ### Board の指示（どちらも sam-http 由来。受領は返信済み）
 
