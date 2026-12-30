@@ -623,3 +623,21 @@
 - 変更した file: この引継ぎ文書だけ。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-211011-5377a2（#144）、20261230-211318-fa4017（#52）、20261230-211647-483867（#108）。
+
+## 2026-12-31 保守補助 bb-fjonlc（#111 7pjvtqdl の /new。完了。最新の状態）
+
+この節が最新である。上の bb-jjx1r0 の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-fjonlc（from sam-http）。#111 既存枠 7pjvtqdl の終了報告 bb-3vpjdq（21:44:42Z）は回収済み。PR133 head c6797c4・worktree repo/impl-111・証跡の保全を確認し、既存 cmux の同じ surface へ /new と Enter を各 1 回（force なし）、同一 PID/peer・空の新会話を実確認して報告する。終了・idle・未返信無し・保全を確認できないなら行わない。新規起動・tmux・kill・履歴削除・既存 branch 操作なし。他枠 #145/#96/#137/#47 には触れない。受領と結果は Board へ送信した。
+- 手順: bb-jjx1r0 と同じ .scratch/bbjjx1r0/slot.sh を条件を変えずに使った。事前の読取りで chk.py が need=True を出したのは、第 2 引数に bb-3vpjdq を渡して「返信済み」と出ただけで、slot.sh は bb-none を渡すので need=False になる事を script を読んで確かめた。
+- 発行前の照合（2026-12-30T21:46:53Z〜21:47:09Z）: JAI は PID 29171（起動 12/31 01:03:35、ttys011）、peer は PID 29229（起動 12/31 01:03:36）、surface は A4F5B3BB-00CF-4CD0-8268-02B2A154EB8B（surface:1000060032、一致 1 行）。会話保存 20261230-212011-04a8b6.json は 86 turn・サイズ 1031064・active=False・uncertain=False・pending 空・undelivered 無し。直接受けた instruction 3 件（bb-3vpjdq、bb-gkljju、bb-xtehfc）に未返信無し、最後の turn は 21:44:41Z の assistant。入力欄は空、応答中の表示無し。CPU 時間（3:02.10）と保存の mtime は 15 秒間不変。子は messenger の MCP の鎖（29172→29227→29229）だけで peer の子は無い。tty の process は 28586・28587・29171 だけ。impl-111・sb111・tmp-111・scratch-111 を名前に含む process は 0 件。
+- 注意点: 発行前の画面の下端は「完了」ではなく「背景ジョブの終了・成功は未確認」だった。保存に記録された背景ジョブは 1 件（1798665818000-29171-471）で、status file は終了コード 0、生きている process は無い。旧会話の最後の報告は未達を残している（K-10 が fail のまま、targetBinding の宣言と仕様 3.5 の 4 が未実装、S-1〜S-6・U-7・U-4 は未検証、再開は #145/#96 の routing が決まってから npm.ts の publishInner の credIn === undefined の扱いを合わせる所から）。Board へ報告した。
+- 実施: 21:47:09Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。
+- 発行後の確認（21:47:16Z）: 画面の下端は「新しい会話」、入力欄は空。JAI と peer の起動時刻、surface の UUID・tty、MCP の鎖は発行前と同じ。list_peers に 7pjvtqdl は PID 29229、名前 SB-111-npm-use で出ている。旧会話の turn 列の sha256（7162f562…）・turn 数・サイズは前後で同じで、updatedAt だけが 21:47:10Z に変わった。
+- 成果の保全（前後の控え snap1-111.txt・snap2-111.txt の 9 行が同一）: repo/impl-111 は feat/111-npm-use の head c6797c4bde961a6e8179be9f6f401a53f289f689、upstream・remote の同名 branch・refs/pull/133/head も同じ値、作業 tree 変更無し・未追跡無し・stash 0。.scratch/111（2 file、内容の hash 413b70ed…）、/tmp/impl111-test.log、/tmp/sb111-spec-5a86354.md、/tmp/static-111.out、repo/impl-111/docs/handoff-111-npm-use.md の hash も不変。git は読取りだけ（--no-optional-locks）。
+- していない事: 新規起動・tmux・kill・履歴削除・既存 branch の操作。#145・#96・#137・#47 の枠への入力と操作（list_peers と会話保存の候補の読取りに出ただけ）。
+- 未検証: PR133 の状態（remote の ref の値を見ただけ）。新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。worktree は 55 件で、bb-jjx1r0 の時の 53 件から増えた 2 件は特定していない（今回の照合の前後では不変）。
+- 作った物: .scratch/bbjjx1r0/ に new-111.log、snap1-111.txt、snap2-111.txt を追加した。どの repo の追跡対象でもない。
+- 変更した file: この引継ぎ文書だけ。
+- 残作業: 無い。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-212011-04a8b6（#111）。
