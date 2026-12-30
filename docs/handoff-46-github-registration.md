@@ -18,6 +18,17 @@
 - `bb-y7x3tt` の準備操作は実施した（2026-12-30T17:00:38Z）。対象の 1 枠だけに `/new` と enter を各 1 回送り、どちらも終了 0。`--force` は使っていない。送信の後、対象の jai-tui と peer の PID は同じで、画面は空の prompt と「新しい会話」の表示。結果は Board へ返信済み。
 - `bb-vuc90b` への結果の報告（配線・検証の件数・finish gate）も Board へ返信済み。この追記の時点で続報は無い。
 
+### #103 の独立試験との合成（2026-12-30T17:10Z ごろに実測。#103 の tests はこの branch に入れていない）
+
+- SB-103-github-registration-test から連絡を受けた（正式な経路ではないので、承認済みの指示としては扱っていない。書かれた事実は下の通り自分で確かめた）。
+- draft PR #130（`test/103-github-registration`、`develop` 宛て、draft・OPEN）。確かめた時点の head は `826d118`。試験の固定 SHA は `7ee3a093cc00cd7008abe6c245d7208d9918e694` で、PR の head の祖先。`develop` との差は `packages/commands/tests` の 7 file だけ。
+- 合成の実測: この branch の `26be93a` の tree に固定 SHA の `packages/commands/tests` を重ねた物を、repo の外の `.scratch/impl46/combo-7ee3a09` に `git archive` で展開して実行した。`node --test` は **184 件中 183 成功・0 失敗・1 skip**（終了コード 0）、登録試験 2 file は **45 件中 45 成功**。この branch だけの 5 失敗（葉の一覧 4 + static 1）は合成では 0 件。worktree と branch は変えていない。
+- 接点 1（static）: #103 の側が許すのは次の完全に同じ 1 行だけ、file ごとに 1 回まで（連絡の内容）。この branch では 3 file とも `grep -cxF` で 1 件と確かめた。字下げ・comment・key・名前・置き場所を変える時は、先に #103 の担当へ連絡する。
+  - `src/github/lib/register.ts`: `export const GITHUB_ENDPOINTS: Endpoints = { web: 'https://github.com', api: 'https://api.github.com' };`
+  - `tools/github/dist/cli.mjs`・`main.mjs`: `var GITHUB_ENDPOINTS = { web: "https://github.com", api: "https://api.github.com" };`
+- 接点 2（葉の一覧）: #103 の側は `github credential register` を `exitcodes.test.js`・`publish.test.js`・`spec.test.js` に足した（連絡の内容）。葉の名前・順・終了 code の説明を変える時も、先に連絡する。
+- 未決: #103 の tests をこの branch へ取り込むか・その時期は Sam の判断待ち。Board へ判断を頼んだ。PR #130 は Sam のレビューを受けていない（連絡の内容）。上の finish gate の「static の調整の後の再実行」「葉の一覧 4 件」は、合成では解消を確かめたが、この branch 単体では失敗 5 件のまま。
+
 ### Board の指示（どちらも sam-http 由来。受領は返信済み）
 
 - `bb-vuc90b`（2026-12-30T16:56Z）: (a) #96 の schema の受け側が実装されるまで draft のまま保つ。見込み待ちで止まらず、今できる製品コードを完了する。(b) 公式の GitHub の固定 URL を、必要な src の箇所と直接生成の dist だけに狭く許可する。static の期待の調整は #103 の独立試験の担当が行い、製品の担当は配線を先に実装して良い。唯一の既知 Red として明記する。文字列の分割・全体の緩和は禁止。(c) Messenger の改名は Sam の peer 一覧で確認済み。JAI の内部に正規の機能が無いなら、直接の書換えは不要。
