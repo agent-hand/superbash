@@ -491,8 +491,48 @@
               }
             }
           ]
+        },
+        {
+          "name": "credential",
+          "description": "資格情報の登録の操作",
+          "subcommands": [
+            {
+              "name": "register",
+              "description": "GitHub App の接続を登録する処理の 1 段を進める（登録専用。保存はしない）。要求は stdin の 1 行の JSON で受け、次の段を stdout の 1 行の JSON で返す。token・PAT の入力は受けない。host の認証は使わない。",
+              "spec": {
+                "usage": "github credential register",
+                "in": {
+                  "options": {},
+                  "positionals": [],
+                  "stdin": "登録の要求（1 行の JSON。op は begin か resume）。Superbash の server だけが渡す。要求の形で無い時は何も進めずに使い方の誤りで終わる"
+                },
+                "out": {
+                  "stdout": {
+                    "format": "json",
+                    "description": "次の段の 1 行の JSON（kind は input・interaction・completed・failed のどれか）。completed の credentials は server へ渡す値で、伏せない。使い方の誤りの時は何も出さない"
+                  },
+                  "stderr": "失敗の message（値は出さない）",
+                  "exitCodes": {
+                    "0": "次の段を返した（failed の段を含む）",
+                    "2": "使い方の誤り（stdin が 1 行の JSON で無い、登録の要求の形で無い）"
+                  }
+                }
+              }
+            }
+          ]
         }
-      ]
+      ],
+      "register": {
+        "available": true,
+        "credentialRef": "github",
+        "screen": {
+          "title": "GitHub App 接続",
+          "fields": []
+        },
+        "submit": {
+          "command": "github credential register"
+        }
+      }
     },
     {
       "name": "gitea",

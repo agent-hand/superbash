@@ -802,6 +802,398 @@ var release = defineCommand({
   subCommands: { create: create2 }
 });
 
+// src/lib/stdin.ts
+async function readStdinText(stream = process.stdin, maxBytes = 64 * 1024) {
+  if (stream.isTTY) throw new UsageError("\u5024\u306F stdin \u3067\u6E21\u3059\uFF08\u7AEF\u672B\u304B\u3089\u306E\u5165\u529B\u306F\u53D7\u3051\u306A\u3044\uFF09");
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+    size += b.length;
+    if (size > maxBytes) throw new UsageError(`stdin \u306E\u5165\u529B\u304C\u5927\u304D\u3059\u304E\u308B\uFF08\u4E0A\u9650 ${maxBytes} byte\uFF09`);
+    chunks.push(b);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+// src/github/lib/registration.ts
+import crypto from "node:crypto";
+var REQUEST_TIMEOUT_MS = 3e4;
+var PER_PAGE = 100;
+var MAX_PAGES = 50;
+var DEFAULT_API_VERSION = "2022-11-28";
+var CREDENTIAL_KIND = "github-app-user-token";
+var LEVEL = { read: 1, write: 2, admin: 3 };
+var FEATURES = {
+  "repo.create": {
+    label: "repository \u3092\u4F5C\u308B",
+    permissions: { administration: "write", metadata: "read" }
+  },
+  "release.create": {
+    label: "release \u3092\u4F5C\u308B",
+    permissions: { contents: "write", metadata: "read" }
+  }
+};
+var failed = (reason) => ({ kind: "failed", reason });
+var isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isText = (v) => typeof v === "string" && v !== "";
+var isId = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+function originOf(value) {
+  if (!isText(value)) return void 0;
+  let u;
+  try {
+    u = new URL(value);
+  } catch {
+    return void 0;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return void 0;
+  if (u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "") return void 0;
+  if (u.pathname !== "/" && u.pathname !== "") return void 0;
+  return u.origin;
+}
+function normalizeLogin(login) {
+  return login.replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+function permitsAll(have, features) {
+  if (!isObject(have)) return false;
+  for (const f of features) {
+    for (const [name, need] of Object.entries(FEATURES[f].permissions)) {
+      const got = have[name];
+      if (typeof got !== "string" || !(LEVEL[got] >= LEVEL[need])) return false;
+    }
+  }
+  return true;
+}
+function base64url(buf) {
+  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function challengeOf(verifier) {
+  return base64url(crypto.createHash("sha256").update(verifier).digest());
+}
+function rfc3339(ms) {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+async function appConfig(deps) {
+  const c = await deps.resolveAppConfig();
+  if (!isObject(c)) return void 0;
+  const web = originOf(c.web_origin);
+  const api = originOf(c.api_origin);
+  if (web === void 0 || api === void 0) return void 0;
+  if (!isText(c.slug) || !/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(c.slug)) return void 0;
+  if (!isText(c.client_id) || !isText(c.client_secret) || !isText(c.callback_url)) return void 0;
+  if (c.callback_url.includes("#")) return void 0;
+  if (!isObject(c.permissions)) return void 0;
+  if (c.api_version !== void 0 && !isText(c.api_version)) return void 0;
+  return {
+    slug: c.slug,
+    client_id: c.client_id,
+    client_secret: c.client_secret,
+    callback_url: c.callback_url,
+    web,
+    api,
+    api_version: c.api_version ?? DEFAULT_API_VERSION,
+    permissions: c.permissions
+  };
+}
+async function call(deps, url, init) {
+  const f = deps.fetch ?? fetch;
+  try {
+    const res = await f(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const text = await res.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = void 0;
+    }
+    return { status: res.status, data };
+  } catch {
+    return void 0;
+  }
+}
+function apiGet(deps, cfg, token, pathAndQuery) {
+  return call(deps, `${cfg.api}${pathAndQuery}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": cfg.api_version
+    }
+  });
+}
+function featuresOf(value) {
+  const list = typeof value === "string" ? [value] : value;
+  if (!Array.isArray(list) || list.length === 0) return void 0;
+  if (!list.every((f) => typeof f === "string" && Object.hasOwn(FEATURES, f))) return void 0;
+  return [...new Set(list)].sort();
+}
+function contextOf(context, phase) {
+  return isObject(context) && context.v === 1 && context.phase === phase ? context : void 0;
+}
+async function begin(req, deps) {
+  const { input, context } = req;
+  if (!isObject(input) || !isObject(context)) return failed("invalid_input");
+  if (Object.keys(input).length !== 0) return failed("invalid_input");
+  const cfg = await appConfig(deps);
+  if (!cfg) return failed("app_config_missing");
+  if (!isText(context.callbackUrl)) return failed("app_config_missing");
+  if (cfg.callback_url !== context.callbackUrl) return failed("callback_mismatch");
+  return {
+    kind: "input",
+    screen: {
+      title: "GitHub \u3067\u5229\u7528\u3059\u308B\u6A5F\u80FD",
+      fields: [
+        {
+          name: "features",
+          label: "\u5229\u7528\u3059\u308B\u6A5F\u80FD",
+          type: "multiselect",
+          required: true,
+          options: Object.entries(FEATURES).map(([value, f]) => ({ value, label: f.label }))
+        }
+      ]
+    },
+    context: { v: 1, phase: "features" }
+  };
+}
+async function resumeFeatures(req, event, deps) {
+  const start = req.start;
+  if (!isObject(start) || !isText(start.state)) return failed("invalid_input");
+  const features = featuresOf(isObject(event.values) ? event.values.features : void 0);
+  if (!features) return failed("invalid_feature_selection");
+  const cfg = await appConfig(deps);
+  if (!cfg) return failed("app_config_missing");
+  if (cfg.callback_url !== start.callbackUrl) return failed("callback_mismatch");
+  if (!permitsAll(cfg.permissions, features)) return failed("feature_not_permitted");
+  const query = new URLSearchParams({ state: start.state });
+  return {
+    kind: "interaction",
+    url: `${cfg.web}/apps/${cfg.slug}/installations/new?${query.toString()}`,
+    wait: { type: "callback" },
+    context: { v: 1, phase: "setup", features }
+  };
+}
+async function resumeSetup(req, ctx, event, deps) {
+  const features = featuresOf(ctx.features);
+  const start = req.start;
+  if (!features || !isObject(start) || !isText(start.state)) return failed("invalid_input");
+  const params = event.params;
+  if (!isObject(params)) return failed("callback_invalid");
+  if (typeof params.installation_id !== "string" || !/^[1-9]\d{0,15}$/.test(params.installation_id)) return failed("callback_invalid");
+  const installation_id = Number(params.installation_id);
+  const cfg = await appConfig(deps);
+  if (!cfg) return failed("app_config_missing");
+  if (cfg.callback_url !== start.callbackUrl) return failed("callback_mismatch");
+  const code_verifier = base64url(crypto.randomBytes(48));
+  const query = new URLSearchParams({
+    client_id: cfg.client_id,
+    redirect_uri: cfg.callback_url,
+    state: start.state,
+    code_challenge: challengeOf(code_verifier),
+    code_challenge_method: "S256"
+  });
+  return {
+    kind: "interaction",
+    url: `${cfg.web}/login/oauth/authorize?${query.toString()}`,
+    wait: { type: "callback" },
+    context: { v: 1, phase: "oauth", features, installation_id, code_verifier, redirect_uri: cfg.callback_url }
+  };
+}
+async function verify(deps, cfg, token, installationId, features) {
+  let inst;
+  for (let page = 1; page <= MAX_PAGES && !inst; page++) {
+    const res = await apiGet(deps, cfg, token, `/user/installations?per_page=${PER_PAGE}&page=${page}`);
+    if (!res || res.status !== 200 || !isObject(res.data) || !Array.isArray(res.data.installations)) return { reason: "verification_failed" };
+    const list = res.data.installations;
+    inst = list.find((i) => isObject(i) && i.id === installationId);
+    if (list.length < PER_PAGE) break;
+  }
+  if (!inst) return { reason: "installation_not_found" };
+  if (inst.suspended_at !== null && inst.suspended_at !== void 0) return { reason: "installation_suspended" };
+  const account = inst.account;
+  if (!isObject(account) || !isText(account.login) || !isId(account.id) || !isText(account.type)) return { reason: "verification_failed" };
+  const selection = inst.repository_selection;
+  if (selection !== "all" && selection !== "selected") return { reason: "verification_failed" };
+  if (!permitsAll(inst.permissions, features)) return { reason: "permission_missing" };
+  const repositories = [];
+  if (selection === "selected") {
+    let done = false;
+    for (let page = 1; page <= MAX_PAGES && !done; page++) {
+      const res = await apiGet(deps, cfg, token, `/user/installations/${installationId}/repositories?per_page=${PER_PAGE}&page=${page}`);
+      if (!res || res.status !== 200 || !isObject(res.data) || !Array.isArray(res.data.repositories)) return { reason: "verification_failed" };
+      for (const r of res.data.repositories) {
+        if (!isObject(r) || !isId(r.id) || !isText(r.full_name)) return { reason: "verification_failed" };
+        repositories.push({ id: r.id, fullName: r.full_name });
+      }
+      done = res.data.repositories.length < PER_PAGE;
+    }
+    if (!done) return { reason: "verification_failed" };
+  }
+  return { account: { login: account.login, id: account.id, type: account.type }, repositorySelection: selection, repositories };
+}
+var isSeconds = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+async function resumeOauth(ctx, event, deps) {
+  const features = featuresOf(ctx.features);
+  const { installation_id, code_verifier, redirect_uri } = ctx;
+  if (!features || !isId(installation_id) || !isText(code_verifier) || !isText(redirect_uri)) return failed("invalid_input");
+  const params = event.params;
+  if (!isObject(params)) return failed("callback_invalid");
+  if (params.error !== void 0) return failed("authorization_denied");
+  if (!isText(params.code)) return failed("callback_invalid");
+  const cfg = await appConfig(deps);
+  if (!cfg) return failed("app_config_missing");
+  if (cfg.callback_url !== redirect_uri) return failed("callback_mismatch");
+  const now = deps.now ?? Date.now;
+  const body = new URLSearchParams({
+    client_id: cfg.client_id,
+    client_secret: cfg.client_secret,
+    code: params.code,
+    redirect_uri,
+    code_verifier
+  });
+  const ex = await call(deps, `${cfg.web}/login/oauth/access_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body: body.toString()
+  });
+  const received = now();
+  if (!ex || ex.status !== 200 || !isObject(ex.data) || !isText(ex.data.access_token)) return failed("exchange_failed");
+  const t = ex.data;
+  const access_token = t.access_token;
+  deps.addSecret?.(access_token);
+  if (isText(t.refresh_token)) deps.addSecret?.(t.refresh_token);
+  if (!isSeconds(t.expires_in) || !isText(t.refresh_token) || !isSeconds(t.refresh_token_expires_in)) return failed("token_not_expiring");
+  const v = await verify(deps, cfg, access_token, installation_id, features);
+  if ("reason" in v) return failed(v.reason);
+  const target = normalizeLogin(v.account.login);
+  return {
+    kind: "input",
+    screen: {
+      title: "GitHub \u306E\u767B\u9332\u5BFE\u8C61\u306E\u78BA\u8A8D",
+      fields: [
+        {
+          name: "target",
+          label: "\u767B\u9332\u3059\u308B\u5BFE\u8C61",
+          type: "select",
+          required: true,
+          options: [{ value: target, label: `${v.account.login}\uFF08${v.account.type}\uFF09` }]
+        }
+      ]
+    },
+    context: {
+      v: 1,
+      phase: "confirm",
+      features,
+      installation_id,
+      account_id: v.account.id,
+      target,
+      access_token,
+      access_token_expires_at: received + t.expires_in * 1e3,
+      refresh_token: t.refresh_token,
+      refresh_token_expires_at: received + t.refresh_token_expires_in * 1e3
+    }
+  };
+}
+async function resumeConfirm(ctx, event, deps) {
+  const features = featuresOf(ctx.features);
+  const { installation_id, account_id, target, access_token, access_token_expires_at, refresh_token, refresh_token_expires_at } = ctx;
+  if (!features || !isId(installation_id) || !isId(account_id) || !isText(target)) return failed("invalid_input");
+  if (!isText(access_token) || !isText(refresh_token)) return failed("invalid_input");
+  if (typeof access_token_expires_at !== "number" || typeof refresh_token_expires_at !== "number") return failed("invalid_input");
+  deps.addSecret?.(access_token);
+  deps.addSecret?.(refresh_token);
+  const chosen = isObject(event.values) ? event.values.target : void 0;
+  if (chosen !== target) return failed("invalid_target_selection");
+  const cfg = await appConfig(deps);
+  if (!cfg) return failed("app_config_missing");
+  const v = await verify(deps, cfg, access_token, installation_id, features);
+  if ("reason" in v) return failed(v.reason);
+  if (v.account.id !== account_id || normalizeLogin(v.account.login) !== target) return failed("verification_failed");
+  const verifiedAt = (deps.now ?? Date.now)();
+  if (verifiedAt >= access_token_expires_at || verifiedAt >= refresh_token_expires_at) return failed("token_expired");
+  return {
+    kind: "completed",
+    target,
+    credentials: {
+      kind: CREDENTIAL_KIND,
+      accessToken: access_token,
+      accessTokenExpiresAt: rfc3339(access_token_expires_at),
+      refreshToken: refresh_token,
+      refreshTokenExpiresAt: rfc3339(refresh_token_expires_at),
+      installationId: installation_id,
+      account: v.account,
+      repositorySelection: v.repositorySelection,
+      repositories: v.repositories,
+      features,
+      verifiedAt: rfc3339(verifiedAt)
+    }
+  };
+}
+function isRegistrationRequest(req) {
+  return isObject(req) && (req.op === "begin" || req.op === "resume");
+}
+async function handleRegistration(req, deps) {
+  if (req.op === "begin") return begin(req, deps);
+  const event = req.event;
+  if (!isObject(event)) return failed("invalid_input");
+  if (event.type === "input") {
+    if (contextOf(req.context, "features")) return resumeFeatures(req, event, deps);
+    const confirm = contextOf(req.context, "confirm");
+    if (confirm) return resumeConfirm(confirm, event, deps);
+    return failed("invalid_input");
+  }
+  if (event.type === "callback") {
+    const setup = contextOf(req.context, "setup");
+    if (setup) return resumeSetup(req, setup, event, deps);
+    const oauth = contextOf(req.context, "oauth");
+    if (oauth) return resumeOauth(oauth, event, deps);
+    return failed("invalid_input");
+  }
+  return failed("invalid_input");
+}
+
+// src/github/lib/register.ts
+var unsetAppConfig = () => void 0;
+function requestOf(text) {
+  const raw = text.replace(/\r?\n$/, "");
+  if (raw === "" || /[\r\n]/.test(raw)) throw new UsageError("stdin \u306F 1 \u884C\u306E JSON\uFF08\u767B\u9332\u306E\u8981\u6C42\uFF09\u3067\u6E21\u3059");
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new UsageError("stdin \u304C JSON \u306E\u5F62\u3067\u306A\u3044");
+  }
+  if (!isRegistrationRequest(parsed)) throw new UsageError("stdin \u306E JSON \u304C\u767B\u9332\u306E\u8981\u6C42\u306E\u5F62\u3067\u306A\u3044");
+  return parsed;
+}
+async function credentialRegister(io) {
+  const text = await (io.readInput ?? (() => readStdinText()))();
+  const req = requestOf(text);
+  const step = await handleRegistration(req, {
+    resolveAppConfig: io.resolveAppConfig ?? unsetAppConfig,
+    addSecret: io.addSecret,
+    ...io.fetch ? { fetch: io.fetch } : {},
+    ...io.now ? { now: io.now } : {}
+  });
+  return { exitCode: EXIT.OK, step };
+}
+
+// src/github/command/credential/register.ts
+var register = defineCommand({
+  meta: { name: "register", description: "GitHub App \u306E\u63A5\u7D9A\u3092\u767B\u9332\u3059\u308B\u51E6\u7406\u306E 1 \u6BB5\u3092\u9032\u3081\u308B\uFF08\u767B\u9332\u5C02\u7528\u3002\u4FDD\u5B58\u306F\u3057\u306A\u3044\uFF09\u3002\u8981\u6C42\u306F stdin \u306E 1 \u884C\u306E JSON \u3067\u53D7\u3051\u3001\u6B21\u306E\u6BB5\u3092 stdout \u306E 1 \u884C\u306E JSON \u3067\u8FD4\u3059\u3002token\u30FBPAT \u306E\u5165\u529B\u306F\u53D7\u3051\u306A\u3044\u3002host \u306E\u8A8D\u8A3C\u306F\u4F7F\u308F\u306A\u3044\u3002" },
+  args: {},
+  async run() {
+    const { exitCode, step } = await credentialRegister({ addSecret });
+    process.stdout.write(JSON.stringify(step) + "\n");
+    process.exitCode = exitCode;
+  }
+});
+
+// src/github/command/credential/index.ts
+var credential = defineCommand({
+  meta: { name: "credential", description: "\u8CC7\u683C\u60C5\u5831\u306E\u767B\u9332\u306E\u64CD\u4F5C" },
+  subCommands: { register }
+});
+
 // src/github/main.ts
 var main = defineCommand({
   meta: {
@@ -809,7 +1201,7 @@ var main = defineCommand({
     version: "0.9.0",
     description: "GitHub \u306E repo \u3068 release \u3092\u4F5C\u308B\uFF08\u5B9F\u969B\u306B\u4F5C\u3089\u308C\u308B\uFF09\u3002host \u306E gh \u306E\u8A8D\u8A3C\u3092\u4F7F\u3046\u3002"
   },
-  subCommands: { help, repo, release }
+  subCommands: { help, repo, release, credential }
 });
 
 // src/github/module.ts
