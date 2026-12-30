@@ -1,6 +1,6 @@
 # クレデンシャルのシーケンス
 
-対象: [#89](https://github.com/agent-hand/superbash/issues/89)。2026-12-30 23:56 の本人指摘を反映した設計案。固定I/F名・型はレビュー対象。旧「宣言だけで登録し、個別コマンドを呼ばない」案は撤回する。
+対象: [#89](https://github.com/agent-hand/superbash/issues/89)。2026-12-30 23:56 の本人指摘を反映した設計案。固定I/F名・型はレビュー対象。2026-12-31 00:04 本人訂正：**共通基盤から個別コマンドの実行コードを直接読み込むことは禁止。**旧「宣言だけで登録し、個別コマンドを呼ばない」案は撤回する。
 
 対象は資格情報の取得・登録・実行時の受渡しのみ。**起点は `register_command`（現行名 `register_tool`）。** Tokenは利用者に手入力させない。個別コマンドは資格情報の取得先ごとの知識・処理を持つが、保存・配置はSuperbash共通側の責務とする。
 
@@ -17,7 +17,7 @@ sequenceDiagram
     participant CM as CredentialManager
 
     A->>S: register_command({command})
-    S->>S: manifestのregister宣言と登録handlerを解決
+    S->>S: manifestのregister宣言を確認（コードの直読みなし）
     S-->>H: tool result {uri: 動的URI}
     H->>S: resources/read(ui://superbash/register)
     S-->>H: 共通App HTML/JS
@@ -31,7 +31,7 @@ sequenceDiagram
     U->>UI: 接続先URLなどを入力、登録開始
     UI->>S: register_submit({uri,values})
     S->>S: 初期入力を検証、登録処理を開始
-    S->>K: beginRegistration(input)
+    S->>K: コマンド実行I/Fで beginRegistration(input)
     K->>K: 接続先固有の検査・認可方法の決定
     K-->>S: RegistrationStep
     loop 外部認可等の追加処理が必要な間
@@ -39,7 +39,7 @@ sequenceDiagram
         UI->>U: 共通操作で認可画面を開く
         U->>H: 外部認可サービスで承認
         H-->>S: 認可戻り値（共通受領経路）
-        S->>K: completeRegistration(result,context)
+        S->>K: コマンド実行I/Fで completeRegistration(result,context)
         K->>K: 固有のコード交換・結果検証
         K-->>S: RegistrationStep
     end
@@ -68,14 +68,13 @@ sequenceDiagram
       "fields": [
         {"name":"url","label":"Gitea URL","type":"text","required":true}
       ]
-    },
-    "handler": "./credential-registration.js"
+    }
   }
 }
 ```
 
 - `screen` は初期画面のみ。SuperbashがHTMLを生成し、共通MCP AppはそのHTMLを表示する。Tokenや認可コードの手入力欄は作らない。
-- `handler` は個別コマンド側の登録処理を解決する定義案。共通側が実行するための入口であり、MCPクライアントやモデルから直接呼ぶ公開ツールではない。
+- manifestに実行コードのファイルパス・モジュール参照は記述しない。Superbashは既存のコマンド実行境界を通じ、対象コマンドへ登録操作を要求する。コードの直接読み込み・import・requireは行わない。具体的な操作の指定・入出力方式はレビュー対象。登録操作はMCPクライアントやモデルから直接呼ぶ公開ツールではない。
 - 固有認可先、必要な登録済みOAuth Applicationの情報、サービスごとの処理はhandlerが持つ。共通基盤へGitea専用の処理を追加しない。
 
 ### 個別コマンドとの共通I/F案
@@ -138,7 +137,7 @@ sequenceDiagram
 |---|---|
 | 登録入口 | `register_command({command})` が動的URIを返し、固定 `ui://superbash/register` で共通Appを起動する |
 | 画面 | 共通側がmanifestの初期入力定義よりHTMLを生成。共通Appは受信HTMLを表示 |
-| 個別登録I/F | 共通側がhandlerの `beginRegistration` / `completeRegistration` を呼ぶ |
+| 個別登録I/F | 共通側が既存コマンド実行境界を通じて `beginRegistration` / `completeRegistration` を要求する。コードの直読み禁止 |
 | 共通認可 | 画面遷移、認可結果受領、状態管理及び標準処理の支援は共通側。provider固有の判断はhandler |
 | 管理キー | `(scopeId, credentialRef, targetKey)` を共通側で決定 |
 | scopeId | 明示指定された `X-Superbash-Project` ごとに共有、未指定時はMCPセッション単位に分離 |
