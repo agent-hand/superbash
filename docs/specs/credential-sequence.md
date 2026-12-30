@@ -32,15 +32,18 @@ sequenceDiagram
     S-->>H: resource contents（生成HTML）
     H-->>UI: 生成HTML
     UI->>U: 取得したHTMLを表示（フォーム再生成なし）
-    alt 手入力
-        U->>UI: 必須の資格情報を入力
-        UI->>S: register_submit({uri,values})
-    else 外部認可
-        U->>UI: 認可を開始
+    U->>UI: 接続先など初期設定を入力（Token入力欄なし）
+    alt OAuth認可
+        UI->>S: authorize_start({uri,values: 初期設定})
+        S->>S: manifestで初期設定・取得方式を検証
+        S-->>UI: 認可画面URL
         Note over UI,S: 共通OAuth取得処理（内部は#88）
-        UI-->>S: 共通OAuthの取得済み結果
+        S->>S: 認可結果から資格情報を取得
+    else 手入力を許された設定・素材のみ
+        UI->>S: register_submit({uri,values})
+        Note over UI,S: Token自体の手入力は禁止。取得経路が未定義なら登録しない
     end
-    S->>S: manifestによる入力検証、接続contextの解決
+    S->>S: 取得した資格情報と接続contextを確認
     S->>CM: put(scopeId,credentialRef,targetKey,values)
     CM->>CM: 共通側が管理キーを確定して保護保管
     CM-->>S: 登録結果
@@ -57,37 +60,40 @@ sequenceDiagram
 - SuperbashはURI中のcommand名を解決し、そのコマンドのmanifestの `register.screen.title`、`description`、`fields[]`（`name`、`label`、`type: text/password`、`required`、`description`）を読み、サーバー側の共通レンダラーでタイトル・入力欄・登録ボタンを含むHTMLを生成する。外部認可方式では共通の認可開始ボタンを生成する（OAuth宣言の具体I/Fは#88）。コマンド独自のHTMLは置かない。
 - `resources/read` は生成済みのHTMLを返す。Appは読み取ったHTMLを表示するだけで、manifestを解析してフォームをクライアントのJSで再生成しない。入力値の送信は`register_submit({uri,values})`。
 
-## 具体例：宣言が共通登録処理を駆動する仕組み
+## 具体例：初回画面の入力定義と資格情報の取得定義を分ける
 
-コマンド側のmanifest（`toolconfig.json` の `commands[]` の対象要素）に次のように宣言する。追加の定義は、共通管理で参照する `credentialRef` と接続先を識別する `targetFields`。他の欄は既存の `register.screen` の形を維持する。
+**ユーザーがTokenを手入力する方式は禁止（本人2026-12-30 23:53訂正）。** 画面の入力欄は、接続先URLなど取得処理に必要な初期設定を宣言する。Tokenや認可コードを入力項目にしない。
+
+以下は共通OAuth取得の合成例。特定のprovider（Gitea等）の対応方式はこの例で決定しない。
 
 ```json
 {
-  "name": "gitea",
+  "name": "example",
   "register": {
     "available": true,
-    "credentialRef": "gitea",
+    "credentialRef": "example",
     "targetFields": ["url"],
     "screen": {
-      "title": "Gitea登録",
+      "title": "接続設定",
       "fields": [
-        {"name":"url", "label":"接続先URL", "type":"text", "required":true},
-        {"name":"token", "label":"トークン", "type":"password", "required":true}
+        {"name":"url", "label":"接続先URL", "type":"text", "required":true}
       ]
+    },
+    "authorization": {
+      "authorization_endpoint": "https://auth.example.test/authorize",
+      "token_endpoint": "https://auth.example.test/token",
+      "client": "example",
+      "scopes": ["read"]
     }
   }
 }
 ```
 
-1. `register_command({command:"gitea"})` は、この `register` の定義に対応する画面URIを返す。
-2. 動的URIの `resources/read` は `register.screen` を読み、Superbash本体の共通HTMLレンダラーが2欄と登録ボタンを含むHTMLを生成する。
-3. 登録操作は `register_submit({uri, values:{url,token}})` を呼ぶ。SuperbashはURIから同じ宣言を解決し、必須、型、未宣言項目を検証する。
-4. 共通側は接続contextからscopeId、`credentialRef` からcredentialの識別子、`targetFields` が指定する `url` の値からtargetKeyを決める（受け取った値で別scopeを指定させない）。
-5. **登録処理は `CredentialManager.put(scopeId, "gitea", targetKey, {token})`。** 共通側が保管し成否を返す。個別コマンドを起動しない。旧 `register.submit.command` による個別登録コマンド起動は、今回の責務訂正により新設計では使用しない。
-
-外部認可は同じ `register` 内の `authorization` 宣言によって分岐する。OAuth側で取得した資格情報を同じ共通 `put` へ渡す。認可内部は#88の責務である。
-
-利用する個別コマンドは、manifest上の `credentialRef:"gitea"` と `targetBinding:{"url":"url"}` で既存の登録定義および実行引数の対応を宣言する。共通側が `CredentialManager.get(scopeId,"gitea",targetKey)` を実行し、対象entryに資格情報をstdinで渡す。
+- **入力定義:** `register.screen.fields` は初回画面の項目（ここではURL）だけを表す。
+- **取得定義:** `register.authorization` は、資格情報をどこからどの方式で取得するかを表す。Tokenの実値・client secret等はmanifestに書かない。
+- **登録処理:** `register_command({command:"example"})` が登録用画面URIを返す。SuperbashのHTML生成処理はURL入力欄と認可開始ボタンを生成する。Appは表示だけ。
+- 利用者がURLを入力して認可を開始すると `authorize_start({uri, values:{url}})`。URLを初期設定として共通側で検証し、宣言の取得定義で標準OAuthを進める（詳細は#88）。認可結果からTokenを取得した後、**共通側の `CredentialManager.put(scopeId,"example",targetKey,{token})`** へ渡す。個別コマンドを起動して登録しない。
+- 登録先は共通側がscopeId・credentialRef・targetKeyで決める。Tokenを利用者へ入力させるfallbackは設けない。OAuth以外のToken取得方式が必要なら、取得方式の宣言と共通処理を明確にした上で別途仕様化する。
 
 ## 2. 実行時の資格情報取得と受渡し
 
@@ -119,8 +125,8 @@ sequenceDiagram
 <thead><tr><th>項目</th><th>採用する仕様</th></tr></thead>
 <tbody>
 <tr><td>登録入口</td><td><code>register_command({command:string})</code> で画面取得URIを返す。現行の <code>register_tool</code> 相当。</td></tr>
-<tr><td>登録入力</td><td><code>register_submit({uri:string, values:Record&lt;string,string&gt;})</code>。手入力は既存I/Fを維持。OAuth結果は#88の共通処理から同じ管理入口へ渡す。</td></tr>
-<tr><td>宣言</td><td>入力定義はコマンド側のmanifestの一箇所（現行register宣言）。実行対象側は参照する <code>credentialRef</code> と、登録時の対象識別値に実行引数を対応させる <code>targetBinding</code> を宣言。コマンド固有の保存処理は持たない。</td></tr>
+<tr><td>登録入力</td><td><code>register_submit({uri:string, values:Record&lt;string,string&gt;})</code> は許された入力に限る。Token手入力禁止。OAuthは <code>authorize_start({uri,values})</code> で初期設定を受け付け、取得結果は#88の共通処理から同じ管理入口へ渡す。</td></tr>
+<tr><td>宣言</td><td>初期画面の入力定義は <code>register.screen.fields</code>。資格情報の取得方法は別の <code>register.authorization</code> 宣言。実行対象側は参照する <code>credentialRef</code> と、登録時の対象識別値に実行引数を対応させる <code>targetBinding</code> を宣言。コマンド固有の保存処理は持たない。</td></tr>
 <tr><td>管理キー</td><td><code>(scopeId, credentialRef, targetKey)</code>。同名資格情報でも別scope・別対象なら別レコード。対象識別値のない資格情報は固定のdefaultキーとする。</td></tr>
 <tr><td>scopeId</td><td>接続設定に明示された <code>X-Superbash-Project</code> があればproject単位で共有。指定なしの場合はSuperbash発行のMCPセッションIDで個別に分離し、別セッションへ流用しない。project headerは信頼環境における明示共有キーであり、利用者本人の認証手段ではない。</td></tr>
 <tr><td>保管</td><td>Superbashサーバーが所有する共通CredentialManager。既存の共通credential rootを使用し、project単位の情報を永続化、セッション単位の情報は当該セッションに限定する。個別コマンドは保管先に直接アクセスしない。</td></tr>
