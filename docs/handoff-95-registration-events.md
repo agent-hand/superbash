@@ -160,3 +160,23 @@ T-01〜T-12、T-24、T-30〜T-46、T-48〜T-50、T-53〜T-58。隣の担当: 登
 1. `cd repo/test-95`（branch `test/95-registration-events`）で `git log --oneline -3` と `git status --short` を見る。
 2. push と PR が未実施なら、`git push -u origin test/95-registration-events` の後、base `develop`、本文に `Closes #95` と上の未作成・未確認を書いた PR を出し、Sam と Board へ報告する。
 3. Board の返答が届いたら、T-22・T-25・T-26 を足し、同じコマンドで実行する。
+
+## 10. 追記（2026-12-31、push と PR の結果。この章が最新）
+
+### 実施した事
+
+- `git push -u origin test/95-registration-events` → `fcd3e4b..08127da`。push の直後に local と `origin/test/95-registration-events` が `08127da` で一致する事を確認した。
+- PR #119 を作成した（base `develop`、題「test: #95 callback・完了照会・取消の独立試験（Red）」、本文に `Closes #95`）。https://github.com/agent-hand/superbash/pull/119
+- PR の作成の直後の `gh run list --limit 3` は、2026-12-27 以前の run だけだった。
+
+### 未実施・未確認
+
+- Sam のレビューは未取得。Issue #95 の checkbox は未更新。
+- 試験は Red（0 passed、6 failed）のままで、製品の実装の上で通るかは未確認（9 章と同じ）。
+- T-22・T-25・T-26・T-52 は未作成（9 章と同じ）。
+
+### 再開の手順
+
+1. `gh pr view 119 --json state,reviews,comments` でレビューの状態を見る。
+2. Board の返答（期限と callback 設定を試験から入れる口）が届いたら、T-22・T-25・T-26 を足し、`cargo test -p superbash --test registration_events -- --test-threads=1` で実行して、同じ branch へ push する。
+3. T-52 を #95 と #98 のどちらで作るかは Sam の判断を待つ。
