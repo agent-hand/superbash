@@ -274,7 +274,7 @@
 3. 承認されない・変更の時: 指示された型へ提案文書を直し、code は承認まで変更しない。
 4. 提案文書とこの追記の commit は、Board の指示を受けてから行う。
 
-## 2026-12-31 第 8 版（最新の状態。担当 SB-96-target-binding、Board bb-153vt1 の後、担当停止の時点）
+## 2026-12-31 第 8 版（古い状態。最新は末尾の第 10 版。担当 SB-96-target-binding、Board bb-153vt1 の後、担当停止の時点）
 
 - worktree: `repo/impl-96-tb`、branch: `feat/96-target-binding`。
 - Board `bb-153vt1` の許可: `docs/proposal-96-target-resolve.md` とこの文書だけを、docs-only で通常の commit・push をする。この版の追記はその commit に含める。commit の SHA は `git log -1 --format=%H -- docs/proposal-96-target-resolve.md` で確かめる（この文書には書けない）。
@@ -311,7 +311,7 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 2. 案B の採否は Sam が決める。承認された時は第 7 版の「再開の手順」2 から行う。承認まで code は変更しない。
 3. 上の N-1〜N-5 は #97 の独立担当が試験にする。
 
-## 2026-12-31 第 9 版（最新の状態。担当 SB-96-target-binding、Board bb-bkbsgz・bb-xtypl7・bb-zszdf6 の後）
+## 2026-12-31 第 9 版（古い状態。最新は下の第 10 版。担当 SB-96-target-binding、Board bb-bkbsgz・bb-xtypl7・bb-zszdf6 の後）
 
 第 8 版までは古い状態。この版が最新。
 
@@ -363,3 +363,47 @@ T2/E2 の差異（実行引数の文字列をそのまま `targetKey` にする�
 2. agent-messenger の `check_messages` で Board・#137・#110 の返信を読む。
 3. 独立試験が届いたら、candidate の上で `cargo check --tests` と全試験を実行し、結果を Board へ報告する。合流の可否は Sam の判断を待つ。
 4. 取り消す時: `git switch feat/96-target-binding && git branch -D candidate/96-no-credential-root-env`。
+
+## 2026-12-31 第 10 版（最新の状態。担当 SB-96-credential-manager、Board bb-tjrbvc・bb-e60ljl・bb-rnjwda の後）
+
+第 9 版までは古い状態。この版が最新。対象 branch: `candidate/96-target-key-normalize`（worktree `repo/cand-96-target-key`、基点 `candidate/96-no-credential-root-env` の `e7f7c5d`）。**push していない（local だけ）。**
+
+### 実施内容
+
+- `register.credentialRef` の schema/config の独立候補は PR #141（80-06）・#142（80-08）・#143（80-09）で、3 本とも MERGED（`gh pr list` で確認）。詳細は枝 `candidate/96-register-credential-ref-schema` の `docs/handoff-96-register-credential-ref-schema.md` 第 3 版。
+- 対象キー: 登録の `target` と実行の `targetArg` の値を、同じ関数 `credential::normalize_target_key` で `targetKey` にする変更を local commit した。固定 SHA は `beb2723bfa0ba493040f44c3add0fb34ec48add3`。
+  - 規則: `http` / `https` の URL で、userinfo・query・fragment が無い物だけを変える。scheme と host を小文字にし、既定の port（80 / 443）を落とし、path の末尾の `/` を落とす。path の大文字・小文字は保つ。それ以外の値（`default`、`acme/tool`、`localhost:3000`、`ssh://...`、空文字など）は変えない。
+  - 新しい op・env・targetArg・I/F・個別保管は足していない。
+
+### 変更 file（`beb2723bfa0ba493040f44c3add0fb34ec48add3`、4 file、+96 / -1）
+
+- `packages/superbash/src/credential.rs`（関数と単体試験 3 件）
+- `packages/superbash/src/mcp/server.rs`（登録の put の前と、実行の targetArg の 2 か所）
+- `packages/superbash/Cargo.toml`（`url` を依存へ追加）、`Cargo.lock`（+1 行）
+
+### 確認できた事実（実測。local、`--offline`）
+
+- 候補の単体: `cargo fmt --check`・`cargo check --lib --bins`・`cargo clippy --lib --bins` は exit 0。`cargo test --lib` は 69 passed / 0 failed。
+- #137 の T3（scratch `.scratch/t96-key-join` = この候補 + `f822b62` + `0e9754d` の merge、HEAD `c90b193`。試験 file は `0e9754d` のまま変えていない）: `gitea_stdin_137` 1 passed、`gitea_target_137` 3 passed、`target_key_137` 6 passed、failed 0。log は `.scratch/t96-key-t3-run.log`。
+- 同じ scratch で `gitea_scope_e2e` を除いた全試験（`--lib --bins` と試験 file 30 本、`--test-threads=1`）: 216 passed / 0 failed / 0 ignored。log は `.scratch/t96-key-full-run.log`。
+
+### 未実施・未検証
+
+- `tests/gitea_scope_e2e.rs` は compile 不能（E0599、`Runner::with_credential_root` が無い。第 9 版に記録済みの不整合）で、実行していない。試験は変えていない。
+- clippy の warning の件数はこの版に記録していない（exit 0 だけ）。
+- 正規化の前の形の `targetKey` で既に保存された資格情報が在る場合の扱い（読めなくなるか）は未確認。移行の処理は入れていない。
+- この正規化の規則が #107 の U-1 の実現の方法として承認されたかは未確定（Board・Sam の判断待ち）。案B（`proposal-96-target-resolve.md`）は未承認のままで、実装していない。
+- remote・Actions・実秘密を使う確認はしていない。
+
+### 残作業・阻害要因
+
+- 候補の push と PR 作成は、Board・Sam の判断を受けてから行う。merge・close はこの担当はしない。
+- `.scratch/t137-join` は #137 担当の未 commit の変更が在るので触っていない。
+- PR #132 と #96 の closing の紐付け（`addCloseIssueReferences`）は設定済み。外す時は `removeCloseIssueReferences`。
+
+### 再開の手順
+
+1. `git -C repo/cand-96-target-key log --oneline -3` で `beb2723` とこの文書の commit を確かめる。`git ls-remote --heads origin candidate/96-target-key-normalize` が空なら未 push。
+2. agent-messenger の `check_messages` で Board の返信を読む。push の指示が在れば `git push origin candidate/96-target-key-normalize:candidate/96-target-key-normalize`（通常 push）。
+3. T3 を取り直す時: `.scratch/t96-key-join/packages/superbash` で `cargo test --offline --no-fail-fast --test gitea_target_137 --test target_key_137 --test gitea_stdin_137 -- --test-threads=1`。
+4. 取り消す時: `git worktree remove --force .scratch/t96-key-join`、候補は `git branch -D candidate/96-target-key-normalize`（worktree を外した後）。
