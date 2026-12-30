@@ -1,0 +1,369 @@
+# Gitea 既存コマンドの登録済み資格情報の利用 詳細仕様書
+
+- Issue: #107（[SB-GT-USE-SPEC]）。一覧 #80 の項目 12。
+- 版: 第 1 版（2026-12-31）。Sam の仕様レビューの前である。この版に【確定】は無く、この文書が決める事は全て【提案】である。
+- 対象: 既存の `gitea repo create`・`gitea release create` が、共通管理から渡された登録済み資格情報を使う接合だけを定める。登録の処理（#99・#45）は対象外である。
+- この文書は仕様だけである。製品コード・試験コードは変更していない。実装は #112、独立試験は #110、共通の保存と stdin の受渡しは #96 が担当する。
+
+## 0. 記述の区分
+
+| 印 | 意味 |
+|---|---|
+| 【事実】 | 下の 2 章の版のコード・文書を読んで確かめた事。実行して確かめた事ではない |
+| 【上位の確定】 | #89・#99 で既に確定している事。この文書は変えない |
+| 【提案】 | この文書が決める案。Sam のレビューで承認されるまで確定でない |
+| 【未確定】 | この文書では決められない事、確かめていない事 |
+
+## 1. 対象範囲
+
+### 1.1 対象
+
+- `gitea repo create`・`gitea release create` の現行の契約の棚卸し（T1）。
+- 上の 2 つの葉が、stdin で渡された資格情報を使う手順、対象の照合、必要な権限、失敗の扱い、秘密の非露出（T2）。
+- その試験条件（T3）。
+
+### 1.2 対象外
+
+- 登録の処理、登録の画面、OAuth の認可・交換、client の設定（#99・#45）。
+- 共通側の保存、`scopeId`・`targetKey` の決定、`get`、stdin へ書く処理（#89・#96）。
+- 呼ぶ API・引数・出力の形の変更。新しい葉・新しい引数の追加。
+- GitHub・npm の葉。
+
+## 2. 根拠（版の固定）
+
+| 物 | 版 | 使い方 |
+|---|---|---|
+| 現行のコードと試験 | `develop` の `585d29a` | 3 章の事実 |
+| #89 共通 I/F 仕様 第 12 版 | `41a857d8` の `docs/specs/credential-interface.md`（`585d29a` の同じ file と差が無い事を `git diff` で確かめた） | 受渡し、対象キー、失敗の code。以下「#89」 |
+| #99 Gitea 登録仕様 第 3 版 | `origin/develop` の `ca0eb0b` にある `docs/specs/gitea-credential-registration.md`（PR #113 は merge 済み）。この worktree の起点 `585d29a` には無い | `credentials` の型、URL の正規化、操作別の scope。以下「#99」 |
+
+#99 のうち、この文書が確定として使う部分と、そうでない部分:
+
+| #99 の所 | 状態 | この文書での扱い |
+|---|---|---|
+| 6.1 URL の正規化（Q3 の決定: path を含める。登録と利用で同じ規則） | 決定済み | そのまま使う |
+| 6.2 `credentials` の型（`version` は 1）、`scopes_verified`（Q5 の決定） | 決定済み | そのまま使う |
+| 7 章 接点（`credentialRef` は `gitea`、stdin の形） | 決定済み | そのまま使う |
+| 3.2 操作別の最小 scope | 公開のソース（`v29.0.0`・`v1.23.0`）の読取り。実機は未確認、中間の版は未読（Q9） | 読取りの結果として使い、実機で未確認と明記する |
+| 8 章「#107 へ渡す案」（refresh）、付録 A（葉の手順・試験条件の候補） | #99 自身が「この文書の仕様ではない」「確定でない」とする | 根拠として読み、採否をこの文書で提案する（4.6、5 章） |
+| client の設定の resolver が読む実際の置き場（Q1 の残り） | 未確定 | 使わない（4.6 の理由の 1 つ） |
+
+## 3. 現行の契約（T1・E1）
+
+【事実】`585d29a` による。path は `packages/commands/` からの相対である。
+
+### 3.1 対象の葉
+
+| 葉 | 実装 | 呼ぶ API |
+|---|---|---|
+| `gitea repo create` | `src/gitea/command/repo/create.ts`、`src/gitea/lib/gitea.ts:93`（`repoCreate`） | `GET /api/v1/user`（`gitea.ts:104`）。`login` が owner と同じなら `POST /api/v1/user/repos`、違えば `POST /api/v1/orgs/{owner}/repos`（`gitea.ts:107`） |
+| `gitea release create` | `src/gitea/command/release/create.ts`、`gitea.ts:117`（`releaseCreate`） | `POST /api/v1/repos/{owner}/{repo}/releases`（`gitea.ts:138`）、asset ごとに `POST …/releases/{id}/assets?name=…`（`gitea.ts:149`） |
+
+### 3.2 入出力
+
+引数（`src/gitea/command/repo/create.ts:6-11`、`src/gitea/command/release/create.ts:6-16` の `args` の key）:
+
+| 葉 | 引数 |
+|---|---|
+| `gitea repo create` | `url`（必須）、`visibility`（`public`・`private`。省略時は `private`）、`description`、位置引数 `repo`（`owner/name`、必須） |
+| `gitea release create` | `url`（必須）、`title`（省略時は tag）、`notesFile`、`target`、`draft`、`prerelease`、`assets`（`,` 区切りの path）、位置引数 `repo`・`tag`（必須） |
+
+結果の JSON の項目（`gitea.ts:109`・`:112`・`:125`・`:141`・`:154`・`:157`）:
+
+| 葉 | 成功 | 失敗 |
+|---|---|---|
+| `gitea repo create` | `ok`・`repo`・`visibility`・`url` | `ok`・`repo`・`visibility`・`error` |
+| `gitea release create` | `ok`・`repo`・`tag`・`draft`・`prerelease`・`assets`・`url`・`uploaded` | release の作成の失敗: `ok`・`repo`・`tag`・`draft`・`prerelease`・`assets`・`error`。asset の添付の失敗: 加えて `url`・`uploaded`・`failedAsset` |
+
+- `--url`（Gitea の URL）は両方の葉で必須である。無い・空の時は使い方の誤り（`gitea.ts:20`）。
+- `--url` の検査は `src/lib/common.ts:13-24`（`normalizeUrl`）: WHATWG の URL として読める事、scheme が `http` か `https`、userinfo・query・fragment が無い事。
+- 接続先は `giteaTarget`（`gitea.ts:19-23`）が作る: `baseUrl` は `origin + pathname` から末尾の `/` を全て除いた値、`host` は port 付き、`protocol` は scheme。API の基点は `<baseUrl>/api/v1`（`gitea.ts:49`）。
+- 結果は stdout の JSON で、失敗の時は `ok` が偽で `error` を持ち、同じ文を `gitea: <error>` として stderr にも書く（`src/lib/runtime.ts:27-33`）。
+- API が `url` を返さない時、葉は URL を自分で組まず `null` を返す（`tests/publish.test.js:503`、`:584`）。asset の添付が失敗した時は、作成済みの release の url と添付できた物を返す（`:584`）。
+
+### 3.3 終了 code
+
+`.manifest/toolconfig.json` の `exitCodes` による。
+
+| code | `gitea repo create` | `gitea release create` |
+|---|---|---|
+| 0 | repo を作れた | release を作れた |
+| 1 | repo の作成が失敗（認証・権限・重複など。message は伏せてある） | release の作成が失敗（同左） |
+| 2 | 使い方の誤り（repo・visibility・description の形が不正、`--url` が無い・不正） | 使い方の誤り（repo・tag・path の形が不正、file が無い） |
+| 4 | host の設定の誤り・git が無い・git の credential から token が取れない | 同左 |
+
+自前の error は `exitCode` を持ち、`src/lib/module.ts:29-31` が終了 code にする。
+
+### 3.4 現在の資格情報の参照
+
+`gitea.ts:31-44`（`fetchToken`）。
+
+| 起こされ方 | token の出所 | fallback |
+|---|---|---|
+| env に `SUPERBASH_PROJECT_STATE` がある（`gitea.ts:32`） | `src/gitea/lib/credential.ts` の `projectToken`。project scope に登録した token だけを使う。葉が自分で、env の `SUPERBASH_CREDENTIAL_ROOT`（`credential.ts:33-38`）の下の、接続先（`protocol://host` の SHA-256 の先頭 32 文字）ごとの file（`credential.ts:42`）から `{token}` を読む。取れない時は `EnvError`（終了 code 4）で、文は `project の資格情報で <host> の token が取れない（<code>）: …`（`credential.ts:99`）。`<code>` は `src/lib/credentials.ts:31` の `CredentialErrorCode` である | 無い。未登録・scope が未確定・型に合わない時は断り、`git credential fill` へ進まない（`gitea.ts:27-29` の注記、`tests/publish.test.js:606`） |
+| 上の env が無い（Superbash の外で直接起こした） | `git credential fill` の `password`（`protocol` と `host` を渡す。`GIT_TERMINAL_PROMPT=0`、`GCM_INTERACTIVE=never`。`gitea.ts:33-43`） | — |
+
+- 認証 header は `Authorization: token <値>`（`gitea.ts:51`）。
+- redirect は追わない（`redirect: 'manual'`、`gitea.ts:65`）。status が 300 以上は失敗（`gitea.ts:78`）。要求の timeout は 120 秒（`gitea.ts:16`）。
+- 取った token は `ctx.addSecret` に登録し（`gitea.ts:42`）、error の文は `ctx.redact` を通す。
+- 期限の判定・refresh・401 の時の取り直しは無い（#99 2 章の棚卸しと同じ）。
+- Server は、葉の stdin を閉じて起こす（`packages/superbash/src/mcp/exec.rs:295` の `Stdio::null()`）。manifest の gitea の葉に `targetBinding` は無い。
+- 現行の保存の単位は `protocol` と `host` で、URL の path を含まない（`credential.ts:42`）。#99 6.1 の対象は path を含むので、同じ host の別の path は、現行では同じ token、新しい契約では別の対象になる。
+
+### 3.5 現行の試験が固定している事
+
+| 試験 | 固定している事 |
+|---|---|
+| `tests/publish.test.js:477` | 本人の repo と organization の repo の作成。token は `git credential fill` から |
+| `:503` | API が `url` を返さなければ `null` |
+| `:512` | API の message に token が混ざっても伏せる。`--url` が無いのは終了 code 2。token の不足は終了 code 4 で、API を呼ばない |
+| `:537` | redirect を追わない |
+| `:549`、`:584` | release の作成と asset の添付（multipart）、添付の失敗の時の結果 |
+| `:606` | `SUPERBASH_PROJECT_STATE` がある時は登録した token だけを使い、`git credential fill` へ fallback しない |
+| `packages/superbash/tests/gitea_scope_e2e.rs:131` | `X-Superbash-Project` の header が Gitea の資格情報の scope を決める（端から端まで） |
+
+`:606` と `gitea_scope_e2e.rs` は、葉が保存の根を読む現行の形を固定している。#89 7 章は、これらの期待結果が変わるので書き換えが要るとしている。
+
+## 4. 接合の仕様（T2・E2）
+
+### 4.1 宣言
+
+【上位の確定】#89 P-12: 資格情報を使う葉は、command の要素に `targetBinding: {credentialRef: string, targetArg?: string}` を書く。#99 7 章: `credentialRef` は `gitea`。
+
+【提案】`gitea repo create` と `gitea release create` の両方に、次を書く。
+
+```json
+"targetBinding": {"credentialRef": "gitea", "targetArg": "url"}
+```
+
+- 対象を指す実行引数は `--url` である。Gitea の資格情報は対象を持つので、`targetArg` を省かない。
+- 2 つの葉は同じ `credentialRef` を使うので、同じ対象なら同じレコードを受け取る（#89 5.6）。
+
+### 4.2 対象キーと対象の照合
+
+【上位の確定】管理キーは `(scopeId, credentialRef, targetKey)` で、実行の時は Server が接続 context と実行引数から決める（#89 5.6）。登録の `target` は #99 6.1 で正規化した URL で、実行の側も同じ規則で正規化する（#89 P-2、#99 7 章）。
+
+【提案】
+
+- 葉は、`--url` を #99 6.1 の規則で正規化した値 N を作る。現行の `giteaTarget` の `baseUrl`（3.2）は、コードの読取りでは 6.1 と同じ値になる（scheme と host は小文字、既定の port は付かない、末尾の `/` を全て除く）。実行して確かめてはいない。実装は `giteaTarget` を再利用し、別の正規化を足さない。
+- 葉は、N と `credentials.url` を文字列として比べる。同じ時だけ先へ進む。違う時は失敗とし、どこへも要求を送らない（別の対象への流用の禁止。#89 5.6、#99 8 章の否定条件）。
+- API の基点は N から作る（`<N>/api/v1`）。`credentials.url` から作らない。
+- この照合は、Server のキーの決定の代わりではない。Server が別の対象のレコードを渡した時に、葉の側で止める為の二重の確認である。
+
+【未確定】U-1: Server が実行引数 `--url` から `targetKey` を得る時に、#99 6.1 の正規化を誰が行うか。#89 の `targetBinding` は引数の名前だけを持ち、個別の正規化の規則を Server へ伝える宣言が無い。Server が引数の文字列をそのままキーにすると、`https://Git.Example.com/` のように表記だけが違う `--url` は `not_registered` になる。この文書は共通 I/F を足さない。#96 と Sam の判断が要る（6 章）。
+
+### 4.3 実行時の受渡し
+
+【上位の確定】#89 5.9・P-27、#99 7 章。
+
+- Server は、登録済みの時だけ葉を起こし、stdin に 1 行の JSON と改行 1 つを渡す: `{"credentialRef":"gitea","credentials":{…}}`。`credentials` は #99 6.2 の型である。
+- 未登録・scope の誤りの時、Server は葉を起こさない（`not_registered`・`scope_invalid`・`scope_unbound`）。
+- argv の形は変えない。秘密を argv・env に載せない。`SUPERBASH_CREDENTIAL_ROOT` を葉へ渡さない。background の実行でも同じ JSON を渡す（#89 U-6）。
+
+【提案】葉の側。
+
+- Server から起こされた時、葉は stdin の資格情報だけを使う。現行の `projectToken`（保存の根を読む経路）を、この 2 つの葉から呼ばない。葉は保存先を知らず、読まず、書かない。
+- Server から起こされたかの判定は、現行と同じ印（`SUPERBASH_PROJECT_STATE` が env にある事。`gitea.ts:32`）を使う。
+- stdin の読取りは、既存の `src/lib/stdin.ts` の `readStdinText`（UTF-8、上限 64 KiB）を再利用する。
+- Server から起こされた時は、stdin が空・不正でも、`git credential fill`・環境変数・host の既存の認証へ進まない。
+- Superbash の外で直接起こした時の `git credential fill` の経路（3.4 の 2 行目）は、現行のまま変えない。この経路は共通管理の資格情報を使わず、stdin を読まない。
+
+【未確定】U-2: #96 の実装の後も、Server が起こす全ての場合（`X-Superbash-Project` が無い、セッション単位の scope を含む）で `SUPERBASH_PROJECT_STATE` が葉の env にあるかは、確かめていない。無い場合があると、葉は直接起動と見分けられず `git credential fill` へ進む。その時は、Server が起こした事を示す印を #96 と揃える必要がある。
+
+【未確定】U-3: 直接起動の `git credential fill` の経路を残す事。#99 付録 A.1 は決めていない。この文書は「既存の動作を変えない」側を提案する。#107 の終了条件 E2 の「host fallback なし」を、直接起動にも当てるか（経路を廃止するか）は Sam の判断が要る。
+
+### 4.4 葉の手順
+
+【提案】Server から起こされた時。引数の検査（3.2。使い方の誤りは終了 code 2）は現行のまま先に行う。#99 付録 A.1 の案を基にした。
+
+1. stdin を読み、形式を確かめる。次の全てを満たさなければ失敗（`invalid_input`）。
+   - 改行までの 1 行が JSON の object である。
+   - `credentialRef` が `gitea` である。
+   - `credentials` が object で、`version` が 1、`url` と `login` が空でない文字列、`scopes` が文字列の配列、`scopes_verified` が真偽値である。
+   - `access_token` が空でない文字列で、空白・制御文字を含まない（header に入れる値である為）。
+   - `refresh_token`・`expires_at` は、ある時は文字列で、`expires_at` は時刻として読める。
+   - 知らない key は無視する（型の違いは `version` で区別する）。
+2. `access_token`（と、ある時は `refresh_token`）を `ctx.addSecret` に登録する。以後の全ての error の文は `ctx.redact` を通る（現行の仕組み）。
+3. 対象を照合する（4.2）。違えば失敗（`target_not_allowed`）。
+4. scope を確かめる（4.5）。足りなければ失敗（`scope_insufficient`）。
+5. 期限を確かめる（4.6）。切れていれば失敗（`expired`）。
+6. API を呼ぶ。呼ぶ API、分岐、header（`Authorization: token <access_token>`）、redirect を追わない事、status の判定、出力の形は現行のまま（3 章）。
+
+1〜5 の失敗では、Gitea へ何も送らない。ただし 4 のうち `gitea repo create` の owner による確認だけは、`GET /api/v1/user` の後になる（4.5）。
+
+【未確定】header: `Authorization: token <値>` の形で OAuth の access token が通る事は、#99 付録 A.1 のソースの読取り（`v1.23.0`・`v29.0.0`）によるもので、実機では確かめていない（#99 Q7）。
+
+### 4.5 必要な権限
+
+【事実】#99 3.2（`v29.0.0` のソースの読取り）。`write:<c>` は同じカテゴリの `read:<c>` を満たす。
+
+| 葉 | 時点 | `credentials.scopes` に要る物 |
+|---|---|---|
+| `gitea release create` | API の前 | `write:repository` |
+| `gitea repo create` | API の前 | `read:user`（`write:user` でも良い）と `write:repository`、加えて `write:user` か `write:organization` の少なくとも一方 |
+| `gitea repo create`（owner が本人） | `GET /user` の後、POST の前 | `write:user` |
+| `gitea repo create`（owner が organization） | `GET /user` の後、POST の前 | `write:organization` |
+
+【提案】
+
+- 葉は上の表で確かめ、足りない時は作成の POST を呼ばずに失敗とする。結果は、再登録（操作の選び直し）が要る事を示す。
+- `scopes_verified` が `false` の時、`scopes` は登録で要求した値で、付いた事を確かめた値ではない（#99 6.2）。葉は `scopes` で上の確認を行うが、確認を通った事を、権限がある事の保証として扱わない。Gitea が 401・403 を返せば、現行どおり API の失敗（終了 code 1）である。
+- scope は入口の条件で、利用者がその repo・organization に持つ権限は Gitea が判定する（#99 3.2）。葉は org・repo 単位に限定された token として扱わない（#99 3.3）。
+- 版で要る scope を変えない（#99 5.2 と同じ側）。
+
+### 4.6 期限と refresh
+
+【上位の確定】期限の失効を成功として扱わない（#89 U-10）。実行の時に更新した資格情報を保存する I/F は #89 に無く、足さない（#99 Q8）。実行の時の手順は #107 で決める（#99 7・8 章）。
+
+【提案】この版では、葉は refresh を行わない。
+
+- `expires_at` がある時、現在の時刻に 60 秒を足した時刻より前なら、API を呼ばずに失敗（`expired`）とする。結果は再登録が要る事を示す。
+- `expires_at` が無い時は、期限を判定しない。
+- API が 401 を返した時は、現行どおり API の失敗（終了 code 1）とし、取り直さない。
+- `refresh_token` は使わない。出力・log・file に出さない。
+
+理由:
+
+- refresh には OAuth client の設定が要るが、resolver が読む実際の置き場は未確定である（#99 Q1 の残り）。
+- 葉は新しい token を保存できない。`INVALIDATE_REFRESH_TOKENS=true` の instance では、2 回目から失敗する（#99 8 章）。
+- 現行の葉に refresh の処理は無く（3.4）、#112 の範囲にも無い。
+
+結果として起きる事: Gitea の既定では access token は 3600 秒で切れる（#99 3.4 の読取り）。この案では、切れた後の実行は毎回 `expired` になり、再登録が要る。
+
+【未確定】U-4: 上の制約を受け入れるか、#99 8 章の案（葉が実行の中だけで refresh する）を採るかは、Sam の判断が要る。採る時は、client の設定の置き場の決定と、5.4 の条件（代替案）が要る。
+
+### 4.7 失敗の扱い
+
+【上位の確定】error の名前は現行の小文字を使い、既存の code と衝突する時は既存の名前を優先する（#89 P-3、5.10）。
+
+| 条件 | 判定する側 | 葉 | code | 終了 code |
+|---|---|---|---|---|
+| header が型に合わない | Server | 起きない | `scope_invalid` | —（#89 5.10） |
+| scope を決められない | Server | 起きない | `scope_unbound` | — |
+| そのキーに登録が無い（別の project・別の対象を含む） | Server | 起きない | `not_registered` | — |
+| 保存を読めない | Server | 起きない | `store_failed` | — |
+| `--url` が無い・不正、他の引数の誤り | 葉 | 現行のまま | — | 2 |
+| stdin が空・形式に合わない（4.4 の 1） | 葉 | 要求を送らない | `invalid_input` | 4 |
+| `--url` と `credentials.url` が違う | 葉 | 要求を送らない | `target_not_allowed` | 4 |
+| scope が足りない | 葉 | 作成の POST を送らない | `scope_insufficient` | 4 |
+| 期限が切れている | 葉 | 要求を送らない | `expired` | 4 |
+| Gitea が 300 以上を返した（401・403 を含む）、接続できない | 葉 | 現行のまま | — | 1 |
+
+【提案】
+
+- 葉の失敗の結果は、現行と同じ形（`ok` が偽、`error` の文）で、文の中に上の code の名前を全角の括弧で入れる（現行の `credential.ts:99` の `（<code>）` と同じ形）。
+- 【事実】既存の `CredentialErrorCode`（`src/lib/credentials.ts:31`）は `scope_unbound`・`scope_invalid`・`target_not_allowed`・`invalid_input`・`expired`・`not_registered`・`handler_failed` である。上の表の `invalid_input`・`target_not_allowed`・`expired` は既存の名前で、`scope_insufficient` に当たる既存の名前は無い。
+- 終了 code 4 は「実行に要る認証が揃っていない」の既存の分類を再利用する（現行の「token の不足は 4」と同じ）。manifest の 4 の説明文は、stdin の資格情報の不足・不一致を含む文に直す。新しい終了 code は足さない。
+- `scope_insufficient` は新しい名前である。同じ意味の既存の code があれば、そちらを使う。
+- error の文に入れてよいのは、code の名前、葉の名前、`--url` の正規化した値、足りない scope の名前である。入れない物は 4.8。
+- どの失敗でも、Token を入力させる経路・他の認証へ切り替えない。
+
+### 4.8 秘密の非露出と否定条件
+
+【提案】葉は次をしない。
+
+- `access_token`・`refresh_token` を、stdout、stderr、error の文、argv、env、子 process の引数、file に出さない。Gitea の応答の文に同じ値が混ざった時は伏せる（現行の `redact`）。
+- stdin の JSON の全体、`credentials` の object を出力しない。
+- 資格情報を保存しない。保存の根を読まない。
+- Server から起こされた時に、`git credential fill`、環境変数、host の設定の token を使わない。
+- `credentials.url` と違う対象へ token を送らない。redirect を追わない。
+- 期限切れ・scope の不足・形式の不正を成功にしない。
+- 登録の処理（認可、交換、`put`）を行わない。
+
+### 4.9 再利用する物と変更の範囲
+
+【提案】実装は #112。この文書は変更していない。
+
+| 所 | 扱い |
+|---|---|
+| 引数の検査、`giteaTarget`、`client`（header・redirect・status・timeout）、`repoCreate`・`releaseCreate` の API と分岐、出力の形、`runLeaf`、`redact`・`addSecret`、`readStdinText` | そのまま再利用する |
+| `fetchToken` の Server 起動の枝（`gitea.ts:32`） | `projectToken` の呼出しを、stdin の読取りと 4.4 の 1〜5 に置き換える |
+| `fetchToken` の直接起動の枝 | 変えない（U-3） |
+| `.manifest/toolconfig.json` の 2 つの葉 | `targetBinding`（4.1）を足す。終了 code 4 の説明文を直す |
+| `tests/publish.test.js:606`、`gitea_scope_e2e.rs` | 期待結果が変わる（#89 7 章）。新しい期待は 5 章 |
+| Server が stdin を渡す処理、`get`、キーの決定 | #96 |
+| 登録コマンドの保存をやめる事、`credential.ts` の登録の側 | #99 の実装の側。この文書の対象外 |
+
+## 5. 試験条件（T3）
+
+試験コードは #110 が書く。実物の Gitea・実物の token・実際の認可は使わない。
+
+### 5.1 合成の構成
+
+- 合成の Gitea: 既存の `tests/helpers/publish.js` の、要求を記録する合成の server を使う。
+- 合成の資格情報 C0: `{"version":1,"url":"<合成の server の URL>","access_token":"<合成の値 A>","refresh_token":"<合成の値 R>","expires_at":"<1 時間後>","scopes":["write:organization","write:repository","write:user"],"scopes_verified":true,"login":"alice"}`。各条件は C0 の一部を変える。
+- 葉の単体（5.2・5.3）: 葉を `SUPERBASH_PROJECT_STATE` のある env で起こし、stdin に `{"credentialRef":"gitea","credentials":C}` と改行を渡す。登録の処理は起こさない。
+- host の認証の罠: env に `GITEA_TOKEN` などの合成の値 H を置き、合成の `git` が `credential fill` に H を返すようにする。H が合成の Gitea に届けば、fallback が起きている。
+- 非露出の判定: 各条件で、stdout・stderr・結果の JSON・作業 dir と `HOME` の下の file に、A・R・H が無い事（既存の `noLeak` と同じ方法）。
+
+### 5.2 成功と既存の動作の維持
+
+| ID | 条件 | 期待する結果 | 節 |
+|---|---|---|---|
+| GU-01 | C0 で、owner が `alice` の `gitea repo create` | `GET /api/v1/user`、`POST /api/v1/user/repos` の 2 回。両方の header が `Authorization: token A`。終了 code 0。結果の形は現行の `:477` と同じ | 4.4 |
+| GU-02 | C0 で、owner が `alice` でない `gitea repo create` | `GET /api/v1/user`、`POST /api/v1/orgs/{owner}/repos`。終了 code 0 | 4.4 |
+| GU-03 | `scopes` が `["write:repository"]` の資格情報で、asset 付きの `gitea release create` | `POST …/releases` と asset の POST。終了 code 0。結果の形は現行の `:549` と同じ | 4.4、4.5 |
+| GU-04 | `--url` が合成の server の URL の表記違い（host を大文字、末尾に `/`）で GU-03 | 成功（葉の照合は正規化の後で行う） | 4.2 |
+| GU-05 | `expires_at` が無い資格情報で GU-03。`scopes_verified` が `false` の資格情報で GU-03 | どちらも成功 | 4.5、4.6 |
+| GU-06 | GU-01〜03 の全て | 合成の `git` は 1 回も起きない。H は合成の Gitea に届かない。A・R がどの出力・file にも無い | 4.3、4.8 |
+| GU-07 | `SUPERBASH_PROJECT_STATE` の無い env で、現行の `:477`〜`:584` | 現行の期待のまま通る（直接起動の経路は変わらない。U-3 の決定で変わり得る） | 4.3 |
+| GU-08 | C0 で、現行の `:503`・`:537`・`:584` と同じ応答（`url` 無し、redirect、asset の失敗） | 現行と同じ結果。redirect の先へ要求が行かない | 4.4 |
+
+### 5.3 拒否・失敗・非露出
+
+| ID | 条件 | 期待する結果 | 節 |
+|---|---|---|---|
+| GU-10 | stdin が空／JSON でない／`credentialRef` が `gitea` でない／`version` が 2／`access_token` が無い・空・改行を含む／`url` が無い／`scopes` が配列でない（各 1 件） | 終了 code 4、`invalid_input`。合成の Gitea への要求は 0。合成の `git` は起きない | 4.4、4.7 |
+| GU-11 | `credentials.url` が `--url` と、scheme だけ／host だけ／port だけ／path だけ違う（各 1 件）で `gitea release create` | 終了 code 4、`target_not_allowed`。どの server への要求も 0 | 4.2 |
+| GU-12 | `scopes` が `["read:user"]` で `gitea release create`。`scopes` が `["read:user","write:repository"]` で `gitea repo create` | 終了 code 4、`scope_insufficient`。要求は 0 | 4.5 |
+| GU-13 | `scopes` が `["read:user","write:organization","write:repository"]` で owner が `alice` の `gitea repo create`。`scopes` が `["write:repository","write:user"]` で owner が organization の `gitea repo create` | 終了 code 4、`scope_insufficient`。要求は `GET /api/v1/user` の 1 回だけで、POST は無い | 4.5 |
+| GU-14 | `expires_at` が過去（`refresh_token` がある／無い、各 1 件）。`expires_at` が 30 秒後 | 終了 code 4、`expired`。要求は 0。`/login/oauth/access_token` への要求も 0 | 4.6 |
+| GU-15 | C0 で、合成の Gitea が 401／403 を返す（各 1 件） | 終了 code 1。同じ API を呼び直さない。`/login/oauth/access_token` への要求は 0。合成の `git` は起きない | 4.6、4.7 |
+| GU-16 | C0 で、合成の Gitea が失敗の応答の message に A を入れて返す | 終了 code 1。結果・stderr に A が無い（現行の `:512` と同じ判定） | 4.8 |
+| GU-17 | GU-10〜GU-16 の全て | 終了 code が 0 でない。結果の `ok` が偽。A・R・H がどの出力・file にも無い。作業 dir と `HOME` の下に新しい file が無い | 4.7、4.8 |
+
+### 5.4 Server を通す条件（#96 の受渡しが要る）
+
+合成の登録済みのレコードを、登録の処理を起こさずに置く方法は、#96 の試験用の口による（この文書は決めない）。対象 t1 は合成の Gitea の正規化した URL、t2 は別の合成の URL である。
+
+| ID | 条件 | 期待する結果 | 節 |
+|---|---|---|---|
+| GU-20 | project a に (`gitea`, t1) のレコード C0 がある。project a の接続で `--url t1` の `gitea release create` | 葉が起き、合成の Gitea に `Authorization: token A` の要求が届く。成功。葉の env に `SUPERBASH_CREDENTIAL_ROOT` が無く、argv に A が無い | 4.3 |
+| GU-21 | レコードが無い project a で `gitea repo create`・`gitea release create` | `not_registered`。葉は起きない。合成の Gitea への要求は 0。H は届かない | 4.7 |
+| GU-22 | GU-20 のレコードがある時、project a で `--url t2` | `not_registered`。t1 のレコードは渡らない。t2 への要求は 0 | 4.2、4.7 |
+| GU-23 | GU-20 のレコードがある時、project b の接続で `--url t1` | `not_registered`。葉は起きない | 4.7 |
+| GU-24 | GU-20 を background の実行で行う | GU-20 と同じ | 4.3 |
+| GU-25 | GU-20 のレコードがある時、project a で `--url` を t1 の表記違いにする | 【期待は未決】U-1 の決定による。決まるまで試験に入れない | 4.2 |
+
+代替案（U-4 で #99 8 章の refresh を採る時だけ）: #99 付録 A.2 の A-04・A-05・A-06・A-08・A-09 を条件にし、GU-14・GU-15 を置き換える。
+
+### 5.5 この試験条件で確かめられない事
+
+- 実物の Gitea で、OAuth の access token が `Authorization: token` で通る事、表の scope で各操作が通る事（#99 Q7・Q9）。
+- 中間の版（`v1.23.1`〜`v28.x`）の scope の要件。
+- sandbox が無効の時に、葉が保存の根を読めない事（#89 8.4）。
+
+## 6. 未確定・Sam へ確認する事
+
+| ID | 事 | この文書の案 | 決める所 |
+|---|---|---|---|
+| U-1 | Server が `--url` から `targetKey` を得る時の正規化の主体（4.2） | 案を持たない。葉の側の照合だけを定めた | Sam、#96 |
+| U-2 | Server から起こされた事を葉が知る印（4.3） | 現行の `SUPERBASH_PROJECT_STATE` を使う。全ての起動で定義されるかは未確認 | #96 と照合 |
+| U-3 | 直接起動の `git credential fill` の経路（4.3） | 変えない | Sam |
+| U-4 | refresh を行わない事と、その結果（既定で 3600 秒ごとに再登録）（4.6） | 行わない | Sam |
+| U-5 | `scope_insufficient` の名前（4.7） | 既存に同じ意味の code が無ければ使う | Sam、#112 の初回の照合 |
+| U-6 | 実機での header・scope の確認（4.4、4.5） | 受入試験で確かめる（#99 Q9 と同じ） | 受入試験 |
+
+## 7. 終了条件との対応
+
+| 終了条件 | 節 | 状態 |
+|---|---|---|
+| E1（T1）対象コマンドと現在の契約を明記 | 3 章 | 書いた。コードの読取りによる。実行はしていない |
+| E2（T2）既存処理再利用、個別保存・host fallback なし、登録処理を含めない | 4 章 | 書いた。U-1〜U-4 は未確定 |
+| E3（T3）Sam 仕様レビュー承認、固定 SHA を実装・独立テスト担当へ引渡す | 5 章 | 試験条件は書いた。レビューは未実施。固定 SHA は PR と引継ぎ文書に書く |
+
+## 8. 確認の範囲
+
+- 読んだ物: 2 章の版の、`packages/commands/src/gitea/`、`src/lib/`（`common.ts`・`runtime.ts`・`stdin.ts`・`module.ts`・`errors.ts`・`credentials.ts`）、`.manifest/toolconfig.json` の gitea の部分、`tests/publish.test.js` の gitea の試験、`packages/superbash/tests/gitea_scope_e2e.rs`、`packages/superbash/src/mcp/exec.rs` の該当の所、#89 第 12 版、#99 第 3 版。#89・#99 と試験の読取りの一部は、読取りだけのサブエージェントが行い、親が統合した。
+- していない事: build、試験の実行、Actions の起動、実物の Gitea への接続、実物の秘密・認可・公開の操作。`giteaTarget` と #99 6.1 が同じ値になる事は、実行して確かめていない。
+- Gitea の公式の資料は、この作業では読んでいない。scope と header の根拠は #99 の記述による。
