@@ -54,4 +54,33 @@
 
 ## 追記
 
-（commit・push・PR・報告の結果を、この下に足す）
+### 2026-12-30T16:28Z（UTC） PR の提出まで
+
+#### 実施内容
+
+- 仕様 2 章の独立照合を出し直した（読取りの子 1 件）。終了 code の値と行番号は一致し、言い方のずれ 6 件（ping の引数と上限、ping を省く条件、失敗の結果の文の種類、伏せる値の最短の長さ、`authorization` の伏せの範囲、sandbox の書込みの許可）が返った。6 件を 2 章へ反映した。
+- 子が「未確認」とした点のうち、親が読取りで確かめた物: `run_scoped_stdin` の呼出しは `packages/superbash/src` の中で `exec.rs:313` と `server.rs:151` だけ。`firstLines` の既定は 5 行（`proc.ts:69`）。項の無い tool の `write` は package の dir・background の出力の dir・env の一時の dir・`/tmp`・`/var/tmp`（`sandbox.rs:311-320`）。`redactDeep` は文字列・配列・object を再帰で伏せる（`secrets.ts:44-49`）。
+- 確かめていない物: npm 自身が `~/.npmrc`・`NPM_TOKEN` をどう読むか（本文にその旨を書いた）。
+- commit `419beaf904767c8b1e47c55dccdd8956f08e9841`（仕様書と、この文書の初版）を作り、通常の push をした。
+- #106 に linked branch `docs/106-npm-use-spec` を作った（GraphQL `createLinkedBranch`、基点 `585d29a`）。
+- PR [#120](https://github.com/agent-hand/superbash/pull/120) を作った（base `develop`、本文の先頭に `Closes #106`）。
+
+#### 確認できた事実（読み戻し）
+
+- 機械検査: 表の列の数の不一致 0、行末の空白 0、`git diff --cached --check` 終了 0。
+- push の後、local と remote の head は同じ `419beaf` だった。
+- PR #120 は OPEN、base `develop`。
+- #106 の `linkedBranches` に `docs/106-npm-use-spec` があり、その branch の `associatedPullRequests` に #120 がある。
+- PR #120 の `closingIssuesReferences` は、作成の約 75 秒後の時点で空である。#106 の timeline の #120 からの参照は `willCloseTarget: false` である。
+- 比較: #101 は `ConnectedEvent`（actor `tamamushi`、PR #114 の作成の約 12 分後）で PR #114 に紐付いていた。repository の default branch は `main` である。
+- Actions の起動は 0 件（`gh run list --branch docs/106-npm-use-spec`）、PR の check は無い。
+
+#### 残作業・阻害要因
+
+- PR #120 と #106 の closing の紐付けは未了である。linked branch による Development の紐付けだけが在る。base が default branch で無いので、本文の `Closes #106` では紐付かないと見ている（推測）。#101 と同じ手動の紐付け（PR の画面の Development）を、権限の在る人が行う必要が在る。この作業では、それを API で行う手段を確かめていない。
+- 仕様は未承認である。E3 は未了。merge はしていない。
+- この追記の commit で、PR の head は `419beaf` より 1 つ進む。固定 SHA は、PR #120 の head を `gh pr view 120 --json headRefOid` で読む（Board への報告にも書く）。
+
+#### 再開の手順
+
+- 上の「再開の手順」1〜4 と同じ。加えて、最初に `gh api graphql` で PR #120 の `closingIssuesReferences` を読み、#106 が入っているかを確かめる。
