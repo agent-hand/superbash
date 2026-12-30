@@ -314,3 +314,22 @@
 - 変更した file: この引継ぎ文書だけ。製品・試験のコードは変えていない。他の枠は操作していない。
 - 残作業: 無い。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は、#82 は jai-tui --resume 20261230-173048-5bd28c。
+
+## 2026-12-31 保守補助 bb-bq6pe2（czg5ibam の 2 回目の /new。最新の状態）
+
+この節が最新である。上の bb-402nh1 の節の「残作業: 無い」の後に届いた、別の作業の記録である。
+
+- 指示: Board の指示 bb-bq6pe2（送り主 sam-http の中継）。czg5ibam（JAI PID 2700／peer PID 2758）の空き・保存・未返信なしを確かめ、既存 surface へ /new と Enter を 1 度だけ発行し、旧会話・ローカル監査文書・前 worktree の保全と、同じ PID／peer／surface の blank を返信する。#47 の 59tl31rx には触れない。新規起動・強制・他枠の変更は禁止。
+- 対象: surface UUID D1B4FFF0-BD39-4C58-9611-3CC384CECFBC＝surface:1000060020・ttys009。JAI TUI は PID 2700（起動 12/30 22:36:14、cwd /Users/koube/work/mcp-tools/superbash）、peer は PID 2758（起動 12/30 22:36:15）、子は PID 2701（messenger の MCP）だけ。この枠は bb-402nh1 で 20:03Z 台に 1 度 /new 済みで、今回の対象はその後の会話（保存 20261230-200342-c14370.json、peer の名前は SB-test-pr-base-align）。
+- 発行前の照合（2026-12-30T20:12:58Z・20:13:06Z・20:13:51Z）: 入力欄は空、「応答中」「実行中」の表示なし、CPU 時間は 4:19.87 のまま。会話保存は 49 turn・active=False・uncertain=False・pending 空・backgroundJobs null。Board から直接受けた指示は bb-yj22oh と bb-csobrl の 2 件で、reply の無い物は 0 件。最後の応答（20:11:13Z）は bb-csobrl の完了報告。
+- 発行前の画面の下端は「完了」ではなく「作業は終わっていない。条件を満たす成果は確認できていない（…」（末尾は画面幅で切れていて読めていない）だった。上の実測から空きと判断して発行した。
+- 実施（20:13:52Z）: cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。どちらも --force なし。他の入力は無い。
+- 発行後（20:13:59Z）: 画面の下端は「新しい会話」で入力欄は空。PID 2700／2758 は同じ起動時刻。子は 2701 だけ。surface の UUID・ref・tty は同じ。CPU 時間は 4:19.88。
+- 旧会話の保全: 20261230-200342-c14370.json は 49 turn・サイズ 224840 で、turn 列の sha256（f4d6275e…）が発行前と同じ（file の updatedAt は 20:13:53Z になった）。
+- ローカル監査文書の保全: 作業ディレクトリ直下の handoff-SB-test-pr-base-align.md（6074 byte、更新 12/31 05:11:13 JST）は sha256 c464da66… が発行前後で同じ。リポには commit されていない。
+- worktree の保全: repo/impl-96（feat/96-credential-manager・0a170c1）、repo/impl-96-tb（candidate/96-no-credential-root-env・6dc6003）、repo/test-98（test/98-registration-ui・f4f704e）、repo/test-102（test/102-gitea-registration・8a1c005）は、branch・head・status・diff の hash・未追跡 file の hash・stash 数が発行前後で同じ。impl-96 と impl-96-tb には未追跡の packages/superbash/tests/credential_manager.rs が 1 件ずつ残っている。
+- remote: candidate/96-no-credential-root-env e7f7c5d、feat/96-credential-manager 0a170c1、feat/96-target-binding 19c3188、test/102-gitea-registration 8a1c005、test/98-registration-ui f4f704e で、発行前後とも同じ。
+- 未検証: 発行前の画面の下端の表示が指す内容の全文。新しい会話の保存 file。新しい会話が入力を受け付ける事（入力していない）。未返信 0 件の判定は会話保存の文字列の照合によるもので、Board の側の記録とは突き合わせていない。#98／#102 の merge・Close の状態（こちらでは読んでいない）。「前 worktree」がどれを指すかは指示に無く、上の 4 つを対象にした。repo/impl-96-tb の local head 6dc6003 と remote の e7f7c5d の差の中身。
+- 変更した file: この引継ぎ文書だけ。製品・試験のコードは変えていない。#47 の 59tl31rx と他の枠は操作していない。
+- 残作業: 無い。#45 の登録実装の後続は Sam が直接割り当てる。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。旧会話へ戻す時は jai-tui --resume 20261230-200342-c14370。
