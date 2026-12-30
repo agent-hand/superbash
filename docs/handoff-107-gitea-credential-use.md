@@ -369,3 +369,20 @@
 - 残作業: 無い。次の割当は Sam が行う。
 - 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。#110 の旧会話へ戻す時は jai-tui --resume 20261230-191626-7a0712。
 - 追記（2026-12-30T20:26Z 頃）: bb-n5up3k の完了報告を Board（bantou-board）へ送信した（send_message の結果は「Message sent to bantou-board」）。Board からの返信は未確認。この会話の保存に出た bb-jxr481 は、読めた範囲（turn 448〜452）では他の枠（#82・#47）の会話保存を走査した結果の引用で、この会話宛ての指示ではなかった（turn 453 は未読）。
+
+## 2026-12-31 保守補助 bb-634p6b（#45 czg5ibam の /new。最新の状態）
+
+この節が最新である。上の bb-n5up3k の節の後に届いた、別の単一作業の記録である。
+
+- 指示: Board の指示 bb-634p6b（Sam 由来）。終了済みの #45 czg5ibam を読取りで照合し、条件が揃った時だけ同一 surface へ /new と Enter を各 1 回発行する。新規起動・他枠の変更・強制はしない。
+- 発行前の照合（2026-12-30T20:28:00Z〜20:28:59Z）: JAI TUI は PID 2700（起動 12/30 22:36:14、ttys009、cwd /Users/koube/work/mcp-tools/superbash）、peer は PID 2758（2700 の曾孫。間は 2701・2756）、surface の UUID は D1B4FFF0-BD39-4C58-9611-3CC384CECFBC（surface:1000060020、tty=ttys009 の一致は 1 行）。会話保存 20261230-201353-e1e722.json は 67 turn・active=False・uncertain=False・pending 空、直接受けた instruction 2 件（bb-gfcj20・bb-l6kerj）に未返信は無く bb-gfcj20 は返信済み、undelivered は無く、backgroundJobs は 0 件。画面の入力欄は空、CPU 時間は 4:28.81 のまま、保存 file の mtime も不変、子は messenger の MCP（PID 2701、孫 2756）だけ。
+- 発行前に在った注意の 2 点: (1) 画面の下端に「作業は終わっていない。条件を満たす成果は確認できていない（…」の表示が在った（右側は切れて読めていない）。最後の turn は 20:25:57Z の assistant の最終報告で、以後の動きは無かった。(2) PID 2700 の過去の背景ジョブの跡 12 件のうち 3 件は status が空（2 件）か 74（1 件）だった。記録された pid の生存は無い。
+- 実施: 20:28:59Z に cmux send で /new を 1 回（終了コード 0、入力欄に「/new」を読み戻し）、cmux send-key で enter を 1 回（終了コード 0）。--force なし。他の入力は無い。
+- 発行後の確認（20:29:06Z）: 画面の下端は「新しい会話」で入力欄は空。JAI と peer の起動時刻は発行前と同じ。surface の UUID・tty は同じ。子は 2701 だけ。
+- 旧会話の保全: turn 列の sha256 は発行の前後で同じ（0a91c776…）。turn 数 67 とサイズ 533542 も同じで、updatedAt だけが 20:29:00Z に変わった。
+- 成果の保全（発行の前後で同じ）: repo/impl-45（feat/45-gitea-registration、head 7310f64、変更なし、stash 0）、repo/cand-45-cref（candidate/45-credential-ref、head e067dc6、変更なし、stash 0）、2 つの worktree の docs/handoff-45-gitea-registration.md（43492a79…・af563063…）、.scratch/45 と .scratch/t82-ctx45.txt（照合 885c5583…）、remote の feat/45-gitea-registration と refs/pull/129/head は 7310f64、candidate/45-credential-ref は e067dc6。
+- 持ち越しの注意: #45 の旧会話の最後の応答には、訂正の送信結果は引継ぎ文書に書いていない（追記すると PR129 の head が進むため）、Sam の判断待ち（#96 合流後の 1 行の取込み、merge、#45 の Close）、と書かれていた。この判断は未決のままである。
+- 未検証: 新しい会話の保存 file の特定。新しい会話が入力を受け付ける事（入力していない）。
+- 変更した file: この引継ぎ文書だけ。製品・試験のコード、他の worktree、他の枠は変えていない。
+- 残作業: 無い。次は Sam が #106 の仕様レビュー対応を割り当てる。
+- 再開の手順: 新しい指示が来たら check_messages で本文を読み、受領を Board へ返してから着手する。#45 の旧会話へ戻す時は jai-tui --resume 20261230-201353-e1e722。
