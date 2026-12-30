@@ -4,6 +4,11 @@
 - branch: `docs/144-callback-supply-spec`（base は `develop` の `0ab2d5d`）。worktree: `repo/spec-144`。
 - 更新: 2026-12-31（第 1 版の草案を出した時点）。
 
+## 最新の状態（2026-12-31、PR を作った後）
+
+- commit `8b6f295` を `docs/144-callback-supply-spec` へ push し、`develop` 向けの docs-only PR [#146](https://github.com/agent-hand/superbash/pull/146)（本文に `Closes #144`）を作った。レビュー・merge はまだである。
+- この追記より下は、PR を作る前に書いた記録である。
+
 ## 実施内容
 
 - `docs/specs/callback-url-supply.md`（第 1 版・草案）を新規に書いた。仕様書だけで、製品コード・試験コード・既存の設定は変えていない。
