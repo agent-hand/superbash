@@ -51,6 +51,16 @@
 3. 指摘があれば試験だけを直し（製品コードと試験の弱体化は不可）、`cd packages/superbash && cargo fmt --check && cargo test --no-fail-fast --test tools_list && cargo test --no-fail-fast --test apps` を実行して PR に追記する。
 4. Sam の承認後、承認済みテスト SHA を Issue #85 と #83 に記録し、Q06・E06 にチェックを入れる。
 
+### 提出の連絡と、その後に確認した事実（2026-12-30T14:45 頃に追記）
+
+- agent-messenger で提出を連絡した（送信の結果は 2 件とも「Message sent」）。
+  - Board（`bantou-board`）へ、指示 bb-518yok の reply として。
+  - `sam-http` へ、同じ内容の要約を。
+- 連絡した内容: PR #90、試験の固定 SHA `2e69971`、実行コマンド、現行に対する合否、仕様対応表の場所、解釈 4 点、下の close 連携の件。
+- 送信の時点で Sam・Board からの返信は無い（直前の `check_messages` は「No new messages」）。レビュー結果は未受領。
+- PR #90 の close 連携: 本文 1 行目は `Closes #85` だが、base が `develop` で default branch が `main` のため、`gh pr view 90 --json closingIssuesReferences` は空（PR #87 も同じ）。Issue #85 の Development には branch `test/85-tools-list` が紐付いている。merge 時に #85 が自動で閉じない可能性があり、扱いの判断を Sam と Board に求めた（回答待ち）。
+- この追記の commit も引継ぎ文書だけで、PR の head は進むが `packages` 配下は `2e69971` から変わらない。
+
 ## 2026-12-30 担当切替による中断（旧い状態。以下は当時の記述）
 
 状態: 中断。試験コードと fixture は未作成。Board の指示 bb-6iy0hp（担当切替）により、旧セッションはこの時点で #85 の作業を終了した。残作業は、Sam が Board 経由で新しいクリアセッションへ割り当てる。
