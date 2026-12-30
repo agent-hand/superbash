@@ -95,3 +95,23 @@
   - 前回の提出の報告への訂正（cargo の試験を走らせていなかった事）も、同じ 2 通に書いた。
 - 状態: 指示 `bb-9v3txg` の範囲の作業は終了。Sam のレビュー・判断待ち。merge・#45 の Close はしていない。
 - 再開の手順: `gh pr view 129 --json headRefOid,state` で head を確かめ、`check_messages` で返信を読む。merge・#45 の Close はしない（Sam が行う）。
+
+## 2026-12-31 Board の指示 `bb-l6kerj`（送り主 sam-http）への対応（この節が最新。上の各節の「状態」「再開の手順」は旧い）
+
+- 対象: PR #129、branch `feat/45-gitea-registration`、worktree `repo/impl-45`。担当は新しい会話の `SB-45-gitea-registration`（引継ぎ）。
+- 引き継いだ時の状態（実測）: worktree の HEAD は `7db28357ce5a9fb62edb304126cbefebaf930b4f` で origin と同じ、未 commit の変更・stash は無し。reset / stash / clean はしていない。
+- 指示の固定値の確認（実測）: 統合枝 `origin/integration/80-08-gitea-registration` の先頭は `97670e4166366ee2101e7cee14261480fcc310a6`（PR #123 の merge）で、`8a1c005` を含む。この枝との merge-base は `0ab2d5d`。
+- 独立試験 3 file（flow・negative・helpers）の blob は、`7db2835`・`8a1c005`・統合枝・`2427769` の 4 つで同じ（`git rev-parse <ref>:<path>`）。統合枝側の差分は、この 3 file と `docs/handoff-102-gitea-registration-tests.md` だけである。
+- PR #129 の base を `develop` から `integration/80-08-gitea-registration` へ変えた（`gh pr edit 129 --base …`）。読み戻し: base は統合枝、head は `7db2835` のまま、OPEN、draft ではない、`MERGEABLE`・`CLEAN`、`closingIssuesReferences` は #45、#45 の `closedByPullRequestsReferences` は 129、#45 は OPEN。戻す時は `gh pr edit 129 --base develop`。
+  - 手元の試行 merge はしていない（git 2.36.1 は `merge-tree --write-tree` を持たない）。衝突が無い事の根拠は GitHub の `MERGEABLE`・`CLEAN` の表示だけである。
+- 差分の検証:
+  - 応答の `kind`: manifest の登録の葉の stdout の説明は `input・interaction・completed・failed`。`src/gitea/lib/registration.ts` の `kind` の文字列もこの 4 語だけ（grep）。一致していたので直していない。
+  - `register.credentialRef`: manifest には無い（`grep -c` は 0）。足していない。`toolconfig.schema.json` と `packages/superbash/src/config.rs` に `credentialRef` があるのは #96 系の枝（`origin/feat/96-credential-manager`、`origin/feat/47-registration-with-96` など）だけで、統合枝と `develop` には無い（どちらも 0 件）。#96 の枝の schema では `register.credentialRef` は任意の文字列（`minLength: 1`）である。統合枝の `config.rs` で manifest が拒否される事は、この担当は測り直していない（前の節の `bb-9v3txg` の実測による）。schema・`config.rs` が統合枝へ入った後に `"credentialRef": "gitea"`（仕様 4 章）を足す。
+  - client の設定（env `SUPERBASH_GITEA_OAUTH_CLIENTS_FILE`、file の `redirect_uri`）: 変えていない。#102 の合成 fixture の仮定に合わせた仮の口で、承認された新しい設定ではない。その事を PR #129 の本文へ追記した。
+- 試験（1 回だけ）: HEAD `7db2835`、node v24.16.0 で `node --test tests/gitea-registration-flow.test.js tests/gitea-registration-negative.test.js` は 69 件中 69 件合格、不合格 0。実行の前後で worktree に変更は無い。`25c1af2` から `7db2835` の差分はこの文書だけ。この節を足す commit も文書だけなので、試験はやり直していない。
+- この対応でやり直していない物: `registration.test.js` などを加えた 97 件、`packages/commands` の全体、`cargo test`。前の節の `gitea_scope_e2e` の不合格 1 件（`register_screen_submit_registers_gitea_token_for_project_end_to_end`）は、統合枝を base にした状態では測っていない。
+- 未検証（変わらない）: 実機の Gitea・WebView・callback（実 Host）、Server 側（#47・#82・#95・#96・#97・#98）との結合、Linux、merge で #45 が自動で閉じるか。
+- PR #129 の本文: 末尾へ追記した（既存の文は変えていない）。元の本文は worktree の外の `.pr-129-body.before.md`（作業ディレクトリの直下）にある。戻す時は `gh pr edit 129 --body-file <その file>`。本文の反映はこの commit の後に行うので、再開の時に `gh pr view 129 --json body` で確かめる。
+- Board・Sam への報告: この commit と push の後に送る。送信の結果はこの文書に書いていない。再開の時は `check_messages` と相手の返信で確かめ、確かめられなければ未送信として扱う。
+- 状態: Sam の判断待ち（`register.credentialRef` を足す時期、`gitea_scope_e2e` の扱い、client の設定の置き場、merge）。merge・#45 の Close はしていない。
+- 再開の手順: `gh pr view 129 --json baseRefName,headRefOid,state,mergeable` で base と head を確かめ、`check_messages` で返信を読む。`credentialRef` を足す時は、統合枝に schema・`config.rs` が入った事を `git show origin/integration/80-08-gitea-registration:toolconfig.schema.json | grep -c credentialRef` で確かめてから、manifest を直し、69 件と `cargo test --test gitea_scope_e2e` を走らせる。
