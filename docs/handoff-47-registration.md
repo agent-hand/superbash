@@ -115,3 +115,56 @@
 3. (a) の回答が「fixture を直す」なら、#82 の新しい SHA の 4 本を書き出し直して 4 本を再実行する。「仕様を緩める」なら、仕様の改版を確認してから `OptionDef.flag`・`parse_screen`・`parse_step` を直す。
 4. 仮の判断（`plan_submit` の誤りの形の分岐）の確認を Sam へ依頼する。
 5. `cargo test` 全体、clippy を通してから commit する。
+
+## 最新の状態（2026-12-31 02:55 JST ごろ。これより上の「最新の状態（02:35）」の記述は古い）
+
+対象: worktree `repo/impl-47`、branch `feat/47-registration-with-96`（local のみ。upstream なし、push していない）。code の head は `0f41cf5`。既存の枝 `feat/47-registration-state`（`9eb6c8c`、保全 commit）は動かしていない。
+
+根拠の指示: Board `bb-zzirgl`・`bb-jxr481`（どちらも送り主 sam-http）。
+
+### 実施した事（commit 順）
+
+- `9eb6c8c`（`feat/47-registration-state`）: 未 commit だった #47 の成果の保全 commit。
+- `7a6f121`: #96（PR132 head `0a170c1`）を `--no-ff` で merge。衝突は `src/config.rs`・`src/mcp/apps.rs`・`src/mcp/server.rs`。#47 の状態遷移（registry）を残し、`completed` の保存を実 `CredentialManager::put` へ接合（呼出しは `server.rs` の `store` の 1 か所）。password 型で受けた値と同じ credentials は登録失敗にする（`registration.rs`）。仮の保存は置いていない。
+- `0c578fd`: `exec.rs` の `command_registration` を `prefix_for_deny` に替え、`credential_deny`（共通の保存の根）を登録コマンドの sandbox にも渡す。
+- `0f41cf5`: `credential.rs` に `#[cfg(test)]` の `put_calls: Arc<AtomicUsize>` と `pub(crate) fn put_calls(&self) -> usize`（`put` の入口で成否を問わず加算、`Clone` で共有）。`src/mcp/register_v12_internal_tests.rs`（doc comment だけ）を `server.rs` の末尾で `#[cfg(test)] #[path]` の子 module として繋いだ。公開 API・feature・env・CLI は足していない。試験の本体は #82 が書く。
+- SB-82 へ、merge の SHA と、接点（名前・署名・置き場所・cfg・届く範囲）を送信済み。返信は未着。
+
+### 検証の結果（実行して確認した物）
+
+- `7a6f121` で #97 `9a39d95` の `tests/credential_manager.rs`（未追跡の写し、内容は同一）を全件 1 回: 15 通過・1 失敗（`t40_sandbox_denies_writes_to_the_root`）。`0c578fd` の修正後に、その 1 件だけを再実行して通過。16 件の全件は `0c578fd` 以降では再実行していない。
+- `0c578fd` で `credential_manager` を除く全件（lib・bins・tests）を 1 回: 既存の試験 binary は全て失敗 0。#82 の 4 本（この時点の写しは fixture 補正前の版）は input・manifest が失敗 0（manifest は 2 件 ignored）、secret が 2 失敗、state が 6 失敗。clippy は警告 1 件（`run_registration_bounded` の引数が 8 個）、fmt は差分なし。
+- `0f41cf5`: 通常 build・試験 build とも error 0。`cargo test --lib` は 70 通過・0 失敗（`put_calls_counts_every_call_across_clones` を含む）。release の binary の `strings` に `put_calls` は 0 件（対照の `listening on` は 1 件）。
+- `0f41cf5` で #82 の 4 本を `2d7e4ab` の版に置き換えて 1 回（未追跡。commit していない）: 7 通過・24 失敗。
+  - input 0/7、manifest 2/4、secret 3/7、state 2/6（通過/失敗）。
+  - 失敗 18 件は、試験側が出す「put の呼出し回数を観測する内部 fixture が製品に無い」の Red。#82 が `put_calls` へ繋ぐまで残る。
+  - 失敗 6 件は口が無い物: T-55（期限を過ぎさせる方法）、T-49（基点の版の一覧の得方）、T-30（時間切れ。待ち時間の内に結果が返らない）、T-26（callbackUrl を渡さない登録処理）、T-07（読み込んだ file を調べる方法）、server の log を読む手段。
+
+### 未実施・未検証
+
+- `0f41cf5` での全件の回帰（lib 以外の tests）と #97 の 16 件の再実行。
+- put が呼ばれない事・1 回だけ呼ばれる事の検証（#82 の crate 内試験が未着）。
+- push、PR、PR への結果の記載。
+- #50 の `Events` との接合。clippy の警告 1 件は未修正。
+
+### 確認できた事実（#82 の口について）
+
+- `put_calls` は lib の `#[cfg(test)]` なので、`tests/` の結合試験（server は子 process）からは届かない。
+- step の timeout: `SuperbashServer::with_step_timeout` は在るが `main.rs` は呼ばず、CLI・env の口は無い。
+- ttl: `SuperbashServer::new` は `Registrations::default()`（`DEFAULT_TTL` 10 分）固定。clock の注入は無い（`registration.rs` は `Instant::now()` を直接呼ぶ）。
+- callbackUrl の欠落: crate 内では `submit(args, project, caller, None)` で作れる。結合試験からの入口は見当たらない。
+- log: `server.rs`・`registration.rs`・`exec.rs` に `eprintln!`・`tracing`・`log` の出力は 0 件。`tests/common` の `start_server_with` は stderr を設定していない。
+
+### 阻害要因（判断待ち・相手待ち）
+
+- #82 の試験本体（crate 内 module）の到着待ち。
+- ttl・clock の内部 fixture、log の捕捉経路、T-49・T-07 の観測方法は、誰が何を用意するか未確定（Board へ報告済み。回答は未着）。
+- 仮の判断（`credentialRef` の無い toolset での `plan_submit` の誤りの形）は未承認のまま。
+
+### 再開の手順
+
+1. `check_messages` で SB-82・`bantou-board` の返信を読む。
+2. #82 の新しい SHA が来たら、未追跡の写し 4 本と crate 内 module を取り直し、`cargo test --no-fail-fast --test register_v12_state --test register_v12_input --test register_v12_manifest --test register_v12_secret` と `cargo test --lib` を実行する。#47 は試験 file を変えない。
+3. ttl・clock の内部 fixture を #47 が用意する判断なら、`#[cfg(test)]` だけで足す（公開 API・feature・env・CLI は足さない）。
+4. 全件の回帰と #97 の 16 件を head で 1 回実行し、固定 SHA と結果を PR に出す（push と PR は未実施）。
+5. 未追跡の写し（`tests/credential_manager.rs`、`tests/register_v12_*.rs`）は commit しない。
