@@ -62,3 +62,10 @@
 - 反映していない指摘（点検の (B)。本文にあるが試験条件が無い振る舞い）: 版 API の無応答と複数の不正の時の検査の順、認可 URL の `client_id`・`response_type`、交換の時の redirect 非追従と送信項目、host が空の URL、`expires_at` の UTC への変換、Application を自動で作らない事、process をまたぐ状態を持たない事。利用の側（実行の時の stdin の型、60 秒の境界、refresh の送信項目など）は #107 の範囲である。
 - 検証: 実施は grep による行数と該当行の確認、`git diff --check`。未実施は build・test（文書だけの変更）、実機、第 2 版の独立した点検。
 - 次の手順: 下の記録で、Sam・Board へ第 2 版の固定 SHA を報告済みかを確かめる。未報告なら報告する。その後は `check_messages` で返信を読む。
+
+### 提出の記録（第 2 版）
+
+- 2026-12-31 01:05 JST: 第 2 版を push した。仕様書の固定 SHA は `658bc42035d0238d313f60e0b8eda4df35d03464`。draft PR [#113](https://github.com/agent-hand/superbash/pull/113) の本文を第 2 版の SHA に更新した。
+- 2026-12-31 01:06 JST: Sam（peer `sam`）と Board（`bantou-board`、`bb-bjwt0d` への reply）へ、固定 SHA を `ea1db52` から `658bc42` に差し替える事を送った。どちらも送信は成功した。返信はまだ受けていない。
+- 状態: Sam のレビュー待ち。仕様書は `658bc42` から変えていない。これより後の commit は引継ぎ文書だけである。
+- 次の手順: `check_messages` で Sam・Board の返信を読む。指摘があれば仕様書を直して版を上げ、新しい固定 SHA を報告する。承認されたら、固定 SHA を登録の試験・実装と #107 へ渡す（E4）。
