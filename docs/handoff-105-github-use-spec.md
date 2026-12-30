@@ -5,11 +5,66 @@
 - branch: `docs/105-github-use-spec`（基点 `develop` の `585d29ab656b2cba0b5ce66f2c9ccf2c69560bd4`）
 - worktree: `/Users/koube/work/mcp-tools/superbash/repo/spec-105`
 - 成果物: `docs/specs/github-credential-use.md`
-- PR: [#117](https://github.com/agent-hand/superbash/pull/117)（base `develop`）
+- PR: [#117](https://github.com/agent-hand/superbash/pull/117)（base `integration/80-12-1-github-use`。2026-12-31 に `develop` から変更した。指示 `bb-fwjv36`）
 
 新しい状態を上に足す。古い節は経緯として残す。
 
-## 2026-12-31 最終レビュー判断の受領と作業の終了（bb-r487d5。最新。仕様本文は変えていない）
+## 2026-12-31 第 3 版: 最終レビュー判断の本文への反映と PR の base の変更（bb-fwjv36。最新）
+
+### 実施内容
+
+- Board の指示 `bb-fwjv36`（送り主 sam-http の中継）を開封し、受領を返信した。session の名前は `SB-105-github-use-spec`。
+- 指示の内容: Sam の既レビュー `bb-r487d5` の確定判断（E-4 は終了 code 4、F-5 は既存のエラー形式と固定の識別情報だけ、raw の応答・秘密なし）を、PR の本文だけで無く仕様本文の 5.7、GU-18・GU-25、状態・判断の表へ反映する。asset の basename は入力の値だが秘密の断片が混ざり得るので、F-5 で raw・伏せていない文字列を出さない記載に整理し、エラーの欄・未合意の公開 I/F を足さない。UQ-1 の対象キーと UQ-6 の更新保存の共通 I/F は未確定として残し、個別の葉で実施できる仕様を区別する。#52・#109 の product・test のコードは変えない。PR #117 の base を `integration/80-12-1-github-use` へ変える。
+- 仕様本文を第 3 版にした（348 行 → 359 行）。変えた箇所:
+  - 冒頭の「状態」: 第 3 版である事、`bb-r487d5` の判断、変えた節の一覧。
+  - 0 章の【決定】の行: `bb-r487d5` を足した。
+  - 5.7: E-4 の終了 code 4 を【提案】から【決定】へ。`error` の固定の文の対象を E-1〜E-4・F-1 にした。F-5 の `error` は、既存のエラー形式と固定の識別情報（失敗した段と、今回の draft を後始末できたかどうか）だけとし、raw の応答・秘密・asset の basename と path の raw の文字列を入れない。第 2 版の「失敗した asset の basename を書く」という【提案】は取り下げた。欄・公開の I/F は足していない。
+  - GU-18: `bb-r487d5` の【決定】である事と、欄が増えない事。
+  - GU-25: 「`error` に失敗した asset の basename がある」を、固定の文だけである事と、応答の message・body と basename・path の文字列が `error` に無い事へ変えた。
+  - 9 章の E3 の行、10 章の前文と UQ-1・UQ-4・UQ-6・UQ-7 の行（UQ-1・UQ-6 は、葉の単体で実施できる物と確定待ちの物を分けた）。
+  - 10.1（新設）: 第 2 版への最終レビュー判断の表。
+  - 11 章: `bb-r487d5` の判断の出所の記載。
+- PR #117 の base を `develop` から `integration/80-12-1-github-use` へ変えた（`gh pr edit 117 --base`）。
+- PR #117 の本文と題を第 3 版に合わせて更新した（この commit の push の後に行う。結果は Board への報告に書く）。
+
+### 確認できた事実
+
+- 仕様本文の固定 SHA は `898621eaa4337097de7b8092b24f38be959ef421`（第 3 版。`git log -1 --format=%H -- docs/specs/github-credential-use.md`）。この後の commit は引継ぎ文書だけを変える。第 2 版の固定 SHA は `5dc01fbd798776537470ab999f6b2da8483f8c23`。
+- 着手の時点で、PR #117 の head は `72dd3b650dcceb1d6346690978a5569e918bef25`、base は `develop` だった。指示の記載と一致した。
+- `origin/integration/80-12-1-github-use` の先頭は `0ab2d5d92ca344707c5a59c65c941515d960fe63` で、読んだ時点の `origin/develop` の先頭と同じである。この branch との merge-base は `585d29a`。この branch に `docs/specs/github-credential-use.md` と `docs/handoff-105-github-use-spec.md` は無い。
+- `git diff --name-only origin/integration/80-12-1-github-use...HEAD` は、上の 2 つの文書だけである（docs だけの差分）。取込み（merge・rebase）はしていない。
+- base の変更の直後の読取りで、PR #117 は `state: OPEN`、`baseRefName: integration/80-12-1-github-use`、`mergeable: UNKNOWN` だった。
+- `closingIssuesReferences`（PR の側）と `closedByPullRequestsReferences`（Issue #105 の側）は、base の変更の前も後も空だった。Issue #105 の `linkedBranches` には `docs/105-github-use-spec` が残っている。PR の本文の先頭の `Closes #105` は保っている。空である理由は確かめていない（repository の既定 branch は `main` で、base は既定 branch で無い）。
+- F-5 の「固定の識別情報」を、失敗した段と後始末の結果の 2 つとしたのは、`bb-fwjv36` と `bb-r487d5` の記載の範囲でのこの文書の整理である。指示がこの 2 つを名指しした訳では無い。
+
+### 変更ファイル
+
+- `docs/specs/github-credential-use.md`（commit `898621e`。24 行の追加、13 行の削除）
+- `docs/handoff-105-github-use-spec.md`（この文書。この節の追記と、冒頭の PR の行）
+- #52・#109 の product・test のコードは変えていない。worktree `repo/impl-52`・`repo/test-109` には触れていない。
+
+### 検証
+
+- 実施: 仕様本文の機械検査（表の列の数の崩れ無し、末尾の空白 0 件、`git diff --check` の終了 code 0、【未確定】が UQ-1・UQ-6 の扱いだけである事、GU の番号の重複無し、古い記述「この文書の【提案】である」「basename がある」「第 2 版の本文への」の grep が 0 件）。base の変更の後の PR と Issue の読取り。
+- 未実施: build・test の実行（仕様書だけの変更）。GU の試験の実行。GitHub の実際の挙動の実証。`bb-941nxf` が挙げた 3 つの URL の読取り。GitHub の画面での Markdown の表示の確認。第 3 版の本文への Sam のレビュー。
+- 行っていない事: 実際の API の呼出し、実秘密の読み出し、Actions の実行、反復の試験、PR の merge。
+
+### 残作業・阻害要因
+
+- PR #117 の merge は Sam の判断である。この作業ではしていない。
+- UQ-1（owner の取出しを行う場所、`targetBinding` の書き方、Server 経由の GU-15・GU-16）と UQ-6（更新した値を保存し直す I/F）は、共通 I/F の確定待ちである。
+- #52・#109 は、仕様本文の固定 SHA `898621e` を参照する。第 2 版 `5dc01fb` を参照して作った物に、GU-25 の「`error` に basename がある」という期待があれば、第 3 版の期待と合わない。その確認と修正は #52・#109 の側の作業で、この作業では見ていない。
+- #52 の初回の照合（`account.type` の値、各操作と asset の添付の権限、gh の `create.go` の手順と後始末の細部）は未実施のままである。
+- 作業ディレクトリ直下（repository の外）に、PR の本文の変更の前後の写し `.pr-117-body.before.md`・`.pr-117-body.after.md` がある。前の節が書いた一時ファイルも残っている。
+
+### 次に再開する手順
+
+1. `gh pr view 117 --repo agent-hand/superbash --json state,baseRefName,mergeable,headRefOid,reviews,comments` で PR の状態を読む。
+2. Board の未読があれば `check_messages` で読み、受領を返す。
+3. base を戻す必要が出た時は `gh pr edit 117 --repo agent-hand/superbash --base develop`。本文を戻す時は `.pr-117-body.before.md` を `--body-file` に渡す。
+4. 共通 I/F の側で UQ-1・UQ-6 が決まり、改訂の指示が来た時だけ、10 章の 2 行を【決定】に書き換え、5.2・5.6・8.3・8.4 を合わせ、版を上げる。
+
+## 2026-12-31 最終レビュー判断の受領と作業の終了（bb-r487d5。古い状態。上の節が最新。この節の時点では仕様本文は変えていなかった）
 
 ### 実施内容
 
