@@ -171,13 +171,8 @@ const loadScreen = async (uri, nextTarget, gen) => {
 // register_tool の結果（初期画面の URI）を受けた時。前の登録の表示・繰返しは捨てる。
 const showScreen = async (result) => {
   const gen = ++generation;
-  const previous = registrationId;
   registrationId = "";
   shownUrl = null;
-  // 進行中の登録を残したまま別の画面へ替えない（取消の結果は待たず、表示にも使わない）
-  if (previous) {
-    app.callServerTool({ name: "register_cancel", arguments: { registrationId: previous } }).catch(() => {});
-  }
   if (result?.isError) {
     showStatus(textOf(result) || "register_tool が失敗した");
     return;

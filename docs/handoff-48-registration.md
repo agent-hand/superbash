@@ -6,7 +6,18 @@
 - 正本の仕様: `docs/specs/credential-interface.md`（#89 第 12 版）5.2・5.10・8.3・10 章、`docs/specs/oauth-authorization-flow.md`（#88 第 8 版）P-HK-23・24・30・31・39・40。
 - 担当の範囲: 共通 App の DOM、初期・追加の入力（選択・password の欄）、UI 専用の `register_submit`・`register_status`・`register_cancel` の呼出し、`stepId` と `uri`、合成 Host での表示の要求・新しい action への切替・自動の復帰。server の状態機械・画面の HTML の生成は #47、callback・poll は #50、store は #96。
 
-## 状態（最新: 2026-12-31 01:45 JST ごろ）
+## 状態（最新: Board の指示 `bb-v5fg7q` の対応の後。2026-12-30T16:44Z より後）
+
+- Board の指示 `bb-v5fg7q`（送り主 sam-http。#48 の報告への判断 3 点）を受領し、受領を返信した。
+- 判断 1（Development の紐付け）: GraphQL の `addCloseIssueReferences`（入力は `issueId` `I_kwDOV2rQLs8AAAABsWoEjA` と `pullRequestIds` `PR_kwDOV2rQLs8AAAABbl6vgA`）を 1 回実行し、成立した。読み戻し: PR #122 の `closingIssuesReferences` に #48（OPEN）、Issue #48 の `closedByPullRequestsReferences`（`userLinkedOnly:true`）に #122（OPEN、develop 宛）、timeline に `connected`（2026-12-30T16:44:01Z）。取消は `removeCloseIssueReferences`。
+- 判断 2（表示の要求）: 能力名 `superbash/auth-webview` と method `superbash/auth-webview/open` は、#98 の合成 Host と同じ接点の仮の名前で、実 Host の正式な契約では無い。`ui/open-link` などの代替は送らない。実 Host はこの能力を示さないので、今の App は実 Host へ表示の要求を送らない（実 Host での受入は未達）。#98 の担当との合意と固定 SHA の取得は未実施である（#98 の引継ぎは固定 head を `f4f704e`、PR #118 と記すが、担当との直接の合意は取っていない。Sam の #98 のレビューも未実施）。
+- 判断 3（自動の取消）: 新しい tool result を受けた時に `register_cancel` を自動で呼ぶ処理（commit `b5b92be` で入れた 5 行）を `register.js` の `showScreen` から外した。`register_cancel` を呼ぶのは利用者の明示の取消だけである。この節の追記と同じ commit に入っている。
+- 反映後の再レビュー（子。読取り専用）: 重大度「高」は無し。「中」1 件と「低」1 件は外した自動の取消の行への指摘で、外した事で該当しなくなった（子は外す前の版を読んだと見られる。外した後の版の再レビューはしていない）。「低」1 件（`getHostCapabilities()` 自体が throw すると `shownUrl` だけ進み、同じ URL を再び求めない）は、断られても再送しない契約の範囲として変えていない。子が推測として挙げた点: 送信中に新しい tool result が届くと、その送信の応答（新しい `registrationId` を含みうる）を捨てるので、server 側に登録が残りうる（仕様に定め無し。未対応）。
+- 検証（手元の macOS。自動の取消を外した後の作業ツリー）: #98 の UI 試験 14 件合格・失敗 0（`test-98` の head `f4f704e`。試験コードは commit 済みの物で、変えていない）。`cargo +1.100.0 fmt --check` 通過、`cargo +1.100.0 test -p superbash --test apps --test static_checks` 合格。この commit は、`cargo +1.100.0 clippy --all-targets -- -D warnings` と `cargo +1.100.0 test` の全組が通った時だけ commit する chain で作った。
+- 未検証・finish gate: 実 Bantou Host での受入、#47 の server との結合、Sam の #98 のレビュー後の承認版での全件実行、`SKIP: claude` の行の確かめ、GitHub Actions（PR の check は 0 件だった）。Issue の終了条件は満たしていない。
+- Board への差分と試験結果の提出は、この commit の push の後に送る。送信の成否は、次の追記が無ければ未記録として扱う。
+
+## 状態（旧い: 2026-12-31 01:45 JST ごろ。上の節が最新）
 
 - 共通 App（`register.js`・`register.html`）の書き直し、独立レビューの指摘の反映、表示の要求の method の変更を終え、手元の検証は合格した（下の「検証」）。
 - commit `b5b92be`（実装と文書）を `origin/feat/48-registration-app` へ push し、`develop` 宛ての PR #122（https://github.com/agent-hand/superbash/pull/122 、本文に `Closes #48`）を作成した（2026-12-31 01:50 JST ごろ）。この追記自体は、その後の別の commit である。
@@ -28,7 +39,7 @@
 
 ### 独立レビュー（子。読取り専用）の指摘 7 件の扱い
 
-- 反映した（1・2・3・5）: 画面の切替えと状態の表示の時に結果の欄の文字を消す。応答の後に `values` の key を全て消す。次の画面を読む間は前の画面から送れなくする。成功の時は `select` の選択を外す（`selectedIndex = -1`）。進行中の登録がある間に新しい tool result が届いたら、`register_cancel` で取り消してから新しい画面へ替える（仕様に定めが無く、作成者の読みである）。
+- 反映した（1・2・3・5）: 画面の切替えと状態の表示の時に結果の欄の文字を消す。応答の後に `values` の key を全て消す。次の画面を読む間は前の画面から送れなくする。成功の時は `select` の選択を外す（`selectedIndex = -1`）。指摘 5（遅れて届く tool result）は、いったん「`register_cancel` で取り消してから新しい画面へ替える」形で入れた（commit `b5b92be`）が、Board の指示 `bb-v5fg7q`（判断 3: 未合意の新規動作として追加禁止）を受けて外した。今は、新しい tool result を受けると前の登録の表示と繰返しを捨てるだけで、`register_cancel` を呼ぶのは利用者の明示の取消だけである。
 - 変えていない（4・6・7）: 4 は、#47 の固定値では無効な入力が `isError=true` で返り、その時は password の欄だけが消える。6 は、未選択の単一 select に空文字を送ると P-HK-24 (3) に反するので、key を送らない形を保つ。7 は、URI を text から取る経路が #54 からの既存の動きである。
 
 ## 変更ファイル
@@ -63,6 +74,6 @@
 ## 再開の手順
 
 1. `cd repo/impl-48 && git status -sb && git log --oneline -3` で作業ツリーと push の状態を確かめる（PR #122 は作成済み）。
-2. `check_messages` で、Board・Sam からの返答（判断を仰いだ 3 点）を読み、指示に沿って直す。
-3. `gh pr view 122 --repo agent-hand/superbash --json closingIssuesReferences,statusCheckRollup` で、Development の紐付けと check を確かめる。
+2. `check_messages` で、Board・Sam からの新しい指示を読む（`bb-v5fg7q` の 3 点は対応済み。上の最新の節）。
+3. #98 の担当（PR #118、branch `test/98-registration-ui`）と、仮の能力名・method 名の接点を合意し、Sam の承認した固定 SHA を得る。得るまでは UI 試験を繰り返さない（Board の指示）。
 4. #98 の承認の後: `cd repo && SUPERBASH_TEST_APP_DIR="$PWD/impl-48/packages/superbash/mcp-app" node --test test-98/packages/superbash/tests/register-ui/register-ui.test.mjs` を承認された版で流し直し、結果を PR とこの文書に書く。
