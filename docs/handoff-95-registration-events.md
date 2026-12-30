@@ -354,3 +354,17 @@ T-01〜T-12、T-24、T-30〜T-46、T-48〜T-50、T-53〜T-58。隣の担当: 登
 1. #47・#50 が integration/80-05-oauth に入ったら、base を取り込み、03:57 の節の mount 差分を server.rs に適用し、cargo test -p superbash --lib internal_tests -- --test-threads=1 を実行する。
 2. 実 binary の callback URL の供給の口が決まったら、外側の試験 tests/registration_events.rs を再実行する。
 3. events の補助関数（boot・connect・Stage・callback）の全文の読み比べは未実施。
+
+## 2026-12-31 04:00 JST 追記: events の補助関数の読み比べ（03:58 の節の残作業 3）
+
+この節が最新。03:58 の節の残作業 3 は、この節で実施済みになった。残作業 1・2 と、03:57 の節の未達・未検証はそのまま残る。
+
+- 対象: packages/superbash/src/mcp/registration_events_internal_tests.rs の先頭から最初の tokio::test の手前まで（537 行）と、移植元 tests/registration_events.rs の同じ領域（419 行）。diff -u の全文（削除 37 行、追加 151 行）を主担当が読んだ。
+- assert を削った、または弱めた箇所は見つからなかった。write_toolset・合成 leaf の JS・StderrSwap・assert_no_leak・道具の呼出しの補助は diff に現れない。callback 関数の差は整形だけ。
+- 差し替えた物: Sandbox と start_server を、一時 dir、prepare_sources、FixedPrepare（接続 URL の repo が acme@tools の時だけ準備済みを返す）、crate::mcp::http::bind("127.0.0.1", 0)、Events::new(Some(callback URL)) に替えた。同じ Events を ConnectionServer::with_events と Bound::with_events に渡している。
+- 足した assert: server.events().callback_url() が注入した URL と一致する事（1 件）。
+- 移植元に無い挙動（限定事項）: connect は initialize を最大 50 回やり直す（1 回につき 5 秒の timeout、間隔 100ms）。移植元は 1 回で expect だった。接続 URL は http://{addr}/mcp?repo=acme@tools を試験が組み立てる（移植元は server.url()）。
+- stderr の差し替えの範囲: 移植元は起動の間だけ fd 2 を file へ向けた。新しい方は Stage の drop まで向けたままにする（in-process のため）。assert_log_clean は読む前に stderr を flush する。
+- Stage の Drop: task の abort、fd 2 の復帰、一時 dir の削除。移植元の st.server.stop() は無い。
+- doc comment: 移植元の「未確定（PR に明記する）: callback の method、server の callback 設定の渡し方、put の観測の方法」の行は新しい方に無い。
+- この読み比べは読み取りだけで、試験ファイルは変更していない（sha256 は 03:57 の節のまま）。試験の再実行もしていない。
