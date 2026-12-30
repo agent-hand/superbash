@@ -490,5 +490,62 @@ async fn added_tools_are_app_only_t49() {
 /// T-49（基点との比較）: 既存の command の一覧とフィルタ、既存の葉の出方、既存の道具の引数が基点と同じ。
 #[tokio::test]
 async fn command_list_and_arguments_match_baseline_t49() {
-    panic!("T-49: 基点の版の一覧の得方が決まっていない");
+    // 基点の値: develop の e4c2e3f を build し、この file の合成 toolset から `credentialRef` を除いた物で
+    // 取った `tools/list`（基点は `credentialRef` を読めない）。toolset を変えた時は取り直す。
+    let base: Value =
+        serde_json::from_str(include_str!("fixtures/register_v12_baseline_e4c2e3f.json")).unwrap();
+    let env = Env::new("v12-manifest-t49-base").await;
+    let tools = serde_json::to_value(env.a1.list_all_tools().await.expect("tools/list")).unwrap();
+    let find = |list: &Value, name: &str| -> Value {
+        list.as_array()
+            .expect("T-49: 道具の一覧が配列で無い")
+            .iter()
+            .find(|t| t["name"] == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("T-49: 道具 {name} が無い"))
+    };
+    // 通常の実行の入口（command の一覧・フィルタ・葉の出方・引数）と登録入口の道具は、基点と同じ。
+    for name in ["superbash-command", "register_tool"] {
+        assert_eq!(
+            find(&tools, name),
+            find(&base["tools"], name),
+            "T-49: {name} の定義が基点と違う"
+        );
+    }
+    // register_submit: 引数（inputSchema）の他は基点と同じ。引数の名前は、基点の物に registrationId・stepId を足した物だけ。
+    let mut now = find(&tools, "register_submit");
+    let mut was = find(&base["tools"], "register_submit");
+    let now_schema = now.as_object_mut().unwrap().remove("inputSchema").unwrap();
+    let was_schema = was.as_object_mut().unwrap().remove("inputSchema").unwrap();
+    assert_eq!(now, was, "T-49: register_submit の引数の他が基点と違う");
+    let keys = |schema: &Value| -> Vec<String> {
+        let mut k: Vec<String> = schema["properties"]
+            .as_object()
+            .expect("T-49: properties が無い")
+            .keys()
+            .cloned()
+            .collect();
+        k.sort();
+        k
+    };
+    let mut want = keys(&was_schema);
+    want.extend(["registrationId".to_string(), "stepId".to_string()]);
+    want.sort();
+    assert_eq!(
+        keys(&now_schema),
+        want,
+        "T-49: register_submit の引数の名前が、基点の物と registrationId・stepId だけで無い"
+    );
+    assert_eq!(
+        now_schema["additionalProperties"],
+        json!(false),
+        "T-49: register_submit が宣言の無い引数を受ける"
+    );
+    assert_eq!(
+        now_schema["properties"]["uri"], was_schema["properties"]["uri"],
+        "T-49: register_submit の uri の型が基点と違う"
+    );
+    // 未判断: 道具 tools_list の説明文と結果は基点と違う（Issue #83）。ここでは比べない。
+    assert_eq!(launches(&env.record), 0, "T-49: 葉が起きた");
+    env.close().await;
 }
