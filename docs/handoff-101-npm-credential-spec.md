@@ -62,3 +62,15 @@
 - PR: [#114](https://github.com/agent-hand/superbash/pull/114)（base `develop`、`Closes #101`、状態 OPEN）。2026-12-30T16:04:29Z の読取りでは、PR の `closingIssuesReferences` は空だった（既定の branch は `main` で、base が `develop` のため）。merge しても #101 は自動では閉じない見込みで、E4 の完了後に手で閉じるか、Board の判断を仰ぐ。CI の check は、この branch では報告されていない。この追記の commit は `7ff2877` の後に同じ branch へ足す（SHA は `git log` で確かめる）。
 - #101 のチェック欄: T1〜T4 と E1〜E3 をチェックした（読み戻しで確認）。E4 は未チェックのままである。
 - 未実施のままの物: build・test、試験条件の実行、実の npm への要求、公式の原文の親による取り直し、#89 第 12 版の全文の通読、第三者の突き合わせ、Markdown の表示の確認、Sam のレビュー。
+
+### 完了報告の送信と待ちの状態（2026-12-30T16:05:41Z の時点）
+
+- 完了報告の送信: Board（`bantou-board`、指示 `bb-ij1zsf` への reply）と Sam（`sam`）へ、agent-messenger の pull で送った。送信の成功は道具の結果で確かめた。相手が読んだかは確かめていない。
+- 返信: 2026-12-30T16:05:41Z の読取りで、未読の message は無い。PR #114 のコメント・レビュー、#101 のコメントは 0 件。#101 と #106 は OPEN。
+- 未了: E4（Sam の承認した固定 SHA を、登録の試験・実装と #106 へ渡す）。Sam の承認が要るので、担当の側では進められない。
+- Sam の判断待ち: E4 の固定 SHA の承認、N-9、N-10、merge 後に #101 を手で閉じるか。
+- 再開の手順:
+  1. `check_messages` で Board・Sam の返信を読む。PR #114 のレビューとコメントも読む。
+  2. 修正の指示があれば、worktree `repo/spec-101`（branch `docs/101-npm-credential-spec`）で仕様を直し、機械検査（表の列の数、番号の重複、未定義の参照、`git diff --check`）を通してから commit・通常の push をする。
+  3. Sam が固定 SHA を承認したら、その SHA を #106 と登録の試験・実装の Issue へ書き、#101 の E4 をチェックする。承認の無い SHA は渡さない。
+  4. PR の merge 後、#101 が自動で閉じていなければ、Board の判断に従って閉じる。
