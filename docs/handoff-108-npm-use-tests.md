@@ -322,3 +322,12 @@
 
 - 試験の commit `2c0c962` を origin の `test/108-npm-use-adr-0001` へ push し、PR #163（base `integration/80-12-3-npm-use`。本文の先頭に `Closes #108`）を出した。merge・Close は行っていない。
 - この追記の commit は docs だけで、試験 file は `2c0c962` と同じである。
+
+### 第 6 版の追記 2（Development の紐付け。2026-12-30T23:14Z。上の追記より新しい状態）
+
+- PR #163 の作成の直後は、本文の先頭に `Closes #108` が在るが `closingIssuesReferences` は 0 件だった（base は既定 branch の `main` で無い）。
+- GraphQL の `addCloseIssueReferences` を 1 回実行した（入力は `issueId` = Issue #108 の node ID `I_kwDOV2rQLs8AAAABuHKzXQ`、`pullRequestIds` = PR #163 の node ID `PR_kwDOV2rQLs8AAAABbr29Jw`）。実行の前に入力の型の項目（`clientMutationId`・`issueId`・`pullRequestIds`）を読んだ。応答は `{"data":{"addCloseIssueReferences":{"clientMutationId":null}}}`。
+- 読み戻し: PR #163（OPEN、draft で無い、base `integration/80-12-3-npm-use`、その時の head `ebe2f72`、files はこの引継ぎ文書と試験 file の 2 つ）の `closingIssuesReferences` に #108 が在る。Issue #108（OPEN）の `closedByPullRequestsReferences` は #127（OPEN）と #163（OPEN）。#108 の `ConnectedEvent` は 2 件（2026-12-30T17:45:26Z の PR #127、2026-12-30T23:14:48Z の PR #163。actor はどちらも `tamamushi`）。`DisconnectedEvent` は 0 件。
+- PR #127 は OPEN、head `6043a41`、`closingIssuesReferences` は #108 のままで、変えていない。
+- この読み戻しの時の PR #163 の `mergeable` は `UNKNOWN` だった（その後の値は、この追記には書いていない）。
+- この追記の commit は docs だけで、試験 file の固定 SHA は `2c0c962` である。merge・Close は行っていない。
