@@ -653,7 +653,7 @@
                 "out": {
                   "stdout": {
                     "format": "json",
-                    "description": "1 行の JSON（次の step。kind は form・redirect・completed・failed のどれか）。completed の credentials は伏せずに出す（Superbash の server だけが受ける）。使い方の誤りの時は何も出さない。"
+                    "description": "1 行の JSON（次の step。kind は input・interaction・completed・failed のどれか）。completed の credentials は伏せずに出す（Superbash の server だけが受ける）。使い方の誤りの時は何も出さない。"
                   },
                   "stderr": "使い方の誤りの message（伏せてある）",
                   "exitCodes": {

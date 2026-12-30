@@ -1,6 +1,8 @@
 // gitea の OAuth client の設定の resolver（#45。docs/specs/gitea-credential-registration.md 5.5）。
 // - 置き場は仕様で未確定。ここでは env が指す JSON file（絶対 path）から読む。値を code・manifest に持たない。
 //   env の名前と file の形は、#102 の独立試験の仮置き（helper の JUNCTION）と同じにしてある。
+//   この env は合成の fixture のための仮の口であり、本番の公開 I/F として承認されていない（Board の指示 bb-9v3txg）。
+//   本番の client の設定の置き場は未決（仕様 5.5・Q1）。決まるまで、この口の機能を広げない。
 // - file の形: [{ instance, client_id, redirect_uri, client_secret? }] の配列。
 // - instance は正規化済みの URL（registration.ts の normalizeInstanceUrl の結果と同じ文字列）で、完全一致で引く。
 // - 無い・読めない・形が違う・同じ instance が 2 件以上の時は「無し」を返す。他の取得方法へ fallback しない。
