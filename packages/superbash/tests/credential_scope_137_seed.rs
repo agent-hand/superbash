@@ -405,7 +405,10 @@ async fn s2_each_initialize_with_the_same_key_gets_its_own_mcp_session() {
     .await
     .unwrap();
     assert!(!a.is_empty() && !b.is_empty(), "{a:?} {b:?}");
-    assert_ne!(a, b, "同じキーの 2 回の initialize が同じ MCP セッション ID になった");
+    assert_ne!(
+        a, b,
+        "同じキーの 2 回の initialize が同じ MCP セッション ID になった"
+    );
 }
 
 /// S-1・S-3・S-4・S-7:
@@ -430,7 +433,10 @@ async fn same_key_and_command_share_one_credential_across_sessions_and_other_key
         let c = connect(&url, KEY_1).await;
         let from = count(&seen);
         let j = execute(&c, &api).await;
-        assert!(!j.contains(T1), "接続 {n}: 道具の結果に token が出ている: {j}");
+        assert!(
+            !j.contains(T1),
+            "接続 {n}: 道具の結果に token が出ている: {j}"
+        );
         assert!(
             any_has(&since(&seen, from), &auth(T1)),
             "接続 {n}: K1 の token が API へ届いていない: {j}"
@@ -443,8 +449,15 @@ async fn same_key_and_command_share_one_credential_across_sessions_and_other_key
     let from = count(&seen);
     let j = execute(&k2, &api).await;
     assert!(!j.contains(T1), "{j}");
-    assert!(j.contains("not_registered"), "未登録の K2 が not_registered でない: {j}");
-    assert_eq!(count(&seen), from, "未登録の K2 の実行で API へ request が届いた");
+    assert!(
+        j.contains("not_registered"),
+        "未登録の K2 が not_registered でない: {j}"
+    );
+    assert_eq!(
+        count(&seen),
+        from,
+        "未登録の K2 の実行で API へ request が届いた"
+    );
 
     // S-4
     assert!(seed(&manager, KEY_2, &api, T2), "K2 の合成 seed を置けない");
@@ -452,7 +465,10 @@ async fn same_key_and_command_share_one_credential_across_sessions_and_other_key
     let j = execute(&k2, &api).await;
     assert!(!j.contains(T1) && !j.contains(T2), "{j}");
     let heads = since(&seen, from);
-    assert!(any_has(&heads, &auth(T2)), "K2 が自分の token を送っていない: {j}");
+    assert!(
+        any_has(&heads, &auth(T2)),
+        "K2 が自分の token を送っていない: {j}"
+    );
     assert!(!any_has(&heads, T1), "K2 の実行に K1 の token が載った");
 
     let c3 = connect(&url, KEY_1).await;
@@ -460,7 +476,10 @@ async fn same_key_and_command_share_one_credential_across_sessions_and_other_key
     let j = execute(&c3, &api).await;
     assert!(!j.contains(T1) && !j.contains(T2), "{j}");
     let heads = since(&seen, from);
-    assert!(any_has(&heads, &auth(T1)), "K1 が自分の token を送っていない: {j}");
+    assert!(
+        any_has(&heads, &auth(T1)),
+        "K1 が自分の token を送っていない: {j}"
+    );
     assert!(!any_has(&heads, T2), "K1 の実行に K2 の token が載った");
 
     // 異なる top 名の誤供給（Board の指示 bb-6nqrqw、ADR 0001: 保存の軸は接続元キーと解決済みの最上位 command 名）:
@@ -511,7 +530,10 @@ async fn s5_credential_registered_for_one_target_is_not_sent_to_another_target()
     let j = execute(&c, &api_b).await;
     assert!(!j.contains(T_A), "道具の結果に token が出ている: {j}");
     // 葉まで届いた事（共通の側が 1 件を渡し、葉が対象の違いで止めた事）を確かめる。
-    assert!(j.contains("target_mismatch"), "葉が対象の違いで止まっていない: {j}");
+    assert!(
+        j.contains("target_mismatch"),
+        "葉が対象の違いで止まっていない: {j}"
+    );
     assert!(
         !any_has(&since(&seen_b, 0), T_A),
         "A 向けの token が B へ届いた: {j}"
@@ -538,7 +560,10 @@ async fn s6_one_key_and_command_do_not_hold_two_credentials_selected_by_target()
     let (api_b, seen_b) = spawn_api();
     let url = mcp_url(addr);
 
-    assert!(seed(&manager, KEY_1, &api_a, T_A), "1 回目の合成 seed を置けない");
+    assert!(
+        seed(&manager, KEY_1, &api_a, T_A),
+        "1 回目の合成 seed を置けない"
+    );
     // 2 回目（成否は問わない）
     let second = seed(&manager, KEY_1, &api_b, T_B);
 
@@ -554,8 +579,14 @@ async fn s6_one_key_and_command_do_not_hold_two_credentials_selected_by_target()
         "[観測 Q-1・期待なし] 2 回目の put の成否={second} A が T_A を送った={a_sent_a} B が T_B を送った={b_sent_b}"
     );
     // 対象をまたいだ送信も無い（S-5 と同じ確認）
-    assert!(!any_has(&since(&seen_a, 0), T_B), "B 向けの token が A へ届いた");
-    assert!(!any_has(&since(&seen_b, 0), T_A), "A 向けの token が B へ届いた");
+    assert!(
+        !any_has(&since(&seen_a, 0), T_B),
+        "B 向けの token が A へ届いた"
+    );
+    assert!(
+        !any_has(&since(&seen_b, 0), T_A),
+        "A 向けの token が B へ届いた"
+    );
     assert_not_in_runs(&runs, &[T_A, T_B]);
     assert!(
         !(a_sent_a && b_sent_b),
