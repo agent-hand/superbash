@@ -58,3 +58,35 @@
 2. 指摘は同じ branch へ追加 commit で直す（同じ PR に載る）。
 3. D-1 が決まったら、仕様の 4・5・9 章の【提案】を決定に合わせて書き直し、D-7 の文面の修正は指示が出てから着手する。
 4. merge は Sam が行う。この担当は merge しない。
+
+## 2026-12-31 追記 1（最新。PR の作成と、Development の紐付けの状態）
+
+上の「初稿の提出の時点」の節は PR の作成の前の状態である。この節が最新である。
+
+### 実施した内容
+
+1. 初稿を commit `f143baf` として `origin/docs/149-oauth-client-config-spec` へ push した（local と remote の SHA の一致を確かめた）。
+2. docs-only の PR #150（base `develop`、OPEN、draft でない）を作成した。本文の 1 行目は `Closes #149`。PR の変更 file は、仕様とこの引継ぎの 2 つだけである。
+3. Development の紐付けを、Issue の側と PR の側の両方から読んだ（読取りだけ）。
+
+### 確認できた事実
+
+- Issue の側: #149 の `linkedBranches` に `docs/149-oauth-client-config-spec` が在り、その branch の `associatedPullRequests` に #150（OPEN）が出る。
+- PR の側: #150 の `closingIssuesReferences` は空である。#149 の timeline の #150 からの参照は `willCloseTarget: false`、#149 の `closedByPullRequestsReferences` も空である。作成の直後と、20 秒後の 2 回読んで同じだった。
+- repository の default branch は `main` で、#150 の base は `develop` である。
+- 比較: `develop` 向けの OPEN の PR #146・#128 も `closingIssuesReferences` は空である。#148（`develop` 向け、MERGED）は `[145]` で、#145 の timeline には actor `tamamushi` の `ConnectedEvent`（#148）が在る。
+
+### 未確認・未完了
+
+- PR の側の closing 参照（`Closes #149` が効く状態）は成立していない。原因は確かめていない。base が default branch でない為という読みは作成者の推測である。
+- #148 と同じ形にするには、GitHub の画面の Development からの手動の紐付けが要ると読める（#145 の `ConnectedEvent` からの読み。作成者は実行していない。迂回もしていない）。
+- このままでは、#150 を `develop` へ merge しても #149 が自動で閉じない見込みである（未確認）。
+- PR #150 の review の依頼（`reviewRequests`）は空である。Sam への提出は Board への報告で行う。
+- 初稿の節の未実施・未確認（build・試験・実際の認可をしていない、仕様 8.2 の U-1〜U-6）はそのまま残る。
+
+### 次に再開する手順
+
+1. `mcp__agent-messenger__check_messages` で Board の返信（レビューの結果、D-1〜D-7 の決定、PR の側の紐付けの扱い）を読む。
+2. PR の側の紐付けは、指示が出た方法で行う。指示が無ければ触らない。
+3. 指摘は同じ branch へ追加 commit で直す（PR #150 に載る）。
+4. merge は Sam が行う。この担当は merge しない。
