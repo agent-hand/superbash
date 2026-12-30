@@ -10,8 +10,9 @@
 
 - 共通 App（`register.js`・`register.html`）の書き直し、独立レビューの指摘の反映、表示の要求の method の変更を終え、手元の検証は合格した（下の「検証」）。
 - commit `b5b92be`（実装と文書）を `origin/feat/48-registration-app` へ push し、`develop` 宛ての PR #122（https://github.com/agent-hand/superbash/pull/122 、本文に `Closes #48`）を作成した（2026-12-31 01:50 JST ごろ）。この追記自体は、その後の別の commit である。
-- Development の紐付けは未確認: PR の作成直後の `gh pr list --json closingIssuesReferences` は空だった。`gh pr view 122 --repo agent-hand/superbash --json closingIssuesReferences` で確かめ、空のままなら Sam・Board へ報告して手での紐付けを仰ぐ。
-- Board（`bb-kth1ox`）への PR と SHA の報告は、この追記の時点では未実施。
+- Development の紐付けは未達: `gh pr view 122 --repo agent-hand/superbash --json closingIssuesReferences` は、head `343241e` の時点でも空だった。リポジトリの既定 branch は `main` で、PR は `develop` 宛てである（`Closes #48` が効かない原因はこの違いと推定。未確認）。API での紐付けは試していない。
+- Board（`bb-kth1ox` への reply）と Sam へ、PR・SHA・検証の結果・未検証の項目と、判断を仰ぐ 3 点（Development の手での紐付け、仮の能力名と method 名、遅れて届く tool result の時の `register_cancel`）を送った（2026-12-31 01:55 JST ごろ）。送信の直後の `check_messages` は 0 件で、返答は未受領である。
+- PR の check は 0 件だった（`statusCheckRollup` が空）。
 - Issue の終了条件は満たしていない: #98 の試験は Sam のレビュー前で、承認の後の全件完走が終了条件である。
 
 ### 旧い状態（2026-12-31 01:30 JST ごろ。上が最新）
@@ -61,7 +62,7 @@
 
 ## 再開の手順
 
-1. `cd repo/impl-48 && git status -sb && git log --oneline -3` で commit と push の有無を確かめる。`gh pr list --repo agent-hand/superbash --head feat/48-registration-app` で PR の有無を確かめる。
-2. 無ければ: commit、`git push -u origin feat/48-registration-app`、`develop` 宛ての PR（`Closes #48`）。
-3. Board（`bb-kth1ox`）へ PR と SHA、仮の method 名の件を報告する。
+1. `cd repo/impl-48 && git status -sb && git log --oneline -3` で作業ツリーと push の状態を確かめる（PR #122 は作成済み）。
+2. `check_messages` で、Board・Sam からの返答（判断を仰いだ 3 点）を読み、指示に沿って直す。
+3. `gh pr view 122 --repo agent-hand/superbash --json closingIssuesReferences,statusCheckRollup` で、Development の紐付けと check を確かめる。
 4. #98 の承認の後: `cd repo && SUPERBASH_TEST_APP_DIR="$PWD/impl-48/packages/superbash/mcp-app" node --test test-98/packages/superbash/tests/register-ui/register-ui.test.mjs` を承認された版で流し直し、結果を PR とこの文書に書く。
