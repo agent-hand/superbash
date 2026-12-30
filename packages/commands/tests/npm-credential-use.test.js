@@ -1,11 +1,12 @@
 'use strict';
 // #108 npm publish が、登録済みの資格情報（Server が stdin の 1 行の JSON で渡す）を使う事の独立試験。
-// 仕様: #106 PR #120 docs/specs/npm-credential-use.md（本文 ce48f5e。初めは 419beaf で書き、ce48f5e との差分を照合した）のうち、Sam の【決定】の範囲だけ。
+// 仕様: #106 docs/specs/npm-credential-use.md の固定の第 3 版（5a86354。419beaf・ce48f5e で書き、5a86354 との差分を照合した）のうち、【決定】と個別の仕様（9.1）の範囲だけ。
 //   既存の入出力・終了 code の維持、stdin の合成 credential、期限・権限・対象の検査、不正の拒否、
 //   npmjs 固定の credential を他の registry へ送らない、host の認証へ fallback しない、
 //   一時の設定の隔離と消去、秘密の非露出、dry-run も同じ検査、2FA の要求を成功にしない。
-// 未確定（試験の条件にしない）: 対象を指す実行引数（U-2）、結果の JSON の code の名前（U-8）、
-//   他の registry への publish の扱い（U-1）、2FA を分ける code（U-4）。
+// 統合の受入へ分けた事（試験の条件にしない。仕様 9.2・9.3）: 対象の解決（U-2。#96）、
+//   登録済みの経路と既存の他の registry の経路の振り分け（U-1 の routing）、実の registry の動作。
+// U-8 の【決定】: 既存の結果の JSON の形と終了 code（0・1・2・4）を保つ。新しい key `code`・識別子は結果に無い（K-18）。
 // 偽の npm（PATH の先の stub）と合成の値だけを使う。実在の registry・実の秘密は使わない。
 
 const assert = require('node:assert/strict');
@@ -197,6 +198,17 @@ function isolated(ctx, rec, label) {
   }
 }
 
+// 既存の結果の JSON の key（仕様 2.1 の成功・失敗の形）。U-8 の【決定】: これ以外の key（`code` など）を結果へ足さない（K-18）。
+const RESULT_KEYS = new Set(['ok', 'registry', 'target', 'targetKind', 'name', 'version', 'tag', 'access', 'dryRun', 'pingSkipped', 'error']);
+/** 終了 code が既存の 0・1・2・4 のどれかで、結果の JSON に新しい key・識別子が無い。 */
+function noNewKeys(r, label) {
+  assert.ok([0, EXIT.FAIL, EXIT.USAGE, EXIT.ENV].includes(r.status), `${label}: 終了 code が既存の物で無い: ${r.status}`);
+  if (!r.json) return;
+  assert.ok(!('code' in r.json), `${label}: 結果の JSON に新しい key code がある`);
+  const added = Object.keys(r.json).filter((k) => !RESULT_KEYS.has(k));
+  assert.deepEqual(added, [], `${label}: 結果の JSON に既存に無い key がある`);
+}
+
 /** 登録済みの資格情報が、隔離した一時の設定で npm publish へ渡り、終了の後に消えている。publish の記録を返す。 */
 function delivered(ctx, r, label) {
   const recs = publishes(ctx);
@@ -221,12 +233,15 @@ function delivered(ctx, r, label) {
   }
   hostUntouched(ctx, label);
   noLeak(ctx, r, label);
+  noNewKeys(r, label);
   return rec;
 }
 
 /** 断られる: 成功を返さず、npm publish を 1 度も起動せず、Token をどこにも出さない。 */
-function refused(ctx, r, label, { noPing = false } = {}) {
+function refused(ctx, r, label, { noPing = false, exit = noPing ? EXIT.FAIL : undefined } = {}) {
   assert.notEqual(r.status, 0, `${label}: 成功の終了 code を返した`);
+  // 仕様 4.2: 3.5 の検査で断る時は、既存の失敗の終了 code 1。
+  if (exit !== undefined) assert.equal(r.status, exit, `${label}: 終了 code が期待と違う`);
   if (r.json) assert.notEqual(r.json.ok, true, `${label}: ok:true を返した`);
   assert.equal(publishes(ctx).length, 0, `${label}: npm publish を起動した`);
   // noPing: 仕様 3.5 の検査（不正・期限・権限・対象）に通らない時は、npm ping も起動しない。
@@ -235,6 +250,8 @@ function refused(ctx, r, label, { noPing = false } = {}) {
   assert.deepEqual(fs.readdirSync(ctx.tmp), [], `${label}: 一時の置き場に物が残っている`);
   hostUntouched(ctx, label);
   noLeak(ctx, r, label);
+  // U-8（K-18）: 他の確かめの後に見る（新しい key だけが理由の失敗を、他の失敗と分けて読めるようにする）。
+  noNewKeys(r, label);
 }
 
 // ---- 成功（E2） ----
@@ -266,7 +283,11 @@ test('npm credential use: scope の credential で、その scope の package �
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.json.ok, true);
   assert.equal(r.json.name, '@s/a');
-  delivered(ctx, r, 'scope');
+  const rec = delivered(ctx, r, 'scope');
+  // K-02: 既存の scope の registry の引数も付く（値は固定の registry）。
+  const scoped = rec.args.filter((a) => a.startsWith('--@s:registry='));
+  assert.equal(scoped.length, 1, 'scope: npm の argv に --@s:registry= が無い');
+  assert.equal(scoped[0].slice('--@s:registry='.length).replace(/\/+$/, ''), NPMJS.replace(/\/+$/, ''), 'scope: --@s:registry= が固定の registry で無い');
 });
 
 // package の dir に .npmrc（同じ registry の別の合成の値）がある配置。偽の npm で確かめられる事だけを見る:
@@ -339,6 +360,17 @@ test('npm credential use: stdin に渡された資格情報が空・不正な時
       refused(ctx, r, label, { noPing: true });
       assert.ok(!(r.stdout + r.stderr).includes(MARK), `${label}: 出力に stdin の内容がある`);
     }
+  }
+});
+
+test('npm credential use: 上限（64 KiB）を超える stdin は使い方の誤りで、npm を起動しない（K-08）', async (t) => {
+  for (const extra of [[], ['--dry-run']]) {
+    const label = `stdin が上限を超える${extra.length ? '（dry-run）' : ''}`;
+    const ctx = setup(t);
+    const dir = makePackage(ctx, { name: 'example-pkg', version: '1.0.0' });
+    const input = JSON.stringify({ credentialRef: CREDENTIAL_REF, credentials: cred(), pad: 'x'.repeat(70_000) }) + '\n';
+    const r = await ctx.run(['npm', 'publish', ...extra, ...targetArgs('example-pkg'), dir], { input });
+    refused(ctx, r, label, { noPing: true, exit: EXIT.USAGE });
   }
 });
 
