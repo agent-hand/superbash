@@ -126,7 +126,7 @@
       }
     },
     "register": {
-      "description": "登録画面の宣言。ある要素だけが MCP の道具 tools_list に出て、register_tool で画面の URI を取れる。available・unavailable_reason は宣言値で、superbash は判定しない。画面の HTML は superbash が screen から作る",
+      "description": "登録画面の宣言。ある要素だけが MCP の道具 register_tool で画面の URI を取れる。MCP の道具 tools_list は宣言の有無で絞らず、宣言の無い要素の利用可否・不可理由を null で返す。available・unavailable_reason は宣言値で、superbash は判定しない。画面の HTML は superbash が screen から作る",
       "type": "object",
       "additionalProperties": false,
       "required": ["available", "screen"],

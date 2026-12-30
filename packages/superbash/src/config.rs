@@ -65,7 +65,8 @@ pub struct Command {
     pub spec: Option<Spec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subcommands: Vec<Command>,
-    /// 登録画面の宣言（Issue #54）。ある要素だけが `tools_list` に出て、`register_tool` で画面を取れる
+    /// 登録画面の宣言（Issue #54）。ある要素だけが `register_tool` で画面を取れる。
+    /// `tools_list` は宣言の有無で絞らず、宣言の無い要素の利用可否・不可理由を null で返す（Issue #83）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub register: Option<RegisterDef>,
 }
