@@ -249,12 +249,40 @@ struct Prep {
     root: PathBuf,
 }
 
+/// `--sandbox` の試験の記録の dir。sandbox の既定の write（一時の dir）に入る `/tmp` の下の、
+/// この試験だけの場所にする。test の置き場（target の下）は sandbox の write に入らず、
+/// 葉の記録が 0 行になるためである。保存の根は test の置き場に残す（write に入れない）。
+fn sandbox_record_dir(name: &str) -> PathBuf {
+    let d = Path::new("/tmp")
+        .join("superbash-test-97")
+        .join(name)
+        .join("record");
+    if d.exists() {
+        fs::remove_dir_all(&d).unwrap();
+    }
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
 fn prep(name: &str, try_root: bool) -> Prep {
     let sb = Sandbox::new(name);
     let dir = sb.dir("credential-tools");
-    let record = sb.dir("record");
     let home = sb.root.join("home");
     let root = credential_root_from(None, Some(home.as_os_str())).expect("保存の根を決められない");
+    let record = if try_root {
+        // 前提: 保存の根が一時の dir の中だと、sandbox の既定の write に入り、書込みの拒否を確かめられない
+        let real = sb.root.canonicalize().unwrap().join("home");
+        for t in ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"] {
+            assert!(
+                !root.starts_with(t) && !real.starts_with(t),
+                "保存の根 {} が {t} の中",
+                root.display()
+            );
+        }
+        sandbox_record_dir(name)
+    } else {
+        sb.dir("record")
+    };
     write_toolset(&dir, &record, &root, try_root);
     Prep {
         sb,
