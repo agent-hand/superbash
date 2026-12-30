@@ -33,7 +33,7 @@
 
 ### 残作業・阻害要因
 
-- push と PR の作成は、この追記の時点では未実施。実施した時は下に追記する。
+- push と PR の作成は実施した（2026-12-31 追記）。commit `98e128e` を `origin/test/98-registration-ui` へ push し、`develop` 向けの PR #118（https://github.com/agent-hand/superbash/pull/118 、Closes #98）を作った。Sam の独立レビューは未実施（待ち）。merge はしていない。
 - 仕様が決めていない点を仮に置いている（README の「仕様が決めていない点」）。特に、Host への表示の要求の method（仮に `ui/open-link`）は #89 P-30 が未決で、決まった時に `JUNCTION.displayMethod` を合わせる。
 - 参照用 App と変異の script は `.scratch/t98-ref/` にあり、repo に入れていない。
 
