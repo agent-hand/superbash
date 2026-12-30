@@ -223,3 +223,11 @@ Board の指示 `bb-fq1qk5`（Sam 由来、2026-12-30T22:00:16Z 受信）を受�
 1. `check_messages` で Sam／Board の指示を読む。指示が無い間は製品変更も試験もしない。
 2. #110 の独立試験の新しい SHA と合成の指示が来たら、新しい名前の scratch の worktree を作り（`repo/scratch-112-synth`・`repo/scratch-112-synth-v2` は消さない）、指示された試験を 1 回だけ走らせ、終了 code と件数を取る。試験 code・期待は変えない。
 3. 結果を Board へ返信し、この文書へ追記する。PR の作成・#138 への反映は指示を受けてから行う。
+
+最終報告の送信の記録（指示 bb-otrixv。2026-12-31 追記。これが最新。code・manifest は `e306f1d` と同じで、この追記は文書だけ）:
+
+- Board へ、指示 `bb-otrixv` への返信として最終報告を送った（送信は成功）。報告した事: 合成の head `3d7a2f21e21086615760c5e4da88410111059e6b` と固定 SHA 4 つ・merge の順、`gitea_stdin_137` の 1 回の実測（cargo 終了 code 0、1 passed・0 failed）、未実施の項目、保全した物、引継ぎの local commit `c310ea9`。
+- 判断を仰いだ点（1 つ）: 文書だけの commit（`c310ea9` と、この追記の commit）を `origin/feat/112-gitea-use-adr-0001` へ push してよいか。指示が #112 を `2d7f2d7` で固定しているので、指示があるまで push しない。
+- 送信の直後の `check_messages` は新着なし。返事はまだ無い。
+- 現在の状態: local の `feat/112-gitea-use-adr-0001` は origin より文書だけの commit 2 つ分だけ先（この追記を含む）。`origin/feat/112-gitea-use-adr-0001` は `2d7f2d7`、`origin/feat/112-gitea-use` は `d727c69` のまま（`c310ea9` の時点の `ls-remote` で確認）。
+- 上の節の「未実施・未検証」と「再開する時（最新の手順）」は、そのまま有効である。push の返事が来たら、その指示のとおりにする（許可なら `git push origin feat/112-gitea-use-adr-0001`、fast-forward だけ。force はしない）。
