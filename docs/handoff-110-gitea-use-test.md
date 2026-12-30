@@ -5,7 +5,7 @@
 - 仕様: `docs/specs/gitea-credential-use.md`（#107、PR #121 merge `806dc98`）。
 - 担当の範囲: 試験コードだけ。製品コード・登録の試験・既存の試験は変えていない。実装（#112）とは別の作者。
 
-## 状態（2026-12-31 JST。これが最新）
+## 状態（2026-12-31 JST 早朝まで。古い状態。最新は末尾の「状態の追記」）
 
 ### 実施した事
 
@@ -61,3 +61,53 @@
 2. `check_messages` で Board／Sam の返事を読む。
 3. #96 が統合 branch に入ったら、GU-20〜GU-25 を `packages/superbash/tests/` に足す（合成のレコードを `CredentialManager` で置く。登録の画面は使わない）。
 4. 検証: `cd packages/commands && npm ci && node --test`、Rust を足した後は `cd packages/superbash && cargo test`。
+
+## 状態の追記（2026-12-31 04:55 JST 頃。これが最新）
+
+上の節は commit `eb605b6` の時点の記録。食い違う所はこの節を優先する。
+
+### 実施した事
+
+- `test/110-gitea-use` を push した（`0ab2d5d..eb605b6`、fast-forward）。
+- draft PR #139 を `integration/80-12-2-gitea-use` 向けに作った（https://github.com/agent-hand/superbash/pull/139）。
+- Board の指示 `bb-8tgi0h`・`bb-o7inwu` に受領と現状を返信した。
+- 製品ソースと既存の試験は変えていない。
+
+### 追加の実測（使い捨ての worktree `.scratch/t110-on-112`、detached、commit なし）
+
+| 対象 | 結果 |
+|---|---|
+| #112 `f822b62` に同じ試験 file を置き `npm run build`。`node --test tests/gitea-use.test.js` | 16 件、16 pass・0 fail |
+| 同上。`node --test` 全件 | 154 件、153 pass・0 fail・1 skipped |
+| 同上。`cargo test --test gitea_scope_e2e`（既存の試験、変更なし） | 0 pass・2 fail |
+
+- `d727c69` と `f822b62` の差は `docs/handoff-112-gitea-credential-use.md` の 7 行だけ（docs の外の差は 0 件）。
+- `gitea_scope_e2e` の失敗の中身:
+  - `project_header_decides_gitea_credential_scope_end_to_end`: 156 行目の assert で panic。project header 無しで `scope_unbound` を期待する所へ、応答は `gitea repo create: 登録済みの資格情報を使えない（invalid_input）`・終了 code 4。
+  - `register_screen_submit_registers_gitea_token_for_project_end_to_end`: 260 行目で panic。260 行目は未登録の project（`proj-b`）で `not_registered` を期待する assert。その時の応答の本文は読んでいない。
+- 上の「未実施」の `cargo test` は、この 1 つの試験 file についてだけ実施済みになった。`cargo test` の全件は走らせていない。統合 branch `806dc98` での `gitea_scope_e2e` も自分では走らせていない。
+
+### 試験と仕様の独立照合（サブエージェント、読み取りだけ）
+
+結果は届いたが、指摘は未精査・未反映。試験 file は `eb605b6` のまま。届いた判定（行番号は `gitea-use.test.js`）:
+
+- 充足: GU-01・02・15・16。
+- 不足: GU-03（`repo/tag/assets/draft/prerelease` の型・値）、GU-04・05・09（asset 付きの条件でない。153–166、185–190、207–211、273–277）、GU-06（H が無い事の検査が Authorization だけ）、GU-07（既存のケース全体でない。216–238）、GU-08（URL 無しで `ok` を見ない 244–245、asset 失敗の URL は末尾一致だけ 263）、GU-12・13（禁止 code が固定の一覧だけ）、GU-17（file の比較が各実行の直後でない）。
+- 不足／過剰: GU-04（localhost の到達性を必須にしている）、GU-10・11・14（`（invalid_input）` 等の括弧の形を見ない。stderr にも同じ code を求めるのは仕様に明記が無い。112–120、372–377）。
+- 62–69・102・105・179・193: `FAKE_CRED_RECORD` を設定していないので、`cred.log` が無い事の検査は helper が起きても検知しない、という指摘。
+- 照合の側の実行: 16 件、2 pass・14 fail・0 skipped（この branch、想定どおり）。
+- これらは照合者の静的な読みで、自分では 1 件ずつ仕様と突き合わせていない。#112 の実装が 16 件を通す事は、試験が十分な事の証明ではない。
+
+### 残作業・阻害要因
+
+- 上の照合の指摘を 1 件ずつ仕様（4.2〜4.8、5.2・5.3）と突き合わせ、妥当な物を試験へ反映する。反映後は `806dc98`（Red）と `f822b62`（Green）の両方で再実測する。
+- GU-18・GU-19: 仕様（`806dc98`）に該当する行が無い（5.3 は GU-17 まで、5.4 は GU-20 から）。Board へ場所の指示を求めた。返事は未着。
+- GU-20〜GU-25: 未作成。理由は上の節のとおり。レコード無しで書ける GU-21 を今の統合 branch の公開 I/F だけで書けるかは未確認。
+- `gitea_scope_e2e` の 2 件の失敗は #112 の側の動作と既存の期待の食い違い。期待は変えていない。扱いは Sam／Board の判断待ち。
+
+### 次に再開する手順
+
+1. `cd repo/test-110 && git status -sb && git log --oneline -5`、`gh pr view 139 --repo agent-hand/superbash`。
+2. `check_messages` で Board／Sam の返事（GU-18・19 の場所、`gitea_scope_e2e` の扱い）を読む。
+3. 照合の指摘を精査して `packages/commands/tests/gitea-use.test.js` へ反映し、`cd packages/commands && node --test tests/gitea-use.test.js` を `806dc98` の側と `.scratch/t110-on-112`（`f822b62`、`npm run build` 後）の側で走らせる。
+4. commit・push し、PR #139 の本文の実測と未達を合わせる。
