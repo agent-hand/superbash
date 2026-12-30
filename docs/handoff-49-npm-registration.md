@@ -1,0 +1,174 @@
+# 引継ぎ: #49 npm の資格情報登録・Granular Token 発行フローの実装
+
+## 2026-12-31 PR #131 の base を統合先へ合わせ、candidate で確定 schema と照合する（Board 指示 `bb-po48gz`。最新）
+
+状態: 製品 code・manifest・dist・試験は変えていない。この節の作業で変えたのは、PR #131 の base（`develop` → `integration/80-09-npm-registration`）と、この文書だけである。追加の実装は不要と判断した（要素 `npm` の `register` 宣言は `42e886d` で実装済みで、#96 の schema に合う）。この節より下は、それより前の記録である。
+
+- 指示: Board `bb-po48gz`（送り主 sam-http、2026-12-30T20:22Z）。PR #131 と worktree `repo/impl-49` を保全して引継ぐ。#104 は PR #125 で統合先へ merge 済み（merge `575a3032`）。統合先は `integration/80-09-npm-registration`。
+- 固定 SHA: PR #131 の head は、この節の追記の前で `26f7742126f10d119ef7366fcccb5c3eaf127097`（製品の最後の変更は `42e886d`）。統合先 `575a3032bb9580b2c77b7dbff49c0ad93de94b9e`。#96 の head `0a170c1f2bb71b0354c7715d0dc18bd3e555a4b7`（PR #132、base `develop`、OPEN）。独立試験の固定 `3a62f0a`。
+
+### 照合の結果
+
+| 対象 | 結果 |
+|---|---|
+| 独立試験の 3 file の blob（`npm-register.test.js` `fce60bb`、`helpers/npm-register.js` `ab284ba`、`helpers/npm-register-guard.mjs` `741a348`） | `3a62f0a`・#104 head `c1bd772`・統合先 `575a303`・PR head `26f7742` で同じ。`repo/impl-49` での 21 件の再実行はしていない（同一 source のため） |
+| manifest の `npm.register`（`available: true`、`credentialRef: "npm"`、`screen.fields` は空、`submit.command: npm credential register`、`args.stdinJson: true`） | #96 head `0a170c1` の schema の `register` が受ける key の範囲に収まる。初期画面に Token・password の欄は無い |
+| `fb19024..0a170c1` の `toolconfig.schema.json`・`packages/superbash/src/config.rs` | 差分無し |
+| 統合先 `575a303` の schema・`config.rs` | `origin/develop` `0ab2d5d` と差分無し。`credentialRef` を持たない。`origin/integration/*` のどの branch の schema にも `credentialRef` は無い。#96 は統合先の祖先ではない |
+| PR head の manifest 対 統合先の schema（`.scratch/t49/validate.cjs`。自作で ajv ではない） | 不合格 1 件（`$.commands[1].register: additional property credentialRef`） |
+| PR head を統合先へ merge する時の衝突（`git merge-tree` の旧形式） | 衝突の印 0。統合先の側で merge-base `3a62f0a` から変わった file は `docs/handoff-104-npm-registration-tests.md` だけ |
+
+### candidate での合成検査（local だけ。push していない）
+
+- worktree `repo/cand-49-on-96`、branch `candidate/49-npm-register-on-96`、head `a9be3eb4aad2d243df8ac4f46bd8867f9aabc159`。#96 head `0a170c1` へ PR head `26f7742` を `git merge --no-ff` した物で、衝突は無かった。schema・`config.rs` の blob は `0a170c1` と同じ、manifest の blob は `26f7742` と同じ、試験 3 file の blob は `3a62f0a` と同じ。
+- 消す時: `git -C repo/develop worktree remove ../cand-49-on-96` と `git -C repo/develop branch -D candidate/49-npm-register-on-96`。
+
+| 対象（macOS、node v24.16.0、local。全て合成） | 結果 |
+|---|---|
+| manifest の全体 対 candidate の schema（`validate.cjs`） | 合格 |
+| `packages/superbash` の `cargo test --no-fail-fast` | 全 target 失敗 0（`gitea_scope_e2e` は 2 件中 2 成功） |
+| `node --test tests/npm-register.test.js` | 21 件中 成功 21・失敗 0 |
+| `packages/commands` 全体の `node --test`（`node_modules` 無し） | 113 件中 成功 109・skip 1・失敗 3。3 file（`argv`・`citty`・`publish`）が `Cannot find module 'citty'`。#96 head 単独の worktree `repo/impl-96` でも同じ 3 file が失敗する（92 件中 成功 88・skip 1・失敗 3） |
+| 同（`repo/impl-49/packages/commands/node_modules` への一時の symlink。citty 0.2.2、esbuild 0.28.2） | 158 件中 成功 157・skip 1・失敗 0 |
+
+- 一時の symlink の下で `node scripts/build.mjs` をやり直すと、dist の 8 file に 2 行ずつの差分が出た。差分は bundle された citty の path の comment 行（`// node_modules/citty/...` → `// ../../../impl-49/packages/commands/node_modules/citty/...`）で、symlink が原因である。symlink は消し、dist は `git checkout -- packages/commands/tools` で commit 済みの状態へ戻した。candidate の中に実の `node_modules` を入れた build の再現性は確かめていない。
+
+### 外部の変更
+
+- PR #131 の base を `develop` から `integration/80-09-npm-registration` へ変えた（`gh pr edit 131 --base`）。戻す時は `gh pr edit 131 --base develop`。読み戻し: state OPEN、head `26f7742`（変更無し）、`mergeable` MERGEABLE、`mergeStateStatus` CLEAN、`closingIssuesReferences` に #49、Issue #49 の側の `closedByPullRequestsReferences` に #131、Issue は OPEN。PR の差分は 13 file。Actions の check は無い。
+- PR #131 の本文は変えていない。本文の「入れる順」の節は base が `develop` の時の記述のままである。
+- していない事: PR #131 の merge、Issue #49 の close・本文の編集、candidate の push、`src/`・manifest・dist・試験の変更、実の registry への要求、実の認可・発行、Actions の実行。
+
+### 統合の finish gate と未達（成功として扱わない）
+
+- 統合先 `integration/80-09-npm-registration` は #96 の schema・`config.rs` を含まない。PR #131 を今の統合先へ入れた tree は、schema の照合が不合格で、`gitea_scope_e2e` の 2 件が失敗する（下の表。実測）。#96 を統合先（またはその上流）へ先に入れる順が要る。扱いは Sam の判断を仰ぐ。
+- 統合先へ merge した tree での実測（追記。local だけ、push していない）: worktree `repo/cand-49-on-80-09`、branch `candidate/49-on-integration-80-09`、head `9b2f602b8d24fa8be979b86b53bf87dd3a3c1c30`。統合先 `575a303` へ PR head `d39fc1b` を `git merge --no-ff` した物で、衝突は無かった。schema・`config.rs` の blob は統合先と同じ（`0ac5127`・`86c708e`）、manifest の blob は PR head と同じ（`b21a00c`）、試験 3 file の blob は `3a62f0a` と同じ。消す時: `git -C repo/develop worktree remove ../cand-49-on-80-09` と `git -C repo/develop branch -D candidate/49-on-integration-80-09`。
+
+| 対象（`9b2f602`、macOS、local。全て合成） | 結果 |
+|---|---|
+| manifest の全体 対 この tree の schema（`validate.cjs`） | 不合格 1 件（`$.commands[1].register: additional property credentialRef`） |
+| `packages/superbash` の `cargo test --no-fail-fast` | `gitea_scope_e2e` の 2 件が失敗（`toolconfig.json の形が不正: unknown field credentialRef`）。他の target は失敗 0 |
+| `node --test tests/npm-register.test.js` | 21 件中 成功 21・失敗 0 |
+| `packages/commands` 全体の `node --test` | この tree では走らせていない |
+
+- 登録の入口から共通の CredentialManager への保存までの通し（`register_submit` → 葉 `npm credential register` → 保存）は未検証。candidate で確かめたのは、manifest を読めて既存の試験が通る事までである。
+- N-2（発行の成功の応答の key）は未確定のまま。fixture `res.issueOk` は変えていない。
+- Linux での実行、実の registry・認可・2FA・publish は未実施。
+
+### 再開の手順（この節が最新）
+
+1. `check_messages` と `gh pr view 131 --repo agent-hand/superbash --json baseRefName,headRefOid,state,mergeable` で、新しい指示と PR の状態を読む。
+2. #96 が統合先へ入ったら、統合先へ PR head を merge した tree で `cd packages/superbash && cargo test --no-fail-fast`、`cd packages/commands && node --test`（`node_modules` が要る）、`node ../../.scratch/t49/validate.cjs <schema> <manifest>` をやり直す。
+3. PR #131 の本文の「入れる順」の節を新しい base に合わせるかは、Sam の指示を受けてから行う。
+4. 通しの試験と N-2 は、指示を受けてから確かめる。実装者は承認済みの独立試験を変えない。merge と Issue の close は Sam が行う。
+
+## 2026-12-31 T1 の `register` 宣言を足す（Board 指示 `bb-k8x2zt`。上の節より前の記録）
+
+状態: 要素 `npm` に仕様 4 章の `register` 宣言を足した。変更は `packages/commands/.manifest/toolconfig.json` の 1 file（15 行の追加、1 行の置換）と、この文書だけである。製品 code（`src/`）、dist、試験は変えていない。この節より下は、宣言を足す前（head `893b638`）の記録である。
+
+- 指示: Board `bb-k8x2zt`（送り主 sam-http、2026-12-30T17:18Z）。T1 の登録の入口を今この branch に足し、#96 の固定 `fb19024` の schema で照合し、今の develop での不合格は統合の finish gate と明記する。
+- 足した宣言: `available: true`、`credentialRef: "npm"`、`screen`（title `npmjs.com 接続`、`fields` は空）、`submit`（command `npm credential register`、`args.stdinJson: true`）。仕様 `docs/specs/npm-credential-registration.md` 4 章の JSON と key・値が同じである。初期画面に password・Token の欄は無い。manifest の中の `credentialRef` は 1 か所。
+
+### 検証（2026-12-31、macOS、node v24.16.0、local。全て合成。実の registry・実認可は無い）
+
+| 対象 | 結果 |
+|---|---|
+| 変更後の manifest の全体 対 #96 固定 `fb19024` の `toolconfig.schema.json`（repo の外の検査 script `.scratch/t49/validate.cjs`。自作で、ajv ではない） | 合格 |
+| `npm.register` 対 `fb19024` の `#/definitions/register` | 合格 |
+| `npm.register` 対 この branch の schema（`origin/develop` `0ab2d5d` と差分無し） | 不合格 1 件（`additional property credentialRef`） |
+| `node --test tests/npm-register.test.js`（固定 `3a62f0a` の独立試験。試験の 3 file の blob は `3a62f0a` と同じ） | 21 件中 成功 21・失敗 0 |
+| `packages/commands` 全体の `node --test` | 158 件中 成功 157・skip 1・失敗 0 |
+| `node scripts/build.mjs` のやり直し | dist の差分無し |
+| この branch の `packages/superbash` の `cargo test --no-fail-fast` | `gitea_scope_e2e` の 2 件が失敗。他の target は失敗 0 |
+| `fb19024` の写し（config・schema・試験は `fb19024`、manifest・tools・`packages/commands/package.json` はこの worktree の変更後）の `cargo test --no-fail-fast` | 全 target 失敗 0（`gitea_scope_e2e` は 2 件中 2 成功） |
+| 変更前 `893b638` の写しの `cargo test --no-fail-fast` | 全 target 失敗 0 |
+
+- `gitea_scope_e2e` の 2 件の失敗の文言: `unknown field credentialRef, expected one of available, unavailable_reason, screen, submit`。この branch の `config.rs` の `RegisterDef`（`deny_unknown_fields`）が `credentialRef` を持たないためである。`fb19024` の `RegisterDef` は `credential_ref`（rename `credentialRef`）を持つ。
+- #96 の branch `feat/96-credential-manager` の head は読んだ時点で `595853e`。`fb19024` はその祖先で、`fb19024..595853e` の間に `toolconfig.schema.json` と `packages/superbash/src/config.rs` の差分は無い。#96 は develop へ未 merge（PR #132 OPEN）。
+- PR #131 に Actions の check は無い（`gh pr checks 131` は no checks reported）。
+
+### 統合の finish gate（この branch 単独では満たせない）
+
+- この branch は、#96（PR #132）が develop へ入るまで、schema の照合が不合格で、`gitea_scope_e2e` の 2 件が失敗する。#131 を #96 より先に develop へ入れると、manifest の読込みが失敗する。入れる順は #96 → #49。
+- 入れた後に確かめる事: 統合後の tree で `cargo test`、`node --test`、schema の照合をやり直す。
+
+### 未検証（成功として扱わない）
+
+- 登録の入口から共通の CredentialManager への保存まで（`register_submit` → 葉 `npm credential register` → 保存）の通し。`fb19024` の写しで確かめたのは、変更後の manifest を読めて既存の試験が通る事までで、npm の登録を通す試験は走らせていない。
+- N-2（発行の成功の応答の key）: 実の根拠は未確定のまま。fixture `res.issueOk` は変えていない。実機は未達。
+- 実の registry への要求、実の認可・発行・2FA、実 publish、Linux での実行。
+- `register.ts` 5 行目の comment（npm CLI 12.2.3・npm-profile 13.0.2・npm-registry-fetch 20.0.1）は前の担当の照合の記録で、今の担当は 12.2.3 を読んでいない。今の担当が読んだのは、手元の npm 11.13.0 の同梱物（npm-profile 12.0.1、npm-registry-fetch 19.1.1）で、OTP が header `npm-otp` である事と、`token create` の body に otp の key が無い事である。comment は変えていない。
+
+### 提出と外部の変更（2026-12-30T17:30Z ごろ）
+
+- manifest の `register` 宣言の commit は `42e886d5af074bd6e5c506d109b61a5cca9c7ca5`（`893b638..42e886d` を通常の push。force push はしていない）。これより後の commit は、この文書の追記だけである。
+- PR #131 の本文を更新した（入れる順 #96 → #49、照合の表、未検証の項目）。読み戻しで state OPEN、`closingIssuesReferences` に #49。
+- Issue #49 の本文のチェックを付けた: T1・T2・T3・T5、E1・E2・E3・E5 の 8 件。T4・E4 は付けていない（共通管理への保存までの通しが未検証のため）。本文の末尾に「チェックの根拠」の節を足した。読み戻しで 8 件の `[x]` と 2 件の `[ ]` を確かめた。Issue は OPEN のまま。
+- T1/E1 のチェックは、#96 固定 `fb19024` の schema・config での合成の照合に基づく。今の develop 単独では不合格である（上の finish gate）。
+- 変更前の Issue 本文は repo の外の `.scratch/t49/issue49-body-before.md` に在る（戻す時は `gh issue edit 49 --body-file` に渡す）。PR の本文は `.scratch/t49/pr-body-2.md`。
+- Board（`bb-k8x2zt` の reply）と Sam への報告は、この追記の push の後に送る。送信の結果は、この文書に記録していない。
+- していない事: PR #131 の merge、Issue #49 の close、`src/`・dist・試験の変更、`register.ts` の comment の変更、Actions の実行。
+
+### 再開の手順（`bb-k8x2zt` の時点の記録。最新は文頭の節。下の節の手順 3 は実施済み）
+
+1. `check_messages` と `gh pr view 131 --repo agent-hand/superbash` で、新しい指示と PR の状態を読む。
+2. #96（PR #132）が develop へ入ったら、この branch へ develop を取込み（または統合の担当が行う）、`cd packages/superbash && cargo test --no-fail-fast` と `cd packages/commands && node --test` を走らせる。
+3. 登録の入口から保存までの通しと N-2 は、指示を受けてから確かめる。実装者は承認済みの独立試験を変えない。
+4. merge と Issue の close は Sam が行う。この担当はしない。
+
+## 2026-12-31 再割当の後、保全 worktree を引継ぎ、検証して PR を提出する（宣言を足す前の記録）
+
+状態: 実装（`edb6b8c`）は前の担当（peer `c33zffho`。撤収済み）が commit 済み。今の担当（peer 名 `SB-49-npm-registration`）は、Board の指示 `bb-jh3ltd`（送り主 sam-http）で引継ぎ、製品 code と試験は変えていない。この節の作業で足したのは、この文書だけである。Issue #49 は OPEN。T1 の manifest の `register` 宣言は未実装（下の「残作業」）。
+
+- 対象: Issue #49、worktree `repo/impl-49`、branch `feat/49-npm-registration`（base `develop` `0ab2d5d`）。
+- 引継ぎの時の状態: HEAD `71a357060279233667dd72c255c32eb76acc48e3`、`origin/develop` より ahead 3（`3a62f0a` #104 の試験、`edb6b8c` #49 の実装、`71a3570` 固定 SHA の取込）、作業ツリーは clean、remote に branch は無かった（`git ls-remote --heads origin 'feat/49*'` が空）。
+- 仕様: `docs/specs/npm-credential-registration.md` @ `3d8500a`（`git diff --stat 3d8500a HEAD` でこの file の差分は無い）。共通 I/F は #89 の `docs/specs/credential-interface.md`。
+- 独立試験: PR #125 の固定 SHA `3a62f0a2eb02f5c069d824e4563f251fe2615b78`。試験の 3 file（`tests/npm-register.test.js`、`tests/helpers/npm-register.js`、`tests/helpers/npm-register-guard.mjs`）は、`git diff --stat 3a62f0a HEAD` で差分が無い。
+
+### 変更 file（`edb6b8c`。前の担当の commit）
+
+- `packages/commands/src/npm/lib/register.ts`（入口 `credentialRegister(values, ctx, deps)`）、`packages/commands/src/npm/lib/registry.ts`（接続先の定数と `officialUrl`）。
+- `packages/commands/.manifest/toolconfig.json`: 葉 `npm credential register` の宣言（`credential` → `register`）。要素 `npm` の `register`（登録画面）の宣言は足していない。
+- `packages/commands/tests/static.test.js`: 接続先の定数の例外を `src/npm/lib/registry.ts` と `tools/npm/dist/cli.mjs`・`main.mjs` の 3 file に限って足した。`exitcodes.test.js`・`publish.test.js`・`spec.test.js` は葉の名前の一覧に 1 行を足した。
+- `tools/npm/dist/`（build の生成物）。
+- この節で足した file: `docs/handoff-49-npm-registration.md` だけ。
+
+### 検証（2026-12-31、macOS、node v24.16.0、local。全て合成の fetch）
+
+- `cd packages/commands && node --test tests/npm-register.test.js`: 21 件中 成功 21・失敗 0（N-T01〜N-T19、5.5、N-T18 の CLI の葉）。
+- `cd packages/commands && node --test`（全体）: 158 件中 成功 157・skip 1・失敗 0。
+- `node scripts/build.mjs` のやり直しの後、`git status --short` と `git diff --stat` は空（dist は build の前と同じ）。
+
+### 公式 source の読取り（手元の npm 11.13.0 の同梱物。実の registry への要求はしていない）
+
+- 同梱の版: npm-profile 12.0.1、npm-registry-fetch 19.1.1。
+- OTP: `npm-registry-fetch/lib/index.js` 243〜245 行で `headers['npm-otp'] = opts.otp`。`lib/utils/auth.js` の `otplease` は、`EOTP` で `err.body.authUrl`・`doneUrl` がある時に `webAuthOpener` の結果の `token` を `otp` として `fn({ ...opts, otp })` を呼び直す。`lib/commands/token.js` の `create` の body（`tokenData`）に otp の key は無い。実装は header `npm-otp` で送り、body に入れていない（N-T14 が確かめる）。
+- EOTP の判定: `npm-registry-fetch/lib/check-response.js` 75〜101 行（401 で `www-authenticate` に `otp`、または header が無く body が `/one-time pass/` に合う）。
+- login: `npm-profile/lib/index.js` の `webAuth` は `POST /-/v1/login`、`webAuthCheckLogin` は 200 で `token` が要り、202 は `retry-after`（秒）、他は失敗。
+- 発行: `token.js` の `create` は `POST /-/npm/v1/tokens`、常に送る key は `name`・`password`、条件付きで `packages`・`scopes`・`packages_and_scopes_permission`・`expires`（`parseInt`）など。
+- `register.ts` 5 行目の comment は npm CLI 12.2.3・npm-profile 13.0.2・npm-registry-fetch 20.0.1 と書いている（前の担当の記載）。今の担当は 12.2.3 の source を読み直していない。読んだのは上の 11.13.0 の同梱物である。comment は変えていない。
+- N-2（発行の成功の応答の key）: `token.js` の `create` が応答から読む key は `key`・`updated`（消す）、`token`、`cidr_whitelist`、`expires` だけで、応答の `packages`・`scopes`・`packages_and_scopes_permission` の有無は、この source からは分からない。公式の根拠が無いので、fixture `res.issueOk` は変えていない。
+
+### 未実施・未確認
+
+- 実の npm registry への要求、実の認可・発行・2FA、実 publish、Actions（どれもしていない）。
+- 発行の成功の応答の実物の形（N-2）。実物が対象・権限の key を返さない時、今の実装は `issue_mismatch`（未登録）にする。
+- Server 側（#96 ほか）との結合。`packages/superbash/src` に `credentialRef`・`RegistrationRequest`・`registrationId` の語は grep で見つからなかった。
+- Linux での実行、整形・lint（`packages/commands` に入口が無い）。
+
+### 残作業・阻害要因
+
+- T1 の manifest の `register` 宣言（仕様 4 章。`credentialRef: npm` を含む）は未実装。`toolconfig.schema.json` の `register` は `additionalProperties: false` で `credentialRef` の key を持たず、今の server の `register_submit` は RegistrationRequest を送らない。Board の指示 `bb-jh3ltd` のとおり、#96 の schema との接合を finish gate に残した。
+- Issue #49 の本文の T/E のチェックは付けていない（T1 が上の理由で未完のため。扱いは Sam の判断を仰ぐ）。
+- PR: #131（https://github.com/agent-hand/superbash/pull/131 、base `develop`、OPEN）。作成の時の head は `0a5eef8ea30c13ea0ef129c9b7af21af4f4b15f0` で、これより後の commit はこの文書の追記だけである。branch `feat/49-npm-registration` は新規に push した（force push はしていない）。PR の本文は `.scratch/t49/pr-body.md`（repo の外）。
+- Development: 作成の直後は `closingIssuesReferences` が空だったので、GraphQL の `addCloseIssueReferences`（`issueId`、`pullRequestIds`）で #49 と PR #131 を紐付け、両側を読み戻した（PR 側 `closingIssuesReferences` に #49、Issue 側 `closedByPullRequestsReferences`（`userLinkedOnly:true`）に #131 OPEN develop）。
+- Board（`bb-jh3ltd` の reply）と Sam への報告は、この追記の push の後に送る。送信の結果は、この文書に記録していない。
+- していない事: PR #131 の merge、Issue #49 の close、Issue #49 の本文の編集、製品 code・試験の変更、Actions の実行。
+
+### 再開の手順
+
+1. `check_messages` と `gh pr list --repo agent-hand/superbash --head feat/49-npm-registration --state all` で、新しい指示と PR の状態を読む。
+2. `cd repo/impl-49/packages/commands && node --test tests/npm-register.test.js` で 21 件を確かめる。
+3. #96 の schema が `register.credentialRef` を受けるようになったら、要素 `npm` に仕様 4 章の `register` を足し、`spec.test.js` と全体の試験を通す。
+4. N-2 の実証が出たら、#104 の担当の手順（`docs/handoff-104-npm-registration-tests.md` の再開の手順 2）で fixture の 1 か所だけを直す。実装者は承認済みの試験を変えない。
+5. merge と Issue の close は、指示を受けてから行う。

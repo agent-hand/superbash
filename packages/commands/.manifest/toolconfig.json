@@ -363,8 +363,57 @@
               }
             }
           }
+        },
+        {
+          "name": "credential",
+          "description": "npmjs.com の資格情報の登録",
+          "subcommands": [
+            {
+              "name": "register",
+              "description": "npmjs.com の Granular Access Token を発行して登録の結果として返す、登録専用の command（Superbash の server が登録の時だけ起こす）。stdin の 1 行の JSON（RegistrationRequest）を受け、1 行の JSON（RegistrationStep）を stdout に返す。接続先は正規の registry に固定で、host の npm の設定・env の token は読まない。資格情報の保存はしない。stdin が RegistrationRequest で無い時は、registry へ要求せず終了 code 2 で終わる。",
+              "spec": {
+                "usage": "npm credential register [--stdin-json]",
+                "in": {
+                  "options": {
+                    "stdinJson": {
+                      "flag": "--stdin-json",
+                      "type": "boolean",
+                      "description": "stdin を 1 行の JSON（RegistrationRequest）として読む（登録専用プロトコルの形。付けなくても同じ）"
+                    }
+                  },
+                  "positionals": [],
+                  "stdin": "1 行の JSON（RegistrationRequest。op は begin か resume）。末尾の改行 1 つは落とす。端末からの入力は受けない"
+                },
+                "out": {
+                  "stdout": {
+                    "format": "json",
+                    "description": "1 行の JSON（RegistrationStep。kind は input・interaction・pending・completed・failed のどれか）。failed の reason は固定の語で、秘密を含まない。stdin が RegistrationRequest で無い時は { kind: failed, reason: bad_request } だけ（context・credentials は出さない）"
+                  },
+                  "stderr": "出さない（秘密を書かない）",
+                  "exitCodes": {
+                    "0": "RegistrationStep を返した（failed を含む）",
+                    "2": "stdin が無い・空・RegistrationRequest で無い（registry へ要求しない）"
+                  }
+                }
+              }
+            }
+          ]
         }
-      ]
+      ],
+      "register": {
+        "available": true,
+        "credentialRef": "npm",
+        "screen": {
+          "title": "npmjs.com 接続",
+          "fields": []
+        },
+        "submit": {
+          "command": "npm credential register",
+          "args": {
+            "stdinJson": true
+          }
+        }
+      }
     },
     {
       "name": "github",

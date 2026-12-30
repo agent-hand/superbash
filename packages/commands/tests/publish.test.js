@@ -34,7 +34,7 @@ function parse([tool, ...rest]) {
   const got = defs[tool](rest);
   return { subcommand: `${tool} ${got.subcommand}`, values: got.values };
 }
-const NAMES = ['npm publish', 'github repo create', 'github release create', 'gitea repo create', 'gitea release create', 'gitea credential register'];
+const NAMES = ['npm publish', 'npm credential register', 'github repo create', 'github release create', 'gitea repo create', 'gitea release create', 'gitea credential register'];
 
 const REGISTRY = 'http://registry.example.invalid:4873/';
 const OTHER_REGISTRY = 'http://other.example.invalid:4873/';
@@ -69,7 +69,7 @@ const noLeak = (r, ...secrets) => {
 
 // ---- spec と CLI の整合 ----
 
-test('manifest の木: 上の要素は npm・github・gitea（各 spec.subcommand に同じ語）、葉は 6 つ、版は 0.9.0、PR と CI の command は無い', () => {
+test('manifest の木: 上の要素は npm・github・gitea（各 spec.subcommand に同じ語）、葉は 7 つ、版は 0.9.0、PR と CI の command は無い', () => {
   assert.deepEqual(pubTops.map((c) => [c.name, c.tool, c.version]), [
     ['npm', 'npm', '0.9.0'],
     ['github', 'github', '0.9.0'],
