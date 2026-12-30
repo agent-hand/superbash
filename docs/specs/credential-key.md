@@ -1,6 +1,6 @@
 # 資格情報の管理キーの最小仕様（初稿）
 
-- 状態: 初稿（レビュー前。Sam・本人の確認は未実施）
+- 状態: 第 2 稿（2026-12-31。指示 `bb-n621dy` を受けて 1.4 節・2 章の G-3・4.5〜4.7 節を訂正・追加した。レビュー前。Sam・本人の確認は未実施）
 - 対象 Issue: #145
 - 基点: `origin/develop` 0ab2d5d
 - 上位の決定: [ADR 0001](../adr/0001-credential-connection-source-key.md)（D1〜D4）
@@ -48,12 +48,23 @@
 - Q-3: ヘッダーが無い時の挙動。
 - Q-4: 値の形式の制約。
 
-【未決定】（この文書の作成で見つけた点。本人・Sam の確認が要る）
+### 1.4 「コマンド」の単位（Q-5 の訂正。2026-12-31、指示 `bb-n621dy`）
 
-- Q-5: 管理キーの「コマンド」の単位。候補として repo に在る物は 2 つで、どちらかは記録から決められない。
-  - `origin/develop` の現行: scope × command の directory（`docs/specs/credential-register-tool.md` 183 行）。
-  - #89 の設計案: `credentialRef`。キーに command 名が入らないので、同じ `credentialRef` を使う葉どうしは同じレコードを受け取る（`docs/specs/credential-interface.md` 392 行）。
-  - 登録コマンドと、資格情報を使う葉（例: `github repo create`・`github release create`）は別の command である。単位を葉の command 名にすると、登録と利用を結ぶ規則が要る。単位を `credentialRef` にすると、Q-2 の共有に当たる場合が生じる。この文書は選ばない。
+初稿は Q-5 を「記録から決められない」と書いた。これは誤りで、既存の実装に単位が在る。この文書は新しい単位を決めず、既存の単位を変えない。
+
+【事実】`origin/develop` 0ab2d5d の Gitea
+
+- `packages/commands/src/gitea/lib/credential.ts` 24 行は `const COMMAND = 'gitea'` である。67 行は manifest の `command` に `COMMAND` を渡す。登録（87 行）と解決（93 行）も `COMMAND` を渡す。
+- `packages/commands/src/lib/credentials.ts` 226〜229 行は、保存の directory を scope の hash と command 名で作る。264 行は、呼んだ command が同じでない時に拒否する。
+- manifest（`packages/commands/.manifest/toolconfig.json`）の `register` は、トップレベルの `gitea` にだけ在る。submit の command は `gitea credential register` である。
+- つまり、既存の Gitea の単位は、葉（`gitea repo create` など）ではなく、トップレベルの `gitea` である。登録の葉と利用の葉は、同じ `gitea` の下に在る。
+
+【事実】GitHub・npm
+
+- `origin/develop` の manifest の `github`・`npm` に `register` は無い。`packages/commands/src/github`・`packages/commands/src/npm` に資格情報の利用は見つからなかった。
+- 未 merge の branch では、`origin/feat/46-github-registration`（ee6d8ca）の manifest 525〜527 行の `register` が `credentialRef` を `github` とする。`origin/feat/52-github-api`（ae85fd7）の `github/lib/github.ts` 73 行と、`origin/feat/111-npm-use`（c6797c4）の `npm/lib/credential.ts` 49 行は、受け取った `credentialRef` を定数と比べる。npm の定数の値は【未確認】。
+
+維持する根拠は 2 点である。既存の Gitea がトップレベルの command 名を単位に動いている事と、指示 `bb-n621dy` が既存の単位の維持を求めている事である。葉の単位へ変える決定は、ADR 0001 にも本人の発言の記録にも無い。
 
 ## 2. 決定と現行・設計案の差異
 
@@ -63,7 +74,7 @@
 |---|---|---|---|---|
 | G-1 | D1: 接続元キーは `X-Superbash-Project` の値 | header `x-superbash-project` を request ごとに読む（`packages/superbash/src/mcp/server.rs` 258〜274 行）。起動引数は `--host`・`--port`・`--sandbox` だけ（`packages/superbash/src/cli.rs`） | 同じ header を使う | 差異は見つからなかった |
 | G-2 | D2: セッション ID の同一性ではない | header が無い時、command の側は `scope_unbound` で拒否する（`docs/specs/credential-register-tool.md` 3.4 節）。セッション単位の保存は無い | header が無い時の scopeId を `session:<MCP セッション ID>` とする（`credential-interface.md` 401・406・421 行）。`origin/feat/47-registration-with-96` 17c8370 に `Scope::Session` が在る（`credential.rs` 20〜25 行、`mcp/server.rs` 548・612 行） | 設計案と未 merge の実装が D2 と矛盾する。現行の拒否は D2 と矛盾しないが、Q-3 は未決定 |
-| G-3 | D3: 保存キーに targetKey・targetBinding を足さない | 管理キーに target の軸は無い（scope × command の directory） | 管理キーは `(scopeId, credentialRef, targetKey)`（`credential-interface.md` 382 行）。葉の宣言は `targetBinding: {credentialRef, targetArg?}`（同 666 行の P-12） | 設計案と未 merge の実装が D3 と矛盾する |
+| G-3 | D3: 保存キーに targetKey・targetBinding を足さない | 共通の directory は scope × command の 2 軸である（`packages/commands/src/lib/credentials.ts` 226〜229 行）。ただし Gitea の provider は、その下に `protocol://host` の sha256 を名前にした file を作る（`packages/commands/src/gitea/lib/credential.ts` 42・43 行）。実質は 3 軸の個別保存である（初稿の「target の軸は無い」は誤りで、訂正した） | 管理キーは `(scopeId, credentialRef, targetKey)`（`credential-interface.md` 382 行）。葉の宣言は `targetBinding: {credentialRef, targetArg?}`（同 666 行の P-12） | 設計案と未 merge の実装が D3 と矛盾する。現行の Gitea の provider の file 名も D3 と矛盾する（4.5 節） |
 | G-4 | D3: 一件。選択する仕様はない | — | 試験条件 T-57 は、同じ接続・同じ資格情報で対象 t7 は値を受け取り、対象 t8 は未登録とする（`credential-interface.md` 615 行） | 対象ごとに別レコードを前提にしており、D3 と矛盾する |
 | G-5 | D4: 異なるコマンド間の共有は未決定 | 呼んでいる command が同じ時だけ返す（`credential-interface.md` 392 行の記載） | 同じ `credentialRef` を使う葉どうしは同じレコードを受け取る（同じ行） | 設計案は、未決定の点を決めた形になっている |
 
@@ -148,9 +159,53 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 
 `origin/test/109-github-use`（3382b96）・`origin/test/102-gitea-registration`（8a1c005）・`origin/test/103-github-registration`（b5c9d02）・`origin/test/82-credential-register`（51a4920）の `packages` には、探した語は `http.rs` の 1 件（該当しない）だけだった。
 
+### 4.5 現行の実装（`origin/develop` 0ab2d5d）
+
+| file | 行 | 内容 | 矛盾する決定 |
+|---|---|---|---|
+| `packages/commands/src/gitea/lib/credential.ts` | 41〜43 | `giteaProvider(target)` が、`protocol://host` の sha256 の先頭 32 文字に `.json` を付けた名前の file を使う。同じ接続元キー・同じ command でも、host ごとに別の資格情報になる | D3 |
+| 同 | 82・86・91 | `giteaProvider(target)` を渡す箇所と、`registerProjectToken(target, …)`・`projectToken(target, …)` の引数 `target` | D3（file 名を対象に依らなくする時に、引数の扱いの確認が要る） |
+
+変えない物（指示 `bb-n621dy`。新しい決定はしない）:
+
+- header が無い時の `scope_unbound`、複数・型に合わない時の `scope_invalid`、他の scope へ fallback しない事（`packages/commands/src/lib/credentials.ts` 5・90・101 行）。
+- 再登録の扱いと、異なる command 間の共有（D4 で未決定）。この文書は足さない。
+
+### 4.6 最小 I/F（#47 と #96 の境界）
+
+【事実】`origin/feat/47-registration-with-96` 17c8370 の `packages/superbash/src/credential.rs` の公開の I/F は次である。
+
+| 行 | 現在の形 | D2・D3 に合わせる変更 |
+|---|---|---|
+| 18 | `pub const DEFAULT_TARGET_KEY` | 削除する（D3） |
+| 24 | `pub enum ScopeId { Session(String), Project(String) }` | `Session` は D2 と矛盾する。header が無い時は現行の `scope_unbound` を変えないので、`Session` は修正対象である |
+| 115 | `put(scope, credential_ref, target_key, credentials)` | `target_key` を除く（D3） |
+| 152 | `get(scope, credential_ref, target_key)` | `target_key` を除く（D3） |
+
+呼ぶ側（同じ branch の `packages/superbash/src/mcp/server.rs`）:
+
+- 326〜330 行: 登録の後に `job.target` から `target_key` を決める処理を除く。
+- 421〜448 行: 葉の `targetArg` から `target_key` を決める処理を除き、`get` を 2 つの引数で呼ぶ。
+- 319〜322 行: `session:` の scopeId の分岐（D2）。
+
+【未決定】資格情報を受け取る葉の宣言の名前と形（今の `targetBinding`）。`targetArg` を除く事は D3 から言えるが、残す宣言の名前は ADR 0001 に無い。この文書は決めない。
+
+### 4.7 独立試験（T3）の名前と引数
+
+| file（branch） | 行 | 名前・引数 | 要る変更 |
+|---|---|---|---|
+| `gitea_target_137.rs`（`origin/test/137-target-key`） | 201 | helper `register(manager, url, token, what)`。中で `put(&ScopeId::Project(..), "gitea", target, &credentials)` を呼ぶ | `put` の 3 つ目の引数 `target` を除く |
+| 同 | 275・339・378 | `t3_real_gitea_uses_only_the_token_registered_for_the_same_target`・`t3_real_gitea_trailing_slash_is_the_same_target_in_register_and_use`・`t3_real_gitea_sub_path_is_a_separate_target` | 対象ごとの別レコードが前提で、D3 と矛盾する。対象が合わない時の失敗の形は使用時検証で、個別仕様の範囲である（この文書は決めない） |
+| `credential_manager.rs`（`origin/test/97-credential-manager`） | 635・891 | `t34_other_target_is_not_registered`・`t57_target_key_comes_from_the_returned_target` | 対象ごとの別レコードが前提で、D3 と矛盾する |
+| 同 | 659・674・692 | `t36_session_scope_is_per_session`・`t37_session_and_project_do_not_cross`・`t38_session_is_memory_only_and_project_survives_restart` | セッション単位の scope が前提で、D2 と矛盾する |
+| 同 | 647 | `t35_unit_is_credential_ref` | 異なる葉の間の共有を期待する。D4 の決定を待つ |
+| 同 | 905 | `t58_no_header_and_no_session_is_scope_unbound` | 条件に「MCP セッションも無い」を含む。期待が変わるかは【未確認】 |
+| 同 | 162・175 | helper `leaf(name, options, binding)`・`registrable(name, credential_ref, fields, submit)` | `binding` の中の `targetArg` を除く |
+| `target_key_137.rs`（`origin/test/137-target-key`） | 143 | helper `leaf(name, options, binding)` | 同上 |
+
 ## 5. 次に決める事（決める人: 本人。確認の経路: Sam）
 
-1. Q-5（「コマンド」の単位）。4 章の修正の向きは、これが決まらないと書けない。
+1. Q-5 は 1.4 節で訂正した（既存のトップレベルの command 単位を変えない）。本人の確認は Sam の経路で受ける。資格情報を受け取る葉の宣言の名前（4.6 節）は未決定である。
 2. Q-3（ヘッダーが無い時の挙動）。4.1 の D2 の行と 4.3 の `Scope::Session` の直し方に要る。
 3. Q-1・Q-2（再登録の扱い、異なるコマンド間の共有）。
 4. Q-4（値の形式の制約）。
@@ -158,5 +213,6 @@ T1 の出典照合の結果（Board へ報告済み。`bb-8ry20n` の続報）: 
 ## 6. 確認の範囲
 
 - 読んだ物: `origin/develop` 0ab2d5d の `docs/specs` の 7 file、4.2〜4.4 に行番号を書いた file の該当行（grep の出力）、ADR 0001。
-- 読んでいない物: `origin/feat/96-credential-manager` の docs の 6 file の該当行、grep の出力で切れた 140〜170 文字より後ろ、本人の会話の原文、Issue #145・#96 の最新の本文（この文書の作成の時点では照合していない）。
+- 第 2 稿で追加で確かめた物: `origin/feat/96-credential-manager` の docs で語が当たる 10 file のうち、9 file は `origin/develop` と blob が同じである。`docs/handoff-96-credential-manager.md` だけがこの branch に在る（経緯の記録なので一覧に入れない）。`origin/feat/96-credential-manager` と `origin/feat/96-target-binding` の `config.rs`・`credential.rs`・`mcp/server.rs` は blob が同じである。4.3 節のこの 2 点の【未確認】は解けた。Issue #145 の本文は 2026-12-31 に読んだ。
+- 読んでいない物: grep の出力で切れた 140〜200 文字より後ろ、本人の会話の原文、Issue #96 の最新の本文。
 - 実行していない物: build、試験。この文書は docs だけの追加である。

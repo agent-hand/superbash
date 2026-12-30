@@ -83,3 +83,28 @@
 2. Q-1〜Q-5 の決定が届いたら、ADR へ追記し（本人の発言の時刻と引用を付ける）、`credential-key.md` の 1.3 と 4 章を更新する。
 3. 指示が出たら、4.1 の仕様書の修正へ進む。
 4. 余力が在れば、上の「未確認（残り）」を読み取りで埋める。
+
+## 2026-12-31 追記 3（最新。指示 `bb-n621dy`・`bb-71np8q`）
+
+### 実施した内容
+
+1. `docs/specs/credential-key.md` を第 2 稿にした。1.4 節（Q-5 の訂正。既存のトップレベルの command 単位を変えない）、2 章の G-3（Gitea の provider の file 名は実質 3 軸で D3 と矛盾する）、4.5 節（現行の実装の修正対象）、4.6 節（#47 と #96 の境界の最小 I/F）、4.7 節（独立試験の名前と引数）を訂正・追加した。
+2. Issue #145 へ既存の branch を GraphQL `createLinkedBranch` で link しようとした。応答は `linkedBranch: null` で、Issue の linked branch は空のままだった。branch の SHA と ref の数は変わっていない。迂回はしていない。branch の link は未確認である。
+3. base `develop`・本文 `Closes #145` の docs だけの PR を作る（この追記の commit の直後。番号と参照の確認の結果は次の追記に書く）。
+
+### 訂正した誤り
+
+- 上の節の「管理キーに target の軸は無い」は誤りである。共通の directory は 2 軸だが、Gitea の provider が `protocol://host` の hash の file を作る（`packages/commands/src/gitea/lib/credential.ts` 42・43 行）。
+- 上の節の「Q-5 が決まらないと修正の向きを書けない」は古い。既存の単位はトップレベルの `gitea` である。
+
+### 検証
+
+- 実施: 行番号は `origin/develop` 0ab2d5d と各 branch の file を grep・sed で読んだ。
+- 未実施: build・試験（docs だけの追加のため）。Sam・本人のレビュー。
+- 未確認: grep の出力で切れた 140〜200 文字より後ろ、npm の `credentialRef` の定数の値、`t58` の期待が変わるか、Issue #96 の最新の本文。
+
+### 次に再開する手順
+
+1. `gh pr list --head docs/145-credential-key-spec --state all` で PR の有無と番号を確かめる。
+2. `gh pr view <PR> --json closingIssuesReferences` と `gh issue view 145 --json closedByPullRequestsReferences` で双方の参照を確かめる。
+3. `mcp__agent-messenger__check_messages` で Board の返信を読む。
