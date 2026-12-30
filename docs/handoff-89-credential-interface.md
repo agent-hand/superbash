@@ -34,7 +34,7 @@
 
 ### 残作業・阻害要因
 
-- 仕様本文は未承認である（承認待ち）。PR は [#94](https://github.com/agent-hand/superbash/pull/94)。第 11 版の commit の SHA は `git log -1 --format=%H -- docs/specs/credential-interface.md` で確かめる。Board への固定 SHA の報告は、この節を書いた時点では未送信である。
+- 仕様本文は未承認である（承認待ち）。PR は [#94](https://github.com/agent-hand/superbash/pull/94)。第 11 版の commit の SHA は `git log -1 --format=%H -- docs/specs/credential-interface.md` で確かめる。【追記。push の後の状態】第 11 版は commit `4ab2acda01ee6829395482ea5d4c0a23b5d0d49c` として push し（通常の push）、`git ls-remote` の branch の先頭と PR #94 の head で一致を確かめた後、固定 SHA `4ab2acd` を `bb-gi7e7h` への返信として Board へ送信した。送信の後も branch の先頭は `4ab2acd` のままだった。この追記の commit は引継ぎ文書だけを変え、仕様本文は `4ab2acd` から変えていない。報告への Board・Sam の返信は、この追記の時点では届いていない。
 - 指示に書かれていず、作成者の読み・案のまま残した点: U-6 の「backgroundなしbounded step」が通常の実行の background を含むか（T-42 と 5.9 は変えていない）、`visibility: ["app"]` の道具が `tools/list` に載る事の扱い（P-23・T-49）、`targetBinding` の宣言の key の名前（P-12）、`register_cancel` の結果の形、code の名前 `registration_failed`・`not_found`・`store_failed`・`invalid_input`、`context` の上限の値（P-20）、時間・大きさの値（P-21。実測は未実施）、「発行の試行」「2FA の再送」の終わりを Server が知る印（P-31）。
 - 確定に入っていない P・U の項目は、第 10 版の案のままである。
 
