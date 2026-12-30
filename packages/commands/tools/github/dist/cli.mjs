@@ -1159,6 +1159,7 @@ async function handleRegistration(req, deps) {
 
 // src/github/lib/register.ts
 var unsetAppConfig = () => void 0;
+var GITHUB_ENDPOINTS = { web: "https://github.com", api: "https://api.github.com" };
 var isObject2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function createGithubRegistration(opts) {
   const deps = {
@@ -1197,7 +1198,7 @@ async function credentialRegister(io) {
   const reg = createGithubRegistration({
     resolveAppConfig: io.resolveAppConfig ?? unsetAppConfig,
     addSecret: io.addSecret,
-    ...io.endpoints ? { endpoints: io.endpoints } : {},
+    endpoints: io.endpoints ?? GITHUB_ENDPOINTS,
     ...io.fetch ? { fetch: io.fetch } : {},
     ...io.now ? { now: io.now } : {}
   });

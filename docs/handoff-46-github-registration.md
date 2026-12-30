@@ -4,9 +4,47 @@
 - 仕様: `docs/specs/github-credential-registration.md`（#100）、`docs/specs/credential-interface.md`（#89）
 - 状態: **未完了**（draft PR #128 を出した。develop へは merge していない。残りは下の「最新状態」の節）
 
-## 最新状態（2026-12-31、draft PR #128 を出した後）
+## 最新状態（2026-12-31、公式の GitHub の固定 URL を葉へ配線した後）
 
-下の 2 つの「旧」の節より新しい。食い違う所はこの節が正しい。
+下の 3 つの「旧」の節より新しい。食い違う所はこの節が正しい。
+
+### 実施内容
+
+- `packages/commands/src/github/lib/register.ts` に `GITHUB_ENDPOINTS`（web は `https://github.com`、api は `https://api.github.com`）を置き、葉の本番の経路（`credentialRegister`）は `io.endpoints ?? GITHUB_ENDPOINTS` を渡す形にした。URL の定数は src ではこの 1 か所だけ。`registration.ts` は宛先を外から受ける形のまま。
+- `tools/github/dist/{cli,main}.mjs` を build し直した（定数が各 1 行入る）。
+- 文字列の分割と、static の規則の緩和はしていない。`tests/static.test.js` は変えていない。
+
+### Board の指示（どちらも sam-http 由来。受領は返信済み）
+
+- `bb-vuc90b`（2026-12-30T16:56Z）: (a) #96 の schema の受け側が実装されるまで draft のまま保つ。見込み待ちで止まらず、今できる製品コードを完了する。(b) 公式の GitHub の固定 URL を、必要な src の箇所と直接生成の dist だけに狭く許可する。static の期待の調整は #103 の独立試験の担当が行い、製品の担当は配線を先に実装して良い。唯一の既知 Red として明記する。文字列の分割・全体の緩和は禁止。(c) Messenger の改名は Sam の peer 一覧で確認済み。JAI の内部に正規の機能が無いなら、直接の書換えは不要。
+- `bb-y7x3tt`（2026-12-30T16:57Z）: #46 とは別の 1 回だけの準備操作（cmux の対象 1 枠の確認と `/new`）。記録は repo の外の `.scratch/cmux-new-bb-y7x3tt.txt`。#46 は続行。
+
+### 検証の結果（配線の後、commit の前の作業ツリーで実行）
+
+- `npm run build`: 終了コード 0。
+- `packages/commands` の `node --test`: 137 件中 **131 成功・5 失敗・1 skip**。失敗は、前からの 4 件（葉の一覧の期待値に `github credential register` が無い）と、**既知 Red 1 件**: `tests/static.test.js` の「宛先を持たない: …URL の定数・URL を組む code が無い」。上の固定 URL の定数に掛かる。`bb-vuc90b` (b) で許可された物で、期待の調整は #103 の担当。
+- #103 の登録試験（`test-103` の未追跡の 3 file を一時的に写して実行、後で除いた）: **45 件中 45 成功**。
+- build 済みの葉へ、App の設定が無い状態で `begin` を渡す: 出力は `{"kind":"failed","reason":"app_config_missing"}`、終了コード 0。
+- repo の外の煙試験: **29 件中 29 成功**（承認済みの試験ではない）。
+
+### 未実施・未検証（finish gate）
+
+- static の期待の調整（#103 の担当）が入った後の `node --test` の再実行。
+- 葉の一覧の期待値 4 件の解消（#103 の追加差分が要る）。
+- #96 の受け側（`register.credentialRef`）が `develop` に入った後の、Rust の server での manifest の読込み。
+- App の設定の本番の resolver（配備口は未合意）。今の葉は App の設定が無く、`app_config_missing` を返す。
+- 公式の GitHub への実通信、WebView の実証、T4 の server 結合。
+- PR #128 の CI の結果。
+
+### 再開の手順
+
+1. `cd repo/impl-46/packages/commands && npm ci && npm run build && node --test` で 131・5・1 を再現する。
+2. 下の「旧: commit 641e8f3」の節の再開の手順 2 で #103 の登録試験の 45 成功を再現する。
+3. `check_messages` で Board の続報を確かめ、#103 の static の調整と葉の一覧の差分、#96 の受け側が入ったら取り込んで、上の finish gate を順に確かめる。
+
+## 旧: draft PR #128 を出した時点（固定 URL の配線の前）
+
+下の 2 つの「旧」の節より新しく、上の「最新状態」の節より古い。
 
 ### 実施内容
 

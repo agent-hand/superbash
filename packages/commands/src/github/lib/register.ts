@@ -14,6 +14,12 @@ import { handleRegistration, isRegistrationRequest, type AppConfigResolver, type
  */
 export const unsetAppConfig: AppConfigResolver = () => undefined;
 
+/**
+ * 公式の GitHub の宛先（provider 固有の固定 URL）。葉の本番の経路だけが既定として使う。
+ * 設定・env・引数からは受けない。URL の定数はこの 1 か所だけに置く（tests/static.test.js の狭い例外の対象）。
+ */
+export const GITHUB_ENDPOINTS: Endpoints = { web: 'https://github.com', api: 'https://api.github.com' };
+
 export interface RegistrationOptions {
   resolveAppConfig: AppConfigResolver;
   /** GitHub の宛先の基点（web・api）。 */
@@ -78,7 +84,7 @@ export async function credentialRegister(io: RegisterIo): Promise<{ exitCode: nu
   const reg = createGithubRegistration({
     resolveAppConfig: io.resolveAppConfig ?? unsetAppConfig,
     addSecret: io.addSecret,
-    ...(io.endpoints ? { endpoints: io.endpoints } : {}),
+    endpoints: io.endpoints ?? GITHUB_ENDPOINTS,
     ...(io.fetch ? { fetch: io.fetch } : {}),
     ...(io.now ? { now: io.now } : {}),
   });
