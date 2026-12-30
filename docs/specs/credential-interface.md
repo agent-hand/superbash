@@ -1,13 +1,14 @@
 # 共通資格情報管理と個別コマンドの受渡し I/F 詳細仕様書
 
-- 状態: 草案・第 8 版（未承認。Sam のレビュー前）
+- 状態: 草案・第 9 版（未承認。Sam のレビュー前）
 - Issue: [#89](https://github.com/agent-hand/superbash/issues/89)（一覧 #80 の項目 6）
 - 基点: この文書の「現行」は、`develop` の `e4c2e3f` のコードを読んだ結果。図の基点は `6d378b9` で、3 章が挙げる file には 2 つの commit の間に差分が無い（11 章）。
-- シーケンス図と設計案: [credential-sequence.md](./credential-sequence.md)（Sam が作成。commit `835a434`、blob `bd49537e817c76ec3088c77999a6f6835db18581`）。この文書は図を変更しない。図への提案は 10 章に分けて書く。
+- シーケンス図と設計案: [credential-sequence.md](./credential-sequence.md)（Sam が作成。commit `213b38d`、blob `e53dd1ca80c528cf2fcf4ab0d3c86660cb2fa335`）。この文書は図を変更しない。図への提案は 10 章に分けて書く。
 - 版の違い:
   - 第 1 版〜第 6 版は、旧い図（最後は commit `ebb9795`）が前提。第 4 版の「宣言だけで共通側が取得する」方式、第 5 版の `register.handler`（file のパス）は、どちらも図の側で撤回された。第 6 版は、登録操作を要求する方式を未決としていた。
   - 第 7 版は、図の commit `c57601e` を反映した。登録操作の呼出しは `register.submit.command` の既存の論理名を使い、stdin の `op`（`begin`・`resume`）で呼び分ける。応答は `kind` を持つ 1 行の JSON で、待ち方は callback 型と poll 型の両方がある。`register_status`、`StartContext`、`completed` の `target` を足した。図から消えた `targetFields`・`targetBinding` は外した。試験条件の番号は付け直した（第 6 版の番号とは対応しない）。
-  - 第 8 版（この版）は、図の commit `8d3ef6c`・`d1a1a17`・`835a434` を反映した（Board の指示 `bb-ik6sp0`・`bb-ulldfg`・`bb-qcegoa`）。足した物: 個別コマンドが返す追加入力（`RegistrationStep` の `input`、`InputField`）、`stepId`、`register_submit({registrationId, stepId, values})` からの `resume`（`event.type: input`）、`resume` の `start`（Server が発行する次の state の情報。個別の `context` と分ける）、通常の MCP 実行と登録専用プロトコルの境界（5.4）、試験条件 T-43〜T-51。P-15 は取り下げ、P-18・P-23 は書き直した（10 章）。`835a434` の分として、認可画面を Bantou Host の認可用 WebView で開く前提（5.2）と、Host の WebView の開閉・共通 App への復帰を未検証の条件（8.1・8.4、P-30、T-52）に入れた。
+  - 第 8 版は、図の commit `8d3ef6c`・`d1a1a17`・`835a434` を反映した（Board の指示 `bb-ik6sp0`・`bb-ulldfg`・`bb-qcegoa`）。足した物: 個別コマンドが返す追加入力（`RegistrationStep` の `input`、`InputField`）、`stepId`、`register_submit({registrationId, stepId, values})` からの `resume`（`event.type: input`）、`resume` の `start`（Server が発行する次の state の情報。個別の `context` と分ける）、通常の MCP 実行と登録専用プロトコルの境界（5.4）、試験条件 T-43〜T-51。P-15 は取り下げ、P-18・P-23 は書き直した（10 章）。`835a434` の分として、認可画面を Bantou Host の認可用 WebView で開く前提（5.2）と、Host の WebView の開閉・共通 App への復帰を未検証の条件（8.1・8.4、P-30、T-52）に入れた。
+  - 第 9 版（この版）は、図の commit `213b38d` を反映した。図の差分は 6.4（npm の Granular Token 発行）だけで、図 2・3・7・8 章は変わっていない。この commit についての Board の指示は、この版を書いた時点では届いていない。個別 provider の内容は写していない。共通 I/F に関わる点として、登録の途中の秘密の値（再認証の password）の入力経路が図 3 章の型に無い事を、未決の項目に足した（5.2、8.4、P-31）。
 - 図の 4〜6 章（Gitea・GitHub・npm の開始経路）は、この文書に写さない。個別 provider の内容は図を参照する。
 - この文書は仕様書だけで、コード・テスト・配備の変更を含まない。
 
@@ -16,7 +17,7 @@
 | 区分 | 意味 | 実装・テストの条件にできるか |
 |---|---|---|
 | 【合意】 | 本人の発言・指摘として、#89 の本文と Board の指示が伝えた内容（2.1 の H・R 番号）。作成者は会話の原文を見ていない。 | できる |
-| 【設計案】 | credential-sequence.md（`835a434`）の内容（Sam の設計案）。同文書は「具体的な設計案であり、未実証の接合を完成済みまたはADR合意済みとはしない」としている。 | Sam の承認の後だけ |
+| 【設計案】 | credential-sequence.md（`213b38d`）の内容（Sam の設計案）。同文書は「具体的な設計案であり、未実証の接合を完成済みまたはADR合意済みとはしない」としている。 | Sam の承認の後だけ |
 | 【現行】 | 基点のコードがそうなっている、という事実。確定を意味しない。 | できない |
 | 【提案】 | 図が決めていない点に対する作成者の案。未承認。 | Sam の承認の後だけ |
 | 【撤回】 | #89 の途中の図・この文書の旧い版にあったが、後で取り下げた内容。 | できない |
@@ -82,7 +83,7 @@ H1・H2 は #89 の本文の引用。H3・H4 は Board の指示 `bb-m1ag9f`、H
 
 ### 2.2 設計案
 
-credential-sequence.md（`835a434`）の次の部分。
+credential-sequence.md（`213b38d`）の次の部分。
 
 | 図の章 | 内容 | この文書での扱い |
 |---|---|---|
@@ -97,7 +98,7 @@ credential-sequence.md（`835a434`）の次の部分。
 
 ## 3. 現行の実装（`e4c2e3f` を読んだ結果）
 
-この章は全て【現行】。図（`835a434`）の基点は `6d378b9` である。`e4c2e3f` と `6d378b9` の間で、この章が挙げる file に差分が無い事は `git diff --stat` で確かめた（対象の path は 11 章）。
+この章は全て【現行】。図（`213b38d`）の基点は `6d378b9` である。`e4c2e3f` と `6d378b9` の間で、この章が挙げる file に差分が無い事は `git diff --stat` で確かめた（対象の path は 11 章）。
 
 ### 3.1 登録の入口と画面
 
@@ -164,7 +165,7 @@ credential-sequence.md（`835a434`）の次の部分。
 
 ## 4. 設計案と現行の差
 
-| 項目 | 設計案（`835a434`） | 現行 | 差 |
+| 項目 | 設計案（`213b38d`） | 現行 | 差 |
 |---|---|---|---|
 | 登録入口 | `register_command({command})`。現行の `register_tool` の経路を維持し、名前の変更は別途整合する | `register_tool` | **名前が違う**（変更の時期は未決） |
 | 画面の取得 | 固定の URI で共通 App、動的 URI で Server が manifest から作った初期画面の HTML | 同じ 2 段（`apps.rs` の `read`） | 同じ |
@@ -256,6 +257,7 @@ credential-sequence.md（`835a434`）の次の部分。
 - `register_status` が登録コマンドを起こし直すのは、1 つの条件の成立につき 1 回とする。起こし直した process が終わる前の `register_status` は、待機状態だけを返す（二重実行の防止。図 3 章）。
 - 取消の入口（P-26）。図は取消を共通側の責務とし、結果に `cancelled` を挙げるが、取消を要求する道具は書いていない。
 - 認可用 WebView を開く要求と閉じる契機（P-30）。図は、共通 App が Host に表示を要求し、認可完了の確認の後に Host が WebView を閉じるとするが、要求の I/F の名前と、Host が完了を知る経路は書いていない。この文書は決めない。Server の側の結果の形（`action` に URL を入れる、`register_status` で状態を返す）は、どちらに決まっても変えない案とする。
+- 登録の途中の秘密の値の入力（P-31）。図 6.4（`213b38d`）は、npm の個別コマンドが登録の途中で再認証（password）を要求し、「保護された再認証用入力経路」で受ける案を書く。図は、これを具体設計案とし、Host・Server の側で非記録・非露出・一時保持を実証してから採用するとする。図 3 章の `RegistrationStep`・`RegistrationRequest` には、この要求と値の受渡しに当たる型が無い。この文書は、この経路の I/F を決めない。`register_submit` の `values` に秘密の値を入れる事も定めない（図 6.4「パスワードを通常入力の `register_submit` に追加するのは安全性実証前には行わない」）。
 - 現行の「結果は終了 code だけ」の扱いは、登録コマンドについては使わない（応答の JSON を解釈する）。
 
 ### 5.3 宣言と登録コマンドの指定
@@ -423,7 +425,7 @@ type StartContext = { registrationId: string; state: string; callbackUrl?: strin
 
 図が決めていない点【提案】:
 
-- stdin の形（P-27）。図（`835a434`）には JSON の形が無い（旧い図には `{credentialRef, credentials}` があった）。案: 1 行の JSON `{"credentialRef":"…","credentials":{…}}` と改行 1 つ。
+- stdin の形（P-27）。図（`213b38d`）には JSON の形が無い（旧い図には `{credentialRef, credentials}` があった）。案: 1 行の JSON `{"credentialRef":"…","credentials":{…}}` と改行 1 つ。
 - 起動の argv の形は変えない。秘密を argv・env に載せない。
 - 資格情報を使うと宣言していない葉には stdin を渡さない（現行の `Stdio::null()` のまま）。
 - 未登録・scope の誤りの時は、対象の command を起こさない。別の接続・別の対象・host の既存認証へ fallback しない。
@@ -610,6 +612,7 @@ type StartContext = { registrationId: string; state: string; callbackUrl?: strin
 - 実 Bantou Host の認可用 WebView の開閉・Server tool・リソース I/F の動作、実 WebView から callback endpoint への到達、callback・poll の完了の後の共通 App への自動の復帰。合成の構成では確かめられない。
 - Bantou の Host の現行の契約（PR #212。既定の browser を開く openExternal）と WebView の前提の食い違いの解消。Bantou の側の作業で、この文書の対象外である。
 - Gitea・GitHub・npm の公式の画面が、認可用 WebView の中で動くか（図 8 章「3providerの公式画面を実際に検証する」）。
+- 登録の途中で秘密の値（再認証の password）を受ける保護された入力経路（図 6.4）。I/F が未確定で、8.3 の試験条件に入っていない（P-31）。
 - 各 provider の実物の前提（図 4〜6 章: Gitea の client 設定、GitHub App の設定、npm の Token の実利用の条件）。個別対応の範囲で、この文書の試験条件に入れていない。
 
 ## 9. 未確定・未確認
@@ -622,7 +625,7 @@ type StartContext = { registrationId: string; state: string; callbackUrl?: strin
 | U-5 | 呼出し処理から MCP セッション ID を取れるか。`for_session()` で session ごとの値を持てる事までは読んだ。 |
 | U-6 | background の実行へ stdin を渡す経路の足し方（現行は読んだ範囲に無い）。 |
 | U-7 | credential-register-tool.md の失効した記述を、その文書の側で直すか。この文書は直していない。 |
-| U-9 | 第 7 版が挙げた #88 の草案（`1c222ea`）と図の不一致（旧 P-15）は、旧い草案に対する物である。#88 は `f99de419` で協調型へ更新済みである（Board の指示 `bb-ik6sp0` の記載による）。`f99de419` の全文と図（`835a434`）の突き合わせは、この文書ではしていない。 |
+| U-9 | 第 7 版が挙げた #88 の草案（`1c222ea`）と図の不一致（旧 P-15）は、旧い草案に対する物である。#88 は `f99de419` で協調型へ更新済みである（Board の指示 `bb-ik6sp0` の記載による）。`f99de419` の全文と図（`213b38d`）の突き合わせは、この文書ではしていない。 |
 | U-10 | 取得した資格情報の期限切れ・更新・取消しの扱い。図に無い。 |
 | U-12 | client の設定（OAuth Application・GitHub App）の置き場。図は、個別コマンドが保持する設定知識とし、資格情報の保存先とは別としている。この文書は決めない。 |
 | U-14 | 現行の Runner の stdout の取込みで、登録コマンドの応答を通常の出力から分離できるか。図も未実証としている。現行の `run_scoped_stdin` が stdout をどう扱うかは、この版では読み直していない。 |
@@ -632,7 +635,7 @@ type StartContext = { registrationId: string; state: string; callbackUrl?: strin
 
 ## 10. 図への提案（Sam へ。図はこの文書では変更していない）
 
-番号は旧い版から引き継いだ。P-5・P-7・P-9・P-10・P-16・P-24 は、図の更新で対象が無くなった、または他の項目に入れたので、取り下げた。P-25〜P-27 は第 7 版で足した。第 8 版では、P-15 を取り下げ、P-18・P-23 を書き直し、P-28〜P-30 を足した。
+番号は旧い版から引き継いだ。P-5・P-7・P-9・P-10・P-16・P-24 は、図の更新で対象が無くなった、または他の項目に入れたので、取り下げた。P-25〜P-27 は第 7 版で足した。第 8 版では、P-15 を取り下げ、P-18・P-23 を書き直し、P-28〜P-30 を足した。第 9 版では、P-31 を足した。
 
 | 番号 | 図に無い点・現行と合わない点 | 作成者の案 |
 |---|---|---|
@@ -656,10 +659,11 @@ type StartContext = { registrationId: string; state: string; callbackUrl?: strin
 | P-23 | 通常の MCP 実行と登録専用プロトコルの境界。図は「アクセスさせない」とし、public command 一覧のフィルタは変えないとしている。現行の例（Gitea）の登録コマンドは `commands` の葉である | 一覧のフィルタは変えない。通常の入口からは `RegistrationRequest` を stdin に渡さず、登録 ID・state を発行せず、`put` を呼ばない。登録コマンドは、検査に通る要求が stdin に無い時、`context`・`credentials` を出さずに終わる（5.4。T-48・T-49）。第 7 版の案（葉の呼出しを断る、1 回限りの印）は取り下げた |
 | P-25 | `register_status` を呼べる範囲 | `visibility: ["app"]`。登録 ID を作った接続だけ。他の接続には、登録 ID が無い時と同じ結果を返す |
 | P-26 | 取消の入口。図は取消を共通側の責務とし、結果に `cancelled` を挙げるが、要求する道具が無い | 共通 App からの道具（案: `register_cancel({registrationId})`）を足す。または、取消は期限だけとし、`cancelled` を外す |
-| P-27 | 実行の時に stdin で渡す資格情報の形。図（`835a434`）に形が無い | 1 行の JSON `{"credentialRef":"…","credentials":{…}}`（旧い図の形） |
+| P-27 | 実行の時に stdin で渡す資格情報の形。図（`213b38d`）に形が無い | 1 行の JSON `{"credentialRef":"…","credentials":{…}}`（旧い図の形） |
 | P-28 | `stepId` を作る側と、入力待ちの結果の形。図の `RegistrationStep` の `input` に `stepId` は無く、結果の形 `{registrationId,status,action?}` に `stepId`・画面の URI の欄が無い | `stepId` は Server が発行し、1 回の受付で無効にする。入力待ちの結果は `structuredContent` に `stepId` と `uri` を足す |
 | P-29 | 追加入力の検査の範囲。図は「入力候補とstepを検証」とする。`options` の数・文字列の長さの上限、`text` の欄の値の制限は図に無い | 共通側は、画面定義との一致（欄の名前、必須、`options` にある値）だけを検査する。値を権限として認めるかは個別コマンドが判定する。上限の値は #88 の実証で決める |
 | P-30 | 認可用 WebView を開く要求の I/F と、閉じる契機。図は、Host の WebView で開き、完了の確認の後に Host が閉じるとするが、共通 App から Host への要求の I/F と、Host が完了を知る経路を書いていない。MCP Apps 標準の `openLink` は閉じる I/F を保証しない（図 2.1） | この文書は決めない。Bantou の側の I/F が決まった時に、5.2・T-09・T-52 を合わせる。Server の側の結果の形は変えない |
+| P-31 | 登録の途中の秘密の値の入力。図 6.4 は、個別コマンドの「再認証の要求（password）」と「保護された一時入力経路」を書くが、図 3 章の `RegistrationStep`・`RegistrationRequest` に、対応する `kind`・`event` が無い。図は、具体的な秘密入力 I/F には Host との契約確定が必要とする | この文書は決めない。経路が決まるまで、`register_submit` の `values` と `InputField` で秘密の値を扱わない。決まった時に、図 3 章の型と、5.2・5.4・8.3 を合わせる |
 
 ## 11. 確認の範囲
 
@@ -667,6 +671,6 @@ type StartContext = { registrationId: string; state: string; callbackUrl?: strin
 - 図の基点 `6d378b9` との差: `git diff --stat e4c2e3f 6d378b9` を、`packages/superbash/src/mcp`・`packages/superbash/mcp-app`・`packages/superbash/wrapper`・`packages/superbash/src/config.rs`・`packages/superbash/src/sandbox.rs`・`packages/commands/.manifest/toolconfig.json`・`packages/commands/src/lib`・`packages/commands/src/gitea`・`toolconfig.schema.json` について実行し、差分が無い事を確かめた。他の path は比べていない。
 - 読んだ物: `packages/superbash/src/mcp/exec.rs`・`server.rs`（一部）・`apps.rs`（道具の定義 2 つ・`parse_uri`・`read`・`screen_html_with`・test の一部と grep）・`http.rs`（grep）、`mcp-app/register.js`（160 行目まで）、`sandbox.rs`（`prefix_for_with` と grep）、`config.rs`（`RegisterDef` 周り）、`wrapper/run.js`（96〜159 行）、`wrapper/dispatch.mjs`（全 45 行）、`packages/commands/src/lib/credentials.ts`・`lib/secrets.ts`・`lib/stdin.ts`（grep）、`gitea/lib/credential.ts`、`packages/commands/.manifest/toolconfig.json`（630-705 行）、`toolconfig.schema.json`（grep）、`packages/superbash/tests/` の資格情報の test（一部は子の調査の報告による）。
 - #88 の草案は、別の worktree の `docs/specs/oauth-authorization-flow.md`（commit `1c222ea`）の 6.1〜6.3・6.7〜6.9・7.3 だけを読んだ。`f99de419` の版は、語の grep だけを行い、全文は読んでいない。
-- 図は `d1a1a17`（全 352 行）を読み、`835a434`（全 347 行）は `d1a1a17` からの差分だけを読んだ。Bantou の Host PR #212（`docs/design/mcp-apps-host.md`・`mcp-app-host.ts`）は読んでいない。食い違いの記述は、図 2.1 と Board の指示 `bb-qcegoa` の記載による。4〜6 章は、この文書に写していない。
+- 図は `d1a1a17`（全 352 行）を読み、`835a434`（全 347 行）は `d1a1a17` からの差分だけを読んだ。`213b38d`（全 416 行）は `835a434` からの差分（6.4 と、その後ろの 1 文）だけを読んだ。Bantou の Host PR #212（`docs/design/mcp-apps-host.md`・`mcp-app-host.ts`）は読んでいない。食い違いの記述は、図 2.1 と Board の指示 `bb-qcegoa` の記載による。4〜6 章は、この文書に写していない。
 - 現行の画面定義（`config.rs` の `FieldDef`）と共通 App（`register.js` の `buildScreen`）が、`select`・`multiselect`・`options` を扱えるかは、読んでいない。
 - 読んでいない物: sandbox の Linux の側の方針、`ConnectionServer` の処理の本体、`wrapper/run.js` の 1〜95 行、`apps.rs` の `plan_submit` と `server.rs` の `submit` の本体（図 1 章の記載と旧い版の読取りによる）、`gitea/lib/register.ts` の検査の code、gitea 以外の command の資格情報の扱いの全体、図が根拠に挙げる外部の公式文書（MCP Apps、Gitea、GitHub、npm）。
