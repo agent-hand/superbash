@@ -108,6 +108,11 @@
 - 読取りの拒否は `credential_deny`・`prefix_for_deny`（`exec.rs` 307〜310 行、351〜354 行）。登録の起動にも付く。`--sandbox` が無い時は付かない（`main.rs` 66〜68 行）。
 - PR #150 と Issue #149 の相互参照: 第 2 版の push の前の読み戻しで、`gh pr view 150` の `closingIssuesReferences` は `[149]`、Issue #149 の `closedByPullRequestsReferences` は `[150]` だった。両方向が出ているので、`addCloseIssueReferences` をもう一度は実行していない。
 
+### Board への報告
+
+- 第 2 版の commit `7c19cf8` を push した後、`bantou-board` へ `bb-5yznrc` の reply として、結論（B を第一の推し。未承認）、契約の要点、未決 D-1〜D-13、未確定、相互参照の読み戻し、検証の範囲を送った（送信の結果は `Message sent`。Board・Sam からの返事はまだ無い）。同じ報告をもう一度送らなくて良い。
+- push の後の読み戻し: PR #150 は OPEN、head `7c19cf8`、file は docs の 2 件、`closingIssuesReferences` は `[149]`。Issue #149 は OPEN、`closedByPullRequestsReferences` は `[150]`。この追記の commit で head は `7c19cf8` より 1 つ進む（内容は引継ぎの追記だけ）。
+
 ### 検証
 
 - 実施: `git diff --check`（出力なし）、見出しと 2.5 の読み戻し、行番号の照合。
