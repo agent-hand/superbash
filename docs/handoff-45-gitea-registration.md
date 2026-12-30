@@ -64,6 +64,8 @@
 - 同: #45 の T1〜T5・E1〜E5 の 10 件にチェックを付け、読み戻しで確かめた（未チェック 0、Issue は OPEN）。元の本文は worktree の外の `.issue-45-body.before.md`（作業ディレクトリの直下。repo には入れていない）に残した。戻す時は `gh issue edit 45 --body-file <その file>`。
   - チェックの根拠は、合成の認可先での 69 件の合格と code の読取りである。実装そのものへの Sam のレビューは受けていない。
   - T5 の「#102 承認済み」: PR #123 は OPEN で、Sam の承認の有無をこの担当は確かめていない。試験は Board の指示 `bb-c3hqhw` が指定した固定 SHA `2427769` の物を使った。
-- Board（`bantou-board`、`bb-c3hqhw` への reply）と Sam（peer `sam`）への完了の報告: この行を書いた時点では送っていない。送信の結果はこの下に追記する。追記が無ければ未送信として扱い、`gh pr view 129 --json headRefOid,state,isDraft` で PR head を確かめてから送る。
+- Board（`bantou-board`、`bb-c3hqhw` への reply）と Sam（peer `sam`）への完了の報告: （旧）この行を最初に書いた時点では送っていなかった。最新は次の行である。
+- 2026-12-31 02 時台 JST: 完了の報告を送った。Board（`bantou-board`、peer id `l5xjc8hf`、`bb-c3hqhw` への reply）と Sam（peer `sam`、id `wlkcok91`）の 2 通で、どちらも送信は成功した（delivery は pull）。返信はまだ受けていない。報告に書いた PR head は `12b19bf41827597fc84bcf28c8650711a6229c95`、実装の固定 SHA は `dafb569`。この追記の commit で PR head はもう 1 つ進む（その事は報告に書いてある。差は引継ぎ文書だけ）。
+  - Sam へ判断を求めた事: (1) client の設定の置き場（env `SUPERBASH_GITEA_OAUTH_CLIENTS_FILE`）をこのままにして良いか、(2) 交換の要求の body（JSON）と `Authorization: Bearer` の公式ソースとの照合、(3) merge で #45 が自動で閉じるか。
 - 状態: Sam のレビュー待ち。PR の merge・#45 の Close・後片付けは Sam が行う（#45 の作業規約）。
 - 次の手順: `check_messages` で Sam・Board の返信を読む。指摘があれば直し、69 件をやり直し、新しい SHA を PR #129・Sam・Board へ伝える。client の設定の置き場（env `SUPERBASH_GITEA_OAUTH_CLIENTS_FILE`）の扱いは Sam の決定を待つ。
