@@ -197,6 +197,10 @@ pub struct Submission {
     pub command: String,
     pub args_json: String,
     pub stdin: Vec<u8>,
+    /// 登録の宣言の `credentialRef`（ある時は、結果を共通の保存へ入れる経路）
+    pub credential_ref: Option<String>,
+    /// 検査に通った画面の入力値
+    pub values: Map<String, Value>,
 }
 
 /// `register_submit` の引数を確かめ、実行計画を作る。誤りの文に入力値は入れない。
@@ -252,6 +256,8 @@ pub fn plan_submit(commands: &[Command], args: &Map<String, Value>) -> Result<Su
         command: words.join(" "),
         args_json: Value::Object(submit.args.clone()).to_string(),
         stdin,
+        credential_ref: register.credential_ref.clone(),
+        values: values.clone(),
     })
 }
 

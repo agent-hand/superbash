@@ -69,6 +69,24 @@ pub struct Command {
     /// `tools_list` は宣言の有無で絞らず、宣言の無い要素の利用可否・不可理由を null で返す（Issue #83）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub register: Option<RegisterDef>,
+    /// 資格情報の受渡しの宣言（Issue #96）。ある葉だけが、実行の時に stdin で資格情報を受け取る
+    #[serde(
+        rename = "targetBinding",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub target_binding: Option<TargetBinding>,
+}
+
+/// 葉が使う資格情報の宣言。`credentialRef` は登録の宣言（`register.credentialRef`）と同じ名前で結ぶ。
+/// `targetArg` は、対象（targetKey）を決める実行引数の名前。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TargetBinding {
+    #[serde(rename = "credentialRef")]
+    pub credential_ref: String,
+    #[serde(rename = "targetArg", default, skip_serializing_if = "Option::is_none")]
+    pub target_arg: Option<String>,
 }
 
 /// 登録画面の宣言。利用可否と理由は宣言値で、superbash は判定しない。
@@ -80,6 +98,13 @@ pub struct RegisterDef {
     /// 利用できない理由（宣言値）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<String>,
+    /// 登録した資格情報の名前（Issue #96）。ある時だけ、登録の結果を共通の CredentialManager へ保存する
+    #[serde(
+        rename = "credentialRef",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub credential_ref: Option<String>,
     pub screen: ScreenDef,
     /// 画面の送信の宣言。ある時だけ、画面の入力値を `register_submit` で command へ渡せる
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -349,6 +374,7 @@ impl ToolConfig {
             }
         }
         check_siblings(&self.commands, "")?;
+        check_credentials(&self.commands)?;
         for c in &self.commands {
             let Some(tool) = &c.tool else {
                 bail!("command {} に tool が無い", c.name);
@@ -379,6 +405,30 @@ impl ToolConfig {
 
 /// bin の直後の予約の語（設計 3.4・6.9）。
 const HELP: &str = "help";
+
+/// 資格情報の宣言（`register.credentialRef`・`targetBinding`）の形を確かめる。
+fn check_credentials(commands: &[Command]) -> Result<()> {
+    for c in commands {
+        if let Some(r) = &c.register
+            && r.credential_ref.as_deref() == Some("")
+        {
+            bail!("command {} の register.credentialRef が空", c.name);
+        }
+        if let Some(b) = &c.target_binding {
+            if b.credential_ref.is_empty() {
+                bail!("command {} の targetBinding.credentialRef が空", c.name);
+            }
+            if b.target_arg.as_deref() == Some("") {
+                bail!("command {} の targetBinding.targetArg が空", c.name);
+            }
+            if !c.subcommands.is_empty() {
+                bail!("command {} の targetBinding は葉だけに書ける", c.name);
+            }
+        }
+        check_credentials(&c.subcommands)?;
+    }
+    Ok(())
+}
 
 fn check_siblings(siblings: &[Command], path: &str) -> Result<()> {
     let mut seen = std::collections::BTreeSet::new();

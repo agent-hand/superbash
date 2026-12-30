@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 use super::apps;
 use super::exec::{MAX_BACKGROUND_BYTES, Outcome, ProjectScope, Runner, resolve_timeout};
 use crate::config::{Command, PositionalDef, Resolved, resolve, split_seq};
+use crate::credential::ScopeId as Scope;
 
 pub const TOOL_NAME: &str = "superbash-command";
 
@@ -140,11 +141,22 @@ impl SuperbashServer {
     }
 
     /// 登録画面の送信（app-only の道具）。入力値は stdin だけで command へ渡し、command の出力は返さない。
-    async fn submit(&self, args: &Map<String, Value>, project: &ProjectScope) -> CallToolResult {
+    async fn submit(
+        &self,
+        args: &Map<String, Value>,
+        project: &ProjectScope,
+        scope: Result<Scope, &'static str>,
+    ) -> CallToolResult {
         let plan = match apps::plan_submit(&self.inner.commands, args) {
             Ok(plan) => plan,
             Err(message) => return error_result(&message),
         };
+        // `credentialRef` を宣言した登録は、結果を共通の保存へ入れる経路（Issue #96）
+        if let Some(credential_ref) = plan.credential_ref.clone() {
+            return self
+                .submit_credential(&plan, &credential_ref, project, scope)
+                .await;
+        }
         let run = self
             .inner
             .runner
@@ -165,7 +177,98 @@ impl SuperbashServer {
         }
     }
 
-    async fn call(&self, args: Map<String, Value>, project: &ProjectScope) -> CallToolResult {
+    /// 登録コマンドを `op: begin` で起こし、`completed` の credentials を共通の保存へ入れる。
+    /// 値は結果・誤りの文へ出さない。登録の状態遷移（#47）はここでは扱わない。
+    async fn submit_credential(
+        &self,
+        plan: &apps::Submission,
+        credential_ref: &str,
+        project: &ProjectScope,
+        scope: Result<Scope, &'static str>,
+    ) -> CallToolResult {
+        fn step(id: &str, status: &str, code: Option<&str>) -> CallToolResult {
+            let mut data = json!({ "registrationId": id, "status": status });
+            let text = match code {
+                Some(c) => {
+                    data["code"] = json!(c);
+                    format!("登録: {status}（{c}）")
+                }
+                None => format!("登録: {status}"),
+            };
+            let mut r = if code.is_some() {
+                CallToolResult::error(vec![ContentBlock::text(text)])
+            } else {
+                CallToolResult::success(vec![ContentBlock::text(text)])
+            };
+            r.structured_content = Some(data);
+            r
+        }
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+        let scope = match scope {
+            Ok(s) => s,
+            Err(code) => return code_result(code, "資格情報の scope を決められない"),
+        };
+        let Some(manager) = self.inner.runner.credentials().cloned() else {
+            return code_result("store_failed", "資格情報の保存が無い");
+        };
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        let id = format!(
+            "reg-{millis}-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        );
+        let mut stdin = json!({
+            "op": "begin",
+            "input": plan.values,
+            "context": { "registrationId": id, "state": null },
+        })
+        .to_string()
+        .into_bytes();
+        stdin.push(b'\n');
+        let run = self
+            .inner
+            .runner
+            .run_scoped_stdin(
+                &plan.command,
+                &plan.args_json,
+                resolve_timeout(None),
+                project,
+                Some(&stdin),
+            )
+            .await;
+        let o = match run {
+            Ok(o) => o,
+            Err(_) => return step(&id, "failed", Some("command_failed")),
+        };
+        if o.timed_out || o.exit_code != Some(0) {
+            return step(&id, "failed", Some("command_failed"));
+        }
+        let Some((target, credentials)) = completed_step(&o.stdout) else {
+            return step(&id, "failed", Some("invalid_step"));
+        };
+        let target_key = target
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| crate::credential::DEFAULT_TARGET_KEY.to_string());
+        match manager.put(
+            &scope,
+            credential_ref,
+            &target_key,
+            &Value::Object(credentials),
+        ) {
+            Ok(()) => step(&id, "completed", None),
+            Err(e) => step(&id, "failed", Some(e.code())),
+        }
+    }
+
+    async fn call(
+        &self,
+        args: Map<String, Value>,
+        project: &ProjectScope,
+        scope: Result<Scope, &'static str>,
+    ) -> CallToolResult {
         match args.get("action") {
             None => {}
             Some(Value::String(action)) if action == "execute" => {}
@@ -180,8 +283,8 @@ impl SuperbashServer {
         let words = split_seq(name);
         let name = words.join(" ");
         let name = name.as_str();
-        match resolve(&self.inner.commands, &words) {
-            Resolved::Leaf { .. } => {}
+        let binding = match resolve(&self.inner.commands, &words) {
+            Resolved::Leaf { node, .. } => node.target_binding.as_ref(),
             Resolved::Group(g) => {
                 return error_result(&format!(
                     "{name} は子を持つ群で、呼べるのは葉だけ。子を指して: [{}]",
@@ -206,11 +309,50 @@ impl SuperbashServer {
                     leaves.join(", ")
                 ));
             }
-        }
+        };
         let args_json = match args.get("args") {
             None | Some(Value::Null) => "{}".to_string(),
             Some(v @ Value::Object(_)) => v.to_string(),
             Some(_) => return error_result("args は JSON の object"),
+        };
+        // `targetBinding` のある葉は、起こす前に資格情報を読み、stdin の 1 行の JSON で渡す（Issue #96）。
+        // 読めない時は葉を起こさない。argv・env には入れない。
+        let stdin: Option<Vec<u8>> = match binding {
+            None => None,
+            Some(b) => {
+                let scope = match scope {
+                    Ok(s) => s,
+                    Err(code) => return code_result(code, "資格情報の scope を決められない"),
+                };
+                let target_key = match b.target_arg.as_deref() {
+                    None => crate::credential::DEFAULT_TARGET_KEY.to_string(),
+                    Some(arg) => match args.get("args").and_then(|a| a.get(arg)) {
+                        None | Some(Value::Null) => {
+                            crate::credential::DEFAULT_TARGET_KEY.to_string()
+                        }
+                        Some(Value::String(s)) if !s.is_empty() => s.clone(),
+                        Some(_) => {
+                            return code_result("invalid_input", "対象の引数は空でない string");
+                        }
+                    },
+                };
+                let Some(manager) = self.inner.runner.credentials() else {
+                    return code_result("not_registered", "資格情報が登録されていない");
+                };
+                match manager.get(&scope, &b.credential_ref, &target_key) {
+                    Ok(credentials) => {
+                        let mut bytes = json!({
+                            "credentialRef": b.credential_ref,
+                            "credentials": credentials,
+                        })
+                        .to_string()
+                        .into_bytes();
+                        bytes.push(b'\n');
+                        Some(bytes)
+                    }
+                    Err(e) => return code_result(e.code(), "資格情報を読めない"),
+                }
+            }
         };
         let background = args
             .get("run_in_background")
@@ -220,7 +362,7 @@ impl SuperbashServer {
 
         if background {
             return match runner
-                .start_background_scoped(name, &args_json, project)
+                .start_background_scoped_stdin(name, &args_json, project, stdin.as_deref())
                 .await
             {
                 Ok(bg) => {
@@ -248,7 +390,10 @@ impl SuperbashServer {
                 None => return error_result("timeout はミリ秒の整数"),
             },
         };
-        match runner.run_scoped(name, &args_json, timeout, project).await {
+        match runner
+            .run_scoped_stdin(name, &args_json, timeout, project, stdin.as_deref())
+            .await
+        {
             Ok(o) => outcome_result(o),
             Err(e) => error_result(&format!("実行できない: {e:#}")),
         }
@@ -275,6 +420,60 @@ fn project_scope(context: &RequestContext<RoleServer>) -> ProjectScope {
 
 fn error_result(msg: &str) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(msg)])
+}
+
+/// MCP の session の ID を運ぶ header（HTTP の header 名は小文字で比べる）。
+const SESSION_HEADER: &str = "mcp-session-id";
+
+/// 資格情報の scope を決める（仕様 5.7）。project の header が正しければ project、
+/// 無ければ接続の session。header が不正なら `scope_invalid`、どちらも無ければ `scope_unbound`。
+fn credential_scope(
+    context: &RequestContext<RoleServer>,
+    project: &ProjectScope,
+) -> Result<Scope, &'static str> {
+    match project {
+        ProjectScope::Valid(v) => Ok(Scope::Project(v.to_string())),
+        ProjectScope::Missing => context
+            .extensions
+            .get::<Parts>()
+            .and_then(|p| p.headers.get(SESSION_HEADER))
+            .and_then(|v| v.to_str().ok())
+            .filter(|s| !s.is_empty())
+            .map(|s| Scope::Session(s.to_string()))
+            .ok_or("scope_unbound"),
+        _ => Err("scope_invalid"),
+    }
+}
+
+/// 資格情報の経路の誤り。`structuredContent.code` に code だけを入れる（値・path は入れない）。
+fn code_result(code: &str, msg: &str) -> CallToolResult {
+    let mut r = CallToolResult::error(vec![ContentBlock::text(format!("{msg}（{code}）"))]);
+    r.structured_content = Some(json!({ "code": code }));
+    r
+}
+
+/// 登録コマンドの stdout（1 行の JSON の `completed`）から target と credentials を取り出す。
+/// 形が違う時は None（内容は誤りの文へ出さない）。
+fn completed_step(stdout: &str) -> Option<(Option<String>, Map<String, Value>)> {
+    let mut lines = stdout.lines().filter(|l| !l.trim().is_empty());
+    let line = lines.next()?;
+    if lines.next().is_some() {
+        return None;
+    }
+    let v: Value = serde_json::from_str(line).ok()?;
+    if v.get("kind")?.as_str()? != "completed" {
+        return None;
+    }
+    let credentials = v.get("credentials")?.as_object()?;
+    if credentials.is_empty() {
+        return None;
+    }
+    let target = match v.get("target") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(_) => return None,
+    };
+    Some((target, credentials.clone()))
 }
 
 fn outcome_result(o: Outcome) -> CallToolResult {
@@ -507,12 +706,14 @@ impl ServerHandler for SuperbashServer {
         let name: &str = &request.name;
         if name == apps::REGISTER_SUBMIT {
             let project = project_scope(&context);
-            return Ok(self.submit(&args, &project).await.into());
+            let scope = credential_scope(&context, &project);
+            return Ok(self.submit(&args, &project, scope).await.into());
         }
         match name {
             TOOL_NAME => {
                 let project = project_scope(&context);
-                Ok(self.call(args, &project).await.into())
+                let scope = credential_scope(&context, &project);
+                Ok(self.call(args, &project, scope).await.into())
             }
             apps::TOOLS_LIST => Ok(apps::call_tools_list(&self.inner.commands, &args).into()),
             apps::REGISTER_TOOL => Ok(apps::call_register_tool(&self.inner.commands, &args).into()),
