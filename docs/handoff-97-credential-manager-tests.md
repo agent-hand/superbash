@@ -151,7 +151,7 @@
 2. `gh pr view 116 --repo agent-hand/superbash --json state,headRefOid,reviews,closingIssuesReferences` で状態を確かめる。
 3. 以降は 8.3 の手順 3・4 のとおり。
 
-### 10. 最新状態（2026-12-31 JST。Sam のレビュー `bb-p0oufy` の反映の後）
+### 10. Sam のレビュー `bb-p0oufy` の反映の後の状態（旧: T-40 の記録先の修正の前の記録。最新は 11 節）
 
 対象: worktree `repo/test-97`、branch `test/97-credential-manager`、PR #116。
 
@@ -197,3 +197,46 @@
 1. #96 の実装が入るまで、この branch に追加の作業はしない（指示のとおり）。
 2. #96 の実装が入った後、`cargo test --test credential_manager` を実行し、16 件を条件ごとに確かめる。試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。
 3. 全件が通った事を確かめてから、Issue #97 の E2・E3 をチェックし、Board と Sam へ報告する。
+
+### 11. 最新状態（2026-12-31 JST。T-40 の記録先の限定修正の後）
+
+対象: worktree `repo/test-97`、branch `test/97-credential-manager`、PR #116。担当は agent-messenger の名前 `SB-97-credential-manager-test`（旧担当 `m30zsy82` から引継ぎ）。
+
+#### 11.1 受けた指示（Board の instruction `bb-73dvp6`、Sam 由来）
+
+- #96 の実装で 15/16 が合格し、T-40 の `--sandbox` の分だけ、記録の dir `target/tmp/<name>/record` が sandbox の write に入らず記録が 0 行になる。記録先だけを直す。
+- 保存の根への書込み・読取りの禁止、env の非露出の期待は弱めない。製品の code・sandbox の実装・他の 15 件は変えない。
+- #96 の合成 tree で T-40 だけを実測し、PR #116 へ固定 SHA・差分・合否を出し、#96 へ渡して担当を終える。
+
+#### 11.2 実施した事（commit `07f156d25901d827aa51e50266017b0716d39fac`。変えたのは `packages/superbash/tests/credential_manager.rs` の `prep` と、足した `sandbox_record_dir` だけ）
+
+- `try_root=true`（`cm_t40_sandbox` の 1 件だけ）の時、記録の dir を `/tmp/superbash-test-97/<name>/record` にした。sandbox の既定の write（`/tmp`）に入る場所である。実行の度に消して作り直す。
+- 同じ時、保存の根（test の置き場の `home` の下）が `/tmp`・`/private/tmp`・`/var/tmp`・`/private/var/tmp` の中に無い事を前提として assert する（中に在ると、書込みの拒否を確かめられない）。
+- `try_root=false` の 15 件の記録の dir は `target/tmp/<name>/record` のまま。assert の期待値は 1 つも変えていない。
+
+#### 11.3 検証の結果（ローカル、macOS の手元 1 台、sandbox-exec。GitHub Actions は使っていない）
+
+- 実測の tree: `repo/impl-96`（`feat/96-credential-manager`、`c16ea801f7dbca4a235eb694afcec88d47f58b4d`）。未追跡の `packages/superbash/tests/credential_manager.rs`（修正の前は `550b507` の版と一致）を修正版で上書きした。追跡 file は変えていない。上書きは #96 の担当（`lymwgw0b`）の了承を得た。
+- `cargo test -p superbash --test credential_manager t40_ -- --nocapture`（1 回）: 2 passed、0 failed、14 filtered out。`t40_root_and_secret_are_not_in_env_or_argv` と `t40_sandbox_denies_writes_to_the_root` の 2 件。
+- 記録: `/tmp/superbash-test-97/cm_t40_sandbox/record` に `reg-direct.jsonl` 2 行、`probe-use.jsonl` 1 行。
+- `cargo fmt --all -- --check`（`repo/test-97`）: 差分なし。`cargo clippy -p superbash --test credential_manager -- -D warnings`（`repo/impl-96` の tree）: 終了コード 0。
+
+#### 11.4 未検証（完了として扱わない）
+
+- 修正版での 16 件の全件の実行はしていない（指示のとおり、T-40 だけ）。他の 15 件の合格は #96 の担当の報告であり、この担当は実行していない。
+- Linux（bwrap）での T-40 は未実行。`/tmp` が bwrap の既定の write に入る事は `src/sandbox.rs` の読取りだけで、実測は無い。
+- `repo/test-97` の基点（#96 の実装が無い）では、16 件は従来どおり toolset の読込みで止まる見込み（修正の後は未実行）。
+- Issue #97 の E2・E3 は未チェック。E4 は Sam の承認待ち。
+
+#### 11.5 提出する固定値
+
+- 試験 code の固定 commit: `07f156d25901d827aa51e50266017b0716d39fac`。差分は `git diff 550b507 07f156d25901d827aa51e50266017b0716d39fac -- packages/superbash/tests/credential_manager.rs`（29 行の追加、1 行の削除）。
+- この節を足す commit（docs だけ）が PR #116 の head になる。head の SHA は `git rev-parse HEAD` と `gh pr view 116 --json headRefOid` で確かめる。
+- Board（`bb-73dvp6`）への結果の返信、#96（`lymwgw0b`）への引渡しの連絡は、この節の push の後に行う。送信の成否はこの文書には書けていないので、再開の時に会話の履歴で確かめる。
+- Board の instruction `bb-5avhfm`（cmux の対象 UUID `D1B4FFF0-BD39-4C58-9611-3CC384CECFBC` の枠だけ、条件を満たす時に `/new` と enter を各 1 回）は、この節を書いた時点で未実施。実施の有無は会話の履歴で確かめる。
+
+#### 11.6 次に再開する手順
+
+1. `git log --oneline -3` と `gh pr view 116 --json headRefOid` で、push 済みの head を確かめる。
+2. #96 の担当が、PR #116 の head の `credential_manager.rs` で 16 件を実行し、全件が通った事を確かめてから、Issue #97 の E2・E3 をチェックする。
+3. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
