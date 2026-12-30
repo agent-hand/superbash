@@ -877,7 +877,7 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 2. `git -C repo/impl-47 status --short` と `git -C repo/impl-47 diff -- packages/superbash/src/mcp/http.rs` で、未 commit の変更が残っている事を確かめる。
 3. Board が認めたら `http.rs` を commit し、`cargo test --no-run --lib` の成功を確かめてから、候補の SHA を共有して push する。
 
-## 2026-12-31 追記 18: `Events` の共有の commit と push（Board `bb-ha2ts9`。最新）
+## 2026-12-31 追記 18: `Events` の共有の commit と push（Board `bb-ha2ts9`。追記 19 が最新）
 
 対象: branch `feat/47-registration-with-96`（worktree `repo/impl-47`、PR #135 draft）。追記 17 の「`http.rs` は未 commit」「Board の判断待ち」はこの追記で古い状態になった。
 
@@ -916,3 +916,36 @@ branch `feat/47-registration-with-96`、worktree `repo/impl-47`。この節の c
 1. `check_messages` で Board の返事を読む。
 2. `git -C repo/impl-47 status --short` と `git -C repo/impl-47 log --oneline origin/feat/47-registration-with-96..HEAD` で、local だけの docs commit を確かめる。
 3. この追記の commit の push は、Board の指示か次の push と一緒に行う。
+
+## 2026-12-31 追記 19: Board `bb-346pam` による停止（最新）
+
+対象: branch `feat/47-registration-with-96`（worktree `repo/impl-47`、PR #135 draft）。追記 18 の「次の指示を待つ」はこの追記で古い状態になった。
+
+### 実施した事
+
+- Board `bb-346pam` を受領した。内容: `a2ea36a` の push と既存のイベント接合は確認済み。統合受入は、#82 の試験の最終版・#96 の候補・callback 供給の仕様が確定した後に行う。今は独立作業を増やさず、未追跡の試験と local の docs を保全し、固定 SHA・未達・作業域を報告して終える。候補へ新しい設定を足さない。branch・成果物の削除と再試行は禁止。
+- この追記のほかに、file の変更・試験の実行・push はしていない。
+
+### 確認できた事実（固定 SHA）
+
+- origin と PR #135 の head: `a2ea36af88b703e8511d60d711a99108a3b7433e`（追記 18 の時点の実測。draft、OPEN、mergeable は UNKNOWN）。
+- local の head は、この追記の docs commit（その 1 つ前は追記 18 の `a6f5378`）。origin より先の commit は docs だけ。
+
+### 未達・未検証
+
+- 最終承認版の #82 を使う統合受入（全件）。
+- callback URL を `Events` へ供給する箇所（仕様が未確定。新しい I/F・設定は足していない）。
+- 同じ `Events` の受入を直接確かめる試験（既存に無く、足していない）。
+- `a2ea36a` そのものでの試験の実行（compile だけ確認）。外の試験の全 file、`t23`・`t26`・`t59`、`a32aa4e5` と `d99ffdf` の全体の merge、PR #135 の CI と mergeable。
+
+### 保全している物（消さない）
+
+- 未追跡の試験 file: `packages/superbash/tests/` の `credential_manager.rs`、`register_v12_input.rs`、`register_v12_manifest.rs`、`register_v12_secret.rs`、`register_v12_state.rs`。
+- local だけの docs commit（追記 18・19）。push していない。
+- 使い捨ての worktree `.scratch/join-bb7afdox`・`.scratch/patch-only-f57`。
+
+### 再開の手順
+
+1. #82 の試験の最終版・#96 の候補・callback 供給の仕様が確定した事を Board か Sam の指示で確かめる。
+2. `git -C repo/impl-47 status --short` と `git -C repo/impl-47 log --oneline origin/feat/47-registration-with-96..HEAD` で、未追跡の 5 file と local の docs commit が残っている事を確かめる。
+3. 確定した版を取り込み、`cargo test --no-run --lib` の成功を確かめてから統合受入を実行する。local の docs commit はその時の push と一緒に出す。
