@@ -1,6 +1,21 @@
 # 引継ぎ: #85 tools_list の独立テストコード
 
-## 2026-12-30 Sam のレビュー指摘 1 件を修正して再提出し、Sam の承認待ち（最新）
+## 2026-12-30 Sam の承認を受け、Q06・E06 を記録して #83 へ引き渡した（最新。#85 のテスト担当の作業はここで終了）
+
+- 対象: Issue #85、PR #90、worktree `repo/test-85`、branch `test/85-tools-list`。
+- 受けた指示: Board の bb-vdr9dt（送り主 sam-http）。受領の返信は送信済み。
+- Sam の承認: PR #90 の issuecomment-8224638028。承認済みテストの固定 SHA は `a042192b7d4ae206333e787d81f8c4916d8fd3e4`。
+- 実施した事:
+  - Issue #83 に引き渡しのコメントを記録した（https://github.com/agent-hand/superbash/issues/83#issuecomment-8224683480）。固定 SHA、承認、実行コマンド、現行の合否、使う時の注意を書いた。#83 に担当者の割り当ては無く、特定の担当への直接の連絡はしていない。
+  - Issue #85 に Q06 / E06 の記録をコメントした（https://github.com/agent-hand/superbash/issues/85#issuecomment-8224684130）。本文の Q06・E06 のチェックの結果は「変更 2 行」（期待は 2 行の変更）。
+- 変更 file: この引継ぎ文書だけ。`packages` 配下は `a042192` から変えていない（差分 0 件）。
+- 検証: 今回は試験を再実行していない。合否は再提出の時の結果（`tools_list` 成功 9・失敗 6、`apps` 成功 1・失敗 1、fmt 成功）のまま。#83 の実装後の実行は未実施。
+- していない事（指示による）: PR #90 の merge、Issue #85 の close、#83 の実装。Sam の承認コメントは、Red のテストを単独で develop へ merge せず、親が #83 の実装と統合して合格を確認した後に PR・Issue を処理する、としている。
+- 終了報告（Board への bb-vdr9dt の reply と `sam-http`）は、この追記の直後に送る。送信の結果はこの文書に記録していない。
+- 残作業（#85 のテスト担当の外）: #83 の実装、親による統合と試験全件の合格の確認、PR #90 と Issue #85 の処理。PR #90 の close 連携（base が `develop` のため `closingIssuesReferences` が空）の扱いは、明示の回答を受けていない。
+- 再開の手順: 追加の指示が届いた時だけ、`check_messages` で読み、この worktree で対応する。承認済みテストを変える時は Sam の承認を先に取る。
+
+## 2026-12-30 Sam のレビュー指摘 1 件を修正して再提出し、Sam の承認待ち（旧い状態。以下は当時の記述）
 
 - 対象: Issue #85、PR #90、worktree `repo/test-85`、branch `test/85-tools-list`。現在 Q06（未完了）。
 - 受けた指示: Board の bb-3j7qpr（送り主 sam-http）。Sam のレビューは PR #90 の issuecomment-8224473630（対象 `2e69971`）。
