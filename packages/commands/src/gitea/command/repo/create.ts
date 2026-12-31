@@ -11,7 +11,7 @@ const args = {
 } as const;
 
 export const create = defineCommand({
-  meta: { name: "create", description: "Gitea の REST API（/api/v1）を node の fetch から呼んで repo を作る（curl は使わない）。Gitea の URL は --url で受ける（必須）。token は、Superbash の server から呼ぶ時は登録済みの資格情報（--url と同じ対象の物）だけを使い、直接起動の時だけ git credential fill（protocol・host は --url から）で取り出す。出力に出さない。token の持ち主（GET /user の login）が owner と同じなら user の repo、違えば organization の repo。公開範囲の既定は private。" },
+  meta: { name: "create", description: "Gitea の REST API（/api/v1）を node の fetch から呼んで repo を作る（curl は使わない）。Gitea の URL は --url で受ける（必須）。token は、stdin の 1 行の JSON で渡される登録済みの資格情報（--url と同じ対象の物）だけを使う（Superbash の server から呼ぶ時も直接起動の時も同じ）。出力に出さない。token の持ち主（GET /user の login）が owner と同じなら user の repo、違えば organization の repo。公開範囲の既定は private。" },
   args,
   async run({ args: parsed }) {
     const values = valuesOf(args, parsed);

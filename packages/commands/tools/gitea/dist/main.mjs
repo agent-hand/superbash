@@ -483,7 +483,7 @@ function makeRun(main2, tool) {
     const { names, cmd, rest } = findLeaf(main2, argv, `${tool} help \u3067\u4E00\u89A7`);
     return [...names, ...normalizeArgv(cmd.args, rest)];
   }
-  return async function run3(rawArgs) {
+  return async function run2(rawArgs) {
     const before = process.exitCode;
     process.exitCode = void 0;
     try {
@@ -575,8 +575,8 @@ var help = defineCommand({
 });
 
 // src/gitea/lib/gitea.ts
-import fs5 from "node:fs";
-import path5 from "node:path";
+import fs3 from "node:fs";
+import path3 from "node:path";
 
 // src/lib/common.ts
 import fs2 from "node:fs";
@@ -650,64 +650,242 @@ function resolveAssets(assets, cwd) {
   return out;
 }
 
-// src/lib/proc.ts
-import { spawn } from "node:child_process";
-import fs3 from "node:fs";
-import path3 from "node:path";
-function isExecutableFile(p) {
+// src/lib/stdin.ts
+async function readStdinText(stream = process.stdin, maxBytes = 64 * 1024) {
+  if (stream.isTTY) throw new UsageError("\u5024\u306F stdin \u3067\u6E21\u3059\uFF08\u7AEF\u672B\u304B\u3089\u306E\u5165\u529B\u306F\u53D7\u3051\u306A\u3044\uFF09");
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+    size += b.length;
+    if (size > maxBytes) throw new UsageError(`stdin \u306E\u5165\u529B\u304C\u5927\u304D\u3059\u304E\u308B\uFF08\u4E0A\u9650 ${maxBytes} byte\uFF09`);
+    chunks.push(b);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+// src/gitea/lib/use.ts
+var CREDENTIAL_REF = "gitea";
+var TOKEN_RE = /^[\x21-\x7e]+$/;
+var EXPIRY_MARGIN_MS = 6e4;
+var isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isText = (v) => typeof v === "string" && v !== "";
+function parseLoose(text) {
   try {
-    if (!fs3.statSync(p).isFile()) return false;
-    fs3.accessSync(p, fs3.constants.X_OK);
-    return true;
+    return JSON.parse(String(text));
   } catch {
-    return false;
+    return void 0;
   }
 }
-function which(cmd, env = process.env) {
-  for (const dir of (env.PATH || "").split(path3.delimiter)) {
-    if (!dir) continue;
-    const p = path3.join(dir, cmd);
-    if (isExecutableFile(p)) return p;
-  }
-  return null;
+function fail(code, leaf, detail) {
+  return new EnvError(`${leaf}: \u767B\u9332\u6E08\u307F\u306E\u8CC7\u683C\u60C5\u5831\u3092\u4F7F\u3048\u306A\u3044${code ? `\uFF08${code}\uFF09` : ""}${detail ? `: ${detail}` : ""}`);
 }
-var MAX_OUTPUT = 4 * 1024 * 1024;
-function run(cmd, args4, { cwd, env, input, timeout = 9 * 6e4 } = {}) {
-  return new Promise((resolve) => {
-    let child;
+function hasScope(scopes, need) {
+  if (scopes.includes(need)) return true;
+  return need.startsWith("read:") && scopes.includes(`write:${need.slice("read:".length)}`);
+}
+var NEED = {
+  "gitea release create": { all: ["write:repository"], any: [] },
+  "gitea repo create": { all: ["read:user", "write:repository"], any: ["write:user", "write:organization"] }
+};
+function missingScopes(scopes, leaf) {
+  const need = NEED[leaf];
+  const missing = need.all.filter((s) => !hasScope(scopes, s));
+  if (need.any.length > 0 && !need.any.some((s) => hasScope(scopes, s))) missing.push(need.any.join(" \u304B "));
+  return missing;
+}
+var insufficient = (leaf, missing) => fail(void 0, leaf, `scope \u304C\u8DB3\u308A\u306A\u3044\uFF08${missing.join("\u30FB")}\uFF09\u3002\u64CD\u4F5C\u3092\u9078\u3073\u76F4\u3057\u3066\u518D\u767B\u9332\u304C\u8981\u308B`);
+async function stdinCredential(cfg, ctx, leaf, { readInput = () => readStdinText(), now = Date.now() } = {}) {
+  let text;
+  try {
+    text = await readInput();
+  } catch {
+    throw fail("invalid_input", leaf);
+  }
+  const v = parseLoose(text);
+  const c = isObject(v) && isObject(v.credentials) ? v.credentials : void 0;
+  if (c) {
+    if (isText(c.access_token)) ctx.addSecret(c.access_token);
+    if (isText(c.refresh_token)) ctx.addSecret(c.refresh_token);
+  }
+  const formOk = typeof text === "string" && /^[^\r\n]+\n?$/.test(text) && isObject(v) && v.credentialRef === CREDENTIAL_REF && c !== void 0 && c.version === 1 && isText(c.url) && isText(c.login) && Array.isArray(c.scopes) && c.scopes.every((s) => typeof s === "string") && typeof c.scopes_verified === "boolean" && isText(c.access_token) && TOKEN_RE.test(c.access_token) && (c.refresh_token === void 0 || typeof c.refresh_token === "string") && (c.expires_at === void 0 || typeof c.expires_at === "string" && !Number.isNaN(Date.parse(c.expires_at)));
+  if (!formOk) throw fail("invalid_input", leaf);
+  if (c.url !== cfg.baseUrl) throw fail("target_not_allowed", leaf, `${cfg.baseUrl} \u306E\u8CC7\u683C\u60C5\u5831\u3067\u7121\u3044`);
+  const missing = missingScopes(c.scopes, leaf);
+  if (missing.length > 0) throw insufficient(leaf, missing);
+  if (c.expires_at !== void 0 && Date.parse(c.expires_at) < now + EXPIRY_MARGIN_MS) throw fail("expired", leaf, "\u671F\u9650\u304C\u5207\u308C\u3066\u3044\u308B\u3002\u518D\u767B\u9332\u304C\u8981\u308B");
+  return { token: c.access_token, scopes: c.scopes };
+}
+function requireOwnerScope(scopes, own, leaf) {
+  const need = own ? "write:user" : "write:organization";
+  if (!hasScope(scopes, need)) throw insufficient(leaf, [need]);
+}
+
+// src/gitea/lib/gitea.ts
+var REQUEST_TIMEOUT_MS = 12e4;
+function giteaTarget(values) {
+  if (values.url === void 0 || values.url === "") throw new UsageError("--url\uFF08Gitea \u306E URL\uFF09\u304C\u8981\u308B");
+  const u = normalizeUrl(values.url, "--url");
+  return { baseUrl: (u.origin + u.pathname).replace(/\/+$/, ""), host: u.host, protocol: u.protocol.slice(0, -1) };
+}
+var GiteaError = class extends Error {
+};
+function client(cfg, token, ctx) {
+  const apiBase = `${cfg.baseUrl}/api/v1`;
+  return async function api(method, apiPath, { json, form } = {}) {
+    const headers = { Authorization: `token ${token}`, Accept: "application/json" };
+    let body;
+    if (json !== void 0) {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(json);
+    } else if (form !== void 0) {
+      body = form;
+    }
+    let res;
     try {
-      child = spawn(cmd, args4, { cwd, env, stdio: [input === void 0 ? "ignore" : "pipe", "pipe", "pipe"] });
-    } catch (error) {
-      resolve({ status: null, signal: null, stdout: "", stderr: "", error, timedOut: false });
-      return;
-    }
-    let stdout = "";
-    let stderr2 = "";
-    let timedOut = false;
-    const take = (cur, chunk) => cur.length >= MAX_OUTPUT ? cur : (cur + chunk).slice(0, MAX_OUTPUT);
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (c) => stdout = take(stdout, c));
-    child.stderr.on("data", (c) => stderr2 = take(stderr2, c));
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGTERM");
-    }, timeout);
-    if (input !== void 0) {
-      child.stdin.on("error", () => {
+      res = await fetch(apiBase + apiPath, {
+        method,
+        headers,
+        body,
+        redirect: "manual",
+        // 別の host に token を持ち出さない
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
       });
-      child.stdin.end(input);
+    } catch (e) {
+      throw new GiteaError(ctx.redact(`${method} ${apiPath}: \u63A5\u7D9A\u3067\u304D\u306A\u3044: ${e.cause && e.cause.code ? e.cause.code : e.name}`));
     }
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      resolve({ status: null, signal: null, stdout, stderr: stderr2, error, timedOut });
-    });
-    child.on("close", (status, signal) => {
-      clearTimeout(timer);
-      resolve({ status, signal, stdout, stderr: stderr2, error: null, timedOut });
-    });
-  });
+    const text = await res.text();
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+    }
+    if (res.status >= 300) {
+      const msg = data && typeof data.message === "string" ? data.message : text.slice(0, 200);
+      const loc = res.status < 400 ? "\uFF08redirect \u306F\u8FFD\u308F\u306A\u3044\uFF09" : "";
+      throw new GiteaError(ctx.redact(`${method} ${apiPath}: HTTP ${res.status}${loc} ${msg}`.trim()));
+    }
+    return data;
+  };
 }
+async function prepare(cfg, ctx, leaf) {
+  const cred = await stdinCredential(cfg, ctx, leaf);
+  return { cfg, api: client(cfg, cred.token, ctx), scopes: cred.scopes };
+}
+async function repoCreate(values, ctx) {
+  const target = giteaTarget(values);
+  const repo2 = parseRepo(values.repo);
+  const visibility = checkVisibility(values.visibility, ["public", "private"]);
+  checkDescription(values.description);
+  const { api, scopes } = await prepare(target, ctx, "gitea repo create");
+  const payload = { name: repo2.name, private: visibility === "private" };
+  if (values.description !== void 0) payload.description = values.description;
+  ctx.stderr.write(`publish: gitea repo create: ${repo2.full}\uFF08${visibility}\uFF09
+`);
+  try {
+    const me = await api("GET", "/user");
+    const own = me && typeof me.login === "string" && repo2.owner.toLowerCase() === me.login.toLowerCase();
+    if (scopes) requireOwnerScope(scopes, own, "gitea repo create");
+    const apiPath = own ? "/user/repos" : `/orgs/${encodeURIComponent(repo2.owner)}/repos`;
+    const data = await api("POST", apiPath, { json: payload });
+    const url = data && typeof data.html_url === "string" ? ctx.redact(data.html_url) : null;
+    return { exitCode: 0, result: { ok: true, repo: repo2.full, visibility, url } };
+  } catch (e) {
+    if (!(e instanceof GiteaError)) throw e;
+    return { exitCode: 1, result: { ok: false, repo: repo2.full, visibility, error: e.message } };
+  }
+}
+async function releaseCreate(values, ctx) {
+  const target = giteaTarget(values);
+  const repo2 = parseRepo(values.repo);
+  const tag = checkTag(values.tag);
+  checkTarget(values.target);
+  const notes = readNotes(values.notesFile, ctx.cwd);
+  const assets = resolveAssets(values.assets, ctx.cwd);
+  const { api } = await prepare(target, ctx, "gitea release create");
+  const base = { repo: repo2.full, tag, draft: values.draft, prerelease: values.prerelease, assets };
+  const rel = `/repos/${encodeURIComponent(repo2.owner)}/${encodeURIComponent(repo2.name)}/releases`;
+  const payload = {
+    tag_name: tag,
+    name: values.title !== void 0 ? values.title : tag,
+    body: notes ? notes.text : "",
+    draft: values.draft,
+    prerelease: values.prerelease
+  };
+  if (values.target !== void 0) payload.target_commitish = values.target;
+  ctx.stderr.write(`publish: gitea release create: ${repo2.full} ${tag}\uFF08asset ${assets.length} \u4EF6\uFF09
+`);
+  let release2;
+  try {
+    release2 = await api("POST", rel, { json: payload });
+  } catch (e) {
+    if (!(e instanceof GiteaError)) throw e;
+    return { exitCode: 1, result: { ok: false, ...base, error: e.message } };
+  }
+  const url = release2 && typeof release2.html_url === "string" ? ctx.redact(release2.html_url) : null;
+  const uploaded = [];
+  for (const file of assets) {
+    try {
+      const form = new FormData();
+      form.append("attachment", new Blob([fs3.readFileSync(file)]), path3.basename(file));
+      await api("POST", `${rel}/${encodeURIComponent(release2.id)}/assets?name=${encodeURIComponent(path3.basename(file))}`, { form });
+      uploaded.push(file);
+    } catch (e) {
+      if (!(e instanceof GiteaError)) throw e;
+      return { exitCode: 1, result: { ok: false, ...base, url, uploaded, failedAsset: file, error: `asset \u306E\u6DFB\u4ED8\u304C\u5931\u6557\uFF08release \u306F\u4F5C\u6210\u6E08\u307F\uFF09: ${e.message}` } };
+    }
+  }
+  return { exitCode: 0, result: { ok: true, ...base, url, uploaded } };
+}
+
+// src/gitea/command/repo/create.ts
+var args = {
+  url: { type: "string", description: "Gitea \u306E URL\uFF08\u5FC5\u9808\u3002http \u304B https\u3002API \u306F <URL>/api/v1\u3002\u8A8D\u8A3C\u60C5\u5831\u3092\u5165\u308C\u306A\u3044\uFF09" },
+  visibility: { type: "string", description: "\u516C\u958B\u7BC4\u56F2\uFF08public\u30FBprivate\uFF09\u3002\u7701\u7565\u6642\u306F private" },
+  description: { type: "string", description: "repo \u306E\u8AAC\u660E" },
+  repo: { type: "positional", required: true, description: "owner/name" }
+};
+var create = defineCommand({
+  meta: { name: "create", description: "Gitea \u306E REST API\uFF08/api/v1\uFF09\u3092 node \u306E fetch \u304B\u3089\u547C\u3093\u3067 repo \u3092\u4F5C\u308B\uFF08curl \u306F\u4F7F\u308F\u306A\u3044\uFF09\u3002Gitea \u306E URL \u306F --url \u3067\u53D7\u3051\u308B\uFF08\u5FC5\u9808\uFF09\u3002token \u306F\u3001stdin \u306E 1 \u884C\u306E JSON \u3067\u6E21\u3055\u308C\u308B\u767B\u9332\u6E08\u307F\u306E\u8CC7\u683C\u60C5\u5831\uFF08--url \u3068\u540C\u3058\u5BFE\u8C61\u306E\u7269\uFF09\u3060\u3051\u3092\u4F7F\u3046\uFF08Superbash \u306E server \u304B\u3089\u547C\u3076\u6642\u3082\u76F4\u63A5\u8D77\u52D5\u306E\u6642\u3082\u540C\u3058\uFF09\u3002\u51FA\u529B\u306B\u51FA\u3055\u306A\u3044\u3002token \u306E\u6301\u3061\u4E3B\uFF08GET /user \u306E login\uFF09\u304C owner \u3068\u540C\u3058\u306A\u3089 user \u306E repo\u3001\u9055\u3048\u3070 organization \u306E repo\u3002\u516C\u958B\u7BC4\u56F2\u306E\u65E2\u5B9A\u306F private\u3002" },
+  args,
+  async run({ args: parsed }) {
+    const values = valuesOf(args, parsed);
+    await runLeaf("gitea", (ctx) => repoCreate(values, ctx));
+  }
+});
+
+// src/gitea/command/repo/index.ts
+var repo = defineCommand({
+  meta: { name: "repo", description: "repo \u306E\u64CD\u4F5C" },
+  subCommands: { create }
+});
+
+// src/gitea/command/release/create.ts
+var args2 = {
+  url: { type: "string", description: "Gitea \u306E URL\uFF08\u5FC5\u9808\u3002http \u304B https\u3002API \u306F <URL>/api/v1\u3002\u8A8D\u8A3C\u60C5\u5831\u3092\u5165\u308C\u306A\u3044\uFF09" },
+  title: { type: "string", description: "release \u306E\u984C\u3002\u7701\u7565\u6642\u306F tag" },
+  notesFile: { type: "string", description: "release \u306E\u672C\u6587\u306E file \u306E path\u3002\u7701\u7565\u6642\u306F\u7A7A" },
+  target: { type: "string", description: "tag \u304C\u7121\u3044\u6642\u306B\u305D\u306E tag \u3092\u4F5C\u308B branch \u304B commit\u3002\u7701\u7565\u6642\u306F repo \u306E\u65E2\u5B9A" },
+  draft: { type: "boolean", description: "\u4E0B\u66F8\u304D\u306E release \u306B\u3059\u308B" },
+  prerelease: { type: "boolean", description: "prerelease \u306B\u3059\u308B" },
+  assets: { type: "string", description: "\u6DFB\u4ED8\u3059\u308B file \u306E path \u3092 , \u3067\u533A\u5207\u308B\uFF08\u76F8\u5BFE path \u306F cwd \u304B\u3089\u3002path \u306B , \u3068 # \u306F\u4F7F\u3048\u306A\u3044\uFF09" },
+  repo: { type: "positional", required: true, description: "owner/name" },
+  tag: { type: "positional", required: true, description: "release \u306E tag\uFF08- \u3067\u59CB\u3081\u306A\u3044\uFF09" }
+};
+var create2 = defineCommand({
+  meta: { name: "create", description: "Gitea \u306E REST API\uFF08/api/v1\uFF09\u3092 node \u306E fetch \u304B\u3089\u547C\u3093\u3067 release \u3092\u4F5C\u308A\u3001asset \u3092\u6DFB\u4ED8\u3059\u308B\uFF08curl \u306F\u4F7F\u308F\u306A\u3044\uFF09\u3002Gitea \u306E URL \u306F --url \u3067\u53D7\u3051\u308B\uFF08\u5FC5\u9808\uFF09\u3002token \u306F\u3001stdin \u306E 1 \u884C\u306E JSON \u3067\u6E21\u3055\u308C\u308B\u767B\u9332\u6E08\u307F\u306E\u8CC7\u683C\u60C5\u5831\uFF08--url \u3068\u540C\u3058\u5BFE\u8C61\u306E\u7269\uFF09\u3060\u3051\u3092\u4F7F\u3046\uFF08Superbash \u306E server \u304B\u3089\u547C\u3076\u6642\u3082\u76F4\u63A5\u8D77\u52D5\u306E\u6642\u3082\u540C\u3058\uFF09\u3002\u51FA\u529B\u306B\u51FA\u3055\u306A\u3044\u3002asset \u306E\u6DFB\u4ED8\u304C\u9014\u4E2D\u3067\u5931\u6557\u3057\u305F\u6642\u306F\u3001release \u306F\u4F5C\u6210\u6E08\u307F\u306E\u307E\u307E\u3001url\u30FBuploaded\u30FBfailedAsset \u3092\u8FD4\u3059\u3002" },
+  args: args2,
+  async run({ args: parsed }) {
+    const values = valuesOf(args2, parsed);
+    await runLeaf("gitea", (ctx) => releaseCreate(values, ctx));
+  }
+});
+
+// src/gitea/command/release/index.ts
+var release = defineCommand({
+  meta: { name: "release", description: "release \u306E\u64CD\u4F5C" },
+  subCommands: { create: create2 }
+});
 
 // src/lib/credentials.ts
 import crypto from "node:crypto";
@@ -859,283 +1037,26 @@ var CredentialCore = class {
   }
 };
 
-// src/lib/stdin.ts
-async function readStdinText(stream = process.stdin, maxBytes = 64 * 1024) {
-  if (stream.isTTY) throw new UsageError("\u5024\u306F stdin \u3067\u6E21\u3059\uFF08\u7AEF\u672B\u304B\u3089\u306E\u5165\u529B\u306F\u53D7\u3051\u306A\u3044\uFF09");
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of stream) {
-    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
-    size += b.length;
-    if (size > maxBytes) throw new UsageError(`stdin \u306E\u5165\u529B\u304C\u5927\u304D\u3059\u304E\u308B\uFF08\u4E0A\u9650 ${maxBytes} byte\uFF09`);
-    chunks.push(b);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
-
-// src/gitea/lib/use.ts
-var CREDENTIAL_REF = "gitea";
-var TOKEN_RE = /^[\x21-\x7e]+$/;
-var EXPIRY_MARGIN_MS = 6e4;
-var isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-var isText = (v) => typeof v === "string" && v !== "";
-function parseLoose(text) {
-  try {
-    return JSON.parse(String(text));
-  } catch {
-    return void 0;
-  }
-}
-function fail(code, leaf, detail) {
-  return new EnvError(`${leaf}: \u767B\u9332\u6E08\u307F\u306E\u8CC7\u683C\u60C5\u5831\u3092\u4F7F\u3048\u306A\u3044${code ? `\uFF08${code}\uFF09` : ""}${detail ? `: ${detail}` : ""}`);
-}
-function hasScope(scopes, need) {
-  if (scopes.includes(need)) return true;
-  return need.startsWith("read:") && scopes.includes(`write:${need.slice("read:".length)}`);
-}
-var NEED = {
-  "gitea release create": { all: ["write:repository"], any: [] },
-  "gitea repo create": { all: ["read:user", "write:repository"], any: ["write:user", "write:organization"] }
-};
-function missingScopes(scopes, leaf) {
-  const need = NEED[leaf];
-  const missing = need.all.filter((s) => !hasScope(scopes, s));
-  if (need.any.length > 0 && !need.any.some((s) => hasScope(scopes, s))) missing.push(need.any.join(" \u304B "));
-  return missing;
-}
-var insufficient = (leaf, missing) => fail(void 0, leaf, `scope \u304C\u8DB3\u308A\u306A\u3044\uFF08${missing.join("\u30FB")}\uFF09\u3002\u64CD\u4F5C\u3092\u9078\u3073\u76F4\u3057\u3066\u518D\u767B\u9332\u304C\u8981\u308B`);
-async function stdinCredential(cfg, ctx, leaf, { readInput = () => readStdinText(), now = Date.now() } = {}) {
-  let text;
-  try {
-    text = await readInput();
-  } catch {
-    throw fail("invalid_input", leaf);
-  }
-  const v = parseLoose(text);
-  const c = isObject(v) && isObject(v.credentials) ? v.credentials : void 0;
-  if (c) {
-    if (isText(c.access_token)) ctx.addSecret(c.access_token);
-    if (isText(c.refresh_token)) ctx.addSecret(c.refresh_token);
-  }
-  const formOk = typeof text === "string" && /^[^\r\n]+\n?$/.test(text) && isObject(v) && v.credentialRef === CREDENTIAL_REF && c !== void 0 && c.version === 1 && isText(c.url) && isText(c.login) && Array.isArray(c.scopes) && c.scopes.every((s) => typeof s === "string") && typeof c.scopes_verified === "boolean" && isText(c.access_token) && TOKEN_RE.test(c.access_token) && (c.refresh_token === void 0 || typeof c.refresh_token === "string") && (c.expires_at === void 0 || typeof c.expires_at === "string" && !Number.isNaN(Date.parse(c.expires_at)));
-  if (!formOk) throw fail("invalid_input", leaf);
-  if (c.url !== cfg.baseUrl) throw fail("target_not_allowed", leaf, `${cfg.baseUrl} \u306E\u8CC7\u683C\u60C5\u5831\u3067\u7121\u3044`);
-  const missing = missingScopes(c.scopes, leaf);
-  if (missing.length > 0) throw insufficient(leaf, missing);
-  if (c.expires_at !== void 0 && Date.parse(c.expires_at) < now + EXPIRY_MARGIN_MS) throw fail("expired", leaf, "\u671F\u9650\u304C\u5207\u308C\u3066\u3044\u308B\u3002\u518D\u767B\u9332\u304C\u8981\u308B");
-  return { token: c.access_token, scopes: c.scopes };
-}
-function requireOwnerScope(scopes, own, leaf) {
-  const need = own ? "write:user" : "write:organization";
-  if (!hasScope(scopes, need)) throw insufficient(leaf, [need]);
-}
-
-// src/gitea/lib/gitea.ts
-var REQUEST_TIMEOUT_MS = 12e4;
-function giteaTarget(values) {
-  if (values.url === void 0 || values.url === "") throw new UsageError("--url\uFF08Gitea \u306E URL\uFF09\u304C\u8981\u308B");
-  const u = normalizeUrl(values.url, "--url");
-  return { baseUrl: (u.origin + u.pathname).replace(/\/+$/, ""), host: u.host, protocol: u.protocol.slice(0, -1) };
-}
-async function fetchToken(cfg, ctx) {
-  const git = which("git", ctx.env);
-  if (!git) throw new EnvError("git \u304C PATH \u306B\u7121\u3044");
-  const input = `protocol=${cfg.protocol}
-host=${cfg.host}
-
-`;
-  const env = { ...ctx.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
-  const r = await run(git, ["credential", "fill"], { env, input, timeout: 3e4 });
-  const m = r.stdout.match(/^password=(.*)$/m);
-  if (r.status !== 0 || !m || m[1] === "") {
-    throw new EnvError(`git credential fill \u3067 ${cfg.host} \u306E token \u304C\u53D6\u308C\u306A\u3044`);
-  }
-  ctx.addSecret(m[1]);
-  return m[1];
-}
-var GiteaError = class extends Error {
-};
-function client(cfg, token, ctx) {
-  const apiBase = `${cfg.baseUrl}/api/v1`;
-  return async function api(method, apiPath, { json, form } = {}) {
-    const headers = { Authorization: `token ${token}`, Accept: "application/json" };
-    let body;
-    if (json !== void 0) {
-      headers["Content-Type"] = "application/json";
-      body = JSON.stringify(json);
-    } else if (form !== void 0) {
-      body = form;
-    }
-    let res;
-    try {
-      res = await fetch(apiBase + apiPath, {
-        method,
-        headers,
-        body,
-        redirect: "manual",
-        // 別の host に token を持ち出さない
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-      });
-    } catch (e) {
-      throw new GiteaError(ctx.redact(`${method} ${apiPath}: \u63A5\u7D9A\u3067\u304D\u306A\u3044: ${e.cause && e.cause.code ? e.cause.code : e.name}`));
-    }
-    const text = await res.text();
-    let data = null;
-    try {
-      data = JSON.parse(text);
-    } catch {
-    }
-    if (res.status >= 300) {
-      const msg = data && typeof data.message === "string" ? data.message : text.slice(0, 200);
-      const loc = res.status < 400 ? "\uFF08redirect \u306F\u8FFD\u308F\u306A\u3044\uFF09" : "";
-      throw new GiteaError(ctx.redact(`${method} ${apiPath}: HTTP ${res.status}${loc} ${msg}`.trim()));
-    }
-    return data;
-  };
-}
-async function prepare(cfg, ctx, leaf) {
-  if (ctx.env[PROJECT_STATE_ENV] !== void 0) {
-    const cred = await stdinCredential(cfg, ctx, leaf);
-    return { cfg, api: client(cfg, cred.token, ctx), scopes: cred.scopes };
-  }
-  const token = await fetchToken(cfg, ctx);
-  return { cfg, api: client(cfg, token, ctx), scopes: void 0 };
-}
-async function repoCreate(values, ctx) {
-  const target = giteaTarget(values);
-  const repo2 = parseRepo(values.repo);
-  const visibility = checkVisibility(values.visibility, ["public", "private"]);
-  checkDescription(values.description);
-  const { api, scopes } = await prepare(target, ctx, "gitea repo create");
-  const payload = { name: repo2.name, private: visibility === "private" };
-  if (values.description !== void 0) payload.description = values.description;
-  ctx.stderr.write(`publish: gitea repo create: ${repo2.full}\uFF08${visibility}\uFF09
-`);
-  try {
-    const me = await api("GET", "/user");
-    const own = me && typeof me.login === "string" && repo2.owner.toLowerCase() === me.login.toLowerCase();
-    if (scopes) requireOwnerScope(scopes, own, "gitea repo create");
-    const apiPath = own ? "/user/repos" : `/orgs/${encodeURIComponent(repo2.owner)}/repos`;
-    const data = await api("POST", apiPath, { json: payload });
-    const url = data && typeof data.html_url === "string" ? ctx.redact(data.html_url) : null;
-    return { exitCode: 0, result: { ok: true, repo: repo2.full, visibility, url } };
-  } catch (e) {
-    if (!(e instanceof GiteaError)) throw e;
-    return { exitCode: 1, result: { ok: false, repo: repo2.full, visibility, error: e.message } };
-  }
-}
-async function releaseCreate(values, ctx) {
-  const target = giteaTarget(values);
-  const repo2 = parseRepo(values.repo);
-  const tag = checkTag(values.tag);
-  checkTarget(values.target);
-  const notes = readNotes(values.notesFile, ctx.cwd);
-  const assets = resolveAssets(values.assets, ctx.cwd);
-  const { api } = await prepare(target, ctx, "gitea release create");
-  const base = { repo: repo2.full, tag, draft: values.draft, prerelease: values.prerelease, assets };
-  const rel = `/repos/${encodeURIComponent(repo2.owner)}/${encodeURIComponent(repo2.name)}/releases`;
-  const payload = {
-    tag_name: tag,
-    name: values.title !== void 0 ? values.title : tag,
-    body: notes ? notes.text : "",
-    draft: values.draft,
-    prerelease: values.prerelease
-  };
-  if (values.target !== void 0) payload.target_commitish = values.target;
-  ctx.stderr.write(`publish: gitea release create: ${repo2.full} ${tag}\uFF08asset ${assets.length} \u4EF6\uFF09
-`);
-  let release2;
-  try {
-    release2 = await api("POST", rel, { json: payload });
-  } catch (e) {
-    if (!(e instanceof GiteaError)) throw e;
-    return { exitCode: 1, result: { ok: false, ...base, error: e.message } };
-  }
-  const url = release2 && typeof release2.html_url === "string" ? ctx.redact(release2.html_url) : null;
-  const uploaded = [];
-  for (const file of assets) {
-    try {
-      const form = new FormData();
-      form.append("attachment", new Blob([fs5.readFileSync(file)]), path5.basename(file));
-      await api("POST", `${rel}/${encodeURIComponent(release2.id)}/assets?name=${encodeURIComponent(path5.basename(file))}`, { form });
-      uploaded.push(file);
-    } catch (e) {
-      if (!(e instanceof GiteaError)) throw e;
-      return { exitCode: 1, result: { ok: false, ...base, url, uploaded, failedAsset: file, error: `asset \u306E\u6DFB\u4ED8\u304C\u5931\u6557\uFF08release \u306F\u4F5C\u6210\u6E08\u307F\uFF09: ${e.message}` } };
-    }
-  }
-  return { exitCode: 0, result: { ok: true, ...base, url, uploaded } };
-}
-
-// src/gitea/command/repo/create.ts
-var args = {
-  url: { type: "string", description: "Gitea \u306E URL\uFF08\u5FC5\u9808\u3002http \u304B https\u3002API \u306F <URL>/api/v1\u3002\u8A8D\u8A3C\u60C5\u5831\u3092\u5165\u308C\u306A\u3044\uFF09" },
-  visibility: { type: "string", description: "\u516C\u958B\u7BC4\u56F2\uFF08public\u30FBprivate\uFF09\u3002\u7701\u7565\u6642\u306F private" },
-  description: { type: "string", description: "repo \u306E\u8AAC\u660E" },
-  repo: { type: "positional", required: true, description: "owner/name" }
-};
-var create = defineCommand({
-  meta: { name: "create", description: "Gitea \u306E REST API\uFF08/api/v1\uFF09\u3092 node \u306E fetch \u304B\u3089\u547C\u3093\u3067 repo \u3092\u4F5C\u308B\uFF08curl \u306F\u4F7F\u308F\u306A\u3044\uFF09\u3002Gitea \u306E URL \u306F --url \u3067\u53D7\u3051\u308B\uFF08\u5FC5\u9808\uFF09\u3002token \u306F\u3001Superbash \u306E server \u304B\u3089\u547C\u3076\u6642\u306F\u767B\u9332\u6E08\u307F\u306E\u8CC7\u683C\u60C5\u5831\uFF08--url \u3068\u540C\u3058\u5BFE\u8C61\u306E\u7269\uFF09\u3060\u3051\u3092\u4F7F\u3044\u3001\u76F4\u63A5\u8D77\u52D5\u306E\u6642\u3060\u3051 git credential fill\uFF08protocol\u30FBhost \u306F --url \u304B\u3089\uFF09\u3067\u53D6\u308A\u51FA\u3059\u3002\u51FA\u529B\u306B\u51FA\u3055\u306A\u3044\u3002token \u306E\u6301\u3061\u4E3B\uFF08GET /user \u306E login\uFF09\u304C owner \u3068\u540C\u3058\u306A\u3089 user \u306E repo\u3001\u9055\u3048\u3070 organization \u306E repo\u3002\u516C\u958B\u7BC4\u56F2\u306E\u65E2\u5B9A\u306F private\u3002" },
-  args,
-  async run({ args: parsed }) {
-    const values = valuesOf(args, parsed);
-    await runLeaf("gitea", (ctx) => repoCreate(values, ctx));
-  }
-});
-
-// src/gitea/command/repo/index.ts
-var repo = defineCommand({
-  meta: { name: "repo", description: "repo \u306E\u64CD\u4F5C" },
-  subCommands: { create }
-});
-
-// src/gitea/command/release/create.ts
-var args2 = {
-  url: { type: "string", description: "Gitea \u306E URL\uFF08\u5FC5\u9808\u3002http \u304B https\u3002API \u306F <URL>/api/v1\u3002\u8A8D\u8A3C\u60C5\u5831\u3092\u5165\u308C\u306A\u3044\uFF09" },
-  title: { type: "string", description: "release \u306E\u984C\u3002\u7701\u7565\u6642\u306F tag" },
-  notesFile: { type: "string", description: "release \u306E\u672C\u6587\u306E file \u306E path\u3002\u7701\u7565\u6642\u306F\u7A7A" },
-  target: { type: "string", description: "tag \u304C\u7121\u3044\u6642\u306B\u305D\u306E tag \u3092\u4F5C\u308B branch \u304B commit\u3002\u7701\u7565\u6642\u306F repo \u306E\u65E2\u5B9A" },
-  draft: { type: "boolean", description: "\u4E0B\u66F8\u304D\u306E release \u306B\u3059\u308B" },
-  prerelease: { type: "boolean", description: "prerelease \u306B\u3059\u308B" },
-  assets: { type: "string", description: "\u6DFB\u4ED8\u3059\u308B file \u306E path \u3092 , \u3067\u533A\u5207\u308B\uFF08\u76F8\u5BFE path \u306F cwd \u304B\u3089\u3002path \u306B , \u3068 # \u306F\u4F7F\u3048\u306A\u3044\uFF09" },
-  repo: { type: "positional", required: true, description: "owner/name" },
-  tag: { type: "positional", required: true, description: "release \u306E tag\uFF08- \u3067\u59CB\u3081\u306A\u3044\uFF09" }
-};
-var create2 = defineCommand({
-  meta: { name: "create", description: "Gitea \u306E REST API\uFF08/api/v1\uFF09\u3092 node \u306E fetch \u304B\u3089\u547C\u3093\u3067 release \u3092\u4F5C\u308A\u3001asset \u3092\u6DFB\u4ED8\u3059\u308B\uFF08curl \u306F\u4F7F\u308F\u306A\u3044\uFF09\u3002Gitea \u306E URL \u306F --url \u3067\u53D7\u3051\u308B\uFF08\u5FC5\u9808\uFF09\u3002token \u306F\u3001Superbash \u306E server \u304B\u3089\u547C\u3076\u6642\u306F\u767B\u9332\u6E08\u307F\u306E\u8CC7\u683C\u60C5\u5831\uFF08--url \u3068\u540C\u3058\u5BFE\u8C61\u306E\u7269\uFF09\u3060\u3051\u3092\u4F7F\u3044\u3001\u76F4\u63A5\u8D77\u52D5\u306E\u6642\u3060\u3051 git credential fill\uFF08protocol\u30FBhost \u306F --url \u304B\u3089\uFF09\u3067\u53D6\u308A\u51FA\u3059\u3002\u51FA\u529B\u306B\u51FA\u3055\u306A\u3044\u3002asset \u306E\u6DFB\u4ED8\u304C\u9014\u4E2D\u3067\u5931\u6557\u3057\u305F\u6642\u306F\u3001release \u306F\u4F5C\u6210\u6E08\u307F\u306E\u307E\u307E\u3001url\u30FBuploaded\u30FBfailedAsset \u3092\u8FD4\u3059\u3002" },
-  args: args2,
-  async run({ args: parsed }) {
-    const values = valuesOf(args2, parsed);
-    await runLeaf("gitea", (ctx) => releaseCreate(values, ctx));
-  }
-});
-
-// src/gitea/command/release/index.ts
-var release = defineCommand({
-  meta: { name: "release", description: "release \u306E\u64CD\u4F5C" },
-  subCommands: { create: create2 }
-});
-
 // src/gitea/lib/credential.ts
 import crypto2 from "node:crypto";
-import fs6 from "node:fs";
-import path6 from "node:path";
+import fs5 from "node:fs";
+import path5 from "node:path";
 var CREDENTIAL_ROOT_ENV = "SUPERBASH_CREDENTIAL_ROOT";
 var COMMAND = "gitea";
 var TOKEN_ENV = "GITEA_TOKEN";
 function credentialRoot(env) {
   const explicit = env[CREDENTIAL_ROOT_ENV];
   if (explicit === void 0 || explicit === "") throw new EnvError(`${CREDENTIAL_ROOT_ENV} \u304C\u7121\u3044\uFF08\u4FDD\u5B58\u5148\u306F server \u304C\u6C7A\u3081\u308B\u3002\u4ED6\u306E\u5834\u6240\u3078 fallback \u3057\u306A\u3044\uFF09`);
-  if (!path6.isAbsolute(explicit)) throw new EnvError(`${CREDENTIAL_ROOT_ENV} \u306F\u7D76\u5BFE path \u3067\u6E21\u3059`);
+  if (!path5.isAbsolute(explicit)) throw new EnvError(`${CREDENTIAL_ROOT_ENV} \u306F\u7D76\u5BFE path \u3067\u6E21\u3059`);
   return explicit;
 }
 function giteaProvider(target) {
   const name = crypto2.createHash("sha256").update(`${target.protocol}://${target.host}`).digest("hex").slice(0, 32) + ".json";
-  const file = (ctx) => path6.join(ctx.scopeDir, name);
+  const file = (ctx) => path5.join(ctx.scopeDir, name);
   const read = (ctx) => {
     let text;
     try {
-      text = fs6.readFileSync(file(ctx), "utf8");
+      text = fs5.readFileSync(file(ctx), "utf8");
     } catch (e) {
       if (e?.code === "ENOENT") return void 0;
       return null;
@@ -1269,14 +1190,14 @@ var main = defineCommand({
   meta: {
     name: "gitea",
     version: "0.9.0",
-    description: "Gitea \u306E repo \u3068 release \u3092\u4F5C\u308B\uFF08\u5B9F\u969B\u306B\u4F5C\u3089\u308C\u308B\uFF09\u3002Gitea \u306E URL \u306F\u547C\u3076\u6642\u306E --url \u3067\u53D7\u3051\u308B\u3002Superbash \u306E server \u304B\u3089\u547C\u3076\u6642\u306F\u767B\u9332\u6E08\u307F\u306E\u8CC7\u683C\u60C5\u5831\u3060\u3051\u3092\u4F7F\u3044\u3001\u76F4\u63A5\u8D77\u52D5\u306E\u6642\u3060\u3051 token \u3092 git credential fill \u3067\u5F15\u304F\u3002"
+    description: "Gitea \u306E repo \u3068 release \u3092\u4F5C\u308B\uFF08\u5B9F\u969B\u306B\u4F5C\u3089\u308C\u308B\uFF09\u3002Gitea \u306E URL \u306F\u547C\u3076\u6642\u306E --url \u3067\u53D7\u3051\u308B\u3002token \u306F\u3001stdin \u3067\u6E21\u3055\u308C\u308B\u767B\u9332\u6E08\u307F\u306E\u8CC7\u683C\u60C5\u5831\u3060\u3051\u3092\u4F7F\u3046\uFF08Superbash \u306E server \u304B\u3089\u547C\u3076\u6642\u3082\u76F4\u63A5\u8D77\u52D5\u306E\u6642\u3082\u540C\u3058\uFF09\u3002"
   },
   subCommands: { help, repo, release, credential }
 });
 
 // src/gitea/module.ts
-var run2 = makeRun(main, "gitea");
+var run = makeRun(main, "gitea");
 export {
   main,
-  run2 as run
+  run
 };

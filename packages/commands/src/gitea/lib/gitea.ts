@@ -1,16 +1,14 @@
 // gitea repo create・gitea release create: Gitea の REST API（/api/v1）を node の fetch から呼ぶ（curl は使わない）。
 // Gitea の URL は呼ぶ時の --url で受ける（host の設定に持たない）。
-// token は実行時に `git credential fill`（protocol・host は --url から）で取り出す。
-// Superbash の server から起動された時は、server が stdin で渡す登録済みの資格情報だけを使う（./use.ts）。
-// 取り出した token は redactor に登録し、stdout・stderr・error message に出さない。
+// token は、stdin の 1 行の JSON で渡される登録済みの資格情報だけを使う（./use.ts）。Superbash の server からの起動でも直接起動でも同じ。
+// 子 process（git など）・環境変数・host の認証からは取らない（#107 第 5 版 4.9・10.4）。
+// 受け取った token は redactor に登録し、stdout・stderr・error message に出さない。
 
 import fs from 'node:fs';
 import path from 'node:path';
 
 import * as common from '../../lib/common.ts';
-import { EnvError, UsageError } from '../../lib/errors.ts';
-import { which, run } from '../../lib/proc.ts';
-import { PROJECT_STATE_ENV } from '../../lib/credentials.ts';
+import { UsageError } from '../../lib/errors.ts';
 import { stdinCredential, requireOwnerScope } from './use.ts';
 
 const REQUEST_TIMEOUT_MS = 120_000;
@@ -20,24 +18,6 @@ function giteaTarget(values) {
   if (values.url === undefined || values.url === '') throw new UsageError('--url（Gitea の URL）が要る');
   const u = common.normalizeUrl(values.url, '--url');
   return { baseUrl: (u.origin + u.pathname).replace(/\/+$/, ''), host: u.host, protocol: u.protocol.slice(0, -1) };
-}
-
-/**
- * 直接起動（Superbash の外）の時の token を取る。取れなければ EnvError。server から起動された時は呼ばない（prepare）。
- * git credential fill の password を使う（protocol・host は --url から）。
- */
-async function fetchToken(cfg, ctx) {
-  const git = which('git', ctx.env);
-  if (!git) throw new EnvError('git が PATH に無い');
-  const input = `protocol=${cfg.protocol}\nhost=${cfg.host}\n\n`;
-  const env = { ...ctx.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
-  const r = await run(git, ['credential', 'fill'], { env, input, timeout: 30_000 });
-  const m = r.stdout.match(/^password=(.*)$/m);
-  if (r.status !== 0 || !m || m[1] === '') {
-    throw new EnvError(`git credential fill で ${cfg.host} の token が取れない`);
-  }
-  ctx.addSecret(m[1]);
-  return m[1];
 }
 
 class GiteaError extends Error {}
@@ -83,17 +63,13 @@ function client(cfg, token, ctx) {
 
 /**
  * API の client を作る。
- * - server から起動された時（SUPERBASH_PROJECT_STATE がある）: stdin の資格情報だけを使う。空・不正でも git credential fill へ進まない。
- *   scopes は資格情報の scope（repo create が GET /user の後の確認に使う）。
- * - 直接起動: git credential fill（stdin は読まない）。scopes は undefined。
+ * server からの起動でも直接起動でも、stdin の資格情報だけを使う（起動の経路で分けない）。
+ * stdin が無い・端末・空・不正の時は invalid_input（終了 code 4）で、Gitea へ何も送らない。他の出所へ進まない。
+ * scopes は資格情報の scope（repo create が GET /user の後の確認に使う）。
  */
 async function prepare(cfg, ctx, leaf) {
-  if (ctx.env[PROJECT_STATE_ENV] !== undefined) {
-    const cred = await stdinCredential(cfg, ctx, leaf);
-    return { cfg, api: client(cfg, cred.token, ctx), scopes: cred.scopes };
-  }
-  const token = await fetchToken(cfg, ctx);
-  return { cfg, api: client(cfg, token, ctx), scopes: undefined };
+  const cred = await stdinCredential(cfg, ctx, leaf);
+  return { cfg, api: client(cfg, cred.token, ctx), scopes: cred.scopes };
 }
 
 /** gitea repo create --url <url> <owner/name> [--visibility public|private] [--description d] */
