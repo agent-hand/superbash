@@ -311,3 +311,39 @@ push と PR128 の本文の更新は、この追記の commit の後に行う。
 - 実測: PR128 の base は `develop`、repo の default branch は `main`。GitHub は default branch 向けの PR でだけ closing keyword を解釈するので、これが原因と見ている（推定。GitHub の画面では確かめていない）。
 - Development への #46 の紐付けは未達。base を変える事と、画面からの手動の紐付けはしていない（指示の範囲の外。Sam の判断を待つ）。
 - 引継ぎの commit `9060bdc` の push の直後の照会は mergeable=UNKNOWN（GitHub の再計算中）。その前の head `ff395b0` の時点では MERGEABLE・CLEAN だった。最新の値は `gh pr view 128 --repo agent-hand/superbash --json mergeable,mergeStateStatus,headRefOid` で確かめる。
+
+### bb-tq9px1: 確認の入力で宣言外の key を拒否する最小修正（2026-12-31。この節が最新）
+
+- 指示: Board `bb-tq9px1`（from `sam-http`）。範囲は既存 `resumeConfirm` の許可 key の検査だけ。
+- worktree・枝: `repo/impl-46`、`feat/46-github-registration`。修正前に `ee6d8ca` から固定 head `463b307`（`origin/feat/46-github-registration`）へ fast-forward した。
+- 製品 commit: `d244ac22c5c4af38cd8589962857327486e2b649`（親は `463b307`）。
+
+実施内容:
+
+- `packages/commands/src/github/lib/registration.ts` の `resumeConfirm`: `event.values` が object で、確認画面が宣言した欄（初回は `target`、再認可は `target` と `features`）以外の key を持つ時、`failed('invalid_input')` を返す。検査は target の照合と `verify`（fetch）の前に在る。
+- reason を `invalid_input` にした根拠: 仕様 `docs/specs/github-credential-registration.md` の 8 章 P01〜P03 が「値が画面定義に合わない」を `invalid_input` としている。T01・T02 が求めるのは `failed` である事だけで、5.3 は `failed` の理由の値を未確定としている。
+- `tools/github/dist/cli.mjs`・`main.mjs` を `npm run build` で再生成した（各 +2 行）。
+- 変えていない事: 権限・対象の照合、credentials の欄、repository の入力 I/F（足していない）、`event.values` が object で無い時の結果（従来どおり `invalid_target_selection`）、`resumeFeatures` と callback 系。
+
+変更ファイル（3 file、+8 行）: `packages/commands/src/github/lib/registration.ts`、`packages/commands/tools/github/dist/cli.mjs`、`packages/commands/tools/github/dist/main.mjs`。この節の追記は別の commit。
+
+実測（各 1 回、修正後の作業ツリー。commit の前）:
+
+- `node --test tests/github-registration.test.js`: 11 件中 11 成功。
+- `node --test tests/github-*.test.js`（4 file）: 30 件中 30 成功、失敗 0、skip 0。
+- 一時の合成確認（repo の外の `.jai-tmp/sb46-confirm-check.cjs`。追跡していない。fetch は偽）: 15 件中 15 成功。初回に `repository`・`repositories`・`owner`・`features`・値が undefined の key を足すと `failed/invalid_input` で fetch 0 回。再認可に `repository`・`owner` を足すと同じ。宣言どおりの入力は初回・再認可とも `completed`。候補外の target、values 無し・配列・空は従来どおり `invalid_target_selection`。
+- dist: `npm run build` をもう 1 回行い、`tools/*/dist/*.mjs` の sha256 が一致。build と上の試験は、どれも 1 秒未満。
+- `git diff --check`: 出力なし。
+
+未実施・未確認:
+
+- #196 の独立試験の全件（別担当が固定候補の後に行う）、`packages/commands` の全体試験、Rust・全 workspace、実際の GitHub での確認。
+- `resumeFeatures` は `values.features` と `values.owner` だけを読み、宣言外の key の検査は無い（code の読取り。今回の範囲の外で、変えていない）。
+- 読取りだけの独立レビュー（サブエージェント）は、この追記の時点で結果が未着。
+- push と Board への固定候補の報告は、この追記の commit の後に行う。この節の下に結果の追記が無い時は未実施として扱い、`git ls-remote origin refs/heads/feat/46-github-registration` で確かめる。
+
+再開の手順:
+
+1. `cd repo/impl-46 && git log --oneline -3 && git status --short`（製品 commit `d244ac2` と、この追記の commit が在り、変更 0 件である事）。
+2. push が未実施なら、force 無しで `git push origin feat/46-github-registration`（fast-forward だけ）。その後 `git ls-remote` で head を確かめ、Board へ `bb-tq9px1` の返信で SHA を報告する。
+3. 合成確認をやり直す時: `node ../../.jai-tmp/sb46-confirm-check.cjs`（`repo/impl-46` で）。
