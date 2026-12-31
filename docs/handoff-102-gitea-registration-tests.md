@@ -248,3 +248,12 @@
 ### Board への報告（追記）
 
 - commit `a173f3c` の後、Board（bantou-board、instructionId `bb-02wq2n`）へ、commit の SHA・実測の件数・53 件の内訳・未検証の点を reply で報告した。送信は成功の応答を得た。Board・Sam からの返答は、この追記の時点で未着（返答を読んではいない）。この追記の commit で branch の head は `a173f3c` から 1 つ進む（試験 file は `a173f3c` から変えていない）。
+
+### 全体の `node --test` の実測と 53 件の機械照合（追記、2026-12-31 12:06 JST）
+
+- `.scratch/sb102-pat-on-d146/packages/commands`（製品 `d146a54` に新試験 3 file と helper を複製。複製は commit の file と `cmp` で一致）で `node --test` を 1 回流した: tests 268、pass 211、fail 56、skipped 1、終了 code 1。
+- fail 56 の内訳: 旧 OAuth 試験（test 名が `G-` で始まる物）が 53、`tests/argv.test.js`・`tests/citty.test.js`・`tests/publish.test.js` が各 1。
+- この 3 件は単独で流しても fail で、出力は `Cannot find module 'citty'`（`MODULE_NOT_FOUND`）。この worktree には `packages/commands/node_modules` も root の `node_modules` も無い。3 file は `gitea-direct-pat` を参照していない。依存を入れた状態での合否は未検証。
+- skipped 1 は `upload/release: darwin 以外では終了 4、受け口と一時保存を作らない`。
+- 旧試験の fail 53 件を先頭の ID で機械的に分類した結果: 9.2 に同じ ID が残る 32、置き換え 7、外した 14、分類できない物 0（上の対応表の件数と一致）。
+- この追記の後に試験 file は変えていない。依存を入れた `npm test` と実機の Gitea は、変わらず未実施。
