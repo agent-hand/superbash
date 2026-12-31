@@ -309,6 +309,27 @@ pub async fn start_server_with(
     allow: Option<&str>,
     extra: &[&str],
 ) -> Server {
+    start_server_inner(sb, toolset.as_ref(), allow, extra, None).await
+}
+
+/// `start_server` と同じ起動で、本体の stderr だけを file に向ける（試験が本体の log を読む為。
+/// 本体に口は足さない）。他の起動関数の動きは変えない。
+pub async fn start_server_stderr_to(
+    sb: &Sandbox,
+    toolset: impl AsRef<OsStr>,
+    stderr: &Path,
+) -> Server {
+    let file = fs::File::create(stderr).expect("stderr の file を作れない");
+    start_server_inner(sb, toolset.as_ref(), None, &[], Some(file)).await
+}
+
+async fn start_server_inner(
+    sb: &Sandbox,
+    toolset: &OsStr,
+    allow: Option<&str>,
+    extra: &[&str],
+    stderr: Option<fs::File>,
+) -> Server {
     use tokio::io::{AsyncBufReadExt, BufReader};
 
     // 本体の binary は toolset を引数で受けない（契約 7 章）。fixture を使い捨ての bare repo に置き、
@@ -317,14 +338,18 @@ pub async fn start_server_with(
         allow.is_none(),
         "--allow-cmd は廃止（契約 7 章）。本体の経路に command を絞る指定は無い"
     );
-    let gh = publish_fixture(sb, toolset.as_ref());
+    let gh = publish_fixture(sb, toolset);
     let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_superbash"));
     cmd.env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap());
     for (k, v) in sb.env() {
         cmd.env(k, v);
     }
-    cmd.current_dir(&sb.root).args(["--port", "0"]);
+    cmd.current_dir(&sb.root);
+    // extra が --port を持つ時は、既定の port（0）を足さない（同じ option を 2 度は渡せない。#178 の固定 port の試験）
+    if !extra.contains(&"--port") {
+        cmd.args(["--port", "0"]);
+    }
     // extra が --host を持つ時は、既定の host を足さない（同じ option を 2 度は渡せない）
     if !extra.contains(&"--host") {
         cmd.args(["--host", "127.0.0.1"]);
@@ -339,6 +364,9 @@ pub async fn start_server_with(
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .kill_on_drop(true);
+    if let Some(file) = stderr {
+        cmd.stderr(Stdio::from(file));
+    }
     let mut child = cmd.spawn().expect("superbash を起動できない");
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();

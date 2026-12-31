@@ -1,5 +1,6 @@
 // npm: npm の package の公開の窓口の定義。読み込んでも走らない（実行は cli.ts）。
 import { defineCommand } from 'citty';
+import { credential } from './command/credential/index.ts';
 import { help } from './command/help.ts';
 import { publish } from './command/publish.ts';
 
@@ -8,7 +9,7 @@ export const main = defineCommand({
   meta: {
     name: 'npm',
     version: '0.9.0',
-    description: "npm の package を publish する（実際に公開される）。host の npm の設定（npm login）を使う。",
+    description: "npm の package を publish する（実際に公開される）。登録済みの資格情報だけを使う。npm の CLI は起こさない。",
   },
-  subCommands: { help, publish },
+  subCommands: { help, publish, credential },
 });

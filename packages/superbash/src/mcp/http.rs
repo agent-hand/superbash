@@ -9,16 +9,22 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use axum::extract::{ConnectInfo, Request};
-use axum::http::StatusCode;
+use axum::extract::{ConnectInfo, Path, Request};
+use axum::http::{StatusCode, Uri, header};
 use axum::middleware::Next;
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use tokio::net::TcpListener;
 
+use super::registration_events::{
+    CALLBACK_HTML_OK, CALLBACK_HTML_REJECTED, CALLBACK_PATH, Delivered, Events, FORM_PATH_PREFIX,
+    parse_callback_query,
+};
+use super::relay_form::{self, FORM_CSP_REJECTED, FORM_HTML_REJECTED};
 use super::server::{ConnectionServer, SuperbashServer, repo_from_uri};
 
 pub const ENDPOINT: &str = "/mcp";
@@ -193,12 +199,87 @@ fn config(host: &str) -> StreamableHttpServerConfig {
         .with_allowed_origins(origins)
 }
 
+/// 外部認可の callback の受領（`GET /credential/callback`。Issue #50。oauth-authorization-flow 6.10.4）。
+/// state が、callback を待つ期限内の登録の物と一致する時だけ 200。他（query が無い・読めない・
+/// state が未知・消費済み・期限切れ・取消済み）は全て同じ 400。応答は固定の HTML だけで、受けた値を埋め込まない。
+/// ここでは登録コマンドを起こさない（再開は `register_status` の側）。
+fn callback_response(events: &Events, query: Option<&str>, now: Instant) -> Response {
+    let accepted = query
+        .and_then(parse_callback_query)
+        .is_some_and(|(state, params)| {
+            events.deliver_callback(&state, params, now) == Delivered::Accepted
+        });
+    let (status, html) = if accepted {
+        (StatusCode::OK, CALLBACK_HTML_OK)
+    } else {
+        (StatusCode::BAD_REQUEST, CALLBACK_HTML_REJECTED)
+    };
+    (
+        status,
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        html,
+    )
+        .into_response()
+}
+
+/// id の形（空で無い・長さ 128 以下・ASCII の英数字だけ）。合わなければ記録を見ない。
+fn form_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// 中継 page（`GET /credential/form/<id>`。Issue #193）。
+/// 待ちが有効で、まだ消費しておらず、action が https の時だけ 200。他は全て同じ 400（受けた値は埋め込まない）。
+fn form_response(events: &Events, id: &str, now: Instant) -> Response {
+    let rejected = (
+        StatusCode::BAD_REQUEST,
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "no-referrer"),
+            (header::CONTENT_SECURITY_POLICY, FORM_CSP_REJECTED),
+        ],
+        FORM_HTML_REJECTED,
+    )
+        .into_response();
+    if !form_id_ok(id) {
+        return rejected;
+    }
+    let Some(form) = events.take_form(id, now) else {
+        return rejected;
+    };
+    let Some(page) = relay_form::render(&form) else {
+        return rejected;
+    };
+    let Ok(csp) = header::HeaderValue::from_str(&page.csp) else {
+        return rejected;
+    };
+    let mut resp = (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        page.html,
+    )
+        .into_response();
+    resp.headers_mut()
+        .insert(header::CONTENT_SECURITY_POLICY, csp);
+    resp
+}
+
 /// 待ち受けた socket（address を知ってから動かす。試験は空き port で使う）。
 pub struct Bound {
     listener: TcpListener,
     /// 解いた待ち受けの host（Host と Origin の確かめに使う）
     bind: String,
     allow: Option<Cidr>,
+    /// 外部認可イベントの相関（既定は callback URL 無しの空の物。どの callback も受けない）
+    events: Events,
     pub addr: SocketAddr,
 }
 
@@ -213,11 +294,18 @@ pub async fn bind(host: &str, port: u16) -> Result<Bound> {
         listener,
         bind,
         allow,
+        events: Events::new(None),
         addr,
     })
 }
 
 impl Bound {
+    /// 外部認可イベントの相関を差し替える（登録の側と同じ `Events` を共有する。Issue #50）。
+    pub fn with_events(mut self, events: Events) -> Self {
+        self.events = events;
+        self
+    }
+
     /// 接続 URL の `repo` で toolset を選ぶ（契約 6 章）。toolset の指定無しで動き、接続 0 でも待ち受ける。
     pub async fn run_connections(self, server: ConnectionServer) -> Result<()> {
         self.run(move || server.for_session(), true).await
@@ -245,15 +333,87 @@ impl Bound {
         );
         // 接続元の範囲は TCP の peer の address だけで決める（header は見ない）。範囲の外は 403。
         // 接続単位の時は、どの method でも先に URL を検査する（契約 1 章）。誤りは 400 と理由。
-        let app = axum::Router::new().route_service(ENDPOINT, service).layer(
+        // callback と中継 page は MCP のセッションも `repo` も持たない GET。接続元の範囲の確かめは同じに掛かる。
+        let events = self.events.clone();
+        let form_events = self.events.clone();
+        let form_path = format!("{FORM_PATH_PREFIX}{{id}}");
+        let app = axum::Router::new()
+            .route_service(ENDPOINT, service)
+            .route(
+                CALLBACK_PATH,
+                axum::routing::get(move |uri: Uri| async move {
+                    callback_response(&events, uri.query(), Instant::now())
+                }),
+            )
+            .route(
+                &form_path,
+                axum::routing::get(move |Path(id): Path<String>| async move {
+                    form_response(&form_events, &id, Instant::now())
+                }),
+            )
+            .layer(
             axum::middleware::from_fn(
                 move |ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request, next: Next| async move {
                     if !peer_allowed(allow, peer.ip()) {
                         return StatusCode::FORBIDDEN.into_response();
                     }
-                    if by_repo && let Err(e) = repo_from_uri(req.uri()) {
+                    if by_repo && req.uri().path() != CALLBACK_PATH && !req.uri().path().starts_with(FORM_PATH_PREFIX) && let Err(e) = repo_from_uri(req.uri()) {
  return (StatusCode::BAD_REQUEST, e).into_response();
  }
+                    // MCP セッションも project の header も無い道具の呼出しは、資格情報の scope が決まらない。
+                    // transport の拒否に任せず、道具の結果の形で scope_unbound を返す（Issue #96）。
+                    let unbound = req.method() == axum::http::Method::POST
+                        && !req.headers().contains_key("mcp-session-id")
+                        && !req.headers().contains_key(super::server::PROJECT_HEADER);
+                    if unbound {
+                        // 止めるのは、rmcp が session 無しで拒否した道具の呼出しだけ。session を持たない版
+                        // （2026-07-28 以降）の要求は rmcp が通すので、scope の判定は道具の側に任せる。
+                        const SESSION_REQUIRED: &[u8] = b"Bad Request: Session ID is required";
+                        let (parts, body) = req.into_parts();
+                        let Ok(bytes) = axum::body::to_bytes(body, 16 * 1024 * 1024).await else {
+                            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+                        };
+                        let call_id = serde_json::from_slice::<serde_json::Value>(&bytes)
+                            .ok()
+                            .filter(|v| {
+                                v.get("method").and_then(serde_json::Value::as_str)
+                                    == Some("tools/call")
+                            })
+                            .map(|v| v.get("id").cloned().unwrap_or(serde_json::Value::Null));
+                        let req = Request::from_parts(parts, axum::body::Body::from(bytes));
+                        let resp = next.run(req).await;
+                        let Some(id) = call_id else {
+                            return resp;
+                        };
+                        if resp.status() != StatusCode::BAD_REQUEST {
+                            return resp;
+                        }
+                        let (head, body) = resp.into_parts();
+                        let Ok(text) = axum::body::to_bytes(body, 64 * 1024).await else {
+                            return StatusCode::BAD_REQUEST.into_response();
+                        };
+                        if text.as_ref() != SESSION_REQUIRED {
+                            return axum::response::Response::from_parts(
+                                head,
+                                axum::body::Body::from(text),
+                            );
+                        }
+                        let reply = serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "content": [{ "type": "text", "text": "scope_unbound: MCP セッションも project の指定も無い" }],
+                                "structuredContent": { "code": "scope_unbound" },
+                                "isError": true
+                            }
+                        });
+                        return (
+                            StatusCode::OK,
+                            [(axum::http::header::CONTENT_TYPE, "application/json")],
+                            reply.to_string(),
+                        )
+                            .into_response();
+                    }
                     next.run(req).await
                 },
             ),
@@ -283,9 +443,86 @@ pub async fn serve(server: SuperbashServer, host: &str, port: u16) -> Result<()>
     until_signal(bound.run_fixed(server)).await
 }
 
+/// 登録開始の要求の接続先 Host（`host` か `host:port`）から callback URL を作る（Issue #177）。
+/// 受けるのは Host の文字列と、実際に待ち受けた port だけ（`Forwarded`・`X-Forwarded-*`・Origin は引数に無い）。
+/// host は IPv4・括弧付きの IPv6（zone は不可）・英数字と `.` `-` の名前。port は省略なら 80 と読み、
+/// 待ち受けた port と一致する時だけ採る。合わない・読めない時は None（推測で補わない）。
+/// ここは Host の許可を広げない（許可は rmcp の Host の確かめと peer の範囲の確かめが先に行う）。
+pub(crate) fn host_callback_url(host: &str, bound_port: u16) -> Option<String> {
+    let (name_ok, port) = if let Some(rest) = host.strip_prefix('[') {
+        let (addr, tail) = rest.split_once(']')?;
+        let port = match tail {
+            "" => None,
+            t => Some(t.strip_prefix(':')?),
+        };
+        (addr.parse::<Ipv6Addr>().is_ok(), port)
+    } else {
+        let (name, port) = match host.rsplit_once(':') {
+            Some((name, port)) => (name, Some(port)),
+            None => (host, None),
+        };
+        let ok = !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+        (ok, port)
+    };
+    if !name_ok {
+        return None;
+    }
+    let port: u16 = match port {
+        None => 80,
+        Some(p)
+            if !p.is_empty() && !p.starts_with('0') && p.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            p.parse().ok()?
+        }
+        Some(_) => return None,
+    };
+    (port == bound_port).then(|| format!("http://{host}{CALLBACK_PATH}"))
+}
+
+/// `--callback-base-url` の値から callback URL を作る（Issue #177）。
+/// 絶対 URL（scheme は http・https だけ、authority 有り）で、userinfo・query・fragment を持たない物だけ読む。
+/// path の prefix は保ち、末尾の `/` を除いて固定の route を足す。誤りの文に値は出さない（userinfo が入り得る）。
+pub fn callback_url_from_base(base: &str) -> Result<String> {
+    const OPT: &str = "--callback-base-url";
+    let bad = |b: u8| {
+        b.is_ascii_whitespace() || b.is_ascii_control() || matches!(b, b'?' | b'#' | b'@' | b'\\')
+    };
+    if base.is_empty() || base.bytes().any(bad) {
+        bail!("{OPT}: 空、または使えない文字（空白・`?`・`#`・`@`）を含む");
+    }
+    let Ok(uri) = base.parse::<Uri>() else {
+        bail!("{OPT}: URL を読めない");
+    };
+    let scheme = match uri.scheme_str() {
+        Some(s @ ("http" | "https")) => s,
+        _ => bail!("{OPT}: http か https の絶対 URL で無い"),
+    };
+    let Some(authority) = uri
+        .authority()
+        .map(|a| a.as_str())
+        .filter(|a| !a.is_empty())
+    else {
+        bail!("{OPT}: host が無い");
+    };
+    let prefix = uri.path().trim_end_matches('/');
+    Ok(format!("{scheme}://{authority}{prefix}{CALLBACK_PATH}"))
+}
+
 /// `serve` の接続単位の版（toolset は接続 URL の `repo` で選ぶ）。
 pub async fn serve_connections(server: ConnectionServer, host: &str, port: u16) -> Result<()> {
     let bound = bind(host, port).await?;
+    // 明示の callback URL（`--callback-base-url`）が無い時は、登録ごとに、登録開始の要求の接続先 Host から作る（Issue #177）。
+    // loopback に限らず、`--host` が CIDR でも同じ。ここで渡すのは、照合に使う実際の待ち受け port だけ。
+    let server = if server.events().callback_url().is_none() {
+        server.with_events(Events::direct_http(bound.addr.port()))
+    } else {
+        server
+    };
+    // callback の route と登録の記録は、同じ `Events` を見る（Issue #50。別々だと callback が登録へ届かない）。
+    let bound = bound.with_events(server.events().clone());
     println!("superbash: listening on http://{}{ENDPOINT}", bound.addr);
     until_signal(bound.run_connections(server)).await
 }
@@ -305,6 +542,113 @@ mod tests {
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn host_callback_url_follows_the_connected_host() {
+        for (host, port, want) in [
+            (
+                "192.168.1.203:3000",
+                3000,
+                "http://192.168.1.203:3000/credential/callback",
+            ),
+            (
+                "localhost:7391",
+                7391,
+                "http://localhost:7391/credential/callback",
+            ),
+            (
+                "127.0.0.1:7391",
+                7391,
+                "http://127.0.0.1:7391/credential/callback",
+            ),
+            ("[::1]:7391", 7391, "http://[::1]:7391/credential/callback"),
+            // port の省略は 80 と読む（待ち受けが 80 の時だけ合う）
+            ("sb.local", 80, "http://sb.local/credential/callback"),
+            ("[::1]", 80, "http://[::1]/credential/callback"),
+            (
+                "192.168.1.203:80",
+                80,
+                "http://192.168.1.203:80/credential/callback",
+            ),
+        ] {
+            assert_eq!(
+                host_callback_url(host, port).as_deref(),
+                Some(want),
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
+    fn host_callback_url_refuses_what_it_cannot_read() {
+        for host in [
+            "",
+            // port の省略（80）・違う port は、待ち受けた port と合わない
+            "192.168.1.203",
+            "192.168.1.203:3001",
+            "[::1]",
+            "user@192.168.1.203:3000",
+            "192.168.1.203:3000/mcp",
+            "192.168.1.203 :3000",
+            " 192.168.1.203:3000",
+            "[fe80::1%eth0]:3000",
+            "[::1]x:3000",
+            "[::1",
+            "::1:3000",
+            ":3000",
+            "sb.local:",
+            "sb.local:03000",
+            "sb.local:+3000",
+            "sb.local:65536",
+            "sb_local:3000",
+            "http://sb.local:3000",
+        ] {
+            assert_eq!(host_callback_url(host, 3000), None, "{host:?}");
+        }
+    }
+
+    #[test]
+    fn callback_base_url_keeps_the_prefix() {
+        for (base, want) in [
+            (
+                "https://sb.example.com/tools",
+                "https://sb.example.com/tools/credential/callback",
+            ),
+            (
+                "https://sb.example.com/tools/",
+                "https://sb.example.com/tools/credential/callback",
+            ),
+            (
+                "https://sb.example.com",
+                "https://sb.example.com/credential/callback",
+            ),
+            (
+                "http://192.168.1.203:3000/",
+                "http://192.168.1.203:3000/credential/callback",
+            ),
+        ] {
+            assert_eq!(callback_url_from_base(base).unwrap(), want, "{base}");
+        }
+    }
+
+    #[test]
+    fn callback_base_url_rejects_invalid_values_without_echoing_them() {
+        for base in [
+            "",
+            "sb.example.com",
+            "/tools",
+            "ftp://sb.example.com",
+            "https://user:hidden@sb.example.com",
+            "https://sb.example.com/?a=1",
+            "https://sb.example.com/#f",
+            "https://sb.example.com/a b",
+            "https://",
+        ] {
+            let e = format!("{:#}", callback_url_from_base(base).unwrap_err());
+            assert!(e.starts_with("--callback-base-url"), "{base:?}: {e}");
+            assert!(!e.contains("hidden"), "{e}");
+        }
     }
 
     #[test]
@@ -417,6 +761,169 @@ mod link_local_tests {
         let c = Cidr::parse("fe80::/10").unwrap();
         let e = pick_bind(c, "fe80::/10", &["fe80::1".parse().unwrap()]).unwrap_err();
         assert!(format!("{e:#}").contains("link-local"), "{e:#}");
+    }
+}
+
+#[cfg(test)]
+mod callback_tests {
+    use super::super::registration_events::Wait;
+    use super::*;
+
+    fn waiting() -> (Events, String, Instant) {
+        let ev = Events::new(Some("http://127.0.0.1:1/credential/callback".to_string()));
+        let now = Instant::now();
+        let state = ev.prepare_state().unwrap().unwrap();
+        ev.open(
+            "reg-1",
+            "conn-a",
+            Wait::Callback {
+                state: state.clone(),
+            },
+            now,
+        )
+        .unwrap();
+        (ev, state, now)
+    }
+
+    #[test]
+    fn valid_state_is_accepted_once() {
+        let (ev, state, now) = waiting();
+        let q = format!("state={state}&code=synthetic");
+        let r = callback_response(&ev, Some(&q), now);
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(r.headers()[header::REFERRER_POLICY], "no-referrer");
+        // 同じ state の 2 度目は受けない
+        let r = callback_response(&ev, Some(&q), now);
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn other_requests_get_the_same_rejection() {
+        let (ev, state, now) = waiting();
+        for q in [
+            None,
+            Some(String::new()),
+            Some("code=synthetic".to_string()),
+            Some("state=wrong-state-0000&code=synthetic".to_string()),
+            Some(format!("state={state}&state={state}")),
+            Some("state=%zz".to_string()),
+        ] {
+            let r = callback_response(&ev, q.as_deref(), now);
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{q:?}");
+        }
+        // 受けなかった要求は、待ちの記録を変えない
+        let q = format!("state={state}&code=synthetic");
+        assert_eq!(
+            callback_response(&ev, Some(&q), now).status(),
+            StatusCode::OK
+        );
+    }
+
+    #[test]
+    fn default_events_accept_nothing() {
+        let ev = Events::new(None);
+        let r = callback_response(&ev, Some("state=abc&code=x"), Instant::now());
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    }
+}
+
+#[cfg(test)]
+mod form_tests {
+    use super::super::registration_events::{PostForm, Wait};
+    use super::*;
+
+    fn waiting() -> (Events, Instant) {
+        let ev = Events::new(Some("http://127.0.0.1:1/credential/callback".to_string()));
+        let now = Instant::now();
+        let state = ev.prepare_state().unwrap().unwrap();
+        ev.open(
+            "reg-1",
+            "conn-a",
+            Wait::Callback {
+                state: state.clone(),
+            },
+            now,
+        )
+        .unwrap();
+        (ev, now)
+    }
+
+    fn sample() -> PostForm {
+        PostForm {
+            action: "https://example.test/continue?a=1&b=2".to_string(),
+            fields: vec![("token".to_string(), "a<b>&c".to_string())],
+        }
+    }
+
+    fn body(resp: Response) -> String {
+        let bytes = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(axum::body::to_bytes(resp.into_body(), 64 * 1024))
+            .unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    fn assert_rejected(r: Response) {
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            r.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(r.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(
+            r.headers()[header::CONTENT_SECURITY_POLICY],
+            FORM_CSP_REJECTED
+        );
+        assert_eq!(body(r), FORM_HTML_REJECTED);
+    }
+
+    #[test]
+    fn malformed_id_is_rejected_without_looking_up() {
+        let (ev, now) = waiting();
+        for id in ["", "ab/cd", "a.b", &"a".repeat(129)] {
+            assert_rejected(form_response(&ev, id, now));
+        }
+    }
+
+    #[test]
+    fn unknown_id_is_rejected_with_fixed_html() {
+        let (ev, now) = waiting();
+        assert_rejected(form_response(&ev, "unknownid", now));
+    }
+
+    #[test]
+    fn form_is_served_once_then_rejected() {
+        let (ev, now) = waiting();
+        let id = ev.attach_form("reg-1", "conn-a", sample(), now).unwrap();
+        let r = form_response(&ev, &id, now);
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(
+            r.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(r.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(
+            r.headers()[header::CONTENT_SECURITY_POLICY],
+            "default-src 'none'; form-action https://example.test"
+        );
+        let html = body(r);
+        assert!(html.contains("action=\"https://example.test/continue?a=1&amp;b=2\""));
+        assert!(html.contains("value=\"a&lt;b&gt;&amp;c\""));
+        assert!(!html.contains("<script"));
+        assert_rejected(form_response(&ev, &id, now));
+    }
+
+    #[test]
+    fn cancelled_registration_is_rejected() {
+        let (ev, now) = waiting();
+        let id = ev.attach_form("reg-1", "conn-a", sample(), now).unwrap();
+        ev.cancel("reg-1", "conn-a", now);
+        assert_rejected(form_response(&ev, &id, now));
     }
 }
 

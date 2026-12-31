@@ -2,27 +2,66 @@
 // superbash がこの前に公式 App SDK（@modelcontextprotocol/ext-apps の app-with-deps.js）を置き、
 // その App class を SuperbashSdkApp の名前で渡す（src/mcp/apps.rs）。
 //
-// ここでするのは 4 つだけ:
+// ここでする事:
 //   1. 公式 SDK で tool result を受け取る
 //   2. 結果の URI をそのまま readServerResource へ渡す
 //   3. 得た HTML を DOMParser で読み（中の script は動かず、外の resource も読まれない）、
 //      title・説明・欄だけを取り出して、この文書へ DOM API で作り直す（HTML の文字列は挿し込まない）
-//   4. 送信できる画面なら、欄の値を app-only の道具 register_submit へ渡す（URI は変えない）
+//   4. 送信できる画面なら、欄の値を app-only の道具 register_submit へ渡す
+//      （初期画面は {uri, values}、追加の入力は {registrationId, stepId, values}。URI は変えない）
+//   5. 結果の structuredContent の status で表示を切り替える（text には拠らない）:
+//      waiting = 認可待ち（register_status を繰り返す）、input_required = 結果の uri の画面、
+//      completed・failed・cancelled・expired = 終りの表示
+//   6. waiting の action（{type: "open", url}）は、Host へ表示を求める（各 action につき 1 度。ADR 0005）。
+//      専用の認可 WebView の能力を示す Host では、断られても、別の窓・link・埋込み・URL の表示で代りにしない。
+//      能力の key が無い Host では、openLinks があれば標準の ui/open-link を使う。
 // 画面の定義（どの欄を出すか）は superbash の側の HTML が決め、ここには command ごとの分岐を書かない。
 // 欄の値は道具の引数にだけ入れ、表示・保持・記録はしない。
 const app = new SuperbashSdkApp({ name: "superbash-register", version: "__SUPERBASH_VERSION__" });
 const statusEl = document.getElementById("status");
 const screenEl = document.getElementById("screen");
 const submitEl = document.getElementById("submit");
+const cancelEl = document.getElementById("cancel");
 const resultEl = document.getElementById("result");
-let currentUri = "";
 
-const showStatus = (message) => {
-  currentUri = "";
+// register_status を繰り返す間隔と、続けて失敗した時に止める回数
+const POLL_MS = 1000;
+const POLL_FAILURES = 5;
+// 終りの status と表示（互いに違う文にする）
+const ENDED = {
+  completed: "登録が完了した",
+  failed: "登録に失敗した",
+  cancelled: "登録を取り消した",
+  expired: "登録の期限が切れた",
+};
+const WAITING = "認可の完了を待っている";
+
+// 今の画面の送り先。初期画面は { uri }、追加の入力は { registrationId, stepId }。画面が無い時は null
+let target = null;
+// 進行中の登録の ID（開始の register_submit の結果で得る。終れば空）
+let registrationId = "";
+// Host へ表示を求めた、今の action の URL（同じ action で 2 度求めないため）
+let shownUrl = null;
+// 専用の認可 WebView へ送った、今の open の要求 ID（専用の open を送っていない時は null）
+let authId = null;
+// action の表示が替わる度・終る度に進める番号。要求 ID を作るのと、前の action の遅れた結果を捨てるのに使う
+let displaySeq = 0;
+// 表示が替わる度に進める番号。古い応答・古い繰返しを捨てるのに使う
+let generation = 0;
+// Host がこの View を片付けた後は true。以後は open も道具の呼出もしない
+let tornDown = false;
+let failures = 0;
+let waitingShown = false;
+
+const showStatus = (message, cancellable = false) => {
+  target = null;
+  waitingShown = false;
   screenEl.replaceChildren();
   screenEl.hidden = true;
   submitEl.hidden = true;
   resultEl.hidden = true;
+  resultEl.textContent = "";
+  cancelEl.hidden = !(cancellable && registrationId);
   statusEl.textContent = String(message);
   statusEl.hidden = false;
 };
@@ -48,7 +87,8 @@ const el = (tag, text) => {
 };
 
 // 画面の HTML から title・説明・欄を取り出し、この文書の要素として作る。
-// 取り出すのは文字と、欄の name・type・required だけ。送信できる画面なら true を返す。
+// 取り出すのは文字と、欄の name・type・required（選択の欄は multiple と、選択肢の value・文字）だけ。
+// 送信できる画面なら true を返す。
 const buildScreen = (htmlText) => {
   const parsed = new DOMParser().parseFromString(htmlText, "text/html");
   const form = parsed.querySelector("#fields");
@@ -62,18 +102,33 @@ const buildScreen = (htmlText) => {
   fields.id = "fields";
   let index = 0;
   for (const source of form.querySelectorAll(".field")) {
-    const input = source.querySelector("input[name]");
+    const input = source.querySelector("input[name], select[name]");
     if (!input) continue;
     const id = `field-${index++}`;
     const row = el("div");
     row.className = "field";
     const label = el("label", source.querySelector("label")?.textContent ?? "");
     label.htmlFor = id;
-    const field = el("input");
+    let field;
+    if (input.tagName === "SELECT") {
+      field = el("select");
+      field.multiple = input.hasAttribute("multiple");
+      for (const sourceOption of input.querySelectorAll("option")) {
+        const option = el("option", sourceOption.textContent ?? "");
+        option.value = sourceOption.getAttribute("value") ?? "";
+        field.append(option);
+      }
+      // 何も選んでいない状態で始める（先頭の選択肢を黙って選ばない）
+      field.selectedIndex = -1;
+    } else {
+      field = el("input");
+      field.type = input.getAttribute("type") === "password" ? "password" : "text";
+      field.autocomplete = "off";
+    }
     field.id = id;
     field.name = input.getAttribute("name") ?? "";
-    field.type = input.getAttribute("type") === "password" ? "password" : "text";
     field.required = input.hasAttribute("required");
+    // select にも付ける（#182 の側の挙動）
     field.autocomplete = "off";
     row.append(label, field);
     const hint = source.querySelector(".hint");
@@ -89,7 +144,45 @@ const buildScreen = (htmlText) => {
   return form.hasAttribute("data-submit");
 };
 
+// uri の画面を読んで出す。nextTarget は、その画面の送り先。
+const loadScreen = async (uri, nextTarget, gen) => {
+  const cancellable = typeof nextTarget.registrationId === "string";
+  // 読む間は、前の画面から送れないようにする（前の画面への送信の結果が、次の画面を上書きしないため）
+  target = null;
+  submitEl.hidden = true;
+  try {
+    const resource = await app.readServerResource({ uri });
+    if (gen !== generation) return;
+    const html = (resource?.contents ?? []).find((c) => typeof c?.text === "string");
+    if (!html) {
+      showStatus("画面の HTML が無い", cancellable);
+      return;
+    }
+    const canSubmit = buildScreen(html.text);
+    if (canSubmit === null) {
+      showStatus("画面の HTML に欄が無い", cancellable);
+      return;
+    }
+    target = nextTarget;
+    waitingShown = false;
+    // 送信を宣言した画面（form に data-submit がある）の時だけ、登録の button を出す。
+    submitEl.hidden = !canSubmit;
+    cancelEl.hidden = !cancellable;
+    resultEl.hidden = true;
+    resultEl.textContent = "";
+    statusEl.hidden = true;
+    screenEl.hidden = false;
+  } catch (error) {
+    if (gen === generation) showStatus(error?.message ?? error, cancellable);
+  }
+};
+
+// register_tool の結果（初期画面の URI）を受けた時。前の登録の表示・繰返しは捨てる。
 const showScreen = async (result) => {
+  if (tornDown) return;
+  const gen = ++generation;
+  registrationId = "";
+  endDisplay();
   if (result?.isError) {
     showStatus(textOf(result) || "register_tool が失敗した");
     return;
@@ -99,33 +192,153 @@ const showScreen = async (result) => {
     showStatus("register_tool の結果に URI が無い");
     return;
   }
+  await loadScreen(uri, { uri }, gen);
+};
+
+// 認可の公式の画面の表示を Host へ求める（各 action につき 1 度）。契約は ADR 0005（#206）。
+// 開くのも閉じるのも Host で、ここは求めるだけ。Host の能力で 3 つに分ける:
+//   能力 auth-webview が {available: true}: 専用の open {id, url} を送り、表示を終える時に close {id} を送る
+//   能力の key があり true で無い（false・形の違う値）: 何も送らず、未対応を表示する
+//   能力の key が無い: openLinks があれば標準の ui/open-link（SDK の openLink）を送る。close は送らない
+// 能力の key がある Host では、専用の open が断られた時・失敗した時を含めて、標準の link へ代替しない。
+// 失敗・未対応は表示する。求め直しはしない。標準の link で開いた外の窓を閉じる事は保証しない。
+const AUTH_WEBVIEW_CAPABILITY = "auth-webview";
+const AUTH_WEBVIEW_OPEN = "auth-webview/open";
+const AUTH_WEBVIEW_CLOSE = "auth-webview/close";
+const DISPLAY_UNSUPPORTED = "この Host は認可の画面を表示できない";
+const DISPLAY_FAILED = "認可画面を開けない";
+// 専用の要求の結果は使わない（どの形でも受ける）
+const ANY_RESULT = { "~standard": { version: 1, vendor: "superbash", validate: (value) => ({ value }) } };
+// 今の action の表示を終える。専用の WebView へ open を送っていれば、その id の close を送る（結果は使わない）。
+// 番号を進めるので、前の action の遅れた結果は表示へ出ない。標準の link の時は何も送らない。
+const endDisplay = () => {
+  ++displaySeq;
+  shownUrl = null;
+  const id = authId;
+  authId = null;
+  if (id === null) return;
   try {
-    const resource = await app.readServerResource({ uri });
-    const html = (resource?.contents ?? []).find((c) => typeof c?.text === "string");
-    if (!html) {
-      showStatus("画面の HTML が無い");
+    app.request({ method: AUTH_WEBVIEW_CLOSE, params: { id } }, ANY_RESULT).catch(() => {});
+  } catch {
+    // 閉じる要求を送れなくても、何もしない
+  }
+};
+const requestDisplay = (action) => {
+  const url = action?.type === "open" ? action.url : null;
+  if (tornDown || typeof url !== "string" || url === shownUrl) return;
+  // 次の action: 前の action の表示を終えてから求める
+  endDisplay();
+  shownUrl = url;
+  const seq = displaySeq;
+  resultEl.hidden = true;
+  resultEl.textContent = "";
+  // 失敗・未対応の表示。前の action の遅れた結果は出さない
+  const fail = (message) => {
+    if (seq !== displaySeq) return;
+    resultEl.textContent = message;
+    resultEl.hidden = false;
+  };
+  const capabilities = app.getHostCapabilities();
+  const experimental = capabilities?.experimental;
+  if (experimental !== null && typeof experimental === "object" && Object.hasOwn(experimental, AUTH_WEBVIEW_CAPABILITY)) {
+    if (experimental[AUTH_WEBVIEW_CAPABILITY]?.available !== true) {
+      fail(DISPLAY_UNSUPPORTED);
       return;
     }
-    const canSubmit = buildScreen(html.text);
-    if (canSubmit === null) {
-      showStatus("画面の HTML に欄が無い");
-      return;
+    const id = `auth-${seq}`;
+    authId = id;
+    // 断られた・失敗した open の id は閉じない。標準の link へも代替しない
+    const failed = () => {
+      if (authId === id) authId = null;
+      fail(DISPLAY_FAILED);
+    };
+    try {
+      app.request({ method: AUTH_WEBVIEW_OPEN, params: { id, url } }, ANY_RESULT).catch(failed);
+    } catch {
+      failed();
     }
-    currentUri = uri;
-    // 送信を宣言した画面（form に data-submit がある）の時だけ、登録の button を出す。
-    submitEl.hidden = !canSubmit;
-    resultEl.hidden = true;
-    statusEl.hidden = true;
-    screenEl.hidden = false;
-  } catch (error) {
-    showStatus(error?.message ?? error);
+    return;
+  }
+  if (!capabilities?.openLinks) {
+    fail(DISPLAY_UNSUPPORTED);
+    return;
+  }
+  const failed = () => fail(DISPLAY_FAILED);
+  try {
+    app.openLink({ url }).then((result) => {
+      if (result?.isError) failed();
+    }, failed);
+  } catch {
+    failed();
   }
 };
 
+const poll = (gen) => {
+  setTimeout(async () => {
+    if (gen !== generation) return;
+    let known = false;
+    try {
+      const result = await app.callServerTool({ name: "register_status", arguments: { registrationId } });
+      if (gen !== generation) return;
+      known = await applyStatus(result);
+    } catch {
+      // 下で数える
+    }
+    if (known || gen !== generation) return;
+    if (++failures >= POLL_FAILURES) {
+      ++generation;
+      // 状態を確かめるのを止める時: 専用の WebView を開いたままにしない
+      endDisplay();
+      showStatus("登録の状態を確かめられない", true);
+      return;
+    }
+    poll(gen);
+  }, POLL_MS);
+};
+
+// register_submit・register_status・register_cancel の結果（同じ形）で表示を切り替える。
+// 見るのは structuredContent の status だけ。知っている形で無ければ false を返し、何も変えない。
+const applyStatus = async (result) => {
+  const s = result?.structuredContent;
+  if (!s || typeof s.status !== "string") return false;
+  const id = typeof s.registrationId === "string" && s.registrationId ? s.registrationId : registrationId;
+  if (s.status === "waiting") {
+    if (!id) return false;
+    registrationId = id;
+    const gen = ++generation;
+    failures = 0;
+    if (!waitingShown) {
+      showStatus(WAITING, true);
+      waitingShown = true;
+    }
+    requestDisplay(s.action);
+    poll(gen);
+    return true;
+  }
+  if (s.status === "input_required") {
+    if (!id || typeof s.uri !== "string" || typeof s.stepId !== "string") return false;
+    registrationId = id;
+    const gen = ++generation;
+    endDisplay();
+    await loadScreen(s.uri, { registrationId: id, stepId: s.stepId }, gen);
+    return true;
+  }
+  if (Object.hasOwn(ENDED, s.status)) {
+    ++generation;
+    endDisplay();
+    registrationId = "";
+    showStatus(ENDED[s.status]);
+    return true;
+  }
+  return false;
+};
+
 submitEl.addEventListener("click", async () => {
-  if (!currentUri) return;
-  const fields = Array.from(screenEl.querySelectorAll("#fields input[name]"));
-  // 必須の欄が空なら送らない（server も拒むが、空の値を Host へ渡さない）
+  if (!target || tornDown) return;
+  const sendTo = target;
+  const gen = generation;
+  const fields = Array.from(screenEl.querySelectorAll("#fields input[name], #fields select[name]"));
+  // 必須の欄が空なら送らない（server も拒むが、空の値を Host へ渡さない）。何も選んでいない選択の欄の value も空
   const missing = fields.find((field) => field.required && field.value === "");
   if (missing) {
     resultEl.textContent = "必須の欄が空";
@@ -134,28 +347,72 @@ submitEl.addEventListener("click", async () => {
     return;
   }
   const values = {};
-  for (const field of fields) values[field.name] = field.value;
+  for (const field of fields) {
+    if (field.tagName !== "SELECT") values[field.name] = field.value;
+    else if (field.multiple) values[field.name] = Array.from(field.selectedOptions, (o) => o.value);
+    else if (field.selectedIndex >= 0) values[field.name] = field.value;
+  }
   submitEl.disabled = true;
-  let message = "登録できなかった";
-  let ok = false;
+  cancelEl.disabled = true;
+  let result = null;
   try {
-    const result = await app.callServerTool({
+    result = await app.callServerTool({
       name: "register_submit",
-      arguments: { uri: currentUri, values },
+      arguments: { ...sendTo, values },
     });
-    message = textOf(result) || (result?.isError ? "登録できなかった" : "登録した");
-    ok = !result?.isError;
   } catch {
     // 失敗の詳細は出さない（値を含みうる）
   }
+  // 値は道具の引数にだけ入れた。応答の後は持たない
+  for (const key of Object.keys(values)) delete values[key];
+  const ok = Boolean(result) && !result.isError;
   // 成功なら全ての欄を、失敗なら秘密の欄（password）だけを消す（他の欄は直して送り直せるよう残す）
   for (const field of fields) if (ok || field.type === "password") field.value = "";
-  resultEl.textContent = message;
-  resultEl.hidden = false;
+  // 選択の欄は value を空にしても選択が残りうるので、成功の時は選択を外す
+  if (ok) for (const field of fields) if (field.tagName === "SELECT") field.selectedIndex = -1;
   submitEl.disabled = false;
+  cancelEl.disabled = false;
+  // 待つ間に別の画面へ替わっていたら、この結果は捨てる
+  if (gen !== generation) return;
+  if (result && (await applyStatus(result))) return;
+  // status の無い結果（入力の誤りなど）: 同じ画面のまま、結果の文だけを出す
+  resultEl.textContent = (result && textOf(result)) || (ok ? "登録した" : "登録できなかった");
+  resultEl.hidden = false;
+});
+
+cancelEl.addEventListener("click", async () => {
+  const id = registrationId;
+  if (!id || tornDown) return;
+  // 取消を押した時: 世代を進めて前の poll・遅れた結果を無効にし、専用の WebView を先に閉じる（ADR 0005 F8）。
+  // 同じ URL は「開いた」のまま残すので、取消が失敗しても同じ action を開き直さない。
+  const gen = ++generation;
+  const url = shownUrl;
+  endDisplay();
+  shownUrl = url;
+  cancelEl.disabled = true;
+  let result = null;
+  try {
+    result = await app.callServerTool({ name: "register_cancel", arguments: { registrationId: id } });
+  } catch {
+    // 下で出す
+  }
+  cancelEl.disabled = false;
+  // 待つ間に別の登録へ替わっていたら（片付けを含む）、この結果は捨てる
+  if (gen !== generation || id !== registrationId) return;
+  if (result && (await applyStatus(result))) return;
+  resultEl.textContent = "取り消せなかった";
+  resultEl.hidden = false;
 });
 
 app.addEventListener("toolresult", (result) => {
   void showScreen(result);
 });
+// Host がこの View を片付ける時（ui/resource-teardown）: 専用の WebView を開いていれば close を送る
+// 世代を進めて既存の poll・遅れた結果を無効にする。以後は open も道具の呼出もしない（ADR 0005 F7）
+app.onteardown = async () => {
+  tornDown = true;
+  ++generation;
+  endDisplay();
+  return {};
+};
 app.connect().catch((error) => showStatus(error?.message ?? error));
