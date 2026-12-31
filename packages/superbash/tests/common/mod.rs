@@ -345,7 +345,11 @@ async fn start_server_inner(
     for (k, v) in sb.env() {
         cmd.env(k, v);
     }
-    cmd.current_dir(&sb.root).args(["--port", "0"]);
+    cmd.current_dir(&sb.root);
+    // extra が --port を持つ時は、既定の port（0）を足さない（同じ option を 2 度は渡せない。#178 の固定 port の試験）
+    if !extra.contains(&"--port") {
+        cmd.args(["--port", "0"]);
+    }
     // extra が --host を持つ時は、既定の host を足さない（同じ option を 2 度は渡せない）
     if !extra.contains(&"--host") {
         cmd.args(["--host", "127.0.0.1"]);
