@@ -440,3 +440,15 @@ GU-01〜06・08〜17、GU-20〜27（`gitea_use_server.rs`）は変えていな�
 - 先に `git merge-tree --write-tree` で出た「競合あり」は、手元の git 2.36.1 がこの option を受け付けず usage を出して失敗した物で、競合の判定ではない。
 - なお未検証: `gitea_use_server.rs`（GU-20〜27）は今回走らせていない。GU-28・GU-29・GU-30 の網羅の不足、`:513` の error 文の #112 の確定文との一致は、上の T5 の節の通り。
 - 試験 3 file は `8b4e90c` から変えていない。この追記の commit は引継ぎ文書だけ。残作業は Sam のレビュー待ち。
+
+### 追記（2026-12-31 11:35 JST 頃、同じ指示 `bb-dfw9h1`。#112 の branch との競合の中身。これが最新）
+
+- `origin/feat/112-gitea-use`（`97eba99`）を `8b4e90c` へ merge する時の競合は `packages/commands/tests/publish.test.js` の 2 箇所だけ（scratch の worktree `.scratch/sb110-t5/mergechk` で試し、中止した。branch は変えていない）。
+  1. `giteaSetup` の `grun`: こちらは直接起動の時に既定で資格情報を stdin に流す。`97eba99` 側は `683c3aa` のまま（opts をそのまま渡す）。
+  2. `:615` の試験の末尾（直接起動）: こちらは `target_not_allowed`（第 5 版 10.5 で期待を逆にした所）。`97eba99` 側は旧い期待（git credential fill で成功）。
+- `683c3aa..97eba99` は `packages/commands/tests` の file を変えていない（numstat が空）。触ったのは `src/gitea`・`src/lib/secrets.ts`・manifest・README・`tools/gitea/dist` の 10 file。
+- merge-base は、`97eba99` とは `806dc98b`、統合先 `817827a` とは `1eb6f492`。こちらの branch は `683c3aa` の `publish.test.js` を merge ではなく内容の取り込みで持つので、両側の変更として競合する。
+- 競合の `publish.test.js` をこちら側（`8b4e90c`）で採ると、試験 3 file と `docs` を除いた `97eba99` との差は `packages/superbash/tests/gitea_use_server.rs` の追加（+730）だけ。
+- 上の実測（`97eba99` に `8b4e90c` の試験 3 file を置いて 62 pass）は、この「こちら側を採る」解決と同じ試験 3 file の組合せ。ただし merge の結果の木そのものでは走らせていない。`gitea_use_server.rs` も走らせていない。
+- 競合の解決（merge の commit）はしていない。どちらの branch を先に統合するか・誰が解決するかは Sam・Board の判断待ち。
+- 再開する手順: `check_messages` で返事を読む。解決を頼まれたら、`publish.test.js` の 2 箇所をこちら側で採り、`node --test` の 4 file と `gitea_use_server.rs` を走らせてから報告する。
