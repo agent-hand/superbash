@@ -460,6 +460,9 @@ struct Record {
     top_command: String,
     credential_ref: String,
     input: Map<String, Value>,
+    /// この登録の callback URL。登録開始の時に決めて固定する（後の要求では作り直さない。Issue #177）。
+    /// 無い登録の callback 待ちは登録失敗。
+    callback_url: Option<String>,
     /// 起こした登録コマンドへ渡した state（`Events::prepare_state` の値）。
     /// 応答が callback 待ちの時だけ `Events` へ渡して有効にする。有効な state は `Events` だけが持つ。
     candidate_state: Option<String>,
@@ -523,14 +526,16 @@ impl Record {
         }
     }
 
-    /// `resume` の要求を作り、起動中にする。state と callback URL は `Events` だけから取る。
+    /// `resume` の要求を作り、起動中にする。state は `Events` から取り、callback URL は登録開始の時に
+    /// 記録へ固定した値を渡す（この要求の Host からは作り直さない）。URL の無い登録には `start` を渡さない。
     fn resume(&mut self, id: &str, event: Value, events: &Events) -> Result<Job, EventError> {
         let mut request = Map::new();
         request.insert("op".into(), json!("resume"));
         request.insert("event".into(), event);
         request.insert("context".into(), self.context.clone());
         self.candidate_state = None;
-        if let (Some(state), Some(url)) = (events.prepare_state()?, events.callback_url()) {
+        if let Some(url) = self.callback_url.clone() {
+            let state = events.issue_state()?;
             request.insert(
                 "start".into(),
                 json!({ "registrationId": id, "state": state, "callbackUrl": url }),
@@ -612,6 +617,9 @@ pub struct NewRegistration {
     pub top_command: String,
     pub credential_ref: String,
     pub input: Map<String, Value>,
+    /// 登録開始の要求の接続先 Host から作った callback URL（直接 HTTP の時。Issue #177）。
+    /// `Events` に server 単位の明示の値が在る時は、そちらを使う。
+    pub callback_url: Option<String>,
 }
 
 /// `completed` の後に呼び出し側が行う保存の材料。
@@ -716,7 +724,13 @@ impl Registry {
         let mut start = Map::new();
         start.insert("registrationId".into(), json!(id));
         start.insert("state".into(), json!(state));
-        if let Some(url) = self.events.callback_url() {
+        // 明示の server 単位の値が在ればそれ、無ければ登録開始の要求から作った値。ここで決めて記録に固定する。
+        let callback_url = self
+            .events
+            .callback_url()
+            .map(str::to_string)
+            .or(new.callback_url);
+        if let Some(url) = &callback_url {
             start.insert("callbackUrl".into(), json!(url));
         }
         let request = json!({ "op": "begin", "input": new.input, "context": start });
@@ -732,6 +746,7 @@ impl Registry {
             top_command: new.top_command,
             credential_ref: new.credential_ref,
             input: new.input,
+            callback_url,
             candidate_state: Some(state),
             resumed: false,
             step_id: None,
@@ -831,11 +846,12 @@ impl Registry {
                 match wait {
                     StepWait::Callback => {
                         rec.waiting = Waiting::Callback;
-                        match state {
+                        // callback 待ちへ入れるのは、callback URL を固定した登録だけ。
+                        match state.filter(|_| rec.callback_url.is_some()) {
                             Some(state) => {
                                 self.enter_wait(id, &owner, resumed, Wait::Callback { state }, now)
                             }
-                            // callback URL が無設定（state を渡していない）。callback 型は登録失敗。
+                            // callback URL が無い登録（無設定、または Host から作れなかった）。callback 型は登録失敗。
                             None => self
                                 .close_events(id, &owner, resumed, now)
                                 .and(Err(EventError::NoCallbackUrl)),
@@ -1105,6 +1121,7 @@ mod tests {
             top_command: "probe".into(),
             credential_ref: "probe".into(),
             input,
+            callback_url: None,
         }
     }
 
@@ -1242,6 +1259,63 @@ mod tests {
             events.deliver_callback(&state, Vec::new(), Instant::now()),
             crate::mcp::registration_events::Delivered::Ignored
         );
+    }
+
+    /// callback URL は登録開始の時に記録へ固定し、`resume` は同じ値を渡す（Issue #177）。
+    #[test]
+    fn callback_url_is_fixed_per_registration() {
+        const URL: &str = "http://192.168.1.203:3000/credential/callback";
+        let callback = || {
+            parse_step(&outcome(
+                r#"{"kind":"interaction","url":"http://127.0.0.1:9/a","wait":{"type":"callback"},"context":{"m":1}}"#,
+            ))
+        };
+        let input = || {
+            parse_step(&outcome(
+                r#"{"kind":"input","screen":{"title":"t","fields":[{"name":"perm","label":"p","type":"select","required":true,"options":[{"value":"ro","label":"RO"}]}]},"context":{}}"#,
+            ))
+        };
+
+        // 直接 HTTP: `Events` は server 単位の URL を持たない。登録が持つ値を使う。
+        let reg = Registry::default().with_events(Events::direct_http(3000));
+        assert_eq!(reg.events().callback_url(), None);
+        let mut new = new_reg();
+        new.callback_url = Some(URL.to_string());
+        let job = reg.create(new).unwrap();
+        let id = job.registration_id.clone();
+        assert_eq!(job.request["context"]["callbackUrl"], URL);
+        let Applied::View(v) = reg.apply(&id, input()) else {
+            panic!("view で無い");
+        };
+        let step_id = v.step_id.unwrap();
+        let mut values = Map::new();
+        values.insert("perm".into(), json!("ro"));
+        let job = reg.resume_input(&id, "conn-a", &step_id, &values).unwrap();
+        assert_eq!(job.request["start"]["callbackUrl"], URL);
+        assert_eq!(job.request["start"]["registrationId"], id.as_str());
+        assert!(job.request["start"]["state"].is_string());
+        let Applied::View(v) = reg.apply(&id, callback()) else {
+            panic!("view で無い");
+        };
+        assert_eq!(v.status, Status::Waiting);
+
+        // 直接 HTTP でも、URL を作れなかった登録の callback 待ちは登録失敗（推測で補わない）。
+        let reg = Registry::default().with_events(Events::direct_http(3000));
+        let job = reg.create(new_reg()).unwrap();
+        assert!(job.request["context"].get("callbackUrl").is_none());
+        let Applied::View(v) = reg.apply(&job.registration_id, callback()) else {
+            panic!("view で無い");
+        };
+        assert_eq!(v.status, Status::Failed);
+        assert_eq!(v.code, Some(code::REGISTRATION_FAILED));
+
+        // 明示の server 単位の値が在る時は、要求から作った値より優先する。
+        const BASE: &str = "https://sb.example.com/tools/credential/callback";
+        let reg = Registry::default().with_events(Events::new(Some(BASE.to_string())));
+        let mut new = new_reg();
+        new.callback_url = Some(URL.to_string());
+        let job = reg.create(new).unwrap();
+        assert_eq!(job.request["context"]["callbackUrl"], BASE);
     }
 
     #[test]

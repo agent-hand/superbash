@@ -1,4 +1,4 @@
-//! CLI: `superbash [--host <HOST>] [--port <PORT>] [--sandbox]`（docs/exec-contract.md 7 章）。
+//! CLI: `superbash [--host <HOST>] [--port <PORT>] [--sandbox] [--callback-base-url <URL>]`（docs/exec-contract.md 7 章）。
 //! 起動の引数は server の運用の設定だけ。toolset は起動の引数で指定せず、接続の URL で選ぶ。
 
 use std::ffi::OsStr;
@@ -27,6 +27,11 @@ pub struct Cli {
     /// 待ち受ける port（既定 7391。0 なら空き port）
     #[arg(long, default_value_t = DEFAULT_PORT)]
     pub port: u16,
+
+    /// 外部認可の callback URL の基点（任意。例 https://sb.example.com/tools）。指定した時は、全部の登録で
+    /// <URL>/credential/callback を使う。指定が無い時は、登録開始の要求の接続先 Host から作る（通常の接続では指定不要）
+    #[arg(long, value_name = "URL")]
+    pub callback_base_url: Option<String>,
 }
 
 /// 廃止した option（別名・互換の受付は無い）。
@@ -58,7 +63,7 @@ where
         if REMOVED_OPTIONS.contains(&name) {
             return Some(format!("{name} は廃止した。{TOOLSET_HINT}"));
         }
-        if a == "--host" || a == "--port" {
+        if a == "--host" || a == "--port" || a == "--callback-base-url" {
             // 値を 1 つ取る option。値は位置引数として数えない
             it.next();
             continue;
@@ -102,6 +107,23 @@ mod tests {
         assert_eq!(removed_argument(["--host=10.0.0.0/8", "--port=0"]), None);
         assert_eq!(removed_argument(["--help"]), None);
         assert_eq!(removed_argument(["--version"]), None);
+    }
+
+    #[test]
+    fn callback_base_url_is_optional_and_takes_one_value() {
+        assert_eq!(parse(&[]).callback_base_url, None);
+        let args = ["--callback-base-url", "https://sb.example.com/tools"];
+        assert_eq!(
+            parse(&args).callback_base_url.as_deref(),
+            Some("https://sb.example.com/tools")
+        );
+        // 値は位置引数として数えない
+        assert_eq!(removed_argument(args), None);
+        assert_eq!(
+            removed_argument(["--callback-base-url=https://sb.example.com"]),
+            None
+        );
+        assert!(fails(&["--callback-base-url"]));
     }
 
     #[test]
