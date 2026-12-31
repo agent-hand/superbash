@@ -1,6 +1,64 @@
 # 引継ぎ: #49 npm の資格情報登録・Granular Token 発行フローの実装
 
-## 2026-12-31 表題・説明を両方対応の表現へ直し、接合試験を行った（Board 指示 `bb-oo9acd`、送り主 sam-http。この節が最新）
+## 2026-12-31 正式 PR の準備: PR #184 向けの ff 候補と依存 merge 候補を local に作った（Board 指示 `bb-8detw2`、送り主 sam-http。この節が最新。push はしていない）
+
+### 指示の要点
+
+- 固定の局所候補 `45e28026f404c28a94ae6e72fd98d361b6ce1f37`（manifest `28180db`）を保全する。
+- 専用 worktree・別 local 枝で、PR #184 へ manifest の最終 file と証跡 docs だけを載せる ff 候補を作る。
+- 機能 9 の正式基点へ正式 feature6（`6896d2ea`）だけを合成する依存 merge 候補を別 local 枝で作り、push せず保全する。
+- 既存の独立試験・製品の変更、試験の不要な再実行、外部認証、Actions、merge、close はしない。base 差分過大・remote 相違なら停止報告。
+
+### 確認できた事実（2026-12-31 04:41Z〜04:50Z 頃、主 repo は `repo/develop`、origin `https://github.com/agent-hand/superbash.git`、fetch なし）
+
+- remote の先端（`git ls-remote`）: `feat/49-npm-private-registry` = `350e53d9ff26a2e585a93cb1b492375a9a268855`、`integration/80-09-npm-registration` = `3213f4f11a43979ddfddb7cd555b702d865fea4b`、`integration/80-06-credential-manager` = `6896d2ea7724be923af7af58c2eed576e6c89be0`。候補の作成の後も同じ。
+- PR #184: OPEN・draft、head `350e53d`、base `integration/80-09-npm-registration`、mergeable `MERGEABLE`、6 files +558 −10、本文 1 行目 `Closes #49`。`gh` の `baseRefOid` の表示は `4df141b`（base 枝の先端は `3213f4f`）。
+- Development: PR #184 の `closingIssuesReferences` に #49。Issue #49（OPEN）の `closedByPullRequestsReferences` に #131 と #184。
+- 親子: `350e53d` は `45e28026` の祖先。`3213f4f` は `45e28026` の祖先で、`350e53d` の祖先では無い。`6896d2ea` は `3213f4f`・`350e53d`・`45e28026` のどれの祖先でも無い。
+- `350e53d..45e28026` は 154 commit、47 files +17865 −231（共通依存を含む）。このため `45e28026` への ff はしていない。
+- 固定候補は不変: `repo/cand-49-initial-select` は `7fcfc3d`（`candidate/49-initial-select-local`、作業ツリー clean）、`repo/impl-49-private` は `350e53d`。
+
+### 作った物（どちらも local だけ。remote に枝は無い）
+
+- ff 候補 A: worktree `repo/sb-49-pr184-ff`、枝 `candidate/49-pr184-manifest-docs-local`、commit `2fb216416e8204a2ab63e13205b5268e02052492`（親 `350e53d`、ahead 1・behind 0）。
+  - 変更は 2 file だけ: `packages/commands/.manifest/toolconfig.json`（20 行）と `docs/handoff-49-npm-registration.md`（107 行）。`git diff --stat 350e53d 2fb2164` は 2 files +123 −4。
+  - 2 file の blob は固定候補 `45e28026` と一致（manifest `248cfd08dc62b6efb20708944f425bd7895aa456`、docs `8cc4d76cac044a038987e4ab88641156fd02c32b`）。manifest は `28180db` の blob とも一致。
+  - `git diff --stat 3213f4f...2fb2164` は 7 files +679 −12。
+  - この節の追記は、A の上の別の docs だけの commit である（SHA は `git log` で読む）。
+- 依存 merge 候補 B: worktree `repo/sb-49-dep-f6-on-f9`、枝 `candidate/80-09-dep-feature6-local`、commit `d28b6606a55adcad15639c4fa2e24825dafba287`（親 1 `3213f4f`、親 2 `6896d2ea`、merge-base `0ab2d5d92ca344707c5a59c65c941515d960fe63`）。
+  - 競合は 2 file: `packages/superbash/src/config.rs`（3 か所）、`toolconfig.schema.json`（1 か所）。`git merge-file --theirs` で競合の塊だけ `6896d2ea` 側を採った。解消の結果の blob は 2 file とも `6896d2ea` の blob と一致（`config.rs` `6953643f`、schema `e4bd3d32`）。
+  - 機能 9 側（`7c9399d`）の既存検査 `check_credentials`（`register.credentialRef` の空の拒否）は残っている（`config.rs` 393・510・528 行）。消えたのは doc comment の 2 行だけ。
+  - `git diff --shortstat 3213f4f d28b660`: 42 files +17198 −231。`git diff --stat 6896d2ea d28b660`: 22 files +3875 −65（機能 9 側の file）。
+  - B の manifest は `3213f4f` と同じ blob（`b21a00c8`）。A を B へ合成する試算（`git merge-tree <mb> B A`、mb `1b24188`）の競合の印は 0。
+
+### 停止の理由（判断を仰ぐ点）
+
+- A の manifest は欄の型 `select` と `options` を使う。`toolconfig.schema.json` の `"select"` は `3213f4f`・`350e53d` に 0 件、`6896d2ea`・B に 1 件。`config.rs` の `FieldType` は `3213f4f` では `Text`・`Password` だけである。
+- このため、A だけを PR #184 へ push すると、B が機能 9 の基点へ合流するまで、PR #184 の head の manifest は base の schema・読込みが受けない形になる見込みである（source の読取りによる判断。読込みの実行では確かめていない）。
+- push はしていない。A の push の時期（B の合流の後か）は Board・Sam の判断を仰ぐ。
+
+### 検証
+
+- A の manifest と B の schema は `JSON.parse` で読めた。
+- `cd repo/sb-49-pr184-ff/packages/commands && node --test`（A 単体、1 回）: 113 件中 成功 109・失敗 3・skip 1。失敗は `tests/argv.test.js`・`tests/citty.test.js`・`tests/publish.test.js` で、3 file とも `Cannot find module 'citty'`（この worktree に `node_modules` が無い）。3 file は `350e53d` と A の間で変わっていない。成功として扱わない。
+
+### 未実施・未確認
+
+- push、PR #184 の更新・本文の編集、merge、close、Actions、外部認証（どれもしていない）。
+- `cargo` の build・試験（A・B とも）、B の上での試験、A と B の合成の実物の作成と試験。
+- A の manifest の schema 検査（`350e53d` の schema に対する実行）。
+- 「葉 47/47 合格」の実測の記録は、この文書の中に見つけていない（`bb-oo9acd` の節に「47 件の試験は再実行不要」の記載と、接合試験 `1 passed; 0 failed` の記載が在る）。47 件は再実行していない。
+- `node_modules` を入れた状態での `packages/commands` の全体試験。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam の返信（A の push の可否と時期、B の扱い）を読む。
+2. `git -C repo/develop ls-remote origin refs/heads/feat/49-npm-private-registry refs/heads/integration/80-09-npm-registration` で remote が `350e53d`・`3213f4f` のままかを確かめる。異なれば停止して報告する。
+3. push の指示を受けた時だけ: `cd repo/sb-49-pr184-ff && git push origin candidate/49-pr184-manifest-docs-local:feat/49-npm-private-registry`（force なし。ff で無ければ止める）。その後 PR #184 の head・files・Development を読み戻す。
+4. B（`candidate/80-09-dep-feature6-local`）は親の処理を待つ。push しない。
+5. 取り消し: `git -C repo/develop worktree remove ../sb-49-pr184-ff && git -C repo/develop branch -D candidate/49-pr184-manifest-docs-local`（B も同じ形）。固定候補 `repo/cand-49-initial-select` には触れない。
+
+## 2026-12-31 表題・説明を両方対応の表現へ直し、接合試験を行った（Board 指示 `bb-oo9acd`、送り主 sam-http。旧記録。最新は上の `bb-8detw2` の節）
 
 状態: 局所の候補だけ。push・PR・merge・close・Issue の変更はしていない。worktree `repo/cand-49-initial-select`、branch `candidate/49-initial-select-local`（upstream 無し）。
 
