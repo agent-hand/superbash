@@ -213,3 +213,43 @@
 3. `git -C repo/develop rev-parse test/102-gitea-direct-pat-local` と `git -C repo/test-102-direct-pat status --short` で #102 側の進みを見て、進んでいれば detached の一時 worktree で結合して測り直す。
 4. `check_messages` で Board・Sam の指示を読む。push・PR は指示の後に行う。
 - 取り消す時: `git worktree remove repo/impl-45-direct-pat` と `git branch -D feat/45-gitea-direct-pat-local`（ローカルだけの物）。
+
+## 2026-12-31 `bb-n7fv4l` への対応（draft PR #176 の作成と Development の紐付け）
+
+対象 branch は `feat/45-gitea-direct-pat-local`、worktree は `repo/impl-45-direct-pat`。指示の元は bantou-board の `bb-n7fv4l`（`sam-http` 由来）。上の `bb-huv5si` の節の「push・PR なし」「upstream 無し」は、この節の時点で古い状態である。
+
+### 実施した事
+
+- 受領を Board へ返信した。
+- `git push -u origin feat/45-gitea-direct-pat-local`（通常 push、force なし。remote に同名の枝は無かった）。
+- draft PR #176 を作った（https://github.com/agent-hand/superbash/pull/176）。base は `integration/80-08-gitea-registration`、head は `feat/45-gitea-direct-pat-local`。本文に、固定の SHA・branch・変更 file、旧い条件の Red 53 件と新しい条件の 27 件（basic 4 + 未 commit の flow 23）の区別を書いた。
+- Development の紐付けを GraphQL の `addCloseIssueReferences` で作った（#45 と PR #176）。
+
+### 確認できた事実（実測）
+
+- push の前: 統合枝 `origin/integration/80-08-gitea-registration` の先頭は `5af6c63c110f8b0ada38f4e36d9f945e62e5a2ef`。この枝は 2 commit 先行・0 後行。
+- PR #176 の作成直後: head `48f8aa87d7834ccca110d79c03e6e72c50c2354e`、OPEN、draft、変更 8 file（+581 −794）。`closingIssuesReferences` は空だった（本文の `Closes #45` だけでは紐付かなかった。repo の既定 branch は `main`）。
+- mutation の後の読み戻し: PR #176 の `closingIssuesReferences` に #45、#45 の `closedByPullRequestsReferences` に #129 と #176。#45 は OPEN。PR #176 は OPEN・draft・`MERGEABLE`。
+- PR #176 の file: `docs/handoff-45-gitea-registration.md` と、`packages/commands` の下の `.manifest/toolconfig.json`・`src/gitea/command/credential/register.ts`・`src/gitea/lib/client-config.ts`・`src/gitea/lib/registration.ts`・`tests/registration.test.js`・`tools/gitea/dist/cli.mjs`・`tools/gitea/dist/main.mjs`。
+- この節を足す commit は文書だけで、PR #176 の head は `48f8aa8` から 1 つ進む（SHA は `git log -1` で見る）。製品・dist・試験は `d146a54` のまま。
+
+### していない事・確かめていない事
+
+- 製品・旧い試験の追加の変更。#102 の旧い OAuth の試験 53 件の削除・skip・ignore。
+- merge、PR #176 の close、#45 の close、draft の解除。
+- この対応での試験のやり直し（数字は `bb-huv5si` の節の実測のまま）。PR #176 の CI の結果は読んでいない。
+- `cargo test`、server との通し、実際の Gitea・実秘密での確認、PR #174・PR #173 の取込み。
+
+### 残作業・阻害要因
+
+- この枝単体の `npm test` は 53 件赤のまま。正式な試験の置換えは、#102 の担当が旧い条件との対応をレビューした後。
+- #102 の `tests/gitea-direct-pat-flow.test.js` は測定時に未 commit（shasum `9aa9c8d6cc5f2349a041f78fbc1bdc4e2bc2c52b`）。23 件は仮の合格。
+- merge・統合は Sam と Board の指示を待つ。
+
+### 再開の手順
+
+1. `gh pr view 176 --repo agent-hand/superbash --json state,isDraft,headRefOid,mergeable,closingIssuesReferences` で PR の状態と紐付けを読む。
+2. `git -C repo/impl-45-direct-pat status --short` と `git -C repo/impl-45-direct-pat rev-list --left-right --count '@{u}'...HEAD` で、未 commit の変更と remote との差が無い事を見る。
+3. `git -C repo/develop rev-parse test/102-gitea-direct-pat-local` と `git -C repo/test-102-direct-pat status --short` で #102 側の進みを見る。
+4. `check_messages` で Board・Sam の指示を読む。
+- 紐付けを外す時: GitHub の画面の PR #176 の Development から #45 を外す。
