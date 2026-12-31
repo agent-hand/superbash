@@ -1,5 +1,49 @@
 # 引継ぎ: #104 npm の資格情報登録・発行フローの独立テストコード
 
+## 2026-12-31 12:15 時点の最新: bb-kd7gsn の照合・提出（これより下の節は古い状態）
+
+対象: branch `test/104-npm-registration`（worktree `repo/test-104-private-registry`、local branch `test/104-npm-private-registry-local`）。
+
+### 実施内容
+
+- Board の指示 bb-kd7gsn を受領し、返信した（12:10）。
+- 仕様の固定 SHA `25f291dc2782fb4e227d4d91e1188ae0c66c5e45` の 12.13 と、既存の 23 件の試験を 1 回照合した。不足だけを `packages/commands/tests/npm-private-register-interface.test.js`（3 件。P-I01〜P-I03）で補った。未決の条件は足していない。
+  - P-I01: `begin` は版の確認だけを先に行い、`username`（text）と `password`（password）の必須欄だけの追加入力を返す。
+  - P-I02: userinfo の付いた registry の URL は failed で、追加入力を返さず、認証の要求を送らない。
+  - P-I03: `begin` の input が空の時と `registryType` が npmjs の時は同じ経路で、Private Registry へ要求しない。
+- helper `packages/commands/tests/helpers/npm-private-register.js` の冒頭の comment を直した（仕様 SHA を `25f291d` に、C1・C2 を 12.13 の技術候補の記述に）。下の古い節に在る「helper の冒頭に `b2c186d` と未承認の記述が残る」は解消済み。
+- 子 B（run 14879。旧契約で依頼した物）が commit 済みの `npm-private-register-negative.test.js` を上書きしていた（HEAD 比 +62/−42）。採用せず、`.scratch/t104p/negative.childB.<時刻>.js` へ退避して `git checkout` で HEAD へ戻した。子 A の成果も使っていない。
+- commit `4e4dce9`（helper と interface 試験の 2 file）を作り、`origin/test/104-npm-registration` へ force 無しの ff で push した（`c1bd772..4e4dce9`）。
+- draft PR #181（https://github.com/agent-hand/superbash/pull/181）を作った。base は `integration/80-09-npm-registration`、本文の先頭に `Closes #104`。
+
+### 確認できた事実（実測）
+
+- `node --test`、3 file・26 件、試験の commit `4e4dce9`:
+  - この worktree の CLI（Private Registry の葉が無い）: pass 0・fail 26。
+  - #49 の実装 worktree（`repo/impl-49`）の CLI: pass 1・fail 25。通る 1 件は P-I02 で、Private Registry が未実装のまま failed になるためであり、実装の証拠では無い。
+  - 参照 CLI（`.scratch/t104p/ref-cli.mjs`。repo 外。試験の道具の自己確認で、製品では無い）: pass 26・fail 0。
+- 12:12 の 1 回目の「Red 1」は 26 件成功と出たが、環境変数 `SUPERBASH_TEST_NPM_CLI` が shell 関数の呼出しの後も残っていた疑いが在り、証拠に使っていない。上の数字は `env -u` で外して取り直した物である。
+- 製品差分: 統合枝との merge-base（`c1bd772`）比で `packages/commands/src`・`packages/commands/tools` の差分は 0 行。PR #181 は 6 file、+1357/−1 で、全て `tests/` と `docs/` の下。
+- PR #181: OPEN、draft、MERGEABLE、作成時の head は `4e4dce93715507f6090304ad99a4ae2ad2c93827`。
+
+### 未成立・未実施
+
+- **Development の紐付けは両方向とも成立していない。**
+  - Issue 側: `createLinkedBranch`（既存 branch、1 回だけ）は `linkedBranch: null` を返し、Issue #104 の `linkedBranches` は空のまま。
+  - PR 側: PR #181 の `closingIssuesReferences` は空。Issue #104 の timeline には #181 の相互参照が在るが `willCloseTarget: false`。
+  - 原因は未確認（推測: 既存の branch は `createLinkedBranch` で紐付けられない。base が既定 branch で無い PR の `Closes` は紐付けにならない）。merge 済みの PR #125 は Issue の timeline に ConnectedEvent が在る。
+- Private Registry を実装した製品での Green は未確認。
+- 誤りを 1 つずつ入れる確かめ、package 全体の `node --test`、整形・lint は未実施。
+- 実認証・実 registry への通信・merge・Issue の close はしていない。
+- 子 B（run 14879）の停止は確認していない。後から試験 file を上書きする可能性が残る。
+
+### 次に再開する手順
+
+1. `check_messages` で Board の返事を読む。
+2. `cd repo/test-104-private-registry && git status --short` で、子 B による上書きが無い事を確かめる。在れば退避して `git checkout -- <file>` で戻す。
+3. Development の紐付けは、Board・本人の判断を待つ（手段の候補: GitHub の画面で Issue #104 の Development に PR #181 を手で紐付ける）。branch の削除・作り直しはしない。
+4. 試験を実行する時は `env -u SUPERBASH_TEST_NPM_CLI -u SUPERBASH_TEST_NPM_PRIVATE_REGISTER` を付けて、環境変数の残りを避ける。
+
 ## 2026-12-31 Private Registry の独立試験を既存の実入口へ付け替え（最新。未 push・レビュー前）
 
 対象: worktree `repo/test-104-private-registry`、branch `test/104-npm-private-registry-local`（親 commit `c1bd772`）。指示は Board の bb-btoige・bb-i7mvln（Sam 由来）。
