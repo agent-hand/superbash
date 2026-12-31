@@ -610,16 +610,6 @@ async fn publish_background(c: &Client, target: &Path) -> Out {
     .await
 }
 
-async fn wait_for(mut done: impl FnMut() -> bool, what: &str) {
-    for _ in 0..300 {
-        if done() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("待っても成り立たない: {what}");
-}
-
 fn find_in_files(dir: &Path, needle: &str) -> Option<PathBuf> {
     let entries = fs::read_dir(dir).ok()?;
     for e in entries.flatten() {
@@ -911,26 +901,57 @@ async fn k25_background_execute_passes_the_same_stdin() {
         "K-25: 起動の結果に id が無い: {}",
         started.json
     );
-    wait_for(
-        || !fx.records("npm-", ".publish.json").is_empty(),
-        "K-25: 偽 npm の publish の記録",
-    )
-    .await;
-    // 葉の後始末（一時の設定の dir の削除）を待つ
-    wait_for(
+    let sc = &started.value["structuredContent"];
+    let id = sc["id"].as_str().unwrap().to_string();
+    let status_path = PathBuf::from(
+        sc["status_path"]
+            .as_str()
+            .unwrap_or_else(|| panic!("K-25: status_path が無い: {}", started.json)),
+    );
+    let output_path = PathBuf::from(
+        sc["output_path"]
+            .as_str()
+            .unwrap_or_else(|| panic!("K-25: output_path が無い: {}", started.json)),
+    );
+    // 既存の status file で終了を観測する（publish の記録や一時 dir の削除だけで成功と扱わない）
+    let status: Value = common::wait_for(
+        "K-25: background の終了",
+        Duration::from_secs(60),
         || {
-            fs::read_dir(&fx.tmp)
-                .map(|d| d.count() == 0)
-                .unwrap_or(false)
+            let s: Value = serde_json::from_str(&fs::read_to_string(&status_path).ok()?).ok()?;
+            (s["state"] != "running").then_some(s)
         },
-        "K-25: 一時の設定の dir の削除",
     )
     .await;
+    assert_eq!(status["state"], json!("exited"), "K-25: {status}");
+    assert_eq!(status["exit_code"], json!(0), "K-25: {status}");
+    // 終了の時点で、葉の後始末（一時の設定の dir の削除）は済んでいる
+    let left = fs::read_dir(&fx.tmp).unwrap().count();
+    assert_eq!(left, 0, "K-25: 一時の設定の dir が残っている");
     let leaves = fx.leaves();
     assert_eq!(leaves.len(), 1, "K-25: 葉の起動の回数: {leaves:?}");
     assert_stdin(&leaves[0], TOKEN, PKG_A, "K-25");
     assert_npm_used(&fx, TOKEN, &fx.pkg_a, "K-25");
-    assert_no_leak(&fx, &[&started], "K-25");
+    // 出力の非露出: output file・status file・read_background の結果に合成の値が無い
+    let output = fs::read_to_string(&output_path)
+        .unwrap_or_else(|e| panic!("K-25: output file を読めない: {e}"));
+    let status_text = fs::read_to_string(&status_path).unwrap();
+    for s in ALL_SECRETS {
+        assert!(!output.contains(s), "K-25: output file に合成の値がある");
+        assert!(
+            !status_text.contains(s),
+            "K-25: status file に合成の値がある"
+        );
+    }
+    let read = tool(&c, json!({ "action": "read_background", "job_id": id })).await;
+    assert!(
+        !read.transport && !read.error,
+        "K-25: read_background が誤りになった"
+    );
+    let rsc = &read.value["structuredContent"];
+    assert_eq!(rsc["state"], json!("exited"), "K-25: read_background");
+    assert_eq!(rsc["exit_code"], json!(0), "K-25: read_background");
+    assert_no_leak(&fx, &[&started, &read], "K-25");
 }
 
 /// K-22b: 同じ接続元キーの、別の MCP セッション（別の initialize）でも、同じ資格情報を受け取る。
@@ -1013,7 +1034,7 @@ async fn k22_other_origin_key_is_not_supplied() {
 
 /// K-22c: 同じ接続元キーに、別のトップレベルの command（gitea・github）の登録だけがある。
 /// その値は npm の葉へ渡らない。npm は起動しない。
-/// 結果の識別子は #96 によるので、ここでは誤りで返る事だけを確かめる。
+/// 保存の軸は接続元キーと最上位 command 名（#96）なので、`not_registered`。葉も起きない。
 #[tokio::test]
 async fn k22c_other_top_command_credential_is_not_supplied() {
     let fx = start("t165-k22c", Manifest::Declared, false).await;
@@ -1023,18 +1044,9 @@ async fn k22c_other_top_command_credential_is_not_supplied() {
     }
     let c = connect(&fx.url, Some(KEY_1)).await;
     let o = publish(&c, &fx.pkg_a).await;
-    assert!(!o.transport, "K-22c: protocol の誤り: {}", o.json);
-    assert!(o.error, "K-22c: 誤りにならない: {}", o.json);
-    for l in fx.leaves() {
-        assert!(
-            l["stdin"]["tokenSha256"].is_null(),
-            "K-22c: 別の command の値が葉の stdin へ渡った: {l}"
-        );
-    }
-    let npm = fx.npm_calls();
-    assert!(npm.is_empty(), "K-22c: npm が起きた: {npm:?}");
+    assert_code(&o, "not_registered", "K-22c");
+    assert_nothing_started(&fx, "K-22c");
     assert_no_leak(&fx, &[&o], "K-22c");
-    eprintln!("K-22c: structuredContent.code = {:?}", o.code());
 }
 
 /// K-22d: header が無い。`scope_unbound`。葉は起きない（登録が在っても fallback しない）。
@@ -1095,6 +1107,10 @@ async fn k26_sandbox_hides_the_root_and_allows_the_temporary_config() {
     );
     // 保存の根へは書けない（葉と同じ sandbox の中の process からの試み）
     for r in fx.npm_calls() {
+        eprintln!(
+            "K-26: 実行（SKIP でない）。leaf.sandbox={} npm.kind={} probe={}",
+            leaves[0]["sandbox"], r["kind"], r["probe"]
+        );
         assert_eq!(
             r["probe"]["wrote"],
             json!(false),
