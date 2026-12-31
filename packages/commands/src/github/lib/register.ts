@@ -11,9 +11,14 @@ import { handleRegistration, isRegistrationRequest, type Deps, type Endpoints, t
 
 /**
  * 公式の GitHub の宛先（provider 固有の固定 URL）。葉の本番の経路だけが既定として使う。
- * 設定・env・引数からは受けない。URL の定数はこの 1 か所だけに置く（tests/static.test.js の狭い例外の対象）。
+ * 設定・env・引数からは受けない。URL の定数はこの行と下の MANIFEST_HOME の 2 か所だけに置く（この行は tests/static.test.js の狭い例外の対象）。
  */
 export const GITHUB_ENDPOINTS: Endpoints = { web: 'https://github.com', api: 'https://api.github.com' };
+/**
+ * manifest の url 欄の既定値（仕様 5 章。Superbash の公開 repo。Sam の判断 bb-3iv3ii で固定）。
+ * endpoints で home を渡さない時も、web の基点ではなくこの値を使う。上の GITHUB_ENDPOINTS の行は #103 の static の例外と同じ字面のまま保つので、別の定数に分ける。
+ */
+export const MANIFEST_HOME = 'https://github.com/agent-hand/superbash';
 
 export interface RegistrationOptions {
   /** GitHub の宛先の基点（web・api）。 */
@@ -81,7 +86,8 @@ export async function credentialRegister(io: RegisterIo): Promise<{ exitCode: nu
   const req = requestOf(text);
   const reg = createGithubRegistration({
     addSecret: io.addSecret,
-    endpoints: io.endpoints ?? GITHUB_ENDPOINTS,
+    // endpoints の注入は合成 fixture 用。home を渡さない注入でも、manifest の url は既定値にする。
+    endpoints: { home: MANIFEST_HOME, ...(io.endpoints ?? GITHUB_ENDPOINTS) },
     ...(io.fetch ? { fetch: io.fetch } : {}),
     ...(io.now ? { now: io.now } : {}),
     ...(io.random ? { random: io.random } : {}),

@@ -37,14 +37,14 @@ export type Reason = (typeof REASONS)[number];
 export interface Endpoints {
   web?: string;
   api?: string;
-  /** manifest の url 欄（App の homepage）。値は仕様 5 章で未定。無い時は web の基点を入れる。 */
+  /** manifest の url 欄（App の homepage）。本番の値は葉の入口の既定（register.ts の MANIFEST_HOME）。無い時に web の基点で代えない。 */
   home?: string;
 }
 
 interface Cfg {
   web: string;
   api: string;
-  home: string;
+  home: string | undefined;
   api_version: string;
 }
 
@@ -152,8 +152,10 @@ function configOf(deps: Deps): Cfg | undefined {
   const web = baseOf(deps.endpoints?.web);
   const api = baseOf(deps.endpoints?.api);
   if (web === undefined || api === undefined) return undefined;
-  const home = deps.endpoints?.home === undefined ? web : baseOf(deps.endpoints.home);
-  if (home === undefined) return undefined;
+  // home は manifest を組む時（順 2）だけ要る。無い時に web の基点で代えない。在って読めない時は宛先が揃っていない扱い。
+  const given = deps.endpoints?.home;
+  const home = given === undefined ? undefined : baseOf(given);
+  if (given !== undefined && home === undefined) return undefined;
   return { web, api, home, api_version: DEFAULT_API_VERSION };
 }
 
@@ -211,7 +213,7 @@ function contextOf(context: unknown, phase: Phase): Record<string, unknown> | un
 }
 
 /**
- * context の機能の持ち方。初回は選んだ機能（features）。再認可（reauth:true）は機能を持たず、installation の実際の権限から決める。
+ * context の機能の持ち方。初回は選んだ機能（features）。再認可（reauth:true）は機能を持たず、installation の実際の権限から候補を出して R2 の確認で選ばせる。
  * どちらでもない形は undefined。
  */
 function planOf(ctx: Record<string, unknown>): { features: string[] | null } | undefined {
@@ -302,7 +304,7 @@ async function resumeFeatures(req: Record<string, unknown>, event: Record<string
   const owner = ownerOf(values.owner);
   if (!owner) return failed('invalid_input');
   const cfg = configOf(deps);
-  if (!cfg) return failed('app_config_missing');
+  if (!cfg || cfg.home === undefined) return failed('app_config_missing');
   const manifest = buildManifest({
     name: manifestName(deps.random),
     url: cfg.home,
@@ -389,7 +391,7 @@ async function findInstallation(deps: Deps, cfg: Cfg, token: string, app: AppFro
  * user access token で installation と repository を照合する（#100 順 4・順 5、GQ-5・GQ-8・GQ-18）。
  * - token で見える installation の一覧に id が無ければ、その id を確認済みとして扱わない。
  * - installation がこの App の物で、install 先が App の所有者である事を確かめる（仕様 5.1。public:false）。
- * - features が null（再認可）の時は、installation の実際の権限が満たす機能を採る。1 つも無ければ permission_missing。
+ * - features が null（再認可）の時は、installation の実際の権限が満たす機能を候補として返す（登録する機能は R2 の確認で選ばせる）。1 つも無ければ permission_missing。
  */
 async function verify(
   deps: Deps,
@@ -520,12 +522,25 @@ async function resumeOauth(req: Record<string, unknown>, ctx: Record<string, unk
           required: true,
           options: [{ value: target, label: `${v.account.login}（${v.account.type}）` }],
         },
+        // 再認可は機能の入力画面を通らないので、installation の権限が満たす候補をここで示して選ばせる（#100 5.3・6.1）。
+        ...(plan.features === null
+          ? [
+              {
+                name: 'features',
+                label: '利用する機能',
+                type: 'multiselect',
+                required: true,
+                options: v.features.map((value) => ({ value, label: FEATURES[value].label })),
+              },
+            ]
+          : []),
       ],
     },
     context: {
       v: CONTEXT_VERSION,
       phase: 'confirm',
-      features: v.features,
+      // 再認可は候補だけを持つ（登録する機能は確認の入力で決まる）。初回は順 1 で選んだ機能。
+      ...(plan.features === null ? { reauth: true, candidates: v.features } : { features: v.features }),
       app,
       installation_id,
       account_id: v.account.id,
@@ -540,10 +555,14 @@ async function resumeOauth(req: Record<string, unknown>, ctx: Record<string, unk
 
 /** 順 6・R3: 選んだ対象を候補と照合し、installation・対象・権限を照合し直して、期限を検査する。 */
 async function resumeConfirm(ctx: Record<string, unknown>, event: Record<string, unknown>, deps: Deps): Promise<Step> {
-  const features = featuresOf(ctx.features);
+  const reauth = ctx.reauth === true;
+  if (ctx.reauth !== undefined && !reauth) return failed('invalid_input');
+  // 初回は順 1 で選んだ機能。再認可は R2 で示した候補（機能そのものは持たない）。
+  const offered = featuresOf(reauth ? ctx.candidates : ctx.features);
+  if (!offered || (reauth ? ctx.features !== undefined : ctx.candidates !== undefined)) return failed('invalid_input');
   const app = appIn(ctx, deps);
   const { installation_id, account_id, target, access_token, access_token_expires_at, refresh_token, refresh_token_expires_at } = ctx;
-  if (!features || !app || !isId(installation_id) || !isId(account_id) || !isText(target)) return failed('invalid_input');
+  if (!app || !isId(installation_id) || !isId(account_id) || !isText(target)) return failed('invalid_input');
   if (!isText(access_token) || !isText(refresh_token)) return failed('invalid_input');
   if (typeof access_token_expires_at !== 'number' || typeof refresh_token_expires_at !== 'number') return failed('invalid_input');
   deps.addSecret?.(access_token);
@@ -551,6 +570,14 @@ async function resumeConfirm(ctx: Record<string, unknown>, event: Record<string,
   // 候補外の値は、やり直しの input にせず failed にする（#100 5.3）。
   const chosen = isObject(event.values) ? event.values.target : undefined;
   if (chosen !== target) return failed('invalid_target_selection');
+  // 再認可の機能は、候補の中から利用者が選んだ物だけ。候補外は拒否し、権限が在る機能を黙って全部は登録しない。
+  let features = offered;
+  if (reauth) {
+    const picked = featuresOf(isObject(event.values) ? event.values.features : undefined);
+    if (!picked) return failed('invalid_feature_selection');
+    if (!picked.every((f) => offered.includes(f))) return failed('feature_not_permitted');
+    features = picked;
+  }
   const cfg = configOf(deps);
   if (!cfg) return failed('app_config_missing');
 

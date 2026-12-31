@@ -1029,8 +1029,9 @@ function configOf(deps) {
   const web = baseOf(deps.endpoints?.web);
   const api = baseOf(deps.endpoints?.api);
   if (web === void 0 || api === void 0) return void 0;
-  const home = deps.endpoints?.home === void 0 ? web : baseOf(deps.endpoints.home);
-  if (home === void 0) return void 0;
+  const given = deps.endpoints?.home;
+  const home = given === void 0 ? void 0 : baseOf(given);
+  if (given !== void 0 && home === void 0) return void 0;
   return { web, api, home, api_version: DEFAULT_API_VERSION };
 }
 function callbackOf(value) {
@@ -1152,7 +1153,7 @@ async function resumeFeatures(req, event, deps) {
   const owner = ownerOf(values.owner);
   if (!owner) return failed("invalid_input");
   const cfg = configOf(deps);
-  if (!cfg) return failed("app_config_missing");
+  if (!cfg || cfg.home === void 0) return failed("app_config_missing");
   const manifest = buildManifest({
     name: manifestName(deps.random),
     url: cfg.home,
@@ -1325,13 +1326,24 @@ async function resumeOauth(req, ctx, event, deps) {
           type: "select",
           required: true,
           options: [{ value: target, label: `${v.account.login}\uFF08${v.account.type}\uFF09` }]
-        }
+        },
+        // 再認可は機能の入力画面を通らないので、installation の権限が満たす候補をここで示して選ばせる（#100 5.3・6.1）。
+        ...plan.features === null ? [
+          {
+            name: "features",
+            label: "\u5229\u7528\u3059\u308B\u6A5F\u80FD",
+            type: "multiselect",
+            required: true,
+            options: v.features.map((value) => ({ value, label: FEATURES[value].label }))
+          }
+        ] : []
       ]
     },
     context: {
       v: CONTEXT_VERSION,
       phase: "confirm",
-      features: v.features,
+      // 再認可は候補だけを持つ（登録する機能は確認の入力で決まる）。初回は順 1 で選んだ機能。
+      ...plan.features === null ? { reauth: true, candidates: v.features } : { features: v.features },
       app,
       installation_id,
       account_id: v.account.id,
@@ -1344,16 +1356,26 @@ async function resumeOauth(req, ctx, event, deps) {
   };
 }
 async function resumeConfirm(ctx, event, deps) {
-  const features = featuresOf(ctx.features);
+  const reauth = ctx.reauth === true;
+  if (ctx.reauth !== void 0 && !reauth) return failed("invalid_input");
+  const offered = featuresOf(reauth ? ctx.candidates : ctx.features);
+  if (!offered || (reauth ? ctx.features !== void 0 : ctx.candidates !== void 0)) return failed("invalid_input");
   const app = appIn(ctx, deps);
   const { installation_id, account_id, target, access_token, access_token_expires_at, refresh_token, refresh_token_expires_at } = ctx;
-  if (!features || !app || !isId(installation_id) || !isId(account_id) || !isText2(target)) return failed("invalid_input");
+  if (!app || !isId(installation_id) || !isId(account_id) || !isText2(target)) return failed("invalid_input");
   if (!isText2(access_token) || !isText2(refresh_token)) return failed("invalid_input");
   if (typeof access_token_expires_at !== "number" || typeof refresh_token_expires_at !== "number") return failed("invalid_input");
   deps.addSecret?.(access_token);
   deps.addSecret?.(refresh_token);
   const chosen = isObject3(event.values) ? event.values.target : void 0;
   if (chosen !== target) return failed("invalid_target_selection");
+  let features = offered;
+  if (reauth) {
+    const picked = featuresOf(isObject3(event.values) ? event.values.features : void 0);
+    if (!picked) return failed("invalid_feature_selection");
+    if (!picked.every((f) => offered.includes(f))) return failed("feature_not_permitted");
+    features = picked;
+  }
   const cfg = configOf(deps);
   if (!cfg) return failed("app_config_missing");
   const v = await verify(deps, cfg, access_token, installation_id, features, app);
@@ -1421,6 +1443,7 @@ async function handleRegistration(req, deps) {
 
 // src/github/lib/register.ts
 var GITHUB_ENDPOINTS = { web: "https://github.com", api: "https://api.github.com" };
+var MANIFEST_HOME = "https://github.com/agent-hand/superbash";
 var isObject4 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function createGithubRegistration(opts) {
   const deps = {
@@ -1461,7 +1484,8 @@ async function credentialRegister(io) {
   const req = requestOf(text);
   const reg = createGithubRegistration({
     addSecret: io.addSecret,
-    endpoints: io.endpoints ?? GITHUB_ENDPOINTS,
+    // endpoints の注入は合成 fixture 用。home を渡さない注入でも、manifest の url は既定値にする。
+    endpoints: { home: MANIFEST_HOME, ...io.endpoints ?? GITHUB_ENDPOINTS },
     ...io.fetch ? { fetch: io.fetch } : {},
     ...io.now ? { now: io.now } : {},
     ...io.random ? { random: io.random } : {}

@@ -38,16 +38,41 @@
 - T-5・T-6 は仕様 6.4 の表で「共通」の項目で、葉の試験は書いていない（共通側の担当）。葉の項目 T-11〜T-15 には試験が在る。ただし T-15 は source を読む静的な検査で、`registration` の無い `credentials` を渡して通常の command を実際に走らせる試験ではない（利用の葉は host の `gh` を起動するだけで credential record を読まないため）。
 - #196 の独立試験・#103 の試験との合成は実行していない。
 
-### Sam への確認事項（仕様に明記が無く、実装者の解釈で置いた所）
+### Sam の判断 `bb-3iv3ii` の反映（2026-12-31。この節が、上の「実施内容」「検証の結果」と下の「旧: Sam への確認事項」より新しい）
+
+判断の原文（Board 経由、sam-http 由来、2026-12-31T05:57Z。受領は返信済み）の要点と、葉へ入れた差分。
+
+1. manifest の `url` 欄。判断: 既定値 `https://github.com/agent-hand/superbash` を固定する。`endpoints.home` は合成 fixture 用の注入だけで、未指定の時に GitHub の web の基点を使わない。
+   - 差分: `register.ts` に `MANIFEST_HOME`（上の値の定数 1 行）を足し、葉の入口は `{ home: MANIFEST_HOME, ...(io.endpoints ?? GITHUB_ENDPOINTS) }` を渡す。`registration.ts` は `home` が無い時に web の基点で代えるのを止め、manifest を組む順 2 で `app_config_missing` を返す（`home` を使わない再認可の開始は進む）。
+   - `GITHUB_ENDPOINTS` の行は基点 `ee6d8ca` と同じ字面のまま（#103 の static の例外が完全一致の 1 行を前提にするため。`grep -cxF` で src・dist の 3 file とも 1 件）。途中で一度この行に `home` を足したが、戻して別の定数に分けた。
+2. 再認可の利用機能。判断: installation の権限からは「選択可能な候補」だけを出す。権限が在る全機能を黙って登録しない（#100 5.3・6.1）。R2 の既存の対象確認の input で候補を示して選ばせ、R3 で再照合する。候補外・権限不足は拒否。追加の画面・新しい保存欄・App の作り直しは無し。初回の選択の契約は変えない。
+   - 差分: 再認可の R2 の確認画面に `features`（multiselect、候補だけ）を足した。再認可の `context` は `features` を持たず `reauth: true` と `candidates` を持つ（`context` は step の間の受け渡しで、credential record の欄は増やしていない）。R3 は選ばれた機能を検査する: 未選択・知らない機能は `invalid_feature_selection`、候補外は照合の要求を出す前に `feature_not_permitted`、候補を示した後に権限が減っていれば再照合で `permission_missing`。`candidates` と `features` の両方を持つ `context`・`reauth` の形違いは `invalid_input`。初回の確認画面は `target` だけのまま。
+3. T-15。判断: 実行側 #196 の独立試験の項目で、静的な検査だけで完了扱いにしない。`tests/github-usage.test.js` は補助の検査として残すが、T-15 は**未完了**（#196 の側）。
+
+検証（実測、この反映の後）:
+
+- GitHub の試験 4 file: 30 件中 30 件成功（反映の前は 28 件。足した 2 件は「再認可: 機能は候補から選ばせ…」と「manifest の url: endpoints.home が無い時は…」）。
+- `node --test tests/*.test.js`: 150 件、成功 144、失敗 5、skip 1。失敗は基点 `ee6d8ca` と同じ 5 つの試験名（葉の一覧 4 件と static「宛先を持たない」1 件）。
+- static「宛先を持たない」の失敗の message は変わった。反映の前: `src/github/lib/register.ts に /['"`]https?:\/\/[A-Za-z0-9]/`（`GITHUB_ENDPOINTS` の行）。反映の後: `src/github/lib/register.ts に /https:\/\/github\.com\//`（`MANIFEST_HOME` の行）。試験の数は増えていないが、掛かる検査は増えている。
+- `npm run build`: 成功。build 済みの葉へ `{"op":"begin","input":{},"context":{}}` → `{"kind":"failed","reason":"app_config_missing"}`、終了 0。JSON でない stdin → stdout は 0 byte。
+- 利用の葉の file は基点から無変更（`git diff --stat ee6d8ca` が空）。
+
+未解決・未検証（この反映で増えた物）:
+
+- `MANIFEST_HOME` の行（src と dist の各 1 行）は、#103 の static の例外（`GITHUB_ENDPOINTS` の完全一致の 1 行だけ）に入っていない見込み。#103 の試験との合成はこの反映の後に実行していないので、合成で static が Red になるかは未検証。例外へ足すかは #103 の担当と Sam の判断（Board へ報告した）。
+- 再認可の確認画面の `multiselect` と `candidates` を共通側（#193・#194）が中継できる事は確かめていない。
+- 実際の GitHub では何も確かめていない（既定値の repo が public である事は Sam の側の確認で、この作業では確かめていない）。
+
+### 旧: Sam への確認事項（`bb-3iv3ii` で回答済み。下の 2 点は反映の前の状態）
 
 1. manifest の `url` 欄の値。URL の定数は足さず、`endpoints.home` で外から受け、無い時は web の基点を入れている（仮置き）。
 2. 再認可の時の利用機能。入力画面を通らないので、installation の実際の権限が満たす機能を採っている。
 
 ### 残作業・再開の手順
 
-1. `cd repo/impl-46-manifest/packages/commands && node --test tests/github-*.test.js` で 28 件成功を再現する。全体は `node --test tests/*.test.js`（失敗は上の 5 件だけのはず）。
-2. agent-messenger の `check_messages` で、上の確認事項 2 点への Board・Sam の回答を確かめ、反映する。
-3. T-15 を実行で確かめる形にするかは、共通側が利用の葉へ credentials を渡す経路が決まってから判断する（今は静的な検査だけ）。
+1. `cd repo/impl-46-manifest/packages/commands && node --test tests/github-*.test.js` で 30 件成功を再現する。全体は `node --test tests/*.test.js`（失敗は上の 5 件だけのはず）。
+2. agent-messenger の `check_messages` で Board の続報を確かめる。確認事項 2 点は `bb-3iv3ii` で回答を受け、反映した（上の節）。残るのは `MANIFEST_HOME` の行の static の例外の扱いと、レビューの後の source-only PR の指示。
+3. T-15 は実行側 #196 の独立試験で確かめる（`bb-3iv3ii`）。この branch の静的な検査だけでは完了ではない。
 4. #193・#194 共通側の実装との結合で、`post`・`existing` の形を確かめる（未実施）。仕様の写し（`.scratch/sb46-manifest-ctx/spec.md`）との照合は先頭 `f01222a` で済ませた: 3.2 の `post`（`{ fields: Record<string,string> }`）、4.2 の R1（`existing` の形違いは `invalid_input`、`context` は `phase:'oauth'`・`app`・`reauth:true`）、R2（code 交換の後、installation が在れば `input`、無ければ同じ App の install）、R3（`credentials.registration` に同じ `app`）は、実装と `tests/github-registration.test.js` の試験に合っている。これは仕様の文と葉の合成試験の照合で、共通側の code との照合ではない。
 5. push・PR・merge・close は Sam の指示を受けてから。
 

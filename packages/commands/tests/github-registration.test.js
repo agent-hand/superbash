@@ -9,6 +9,7 @@ const { holds } = require('../src/github/lib/app.ts');
 const WEB = 'http://127.0.0.1:9/web';
 const API = 'http://127.0.0.1:9/api';
 const CB = 'http://127.0.0.1:9/credential/callback';
+const HOME = 'http://127.0.0.1:9/home';
 const SECRET = 'synthetic-client-secret-do-not-use';
 const PEM = '-----BEGIN SYNTHETIC PEM-----';
 const HOOK = 'synthetic-webhook-secret';
@@ -58,7 +59,7 @@ function world(table = routes()) {
     return { status: out.status, text: async () => JSON.stringify(out.data) };
   };
   const deps = {
-    endpoints: { web: WEB, api: API },
+    endpoints: { web: WEB, api: API, home: HOME },
     fetch,
     now: () => NOW,
     random: () => Buffer.from('0a1b2c3d', 'hex'),
@@ -93,7 +94,7 @@ test('初回: manifest → conversion → install → authorize → 確認 → c
   assert.deepEqual(Object.keys(s2.post.fields), ['manifest']);
   const manifest = JSON.parse(s2.post.fields.manifest);
   assert.equal(manifest.name, 'superbash-0a1b2c3d');
-  assert.equal(manifest.url, WEB);
+  assert.equal(manifest.url, HOME);
   assert.equal(manifest.redirect_url, CB);
   assert.deepEqual(manifest.callback_urls, [CB]);
   assert.equal(manifest.setup_url, CB);
@@ -132,6 +133,9 @@ test('初回: manifest → conversion → install → authorize → 確認 → c
   assert.equal(s5.context.phase, 'confirm');
   assert.deepEqual(s5.context.app, APP);
   assert.deepEqual(s5.screen.fields[0].options, [{ value: 'synth-org', label: 'Synth-Org（Organization）' }]);
+  assert.deepEqual(s5.screen.fields.map((f) => f.name), ['target']);
+  assert.deepEqual(s5.context.features, ['repo.create']);
+  assert.equal('candidates' in s5.context || 'reauth' in s5.context, false);
   const exchange = w.calls.find((c) => c.url === `${WEB}/login/oauth/access_token`);
   const body = new URLSearchParams(exchange.init.body);
   assert.equal(body.get('client_id'), APP.clientId);
@@ -204,10 +208,15 @@ test('再認可: 正しい existing.registration.app は同じ App の認可か�
   assert.equal(r2.kind, 'input');
   assert.equal(r2.context.phase, 'confirm');
   assert.equal(r2.context.installation_id, 77);
-  assert.deepEqual(r2.context.features, ['release.create', 'repo.create']);
+  assert.equal(r2.context.features, undefined);
+  assert.equal(r2.context.reauth, true);
+  assert.deepEqual(r2.context.candidates, ['release.create', 'repo.create']);
+  assert.deepEqual(r2.screen.fields.map((f) => f.name), ['target', 'features']);
+  assert.deepEqual(r2.screen.fields[1].options, [{ value: 'release.create', label: 'release を作る' }, { value: 'repo.create', label: 'repository を作る' }]);
 
-  const r3 = await resume(w, 'input', { values: { target: 'synth-org' } }, r2.context, 3);
+  const r3 = await resume(w, 'input', { values: { target: 'synth-org', features: ['release.create'] } }, r2.context, 3);
   assert.equal(r3.kind, 'completed');
+  assert.deepEqual(r3.credentials.features, ['release.create']);
   assert.deepEqual(r3.credentials.registration, { app: APP });
   assert.notEqual(r3.credentials.registration.app, existing.registration.app);
   for (const s of [r1, r2, r3]) assertHidden(s);
@@ -256,8 +265,11 @@ test('再認可: installation が無い時は同じ App の install へ進み、
   assert.equal(r3.context.installation_id, 77);
   const r4 = await resume(w, 'callback', { params: { code: 'oauth-code-2' } }, r3.context, 4);
   assert.equal(r4.kind, 'input');
-  assert.deepEqual(r4.context.features, ['release.create']);
-  const r5 = await resume(w, 'input', { values: { target: 'synth-org' } }, r4.context, 5);
+  assert.deepEqual(r4.context.candidates, ['release.create']);
+  assert.deepEqual(r4.screen.fields[1].options, [{ value: 'release.create', label: 'release を作る' }]);
+  assert.deepEqual(await resume(w, 'input', { values: { target: 'synth-org', features: ['repo.create'] } }, r4.context, 5), { kind: 'failed', reason: 'feature_not_permitted' });
+  const r5 = await resume(w, 'input', { values: { target: 'synth-org', features: ['release.create'] } }, r4.context, 5);
+  assert.deepEqual(r5.credentials.features, ['release.create']);
   assert.equal(r5.kind, 'completed');
   assert.deepEqual(r5.credentials.registration, { app: APP });
   assert.equal(creates(w.calls).length, 0);
@@ -292,6 +304,53 @@ test('照合: 別の App の installation・所有者と違う account・context
   assert.equal(w.calls.length, 0);
 });
 
+test('再認可: 機能は候補から選ばせ、未選択・候補外・R3 の権限不足を拒否する（#100 5.3・6.1）', async () => {
+  const full = { administration: 'write', metadata: 'read', contents: 'write' };
+  let perms = full;
+  const w = world(routes({ 'GET /api/user/installations': () => ({ status: 200, data: { installations: [installation({ permissions: perms })] } }) }));
+  const r1 = await handleRegistration({ op: 'begin', input: {}, context: start(1), existing: { registration: { app: APP } } }, w.deps);
+  const r2 = await resume(w, 'callback', { params: { code: 'oauth-code' } }, r1.context, 2);
+  assert.deepEqual(r2.context.candidates, ['release.create', 'repo.create']);
+  const pick = (features, ctx = r2.context) => resume(w, 'input', { values: { target: 'synth-org', ...(features === undefined ? {} : { features }) } }, ctx, 3);
+  // 選ばない・知らない機能は、権限が在っても登録しない。
+  for (const bad of [undefined, [], ['x'], ['repo.create', 'x'], 7]) {
+    assert.deepEqual(await pick(bad), { kind: 'failed', reason: 'invalid_feature_selection' }, JSON.stringify(bad));
+  }
+  // 候補外の機能は、照合の要求を出す前に拒否する。
+  const before = w.calls.length;
+  assert.deepEqual(await pick(['repo.create'], { ...r2.context, candidates: ['release.create'] }), { kind: 'failed', reason: 'feature_not_permitted' });
+  assert.equal(w.calls.length, before);
+  // 候補と機能の両方を持つ context・reauth の形違いは通さない。
+  assert.deepEqual(await pick(['repo.create'], { ...r2.context, features: ['repo.create'] }), { kind: 'failed', reason: 'invalid_input' });
+  assert.deepEqual(await pick(['repo.create'], { ...r2.context, reauth: 'yes' }), { kind: 'failed', reason: 'invalid_input' });
+  // 候補を示した後に権限が減っていたら、R3 の再照合で拒否する。
+  perms = { metadata: 'read', contents: 'write' };
+  assert.deepEqual(await pick(['repo.create']), { kind: 'failed', reason: 'permission_missing' });
+  const one = await pick(['release.create']);
+  assert.equal(one.kind, 'completed');
+  assert.deepEqual(one.credentials.features, ['release.create']);
+  perms = full;
+  const single = await pick('repo.create');
+  assert.deepEqual(single.credentials.features, ['repo.create']);
+  const both = await pick(['repo.create', 'release.create']);
+  assert.deepEqual(both.credentials.features, ['release.create', 'repo.create']);
+  assert.deepEqual(both.credentials.registration, { app: APP });
+  assert.equal(creates(w.calls).length, 0);
+});
+
+test('manifest の url: endpoints.home が無い時は manifest を組まず、web の基点で代えない', async () => {
+  const w = world();
+  w.deps.endpoints = { web: WEB, api: API };
+  const ctx = { v: 2, phase: 'features' };
+  assert.deepEqual(await resume(w, 'input', { values: { features: ['repo.create'] } }, ctx, 2), { kind: 'failed', reason: 'app_config_missing' });
+  // home を使わない経路（再認可の開始）は、home が無くても進む。
+  const r1 = await handleRegistration({ op: 'begin', input: {}, context: start(1), existing: { registration: { app: APP } } }, w.deps);
+  assert.equal(r1.kind, 'interaction');
+  w.deps.endpoints = { web: WEB, api: API, home: 'not a url' };
+  assert.deepEqual(await resume(w, 'input', { values: { features: ['repo.create'] } }, ctx, 2), { kind: 'failed', reason: 'app_config_missing' });
+  assert.equal(w.calls.length, 0);
+});
+
 test('葉の入口: stdin の要求の existing を渡す。設定の resolver は無い', async () => {
   const w = world();
   const io = (req) => ({ addSecret: w.deps.addSecret, readInput: async () => JSON.stringify(req), endpoints: w.deps.endpoints, fetch: w.deps.fetch, now: w.deps.now });
@@ -305,6 +364,10 @@ test('葉の入口: stdin の要求の existing を渡す。設定の resolver �
   assert.deepEqual(broken.step, { kind: 'failed', reason: 'invalid_input' });
   const next = await credentialRegister(io({ op: 'resume', event: { type: 'input', values: { features: ['repo.create'] } }, context: first.step.context, start: start(2) }));
   assert.equal(next.step.kind, 'interaction');
-  assert.equal(typeof next.step.post.fields.manifest, 'string');
+  assert.equal(JSON.parse(next.step.post.fields.manifest).url, HOME);
+  // home を渡さない注入では、manifest の url は固定の既定値（web の基点ではない）。
+  const bare = await credentialRegister({ ...io({ op: 'resume', event: { type: 'input', values: { features: ['repo.create'] } }, context: first.step.context, start: start(2) }), endpoints: { web: WEB, api: API } });
+  assert.equal(JSON.parse(bare.step.post.fields.manifest).url, 'https://github.com/agent-hand/superbash');
+  assert.equal(new URL(bare.step.url).origin, new URL(WEB).origin);
   assert.equal(w.calls.length, 0);
 });
