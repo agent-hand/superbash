@@ -1,5 +1,5 @@
 'use strict';
-// npm の Private Registry の登録（#104。仕様 docs/specs/npm-credential-registration.md の 12 章。#101 PR #172 の b2c186d の候補）の試験の共通。
+// npm の Private Registry の登録（#104。仕様 docs/specs/npm-credential-registration.md の 12 章。#101 PR #172 の 25f291d の技術候補。12.13 が共通登録 I/F への接合）の試験の共通。
 // - 旧 npmjs の試験（npm-register.test.js・helpers/npm-register.js・npm-register-guard.mjs）は変えない。この file は独立である。
 // - 入口は、#49 の既存の実入口だけである: build 済みの CLI の葉 `npm credential register` を子 process で起こし、
 //   stdin に 1 行の JSON（RegistrationRequest。op: begin・resume）を渡し、stdout の 1 行の JSON（RegistrationStep）を読む。
@@ -9,9 +9,10 @@
 //   同じ origin の他は記録して断る。実の registry・実の資格は使わない。値は全て合成（実在しない）。
 // - writer は親（統合の担当）だけ。試験の file からは require するだけで、編集しない。
 //
-// 試験の側の仮定（12 章・共通 I/F が決めていない点。変える時はここだけ直す。どれも未承認）:
-//   C1 registry の URL は `begin` の input の key `registry`（REGISTRY_KEY）で渡す（12.3 の P1 は「設定のフローで受ける」とだけ書く）。
-//   C2 ID と password は、登録コマンドが返す追加入力（kind: input の画面）で受ける。欄の名前は固定しない。
+// 試験が前提にする形（変える時はここだけ直す）。C1・C2 は 12.13（25f291d）の技術候補に明記が在る。本人の決定・ADR では無い。C3〜C5 は未決のまま:
+//   C1 `begin` の input は { registryType: 'private-registry', registry: <URL> }（REGISTRY_TYPE・REGISTRY_KEY。12.13）。
+//   C2 ID と password は、登録コマンドが返す追加入力（kind: input の画面）で受ける（12.13 は `username`（text）と `password`（password）の必須欄）。
+//      欄の名前と必須の検査は npm-private-register-interface.test.js の P-I01 が行う。run() の欄の埋め方は名前に依らない:
 //      画面の `password` 型の欄（1 つまで）へ password、`text` 型の欄（1 つまで）へ ID を入れる。他の型・2 つ以上の時は、進めずに note に残す。
 //   C3 画面の数・段の数は固定しない（MAX_STEPS まで）。run() は completed・failed か、進められない所まで進める。
 //   C4 `failed` の reason の値は 12.7 で未定。試験は reason の値を期待値にしない。
