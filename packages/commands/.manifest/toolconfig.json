@@ -653,7 +653,7 @@
                 "out": {
                   "stdout": {
                     "format": "json",
-                    "description": "1 行の JSON（次の step。kind は input・interaction・completed・failed のどれか）。completed の credentials は伏せずに出す（Superbash の server だけが受ける）。使い方の誤りの時は何も出さない。"
+                    "description": "1 行の JSON（次の step。kind は input・completed・failed のどれか）。completed の credentials は伏せずに出す（Superbash の server だけが受ける）。使い方の誤りの時は何も出さない。"
                   },
                   "stderr": "使い方の誤りの message（伏せてある）",
                   "exitCodes": {
@@ -671,7 +671,7 @@
         "credentialRef": "gitea",
         "screen": {
           "title": "Gitea接続",
-          "description": "Gitea の URL を入れて接続を始める。認可は Gitea の画面で行う。",
+          "description": "Gitea の URL を入れて接続を始める。ユーザー名・パスワードと許可する操作は、次の画面で入れる。",
           "fields": [
             {
               "name": "url",

@@ -3,7 +3,6 @@ import { valuesOf } from '../../../lib/argv.ts';
 import { EXIT, UsageError } from '../../../lib/errors.ts';
 import { addSecret } from '../../../lib/runtime.ts';
 import { readStdinText } from '../../../lib/stdin.ts';
-import { clientConfigResolver } from '../../lib/client-config.ts';
 import { handleRegistration, isRegistrationRequest } from '../../lib/registration.ts';
 
 const args = {
@@ -29,15 +28,7 @@ export const register = defineCommand({
       throw new UsageError('stdin が 1 行の JSON でない');
     }
     if (!isRegistrationRequest(req)) throw new UsageError('stdin が登録の要求の形でない');
-    const resolve = clientConfigResolver(process.env);
-    const step = await handleRegistration(req, {
-      resolveClientConfig: async (instance) => {
-        const config = await resolve(instance);
-        if (config?.client_secret) addSecret(config.client_secret);
-        return config;
-      },
-      addSecret,
-    });
+    const step = await handleRegistration(req, { addSecret });
     process.stdout.write(JSON.stringify(step) + '\n');
     process.exitCode = EXIT.OK;
   },
