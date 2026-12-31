@@ -710,3 +710,24 @@
 1. `mcp__agent-messenger__check_messages` で Board の返信（`bb-lmitpo` へのレビュー）を読む。
 2. `git -C repo/spec-106-direct-api log --oneline -3` と `git -C repo/spec-106-direct-api status --short` で、head がこの節の commit で、作業 tree が clean である事を確かめる。
 3. レビューの指摘は ADR 0002 と 12.12 節へ反映する。push・PR は Sam のレビューの後、指示が出てから。
+
+### 2026-12-31T01:26Z（UTC） 区分の表現の統一: npmjs / Private Registry（`bb-gs0r7y`）
+
+この節が最新である。上の節（`bb-lmitpo`）の「Board への報告」は、この節の head でまとめて行う事に変えた。上の節を書いた後、`bb-lmitpo` の固定の diff と SHA の報告は送っていない。
+
+- 経緯: Board から指示 `bb-gs0r7y`（送り主 sam-http）が届いた。本人の 10:23:28『npmのコマンド設定のフローで整理できると考えて良いのね？』と、10:24:30 の、固有名は Verdaccio ではない方がよい旨（後者は指示の記述で、原文の引用は指示に無い）による。受領の reply を 1 通送った（道具の結果は「Message sent」）。
+- 実施（commit `922f6a2`）:
+  - ADR 0002: 根拠の表に S2・S3 を足し、D10（区分は npmjs と Private Registry。既存の npm コマンドの同じ設定のフローで区分と registry の URL を受ける。製品の固有名を固定しない。Verdaccio は最初の実装・検証の対象。個別の製品名への公開の依存と別の command は要らない）を足した。5 章の未決の 1 件を、項目の名前・型・値の表記へ書き直した。
+  - 仕様書の 12.12 節: 冒頭の行と見出しに `bb-gs0r7y` を足し、12.12.1 に D10 の行、12.12.2 の 3.7 の行、12.12.3 の 2、12.12.5 の 2 を改めた。
+  - ADR 0002 と 12.12 節の中の小文字の「private registry」を「Private Registry」へそろえた。本人の発言の引用（綴り「private registory」）は変えていない。1〜11 章と 12.1〜12.11 の本文は変えていない。
+- 確認できた事実: 下の「読み戻し」は commit の時の道具の出力で確かめる（この節を書いた時点では、数は書いていない）。
+- 変更 file: `docs/adr/0002-npm-no-host-information.md`、`docs/specs/npm-credential-use.md`、`docs/handoff-106-npm-use-spec.md`。worktree `repo/spec-106-direct-api`、branch `docs/106-npm-direct-api-spec`（local だけ。upstream なし）。製品の code と試験の code は変えていない。
+- 未実施・未検証: 実装、試験、build、push、PR、実の registry への操作、秘密を使う操作、Actions。区分と registry の URL を受ける項目の名前・型・値の表記は決めていない。#101 の仕様は読み直しておらず、変えてもいない。ADR 0002 と 12.12 節の本文は Sam のレビューを受けていない。
+- 残作業: Sam のレビュー。未決の点（ADR 0002 の 5 章、仕様書の 12.12.5）の判断。レビューの後に push と、Development に紐付ける PR。承認の後に 1〜11 章と 12.1〜12.11 の古い記述の整理。
+- Board への報告: この節の commit の head を、commit の後に Board へ 1 通で報告する。この節を書いた時点では未送信である。送信の結果はこの文書に書かない（書くと、報告した head が変わる）。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+2. `git -C repo/spec-106-direct-api log --oneline -4` と `git -C repo/spec-106-direct-api status --short` で、head がこの節の commit で、作業 tree が clean である事を確かめる。Board へ head を報告したかは、会話の記録で確かめる。
+3. レビューの指摘は ADR 0002 と 12.12 節へ反映する。push・PR は Sam のレビューの後、指示が出てから。
