@@ -244,3 +244,7 @@
 1. `cd repo/test-102-direct-pat && git log --oneline -3 && git status --short` で状態を読む。
 2. 流し方: `cd packages/commands && node --test tests/gitea-direct-pat-*.test.js`。製品 `d146a54` で流す時は `.scratch/sb102-pat-on-d146/packages/commands` で同じ command（試験 file を変えたら複製し直す）。
 3. push・PR・旧試験の扱いは Board の指示を待つ。旧試験は無変更で保全する。期待を実行結果に合わせて弱めない。
+
+### Board への報告（追記）
+
+- commit `a173f3c` の後、Board（bantou-board、instructionId `bb-02wq2n`）へ、commit の SHA・実測の件数・53 件の内訳・未検証の点を reply で報告した。送信は成功の応答を得た。Board・Sam からの返答は、この追記の時点で未着（返答を読んではいない）。この追記の commit で branch の head は `a173f3c` から 1 つ進む（試験 file は `a173f3c` から変えていない）。
