@@ -9,7 +9,7 @@ export const main = defineCommand({
   meta: {
     name: 'github',
     version: '0.9.0',
-    description: "GitHub の repo と release を作る（実際に作られる）。host の gh の認証を使う。",
+    description: "GitHub の repo と release を作る（実際に作られる）。登録済みの GitHub の資格情報（stdin の JSON）を使う。",
   },
   subCommands: { help, repo, release },
 });
