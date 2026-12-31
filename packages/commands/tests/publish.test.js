@@ -4,9 +4,7 @@
 // 偽の npm・gh（PATH の先の stub）、127.0.0.1 の偽の Gitea API server、偽の HOME だけを使う。
 
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
-const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
 
@@ -15,6 +13,7 @@ const { makeRedactor } = require('../src/lib/secrets.ts');
 const { buildArgv: headArgv, leaves } = require('./helpers/spec-in');
 const { MANIFEST, rmTmp } = require('./helpers/env');
 const H = require('./helpers/publish');
+const R = require('./helpers/npm-registry');
 const { loadDef } = require('./helpers/cli-def');
 
 const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
@@ -210,190 +209,199 @@ test('redactor: 形による伏せと値による伏せ', () => {
 
 // ---- npm publish ----
 
-test('npm publish: --registry が無ければ npm 自身の設定のまま（--registry を渡さない）。option を argv の配列で渡す', async (t) => {
-  const { work, record, run } = setup(t);
-  const dir = makePackage(work, { name: 'example-pkg', version: '1.2.3' });
-  const r = await run(['npm', 'publish', '--tag', 'next', '--access', 'public', '--dry-run', dir]);
+// 葉は npm CLI を起こさず、登録済みの registry へ直接 HTTP を出す（ADR 0002、#106 仕様 docs/specs/npm-credential-use.md の 14.1・14.12）。
+// ここは旧 publish の公開の契約（14.1 の表）の「変えない」「改まる」の行を、loopback の合成 registry が受けた要求で確かめる。
+// 細かい成功・拒否・非露出は tests/npm-credential-use-{http,refusals,npmjs}.test.js に在る。
+// 撤回した旧期待（Board の指示 bb-sufx5q。旧い試験は git の履歴に残る）:
+//   - 偽の npm の argv（publish・ping の argv、--@scope:registry=、NPM_CONFIG_USERCONFIG の受渡し）: 葉が npm CLI を起こさなくなる（14.1、13.5）。
+//   - 「npm が PATH に無ければ終了 code 4」: 葉が PATH の npm に依らなくなり、この失敗には届かなくなる（14.1 の表、12.11.5）。
+//     EXIT.ENV の定義と manifest の終了 code の宣言は残るので、それらの試験は変えていない。
+//   - pingSkipped が true になる件と「ping を省く」の行: 値は常に false になる（13.6）。
+//   - --registry が無い時に publishConfig.registry を npm 自身に任せる件: 登録先と比べ、不一致は断る（ADR 0002 の D4）。
+
+/** setup に、登録先の合成 registry（A）と、登録済みの資格情報を stdin で渡す実行（pub）を足す。 */
+async function npmSetup(t, { handler } = {}) {
+  const ctx = setup(t);
+  const A = await R.startRegistry({ handler });
+  t.after(() => A.close());
+  const pub = (args, more = {}, cred = R.privateCred(A.url)) => ctx.run(['npm', 'publish', ...args], more, { input: R.stdinOf(cred) });
+  return { ...ctx, A, pub };
+}
+
+/** npm CLI（偽の npm の publish・ping）を 1 度も起こさず、登録済みの token を出力に出さない。 */
+function noNpmCli(ctx, r, label) {
+  assert.equal(H.readRecords(ctx.record).length, 0, `${label}: npm CLI（publish）を起こした`);
+  assert.equal(H.readPings(ctx.record).length, 0, `${label}: npm CLI（ping）を起こした`);
+  noLeak(r, R.TOKEN);
+}
+
+test('npm publish: --registry が無ければ結果の registry は null。--tag・--access は結果に載り、dry-run は token の無い ping の 1 件だけ（14.1・A-5）', async (t) => {
+  const ctx = await npmSetup(t);
+  const dir = makePackage(ctx.work, { name: 'example-pkg', version: '1.2.3' });
+  const r = await ctx.pub(['--tag', 'next', '--access', 'public', '--dry-run', dir]);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.json, {
     ok: true, registry: null, target: dir, targetKind: 'dir', name: 'example-pkg', version: '1.2.3',
     tag: 'next', access: 'public', dryRun: true, pingSkipped: false,
   });
-  const [rec] = H.readRecords(record);
-  assert.deepEqual(rec.args, ['publish', dir, '--json', '--tag', 'next', '--access', 'public', '--dry-run']);
-  assert.equal(rec.cwd, fs.realpathSync(dir));
-  assert.equal(rec.env.NPM_CONFIG_USERCONFIG, path.join(work, 'npmrc'), 'host の npm の設定（userconfig）はそのまま渡る');
+  assert.deepEqual(ctx.A.requests.map((x) => [x.method, x.url]), [['GET', '/-/ping']]);
+  assert.equal(ctx.A.withAuth().length, 0, 'ping に Authorization を付けない');
+  noNpmCli(ctx, r, 'dry-run');
 });
 
-test('npm publish: --registry は option で受け、相対 path は cwd から絶対 path に。scope の package は scope の registry も指定する', async (t) => {
-  const { work, record, run } = setup(t);
-  makePackage(work, { name: '@example/scoped', version: '0.0.1' });
-  const r = await run(['npm', 'publish', '--registry', REGISTRY, '--', 'pkg']);
+test('npm publish: --registry は option で受け、相対 path は cwd から絶対 path に。scope 付きの name は登録先へ escape した path で送る（14.1・14.4.3）', async (t) => {
+  const ctx = await npmSetup(t);
+  makePackage(ctx.work, { name: '@example/scoped', version: '0.0.1' });
+  const r = await ctx.pub(['--registry', ctx.A.url, '--', 'pkg']);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.json.registry, REGISTRY);
-  const [rec] = H.readRecords(record);
-  assert.deepEqual(rec.args, ['publish', path.join(work, 'pkg'), '--registry', REGISTRY, '--json', `--@example:registry=${REGISTRY}`]);
+  assert.equal(r.json.registry, ctx.A.url);
+  assert.equal(r.json.target, path.join(ctx.work, 'pkg'));
   assert.equal(r.json.tag, null);
-
-  // scope の package でも、--registry が無ければ scope の registry は指定しない。
-  const none = await run(['npm', 'publish', 'pkg']);
-  assert.equal(none.status, 0, none.stderr);
-  const rec2 = H.readRecords(record).find((x) => !x.args.includes('--registry'));
-  assert.deepEqual(rec2.args, ['publish', path.join(work, 'pkg'), '--json']);
+  assert.equal(r.json.access, null);
+  const puts = ctx.A.puts();
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].url.toLowerCase(), '/@example%2fscoped');
+  assert.equal(puts[0].headers.authorization, `Bearer ${R.TOKEN}`);
+  noNpmCli(ctx, r, 'scope 付き');
 });
 
 test('npm publish: tarball も受ける（名前と版は tarball の package.json から）', async (t) => {
-  const { work, record, run } = setup(t);
-  const dir = path.join(work, 'build', 'package');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'tar-pkg', version: '2.0.0' }));
-  const tgz = path.join(work, 'tar-pkg-2.0.0.tgz');
-  const tar = spawnSync('tar', ['-czf', tgz, '-C', path.join(work, 'build'), 'package']);
-  assert.equal(tar.status, 0);
-  const r = await run(['npm', 'publish', '--registry', REGISTRY, tgz]);
+  const ctx = await npmSetup(t);
+  const tgz = R.makeTarball(path.join(ctx.work, 'tar-pkg-2.0.0.tgz'), { 'package/package.json': JSON.stringify({ name: 'tar-pkg', version: '2.0.0' }) });
+  const r = await ctx.pub(['--registry', ctx.A.url, tgz]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.json.targetKind, 'tarball');
   assert.equal(r.json.name, 'tar-pkg');
-  assert.equal(r.json.registry, REGISTRY);
-  assert.deepEqual(H.readRecords(record)[0].args.slice(0, 4), ['publish', tgz, '--registry', REGISTRY]);
+  assert.equal(r.json.version, '2.0.0');
+  assert.equal(r.json.registry, ctx.A.url);
+  assert.deepEqual(ctx.A.puts().map((x) => x.url), ['/tar-pkg']);
+  noNpmCli(ctx, r, 'tarball');
 });
 
-test('publish の前に、実際に publish する registry へ届くかを短い上限・retry 無しで確かめる（dry-run でも）', async (t) => {
-  const { work, record, run } = setup(t);
-  const dir = makePackage(work, { name: 'example-pkg', version: '1.0.0' });
-  const withReg = await run(['npm', 'publish', '--registry', REGISTRY, '--dry-run', dir]);
+test('publish の前に、登録先の registry へ届くかを token の無い GET で確かめる（dry-run でも。--registry の有無に依らない）', async (t) => {
+  const ctx = await npmSetup(t);
+  const dir = makePackage(ctx.work, { name: 'example-pkg', version: '1.0.0' });
+  const withReg = await ctx.pub(['--registry', ctx.A.url, '--dry-run', dir]);
   assert.equal(withReg.status, 0, withReg.stderr);
-  const withoutReg = await run(['npm', 'publish', '--dry-run', dir]);
+  const withoutReg = await ctx.pub(['--dry-run', dir]);
   assert.equal(withoutReg.status, 0, withoutReg.stderr);
-  const pings = H.readPings(record).map((p) => p.args);
-  assert.equal(pings.length, 2);
-  assert.ok(pings.some((a) => JSON.stringify(a) === JSON.stringify(['ping', '--registry', REGISTRY, '--fetch-retries=0', '--fetch-timeout=10000'])), 'option の registry に対して');
-  assert.ok(pings.some((a) => JSON.stringify(a) === JSON.stringify(['ping', '--fetch-retries=0', '--fetch-timeout=10000'])), 'option が無ければ npm 自身の設定に対して（--registry を付けない）');
-  assert.equal(H.readRecords(record).length, 2, 'publish は 2 回');
+  assert.equal(ctx.A.pings().length, 2, 'ping は 2 回');
+  assert.equal(ctx.A.requests.length, 2, 'ping の他の要求は無い');
+  assert.equal(ctx.A.withAuth().length, 0);
+  noNpmCli(ctx, withoutReg, 'ping');
 });
 
-test('npm publish: --registry が無く scope 付き・publishConfig.registry 付きの package では、ping を省いて publish に任せる（pingSkipped）', async (t) => {
-  const { work, record, run } = setup(t);
-  const scoped = makePackage(work, { name: '@example/scoped', version: '1.0.0' });
-  const a = await run(['npm', 'publish', scoped]);
+test('npm publish: scope 付き・publishConfig.registry 付きの package でも ping を省かない（pingSkipped は常に false。13.6）', async (t) => {
+  const ctx = await npmSetup(t);
+  const scoped = makePackage(ctx.work, { name: '@example/scoped', version: '1.0.0' });
+  const a = await ctx.pub(['--dry-run', scoped]);
   assert.equal(a.status, 0, a.stderr);
-  assert.equal(a.json.pingSkipped, true);
-  assert.match(a.stderr, /ping を省く/);
+  assert.equal(a.json.pingSkipped, false);
+  assert.doesNotMatch(a.stderr, /ping を省く/);
 
-  const pc = path.join(work, 'withpc');
+  const pc = path.join(ctx.work, 'withpc');
   fs.mkdirSync(pc);
-  fs.writeFileSync(path.join(pc, 'package.json'), JSON.stringify({ name: 'plain', version: '1.0.0', publishConfig: { registry: OTHER_REGISTRY } }));
-  const b = await run(['npm', 'publish', '--dry-run', pc]);
+  fs.writeFileSync(path.join(pc, 'package.json'), JSON.stringify({ name: 'plain', version: '1.0.0', publishConfig: { registry: ctx.A.url } }));
+  const b = await ctx.pub(['--dry-run', pc]);
   assert.equal(b.status, 0, b.stderr);
-  assert.equal(b.json.pingSkipped, true);
+  assert.equal(b.json.pingSkipped, false);
+  assert.equal(b.json.registry, null, '結果の registry は明示の引数の値だけ（F11）');
 
-  assert.equal(H.readPings(record).length, 0, 'ping は走らない');
-  assert.equal(H.readRecords(record).length, 2, 'publish は走る');
-
-  // --registry を付けた時は、scope 付きでも ping する。
-  const c = await run(['npm', 'publish', '--registry', REGISTRY, scoped]);
-  assert.equal(c.status, 0, c.stderr);
-  assert.equal(c.json.pingSkipped, false);
-  assert.equal(H.readPings(record).length, 1);
-
-  // scope も publishConfig も無い package は、--registry が無くても ping する。
-  const plain = path.join(work, 'plain');
-  fs.mkdirSync(plain);
-  fs.writeFileSync(path.join(plain, 'package.json'), JSON.stringify({ name: 'plain', version: '1.0.0' }));
-  const d = await run(['npm', 'publish', plain]);
-  assert.equal(d.json.pingSkipped, false);
-  assert.equal(H.readPings(record).length, 2);
+  assert.equal(ctx.A.pings().length, 2, 'どちらも ping する');
+  assert.equal(ctx.A.puts().length, 0);
+  noNpmCli(ctx, b, 'pingSkipped');
 });
 
-test('npm publish: 届かない registry（閉じた port）では、すぐ ok:false を返し publish を走らせない', async (t) => {
-  const { work, record, run } = setup(t);
-  const dir = makePackage(work, { name: 'example-pkg', version: '1.0.0' });
-  const srv = http.createServer();
-  await new Promise((res) => srv.listen(0, '127.0.0.1', res));
-  const { port } = srv.address();
-  await new Promise((res) => srv.close(res)); // 閉じた port
-  const registry = `http://127.0.0.1:${port}/`;
+test('npm publish: 届かない registry（閉じた port）では、すぐ ok:false を返し publish を送らない', async (t) => {
+  const ctx = await npmSetup(t);
+  const dir = makePackage(ctx.work, { name: 'example-pkg', version: '1.0.0' });
+  const closed = await R.startRegistry();
+  await closed.close(); // 閉じた port
   for (const extra of [[], ['--dry-run']]) {
     const started = Date.now();
-    const r = await run(['npm', 'publish', '--registry', registry, ...extra, dir], { FAKE_PING_REAL: '1' });
+    const r = await ctx.pub(['--registry', closed.url, ...extra, dir], {}, R.privateCred(closed.url));
     assert.ok(Date.now() - started < 5000, '数秒以内に返る');
     assert.equal(r.status, EXIT.FAIL, r.stderr);
     assert.equal(r.json.ok, false);
-    assert.equal(r.json.registry, registry);
+    assert.equal(r.json.registry, closed.url);
     assert.match(r.json.error, /registry に届かない/);
     assert.match(r.json.error, /ローカルネットワーク制限/);
+    noNpmCli(ctx, r, '届かない registry');
   }
-  assert.equal(H.readRecords(record).length, 0, 'publish の stub は呼ばれない');
-  assert.equal(H.readPings(record).length, 2, 'ping は publish と dry-run の 2 回');
+  assert.equal(closed.requests.length, 0);
+  assert.equal(ctx.A.requests.length, 0, '別の registry へ要求を出さない');
 });
 
-test('npm publish: 届く registry（偽の server）では今のまま publish を呼ぶ', async (t) => {
-  const { work, record, run } = setup(t);
-  const dir = makePackage(work, { name: 'example-pkg', version: '1.0.0' });
-  const srv = http.createServer((req, res) => res.end('{}'));
-  await new Promise((res) => srv.listen(0, '127.0.0.1', res));
-  t.after(() => new Promise((res) => srv.close(res)));
-  const registry = `http://127.0.0.1:${srv.address().port}/`;
-  const r = await run(['npm', 'publish', '--registry', registry, dir], { FAKE_PING_REAL: '1' });
+test('npm publish: 届く registry では ping の後に PUT を 1 件だけ送る', async (t) => {
+  const ctx = await npmSetup(t);
+  const dir = makePackage(ctx.work, { name: 'example-pkg', version: '1.0.0' });
+  const r = await ctx.pub(['--registry', ctx.A.url, dir]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.json.ok, true);
-  const recs = H.readRecords(record);
-  assert.equal(recs.length, 1);
-  assert.deepEqual(recs[0].args, ['publish', dir, '--registry', registry, '--json']);
+  assert.deepEqual(ctx.A.requests.map((x) => [x.method, x.url]), [['GET', '/-/ping'], ['PUT', '/example-pkg']]);
+  assert.ok(!('authorization' in ctx.A.requests[0].headers), 'ping に Authorization を付けない');
+  assert.equal(ctx.A.requests[1].headers.authorization, `Bearer ${R.TOKEN}`);
+  noNpmCli(ctx, r, '届く registry');
 });
 
 test('npm publish: 失敗の message と環境の秘密は伏せる・使い方の誤り・publishConfig の食い違い', async (t) => {
-  const { work, record, run } = setup(t);
-  const dir = makePackage(work, { name: 'example-pkg', version: '1.0.0' });
-  const r = await run(['npm', 'publish', dir], {
+  const ctx = await npmSetup(t, {
+    handler: (rec) => (rec.method === 'PUT' ? { status: 403, body: { error: `forbidden ${H.FAKE.npmToken} ${H.FAKE.envSecret} ${rec.headers.authorization}` } } : undefined),
+  });
+  const dir = makePackage(ctx.work, { name: 'example-pkg', version: '1.0.0' });
+  const r = await ctx.pub([dir], {
     NPM_TOKEN: H.FAKE.envSecret,
     NPM_CONFIG_ALWAYS_AUTH: 'true', // 名前が AUTH の変数の値 true で、出力の JSON を壊さない
-    FAKE_EXIT: '1',
-    FAKE_STDERR: `npm error 401 //registry.example.invalid/:_authToken=${H.FAKE.npmToken} ${H.FAKE.envSecret}`,
   });
   assert.equal(r.status, 1);
   assert.ok(r.json, `stdout が JSON でない: ${r.stdout}`);
   assert.equal(r.json.ok, false);
   assert.equal(r.json.dryRun, false);
   assert.match(r.json.error, /npm publish が失敗/);
+  assert.equal(ctx.A.puts().length, 1, 'PUT は 1 件だけ（再試行なし）');
   noLeak(r, H.FAKE.npmToken, H.FAKE.envSecret);
+  noNpmCli(ctx, r, 'publish の失敗');
 
-  for (const args of [['--access', 'secret', dir], ['--tag', '-x', dir], [path.join(work, 'nope')], [path.join(work, 'pkg', 'package.json')]]) {
-    const bad = await run(['npm', 'publish', ...args]);
+  const before = ctx.A.requests.length;
+  for (const args of [['--access', 'secret', dir], ['--tag', '-x', dir], [path.join(ctx.work, 'nope')], [path.join(ctx.work, 'pkg', 'package.json')]]) {
+    const bad = await ctx.pub(args);
     assert.equal(bad.status, EXIT.USAGE, args.join(' '));
   }
 
-  const other = path.join(work, 'other');
+  const other = path.join(ctx.work, 'other');
   fs.mkdirSync(other);
   fs.writeFileSync(path.join(other, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', publishConfig: { registry: OTHER_REGISTRY } }));
-  const before = H.readRecords(record).length;
-  const mismatch = await run(['npm', 'publish', '--registry', REGISTRY, other]);
+  const mismatch = await ctx.pub(['--registry', ctx.A.url, other]);
   assert.equal(mismatch.status, 1);
   assert.match(mismatch.json.error, /publishConfig\.registry/);
-  assert.equal(H.readRecords(record).length, before, 'npm を起動していない');
-  // --registry が無ければ、package の publishConfig は npm 自身に任せる（食い違いの確かめは無い）。
-  const dflt = await run(['npm', 'publish', other]);
-  assert.equal(dflt.status, 0, dflt.stderr);
+  // --registry が無くても、publishConfig.registry が登録先と違えば断る（ADR 0002 の D4）。
+  const dflt = await ctx.pub([other]);
+  assert.equal(dflt.status, 1, dflt.stderr);
+  assert.equal(dflt.json.ok, false);
+  assert.equal(ctx.A.requests.length, before, '使い方の誤り・宛先の不一致では HTTP を出さない');
+  noNpmCli(ctx, dflt, '宛先の不一致');
 });
 
 test('npm publish: --registry の不正（URL でない・http か https 以外・認証情報つき）は使い方の誤り（終了 code 2）', async (t) => {
-  const { work, record, run } = setup(t);
-  const dir = makePackage(work, { name: 'p', version: '1.0.0' });
+  const ctx = await npmSetup(t);
+  const dir = makePackage(ctx.work, { name: 'p', version: '1.0.0' });
   for (const bad of ['not a url', 'ftp://x.example.invalid/', 'http://user:pw@x.example.invalid/', 'http://x.example.invalid/?a=b']) {
-    const r = await run(['npm', 'publish', '--registry', bad, dir]);
+    const r = await ctx.pub(['--registry', bad, dir]);
     assert.equal(r.status, EXIT.USAGE, bad);
     noLeak(r, 'user:pw');
+    noNpmCli(ctx, r, bad);
   }
-  assert.equal(H.readRecords(record).length, 0);
-  assert.equal(H.readPings(record).length, 0);
+  assert.equal(ctx.A.requests.length, 0);
 });
 
-test('npm が PATH に無ければ終了 code 4', async (t) => {
-  const { work, env } = setup(t);
-  const dir = makePackage(work, { name: 'p', version: '1.0.0' });
-  const r = await H.runPublish(['npm', 'publish', dir], { env: { ...env, PATH: '/nonexistent' }, cwd: work });
-  assert.equal(r.status, EXIT.ENV);
-  assert.match(r.json.error, /npm が PATH に無い/);
+test('npm が PATH に無くても publish できる（葉は PATH の npm に依らない。旧い「終了 code 4」の期待は撤回。A-6）', async (t) => {
+  const ctx = await npmSetup(t);
+  const dir = makePackage(ctx.work, { name: 'p', version: '1.0.0' });
+  const r = await H.runPublish(['npm', 'publish', dir], { env: { ...ctx.env, PATH: '/nonexistent' }, cwd: ctx.work, input: R.stdinOf(R.privateCred(ctx.A.url)) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.ok, true);
+  assert.equal(ctx.A.puts().length, 1);
+  noLeak(r, R.TOKEN);
 });
 
 // ---- GitHub（偽の gh） ----

@@ -15,6 +15,19 @@ const outputs = [
   { src: 'module.ts', out: 'main.mjs', shebang: false },
 ];
 
+// npm の主体は CJS の依存（npm-packlist・tar）を中に入れる。ESM の束ねでは組込み module の require が解けないので、
+// 先頭で createRequire から require を作る（#111）。他の主体の dist は変えない。
+const CJS_TOOLS = new Set(['npm']);
+const REQUIRE_SHIM =
+  "import { createRequire as __sbCreateRequire } from 'node:module';\nconst require = __sbCreateRequire(import.meta.url);";
+
+function bannerOf(tool, shebang) {
+  const lines = [];
+  if (shebang) lines.push('#!/usr/bin/env node');
+  if (CJS_TOOLS.has(tool)) lines.push(REQUIRE_SHIM);
+  return lines.length > 0 ? { banner: { js: lines.join('\n') } } : {};
+}
+
 for (const tool of tools) {
   for (const { src, out, shebang } of outputs) {
     const outfile = path.join(root, 'tools', tool, 'dist', out);
@@ -25,7 +38,7 @@ for (const tool of tools) {
       platform: 'node',
       format: 'esm',
       target: 'node18',
-      ...(shebang ? { banner: { js: '#!/usr/bin/env node' } } : {}),
+      ...bannerOf(tool, shebang),
       logLevel: 'warning',
     });
     if (shebang) chmodSync(outfile, 0o755);
