@@ -2,7 +2,7 @@
 
 ## 2026-12-31 Private Registry の登録を既存の入口へ足す（Board 指示 `bb-77ism5`、送り主 sam-http。この節が最新）
 
-状態: 実装は local に commit 済み（`ce132f0205292361fa32c627a2ac323d35f6cd5d`）。push・PR・merge・Issue の close はしていない。Issue #49 は OPEN。C1 の初期画面の宣言（manifest）は未実装（下の「未達・阻害要因」）。実の registry での確認は 1 件もしていない。
+状態（最新。Board 指示 `bb-0kt0bd` の後）: 実装 `ce132f0205292361fa32c627a2ac323d35f6cd5d` を専用の remote branch `feat/49-npm-private-registry` へ通常 push し、draft の PR #184（base `integration/80-09-npm-registration`）を作り、Issue #49 の Development に紐付けた。merge・Issue の close はしていない。Issue #49 は OPEN。詳細は下の「push・draft PR・Development の紐付け」。この節の中で「push していない」と書く箇所は、`bb-0kt0bd` より前の記録である。C1 の初期画面の宣言（manifest）は未実装（下の「未達・阻害要因」）。実の registry での確認は 1 件もしていない。
 
 - 対象: Issue #49（既存の製品への Private Registry の登録の追加だけ）。task 名 `SB-49-npm-private-registry-impl`、peer 名も同じ名前にした（`set_name`）。
 - worktree `repo/impl-49-private`、branch `feat/49-npm-private-registry`（新規。起点は `1b24188`）。既存の `repo/impl-49`・branch `feat/49-npm-registration` は変えていない。取り消しは `git worktree remove repo/impl-49-private` と `git branch -D feat/49-npm-private-registry`。
@@ -50,13 +50,27 @@
 - 送信の後の `check_messages` は `No new messages.` だった。Board・Sam の返信は、この追記の時点で受け取っていない。4 点はどれも未決である。
 - peer 名は `SB-49-npm-private-registry-impl` にした（`set_name`）。
 
+### push・draft PR・Development の紐付け（2026-12-31。Board 指示 `bb-0kt0bd`、送り主 sam-http。`b7434a2` の後に追記）
+
+- 指示の要点: 製品担当は manifest・schema・apps を追加で変えない（共通側の仕様は Sam が整理する）。T2〜T5 の履歴だけを Development に紐付ける。専用の remote branch へ通常 push し、draft の PR（`Closes #49`、旧 PR は保全）を作り、head と差分を両方向で確かめる。失敗の `reason` は候補のままで、既存の npmjs の語彙との対照だけを出す。`static.test.js` の例外の 2 文字列・3 file・差分を PR 本文に明示する。#104 の新版（PR #181 の最新の固定）の独立試験は、担当の修正の完了後に実行する。未達の初期画面を隠さない。merge・close はしない。
+- 受領を Board へ返信した（`bb-0kt0bd` の reply）。上の「判断を仰いだ 4 点」のうち (1)・(2)・(3)・(4) は、この指示で扱いが示された（(1) は Sam が共通側を整理、(2) は push 可、(3) は候補のまま対照だけ、(4) は PR 本文に明示して Sam のレビュー用）。
+- push: `git push -u origin feat/49-npm-private-registry`（通常の push。force 無し）。push の時の head は `b7434a22fabf5c310729f5441b83a6f8ffe18474`。
+- PR: #184（https://github.com/agent-hand/superbash/pull/184）、draft、OPEN、base `integration/80-09-npm-registration`、head `feat/49-npm-private-registry`。本文の 1 行目は `Closes #49`。本文に、未達の初期画面、`static.test.js` の例外（2 文字列・3 file・差分）、失敗の `reason` の対照表、`c574550` の 23/23 と npmjs の 21/21 を書いた。本文の元は repo の外の `.scratch/sb49-priv-t1/pr-body.md`。
+- head と差分の確認（作成の直後）: local と remote の head はどちらも `b7434a2`、`HEAD..origin/<branch>` と逆はどちらも 0 件、tree の差分は両方向とも無し。PR の file の一覧（6 file）は `git diff --name-only origin/integration/80-09-npm-registration...HEAD` と一致。manifest・schema・`mcp-app`・`apps.rs` に当たる file は差分に 0 件。merge-base は `1b24188`（作成の時点で、統合先 `4df141b` に対して ahead 3・behind 7）。
+- Development: 作成の直後は PR #184 の `closingIssuesReferences` が空だった（既定 branch は `main`）。GraphQL の `addCloseIssueReferences`（`issueId`、`pullRequestIds`）で #49 と PR #184 を紐付け、両側を読み戻した（PR 側 `closingIssuesReferences` に #49、Issue 側 `closedByPullRequestsReferences` に #131・#184、Issue #49 は OPEN）。
+- 旧 PR・旧 branch の保全: PR #131 は MERGED で head `1b2418875d23141ca81ad3b0d1ef7d95746e6b72`、紐付けは #49 のまま。remote の `feat/49-npm-registration` も `1b24188` のまま。
+- この追記の commit を同じ branch へ通常 push する。push の後の head は、この文書には書いていない（`git log -1` と PR #184 で確かめる）。
+- 未実施のまま: 初期画面の宣言（C1）、#104 の新版（PR #181）の独立試験での実行、mergeable の確認（統合先に対して behind。衝突の有無は確かめていない）、実の registry での確認、Linux での実行、Server 側との結合。
+
 ### 再開の手順（この節が最新）
 
 1. `check_messages` で Board の返信を読む。
 2. `cd repo/impl-49-private && git log --oneline -3 && git status --short` で、`ce132f0` とこの文書の commit が在り、作業ツリーが clean である事を確かめる。
 3. `cd packages/commands && npm run build && node --test` と、上の「検証」の #104 の実行で 157・21・23 を確かめる。
 4. `select` 型の扱いが決まったら、要素 `npm` の `register.screen.fields` に `registryType`・`registry` を足し、`spec.test.js` と全体の試験を通す。
-5. push・PR・Development の紐付け・merge・close は、指示を受けてから行う。実装者は承認済みの独立試験を変えない。
+5. push・draft PR #184・Development の紐付けは `bb-0kt0bd` で実施済み（上の節）。merge・close は、指示を受けてから行う。実装者は承認済みの独立試験を変えない。
+6. manifest・schema・apps は、Sam の共通側の仕様が出るまで変えない（`bb-0kt0bd`）。手順 4 はその後である。
+7. #104 の担当の修正が完了したと Board から知らせが来たら、PR #181 の最新の固定の独立試験を、この branch の build に対して実行し、結果を PR #184 と Board へ出す。
 
 ## 2026-12-31 PR #131 の base を統合先へ合わせ、candidate で確定 schema と照合する（Board 指示 `bb-po48gz`。上の節より前の記録）
 
