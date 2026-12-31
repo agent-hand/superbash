@@ -2,7 +2,7 @@
 
 担当名 SB-178-callback-url-test。指示は Board `bb-ob6kg7`（送り主 sam-http）。#177 の実装者とは別の担当。
 
-## 2026-12-31 の状態（最新）
+## 2026-12-31 の状態（旧い状態。最新は末尾の「追記 2」）
 
 ### 場所
 
@@ -67,3 +67,59 @@
 2. Red の再現: `cargo test -p superbash --test callback_url_supply_178`（1 passed・4 failed・1 ignored が期待）。
 3. Green の確認: #177 の製品 commit を含む tree へ `tests/callback_url_supply_178.rs` と `tests/common/mod.rs` を持ち込んで同じコマンド（5 passed・1 ignored が期待）。非 loopback は `-- --ignored`。
 4. T-26 の扱いと残件の採否は Sam・Board の判断を待つ。
+
+## 2026-12-31 追記 2: Board `bb-w7gdlb` への対応（T-26 の条件合わせ・push・draft PR #185）。この節が最新
+
+上の節のうち次は古い: `#[ignore]` の非 loopback（0.0.0.0）の試験（除いた）、「5 passed・1 ignored」の実測、IPv6 を bind できない時に確かめずに終わる動き、「未実施」の push・PR。
+
+### 指示（Board `bb-4ik85m`・`bb-w7gdlb`、from sam-http）
+
+- 外側 T-26 を callback URL 未供給の条件へ合わせ、同じ失敗の assert を残す。
+- 0.0.0.0 の実 bind はしない。ignored を完了扱いにしない。IPv6 が使えない時は pass と偽らない。
+- #177 正式 head `4b3a15a` と #95 正式 `f1221337` の合成で、対象試験と T-26 だけを実測する。
+- override は未決。製品の変更は無し。Development・通常の ff push・feature5 統合枝向けの test-only draft PR（`Closes #178`）。merge・close 無し。
+
+### 実施した事
+
+- `packages/superbash/tests/register_v12_state.rs`: 外側 T-26（`callback_wait_without_callback_url_fails_t26`）の起動を `Env::start(..., [--host 127.0.0.1/32])` にした。assert（起動 1 回・`startHasCallbackUrl` が false・failed・action 無し）は変えていない。
+- `packages/superbash/tests/callback_url_supply_178.rs`: 0.0.0.0 を bind する `#[ignore]` の試験を除いた。IPv6 の試験は、`::1` を bind できない時に panic する（以前は stderr に出して return）。
+- 試験の固定 SHA は `58b69226faf6899fce6902a127c607143f0868f2`。これより後の commit はこの文書だけ（head は `git log -1` で見る）。`f1221337...58b6922` は 4 file +558 −5、`src/` 配下は 0 file。
+- branch `test/178-callback-url-test` を origin へ通常 push した（新規 branch、force 無し）。
+- draft PR #185（https://github.com/agent-hand/superbash/pull/185 ）を base `integration/80-05-oauth` で作った。本文 1 行目は `Closes #178`。本文の写しは作業機の `.scratch/logs-178/pr-body.md`。
+- 本文の `Closes #178` だけでは PR 側の紐付けは付かなかった（作成直後の `closingIssuesReferences` は空）。GraphQL `addCloseIssueReferences` を 1 回実行して付けた（結果は `.scratch/logs-178/add-close-ref.json`）。取り消しは `removeCloseIssueReferences`。
+
+### 実測
+
+| 対象 | tree | 結果 |
+|---|---|---|
+| `--test callback_url_supply_178` | 合成（`f1221337` に `4b3a15a`、`58b6922` を順に `merge --no-ff`。競合 0 件。head `9a66a3d`、tree `0f06968`。使い捨て worktree `.scratch/sb178-compose`、push していない） | 5 passed、0 failed、0 ignored |
+| `--test register_v12_state callback_wait_without_callback_url_fails_t26` | 同じ合成 | 1 passed |
+| `--lib loopback_callback_url` | 同じ合成 | 1 passed |
+| `--test callback_url_supply_178` | `c11f098` + 試験の変更（commit の前の作業 tree。内容は `58b6922` と同じ） | 1 passed（CIDR）、4 failed（供給の 4 件） |
+| `--test register_v12_state` | 同上 | 5 passed、2 failed（T-23・T-59）。T-26 は ok |
+
+- IPv6 は、この host（`lo0` に `::1` が在る）で実際に bind して測った。
+- `cargo fmt -p superbash -- --check` は exit 0。
+
+### 読み戻し（head `58b6922` の時点）
+
+- PR #185: OPEN、draft、base `integration/80-05-oauth`（`f1221337`）、head `58b69226faf6899fce6902a127c607143f0868f2`、`MERGEABLE`・`CLEAN`、4 file +558 −5、`closingIssuesReferences` は `[178]`。
+- Issue #178: OPEN、`closedByPullRequestsReferences` に #185、`ConnectedEvent`（2026-12-31T03:27:47Z、subject は #185）。`linkedBranches` は空（`createLinkedBranch` は使っていない。branch は先に push した）。
+- `git ls-remote origin refs/heads/test/178-callback-url-test` は `58b6922`、local の HEAD と同じ。
+
+### 未検証・未実施（最新）
+
+- 待ち受けが loopback で無い時（例 `--host 0.0.0.0`）の未供給は、外側では起動して確かめていない。確かめるのは #177 の製品 unit `loopback_callback_url_uses_only_the_bound_loopback_address` だけ。
+- 合成では上の 3 つのコマンドだけを測った。全試験・clippy は実行していない。Actions は実行していない。
+- 2 回目の変更（T-26 の条件合わせ・ignored の除去・IPv6 の panic）は、独立観点のレビューを受けていない（レビューは 1 回目の試験 file まで）。
+- CIDR の試験と T-26 は、URL をどの起動でも渡さない本体でも通る。供給の試験と組で意味を持つ。
+- 固定 port の試験は、空き port を閉じてから本体が bind するまでに競合の余地が在る（再試行は無い）。
+- Issue #178 の `linkedBranches` は空。linked branch が要るかは Board・Sam の判断待ち。
+- この PR だけを統合枝へ入れると、供給の 4 試験は #177（PR #180）が入るまで Red。
+
+### 残作業・再開の手順
+
+1. `repo/test-178`（branch `test/178-callback-url-test`）で `git status`・`git log -3` を見る。
+2. Board・Sam の判断（merge の順、linked branch の要否、override の決定）を待つ。merge・close はしない。
+3. 使い捨て worktree `.scratch/sb178-green-check`（`a340ba6` + 試験 file の複写）と `.scratch/sb178-compose`（`9a66a3d`）は残っている。要らなければ `git worktree remove --force` で除く。
+4. 再実測は、合成の worktree で `cargo test -p superbash --test callback_url_supply_178` と `cargo test -p superbash --test register_v12_state callback_wait_without_callback_url_fails_t26`。
