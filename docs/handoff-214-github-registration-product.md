@@ -1,0 +1,104 @@
+# #214 GitHub 登録の製品照合 引継ぎ
+
+- 対象: Issue #214（SB-214-github-registration-product）。Board 指示 bb-tff4ib。
+- 枝: `feat/214-github-registration-product`（基点 `3fd55873fdcc24fa4db3748d8a73b7ef449422c3`）。worktree: `repo/sb-214-github-registration-product`。
+- この文書は未 commit（作成時点）。
+
+## 2026-12-31 19:16 JST 残 T1 の共通境界（最新）
+
+Board 指示 bb-flsm6s・bb-iu4ajy（Sam 由来）を受けた読取りだけの照合。製品・試験の file は変更していない。
+
+### Board の判断（bb-iu4ajy）
+
+- 製品葉は具体差異なし。T2 で不要な製品の書換をしない。
+- 旧試験 3 file の退役と未達 assert の補完は H が担当。
+- この文書だけを現行の枝へ commit する（Refs #214、製品差分なし）。PR を作るためのコード変更はしない。
+- T3 は H の現行試験の固定 SHA の合流後。実 Host は T4 で別。
+
+### 確認できた事実
+
+- 共通側は `origin/integration/80-02-registration`（`8362c09`）に在る。
+  - `packages/superbash/src/mcp/server.rs`（1280 行）: 241 行 `existing_registration` の呼出し、260 行 `create_with_existing`、273〜288 行 `existing_registration`（`registration_of` で絞る。`NotRegistered` は None、他の誤りは code）、499 行 `without_registration(credentials)`。
+  - `packages/superbash/src/mcp/registration.rs`（1701 行）: 811〜812 行で `op: begin` の request にだけ `existing.registration` を足す。
+  - `without_registration` の定義は `credential.rs` 137 行。POST 中継は `http.rs` 27・254 行の `relay_form`。
+- #194 の merge `05a5a24`、#193 の merge `b06a439`、#195 の merge `8362c09` は、`3fd55873`（80-07 とこの枝）の祖先でない。
+- この枝の `server.rs` は 823 行で、`existing`・`without_registration` の一致が無い。`registration.rs` は無い。
+- `without_registration` を持つ remote 枝は `integration/80-02-registration` と `feat/194-registration-metadata` だけ。`80-12-1-github-use`（`91498f8`）・`80-04-mcp-app`（`844f0e7`）・`80-06`・`develop` には無い。
+
+### 不足（製品葉の欠陥ではない）
+
+- 製品葉（80-07）と共通側（80-02）を 1 つの commit で持つ枝は remote に見つからない。再認可と POST form の実経路は、H の統合まで成立しない。
+- 葉の側に具体修正が要る箇所は見つかっていない。
+
+### 未確認・未実施
+
+- #52 の葉側が stdin の `credentials` をどう読むか（`80-12-1` の実コード）。
+- 80-02 と 80-07 の merge が衝突なく通るか（merge は実行していない）。
+- 共通側 T-1〜T-10 の試験の実行。T2〜T4。
+- 下の 19:13 の節の「未確認」のうち、toolconfig と仕様 3 本の条項ごとの照合、全体の試験の完走。
+
+### 再開の手順
+
+1. `check_messages` で Board の返答を読む。
+2. H の統合の固定 SHA を受けたら、その SHA で `github196-initial`・`github196-reauth` と H の現行試験を実行する（先に `node_modules` の用意が要る）。
+3. 統合の commit で `server.rs` の `without_registration` と `registration.rs` の `existing` が残っている事を `git grep` で確かめる。
+
+## 2026-12-31 19:13 JST T1 の照合（古い状態。上の節が最新）
+
+### 結論
+
+- 読んだ範囲で、製品側の不足（仕様に在って実装に無い、仕様と違う振る舞い）は見つからなかった。製品差分は作っていない。
+- T1 は未完了。下の「未確認」が残る。T2〜T4 は未着手。
+
+### 実測（基点のまま、各 1 回、`packages/commands` で `node --test`）
+
+| 試験 | 結果 |
+|---|---|
+| `github196-initial` + `github196-reauth` | tests 50 / pass 50 / fail 0 |
+| `github-register` | tests 37 / pass 1 / fail 36 |
+| `github-register-cli` | tests 8 / pass 7 / fail 1 |
+| `argv`・`citty`・`publish` | fail。`Cannot find module 'citty'`（この worktree に `node_modules` が無い） |
+
+log は作業ディレクトリの `.scratch/sb214/`（worktree の外）。
+
+### 旧 37 件の fail の区分
+
+- 30 件: 「順 2: failed の reason: app_config_missing」。旧 helper `tests/helpers/github-register.js` は factory を直接呼び、endpoints を `{ web, api }` だけで渡す（211・295 行）。製品は `home` が無いと `app_config_missing` を返す（`src/github/lib/registration.ts` 307 行）。新 helper は `home` を渡す（`tests/helpers/github196-initial.js` 118 行）。葉の入口は `MANIFEST_HOME` を補う（`src/github/lib/register.ts` 90 行）。
+- 6 件 + CLI 1 件: 「begin: failed を期待した。kind: input」。事前の App 設定が無ければ begin で failed、という旧契約の期待。`docs/handoff-196-github-manifest-tests.md` の対応表の「置換」（旧 8・13〜18）と一致する。
+- 区分の根拠は fail の message 2 種類と上の行の読取り。30 件を 1 件ずつ個別には追っていない。
+
+### 仕様との照合（親が直接読んだ）
+
+- 仕様: `origin/docs/149-github-manifest-contract:docs/specs/github-app-manifest-registration.md` の 3〜6 章（worktree には無い。枝は `0622e5bc` を含む）。
+- 製品: `src/github/lib/registration.ts`・`manifest.ts`・`app.ts`・`register.ts`、`command/credential/register.ts`。
+- 不一致は見つからなかった点: begin（空の input、`existing` の形違いは `invalid_input`、App 設定を読まない）、manifest の 8 欄（`default_events`・`hook_attributes` なし）、conversion（201 以外は `exchange_failed`、`pem`・`webhook_secret` を戻り値に入れない）、再認可（同じ App の install URL、App を作り直さない）、`completed.credentials.registration` の `app` 4 欄、`client_secret` が `screen`・`url`・`post` に現れる step を `failed` に替える自己検査。
+- `resolveAppConfig` は `src/github` と `tools/github/dist` に一致なし。
+- 記録だけ: reason の一覧の `callback_mismatch` は定義 1 行だけで使用箇所が無い（仕様 222 行は begin からこの検査を除く）。
+
+### 配布物
+
+- `tools/github/dist/cli.mjs`・`main.mjs` を worktree の外（`.scratch/sb214/rebuild`）で再 build し、注釈行を除いて一致（`cmp` rc 0）。差は citty の path の注釈 4 行ずつ。esbuild・citty は隣の worktree `impl-111` の物を使った。
+- `dist` の合成 begin: `kind: input`、exit 0、HOME の下への書込み 0 件。
+
+### 未確認・未実施
+
+- 共通側（Rust）T-1〜T-10、共通資格保管・接続元キー、通常利用（#52）への受渡しの実行経路。
+- `toolconfig.json` の register の記述と実装の条項ごとの照合（出力は取ったが、結果を記録していない）。
+- `docs/specs/github-credential-registration.md`・`credential-interface.md` 5.4・`credential-register-tool.md` との条項ごとの照合。
+- 全体の試験の完走（`node_modules` が無い）。
+- 分担した subagent（run 56862）は結果を返さなかった。独立した第二の照合は無い。
+
+### 変更 file
+
+- `docs/handoff-214-github-registration-product.md`（新規。この文書だけ）。製品・試験の file は未変更。
+
+### Board への報告
+
+- 受領、19:12 中間結果、19:13 T1 結果を bb-tff4ib へ返信した。判断を仰いだ点: 製品差分なしで T2 を進めるか、旧 37 件は H/Sub-12 の試験側の整合待ちでよいか、未確認の読取りを続けるか、この文書の commit・push の要否。返答は未読（作成時点。未読の通知が 1 件在る）。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/sb-214-github-registration-product` で `git status -sb` と HEAD（`3fd55873`）を確かめる。
+2. agent-messenger の `check_messages` で Board の返答を読む。
+3. 指示が続行なら、未確認の 3 点（共通側と #52 受渡し、toolconfig、残りの仕様 3 本）を読取りで照合し、この文書へ追記する。
+4. H/Sub-12 の整合済み試験を受けたら、固定 SHA で `github-register`・`github-register-cli`・`github196-initial`・`github196-reauth` を実行する（先に `node_modules` の用意が要る）。
