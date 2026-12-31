@@ -1,0 +1,71 @@
+# 引継ぎ: #193 共通 POST 中継の製品実装
+
+最終更新: 2026-12-31（Sam レビュー待ち。push なし）
+
+## 対象
+
+- Issue: https://github.com/agent-hand/superbash/issues/193
+- 指示: bantou-board instruction `bb-ozdah1`（Sam 由来）
+- branch: `feat/193-credential-post-relay`（local のみ。upstream 未設定、origin に同名 branch 無し）
+- worktree: `repo/impl-193`
+- 基点: `9c3ed66cb178f41ba315d3e0ce7cd319d8048e3d`（#47 正式）。F5 正式 `7c386733` は `9c3ed66` の祖先（`git merge-base --is-ancestor` で確認）
+- 製品 commit: `22f201413981c69789ae53218172967504e4ccad`
+- 担当の名前（agent-messenger）: `SB-193-credential-post-relay`
+
+## 実施内容
+
+- `interaction` の任意の欄 `post: { fields }` を読む（`Step::Interaction` に `post` を追加、誤りは `StepError::Post`）。
+- `post` が在る時、待機中（callback 待ち）の登録に form を結び付け、画面へ渡す URL を `<callback URL の origin>/credential/form/<1 回用 id>` に差し替える。元の url と fields は `Events` の中だけに持つ。
+- `GET /credential/form/{id}`（axum 0.8 の書式）を追加。有効な待ちの最初の 1 回だけ 200 と form の HTML、他は同じ 400 と固定 HTML。
+- 1 回用 id は callback の state と別の乱数。取消・期限・待ちの置換え・callback 受領で無効。
+- 既存の callback の route・応答は変えていない。`by_repo` の `repo` 検査は中継 page の path にも掛けない（callback と同じ扱い）。
+
+## 変更ファイル（5 件、790 insertions / 11 deletions）
+
+- `packages/superbash/src/mcp/registration.rs`
+- `packages/superbash/src/mcp/registration_events.rs`（`FORM_PATH_PREFIX`、`MAX_POST_FIELDS_BYTES`、`PostForm`、`Events::attach_form`、`Events::take_form`）
+- `packages/superbash/src/mcp/http.rs`（`form_response`、route、middleware の条件）
+- `packages/superbash/src/mcp/relay_form.rs`（新規。`escape`、`https_origin`、`render`、`FORM_HTML_REJECTED`、`FORM_CSP_REJECTED`）
+- `packages/superbash/src/mcp/mod.rs`（`pub mod relay_form;`）
+
+`tests/`、`apps.rs`、`server.rs`、`mcp-app/`、`docs/`（この文書を除く）は変えていない。
+
+## 検証の結果（証跡は作業ディレクトリの `.scratch/logs-193/`）
+
+| 項目 | 結果 | 証跡 |
+|---|---|---|
+| `cargo fmt -p superbash --check` | exit 0 | `01-fmt.log` |
+| `cargo test -p superbash --no-fail-fast`（commit 前の作業ツリー。commit 内容と同じ 5 ファイル） | 42 binary、passed 383、failed 3。lib は 175 passed | `02-impl-all.log` |
+| 追加した単体試験 28 件 | 28 件 ok | `04-new-tests.txt` |
+| 基点 `9c3ed66` の `gitea_scope_e2e`・`gitea_stdin_137` | failed 3（下と同じ試験・同じ panic の場所） | `03-base-2bin.log` |
+| `cargo clippy -p superbash --all-targets` | exit 0、warning 10 行。場所は `exec.rs` 1、`tests/register_v12_manifest.rs` 1、`tests/register_v12_secret.rs` 2、`tests/registration_events.rs` 2（今回書いていないファイル） | `05-clippy.log` |
+| 製品の差分（`9c3ed66..22f2014`） | 997 行、sha256 `b85b90dccf424a6066fb2577a4c9bbbcca30f6ed8617564a3acc150c8dfe61b7` | `06-product.patch` |
+
+失敗 3 件（基点でも同じ場所で失敗。今回の変更で増えた失敗は無い）:
+
+- `gitea_scope_e2e::registration_then_use_of_gitea_credential_end_to_end`（`gitea_scope_e2e.rs:402`）
+- `gitea_scope_e2e::project_header_decides_gitea_credential_scope_end_to_end`（`gitea_scope_e2e.rs:363`）
+- `gitea_stdin_137::a_missing_or_invalid_stdin_is_refused_without_host_fallback`（`gitea_stdin_137.rs:213`）
+
+## 未検証・未実施
+
+- Sam のレビュー（未受領）。
+- #195 の固定独立試験の全件実行（別担当 `SB-195-registration-common-test`。共通型と URL 経路は送付済み。試験は未受領・未実行）。
+- push、draft PR（`Closes #193`）、正式 Development の確認。レビュー前 push なしの指示により未実施。
+- 基点 `9c3ed66` の全試験と clippy（基点は上の 2 binary だけ実行した）。
+- 失敗 3 件の原因（調べていない）。
+- 実 browser・実 Host での動作。`action` の URL は `registration.rs` の `to_json` で `action: { type: "open", url }` に入る。この値が Host からモデルへ渡らない事は確かめていない。
+- 実 provider・実 App・認証・秘密・Actions・本番は指示により触っていない。
+- commit 後の再試験（commit は試験した作業ツリーの 5 ファイルをそのまま入れた。commit 後の `git status` は空）。
+
+## 補足
+
+- `relay_form.rs` の module doc に、根拠の文書名 `docs/specs/github-app-manifest-registration.md` が 1 行在る（文書名の参照だけ。provider の処理は無い）。この文書は基点の `docs/specs/` に在るかを確かめていない。
+- local の追加物: `.scratch/sb193-base`（基点の detached worktree。`git worktree remove` で消せる）、`.scratch/logs-193/`。
+
+## 次に再開する手順
+
+1. agent-messenger の `check_messages` で Sam・Board のレビュー結果を読む。
+2. 指摘が在れば `repo/impl-193` で直し、`cargo fmt --check`・`cargo test -p superbash --no-fail-fast`・`cargo clippy` をやり直して証跡を更新する。
+3. レビュー通過と #195 の独立試験の全件の結果を確かめてから、`git push -u origin feat/193-credential-post-relay` と `Closes #193` の draft PR を作る。
+4. 正式 Development の確認の後、この文書を更新して終了報告する。
