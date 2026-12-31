@@ -19,18 +19,24 @@ export const APP_DIR = process.env.SUPERBASH_TEST_APP_DIR
 
 export const JUNCTION = {
   // 共通 App が Host に「認可の公式の画面を表示せよ」と求める要求の method。
-  // #89 第 12 版の P-30・#88 第 8 版の 6.10.8 は I/F を未決とする。#48 にも実 Host の側の名前は無い（2026-12-31 に照合）。
-  // 仮の内部 adapter として、専用の認可 WebView の要求の method と、Host がその能力を示す capability の名前をここに固定する。
+  // Issue #207 で、固定 ADR 0005（#206、8ff8a1e8。docs/adr/0005-auth-webview-host-contract.md）の契約に合わせた。params は { id, url }、成功の結果は {}。
+  // Host は hostCapabilities.experimental['auth-webview'] = { available: boolean } で能力を示す（C1: true、C2: false・不正、C3: key 無し）。
   // MCP Apps 標準の ui/open-link（SDK の openLink。「Host の browser で URL を開く」一般の要求）は、専用の認可 WebView では無い。
   // 合成 Host はこの要求を記録するだけで、何も開かない。実 Host がこの名前に対応しているかは確かめていない。
-  displayMethod: 'superbash/auth-webview/open',
+  displayMethod: 'auth-webview/open',
+  // 専用の認可 WebView を閉じる request。params は { id }、成功の結果は {}（ADR 0005 5 章）。
+  closeMethod: 'auth-webview/close',
   // Host が ui/initialize の結果の hostCapabilities.experimental[displayCapability] で示す、専用の認可 WebView の能力。
-  displayCapability: 'superbash/auth-webview',
-  // 外の browser を開く一般の要求。共通 App は、能力が無い時・断られた時を含めて、これを送ってはならない（#88 P-HK-30）。
+  displayCapability: 'auth-webview',
+  // 外の browser を開く標準の要求（意味は変えない）。C1・C2 では送ってはならない。C3 で Host が openLinks を示す時だけ使ってよい（ADR 0005 A8・A11）。
   // 合成 Host は openLinks の能力を示し、届けば受けて記録する（代りの試みを隠さないため）。
   externalOpenMethod: 'ui/open-link',
   // 入力を送る button。現行の共通 App の #submit。
   submitSelector: '#submit',
+  // 利用者の取消の button。現行の共通 App の #cancel。
+  cancelSelector: '#cancel',
+  // 専用の open の拒否・失敗の時の表示に含まれる文（ADR 0005 5 章・F4 の「認可画面を開けない」）。
+  openFailedText: '認可画面を開けない',
   // 合成 Host の iframe の sandbox。allow-popups は、共通 App が window.open などで代りに開こうとした時に
   // 新しい target として観測できるようにするために付ける（付けないと Chrome が黙って止め、試みを観測できない）。
   // 同じ理由で、Chrome は --disable-popup-blocking で起動する（利用者の操作の無い window.open を popup blocker が止めると、試みが page として現れない）。
@@ -83,13 +89,13 @@ export function screenHtml({ title, description = '', fields, submit = true, inj
 
 // 合成 Host のページ。scenario（/scenario.json）に従って、共通 App からの要求に答え、全ての message を記録する。
 // 認可用 WebView は模型（開いている URL と開閉の記録）だけで、実際には何も開かない。
-// 模型の決まり: 表示の要求で開く（開いている時に別の URL なら切替え）。Host が中継した道具の結果の status が
-// waiting 以外になった時に閉じる（#88 P-HK-31、#89 T-52 の「結果の status だけで、閉じてよい時を判断できる」）。
+// 模型の決まり（ADR 0005 5〜7 章）: open { id, url } で開く（開いている時は前の窓を閉じてから開く）。close { id } は今の id と一致する時だけ閉じ、
+// 古い id・知らない id は no-op で {} を返す。開く途中に届いた close はその open の取消として扱い、窓を残さない。道具の結果の status からは閉じない。
 const HOST_HTML = `<!doctype html><meta charset="utf-8"><title>synthetic host</title><body><script>
 (async () => {
   const scenario = await (await fetch('/scenario.json')).json();
   const appHtml = await (await fetch('/app.html')).text();
-  const H = { log: [], displays: [], external: [], webview: { open: false, url: null, events: [] }, counts: { submit: 0, status: 0, cancel: 0 }, stage: 0 };
+  const H = { log: [], displays: [], closes: [], external: [], webview: { open: false, id: null, url: null, opening: [], cancelled: [], events: [] }, counts: { submit: 0, status: 0, cancel: 0 }, stage: 0 };
   window.__host = H;
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', scenario.sandbox);
@@ -97,13 +103,16 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><title>synthetic host</t
   const post = (m) => f.contentWindow.postMessage(m, '*');
   const reply = (id, result) => post({ jsonrpc: '2.0', id, result });
   const fail = (id, code, message) => post({ jsonrpc: '2.0', id, error: { code, message } });
-  const observe = (r) => {
-    const s = r && r.structuredContent && r.structuredContent.status;
-    if (typeof s === 'string' && s !== 'waiting' && H.webview.open) {
-      H.webview.open = false;
-      H.webview.url = null;
-      H.webview.events.push({ type: 'close', status: s });
-    }
+  // View の teardown（Host から App への request）と、利用者が認可の窓を手で閉じる事の模型（試験から呼ぶ）。
+  H.teardown = () => { post({ jsonrpc: '2.0', id: 'host-teardown-1', method: 'ui/resource-teardown', params: {} }); return true; };
+  H.userClose = () => {
+    const W = H.webview;
+    if (!W.open) return false;
+    W.events.push({ type: 'close', id: W.id, by: 'user' });
+    W.open = false;
+    W.id = null;
+    W.url = null;
+    return true;
   };
   window.addEventListener('message', (e) => {
     if (e.source !== f.contentWindow) return;
@@ -112,7 +121,7 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><title>synthetic host</t
     if (!m || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return;
     const hasId = m.id !== undefined;
     const p = m.params || {};
-    if (m.method === 'ui/initialize') return reply(m.id, { protocolVersion: p.protocolVersion, hostInfo: { name: 'synthetic-host', version: '0' }, hostCapabilities: { openLinks: {}, serverTools: {}, serverResources: {}, ...(scenario.authWebview ? { experimental: { [scenario.displayCapability]: {} } } : {}) }, hostContext: {} });
+    if (m.method === 'ui/initialize') return reply(m.id, { protocolVersion: p.protocolVersion, hostInfo: { name: 'synthetic-host', version: '0' }, hostCapabilities: { ...(scenario.openLinks ? { openLinks: {} } : {}), serverTools: {}, serverResources: {}, ...(scenario.capability !== null ? { experimental: { [scenario.displayCapability]: scenario.capability } } : {}) }, hostContext: {} });
     if (m.method === 'ui/notifications/initialized') return post({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: scenario.toolResult });
     if (m.method === 'ping') return reply(m.id, {});
     if (m.method === 'resources/read') {
@@ -126,23 +135,62 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><title>synthetic host</t
       else if (p.name === 'register_status') { H.counts.status++; r = scenario.status[Math.min(H.stage, scenario.status.length - 1)] || null; }
       else if (p.name === 'register_cancel') { H.counts.cancel++; r = scenario.cancel || null; }
       if (!r) return fail(m.id, -32602, 'unknown tool or no result');
-      observe(r);
       return reply(m.id, r);
     }
     if (m.method === scenario.externalOpenMethod) {
       // 外の browser を開く一般の要求。受けて記録するだけ（何も開かない）。試験は、これが 1 件も無い事を見る。
-      H.external.push({ url: p.url });
+      // params はそのまま記録する（url だけである事を試験が見る）。C1・C2 では 1 件も無い事、C3 で openLinks がある時は action につき 1 件である事を試験が見る。
+      H.external.push({ ...p });
+      if (!scenario.openLinks) return fail(m.id, -32601, 'Method not found');
+      if (scenario.externalReply === 'isError') return reply(m.id, { isError: true });
+      if (scenario.externalReply === 'throw') return fail(m.id, -32000, 'refused');
       return reply(m.id, {});
     }
     if (m.method === scenario.displayMethod) {
-      const url = p.url;
-      H.displays.push({ url });
-      if (!scenario.authWebview) return fail(m.id, -32601, 'Method not found');
-      if (scenario.displayReply !== 'ok') return fail(m.id, -32000, 'refused');
-      if (H.webview.open && H.webview.url !== url) H.webview.events.push({ type: 'switch', url });
-      else if (!H.webview.open) H.webview.events.push({ type: 'open', url });
-      H.webview.open = true;
-      H.webview.url = url;
+      // params はそのまま記録する（{ id, url } だけである事を試験が見る）。
+      H.displays.push({ ...p });
+      const cap = scenario.capability;
+      if (cap === null) return fail(m.id, -32601, 'Method not found');
+      if (!cap || cap.available !== true) return fail(m.id, -32000, 'unavailable');
+      if (scenario.displayReply !== 'ok') return fail(m.id, -32000, scenario.displayReply === 'busy' ? 'busy' : 'refused');
+      const W = H.webview;
+      const doOpen = () => {
+        if (W.cancelled.includes(p.id)) {
+          // 開く途中に close が届いた open。取消として扱い、窓を残さない（F11）。
+          W.events.push({ type: 'cancel', id: p.id });
+          return reply(m.id, {});
+        }
+        W.opening = W.opening.filter((x) => x !== p.id);
+        if (W.open) W.events.push({ type: 'close', id: W.id, by: 'replace' });
+        W.open = true;
+        W.id = p.id;
+        W.url = p.url;
+        W.events.push({ type: 'open', id: p.id, url: p.url });
+        return reply(m.id, {});
+      };
+      if (scenario.displayDelayMs > 0) {
+        W.opening.push(p.id);
+        setTimeout(doOpen, scenario.displayDelayMs);
+        return;
+      }
+      return doOpen();
+    }
+    if (m.method === scenario.closeMethod) {
+      H.closes.push({ ...p });
+      if (scenario.capability === null) return fail(m.id, -32601, 'Method not found');
+      const W = H.webview;
+      if (W.opening.includes(p.id)) {
+        W.opening = W.opening.filter((x) => x !== p.id);
+        W.cancelled.push(p.id);
+      } else if (W.open && W.id === p.id) {
+        W.open = false;
+        W.id = null;
+        W.url = null;
+        W.events.push({ type: 'close', id: p.id, by: 'request' });
+      } else {
+        // 古い id・知らない id・既に閉じた id。何もせず成功を返す（F3）。
+        W.events.push({ type: 'noop', id: p.id });
+      }
       return reply(m.id, {});
     }
     if (hasId) return fail(m.id, -32601, 'Method not found');
@@ -188,7 +236,9 @@ const VIEW = `JSON.stringify((() => {
  *   submit: register_submit の結果（呼ばれた順）
  *   status: register_status の結果（段 stage ごと。setStage で進める。同じ段の間は同じ結果を返す）
  *   cancel?: register_cancel の結果 / displayReply?: 'ok'（既定）か 'error'（Host が表示の要求を断る）
- *   authWebview?: true（既定。Host が専用の認可 WebView の能力を示す）か false（能力を示さず、要求には Method not found を返す）
+ *   displayReply は 'busy'（他の View が窓を持っている）も取る。displayDelayMs?: 専用の open への応答を遅らせる ms（既定 0）
+ *   capability?: hostCapabilities.experimental['auth-webview'] の値。既定 { available: true }（C1）。{ available: false }・不正な値（C2）。null は key 無し（C3）
+ *   openLinks?: true（既定。Host が標準の openLinks の能力を示す）か false / externalReply?: 'ok'（既定）・'isError'（結果 isError: true）・'throw'（JSON-RPC の error）
  */
 export async function openHost(makeScenario) {
   const appHtml = buildAppHtml();
@@ -204,7 +254,7 @@ export async function openHost(makeScenario) {
   });
   await new Promise((r) => http.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${http.address().port}`;
-  scenario = { sandbox: JUNCTION.sandbox, displayMethod: JUNCTION.displayMethod, displayCapability: JUNCTION.displayCapability, externalOpenMethod: JUNCTION.externalOpenMethod, authWebview: true, displayReply: 'ok', resources: {}, submit: [], status: [], ...makeScenario(base) };
+  scenario = { sandbox: JUNCTION.sandbox, displayMethod: JUNCTION.displayMethod, displayCapability: JUNCTION.displayCapability, externalOpenMethod: JUNCTION.externalOpenMethod, closeMethod: JUNCTION.closeMethod, capability: { available: true }, openLinks: true, displayReply: 'ok', displayDelayMs: 0, externalReply: 'ok', resources: {}, submit: [], status: [], ...makeScenario(base) };
 
   const prof = mkdtempSync(path.join(os.tmpdir(), 'superbash-register-ui-'));
   let ch = null;
@@ -281,7 +331,7 @@ export async function openHost(makeScenario) {
       if (!child) throw new Error('共通 App の iframe が無い');
       ctx = { contextId: (await send('Page.createIsolatedWorld', { frameId: child.id })).executionContextId };
     }
-    const state = async () => JSON.parse(await evalIn('JSON.stringify({ log: window.__host.log, displays: window.__host.displays, external: window.__host.external, webview: window.__host.webview, counts: window.__host.counts, stage: window.__host.stage, href: location.href })', {}));
+    const state = async () => JSON.parse(await evalIn('JSON.stringify({ log: window.__host.log, displays: window.__host.displays, closes: window.__host.closes, external: window.__host.external, webview: window.__host.webview, counts: window.__host.counts, stage: window.__host.stage, href: location.href })', {}));
     return {
       base,
       unexpected,
@@ -296,6 +346,12 @@ export async function openHost(makeScenario) {
       /** JSON-RPC で無い message（画面の HTML の中の script が動いた時などに出る） */
       stray: async () => (await state()).log.filter((m) => !m || m.jsonrpc !== '2.0'),
       setStage: (n) => evalIn(`window.__host.stage = ${Number(n)}`, {}),
+      /** Host から共通 App へ ui/resource-teardown の request を送る（F7） */
+      teardown: () => evalIn('window.__host.teardown()', {}),
+      /** 利用者が認可の窓を手で閉じた事にする（F12。共通 App へは何も知らせない）。開いていた時 true */
+      userClose: () => evalIn('window.__host.userClose()', {}),
+      /** selector の button を押す。'clicked'・'none'・'hidden'・'disabled' を返す */
+      clickOn: (selector) => evalIn(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b) return 'none'; if (!(b.offsetWidth || b.offsetHeight || b.getClientRects().length)) return 'hidden'; if (b.disabled) return 'disabled'; b.click(); return 'clicked'; })()`, ctx),
       view: async () => JSON.parse(await evalIn(VIEW, ctx)),
       /** 共通 App の文書（表示の文字・欄の値・body の HTML）に文字列があるか */
       appContains: (s) => evalIn(`(() => { const s = ${JSON.stringify(s)}; return document.body.innerText.includes(s) || document.body.outerHTML.includes(s) || Array.from(document.querySelectorAll('input, select, textarea')).some((n) => String(n.value).includes(s)); })()`, ctx),
