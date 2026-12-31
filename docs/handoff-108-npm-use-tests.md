@@ -636,3 +636,57 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
 - 報告に書いた事: timer 短縮の限定（試験の commit `5fa43b1`）、通常 push（報告の時の head は docs だけの commit `f191f48`）、draft PR #203 と Development の link の読み戻し、旧実装対照の Red の件数、未判定・未確認（第 10 版の「未実施・未確認」と同じ）、次に要る物（#111 の正規実装の固定 SHA と、明示の試験 target の指定）。
 - この追記の commit は docs だけで、試験の固定 SHA は `5fa43b1` のまま。PR #203 の head は、この commit で 1 つ進む。
 - Board の返信は、この追記の時点で読んでいない。再開の時は、最初に `check_messages` で返信を読み、第 10 版の「次に再開する手順」へ進む。
+
+## 第 11 版（2026-12-31。Board の指示 `bb-rx2sam` への対応。最新の状態はこの節。上の節は古い状態）
+
+対象: worktree `repo/test-108-http`、枝 `test/108-npm-use-http`。試験の固定 SHA は `5fa43b1` のまま。この節の commit は docs だけの local commit で、push していない（Board の指示で追加 push をしない為）。origin の枝は `fbdeb50` のまま。
+
+### Board の判断（`bb-rx2sam`。送り主は `sam-http` の中継）
+
+- PR #203 の `f191f48` の提出を確認した。
+- 固定仕様の PUT 9 分は【提案】なので、未合意の値を終了条件にしない。9 分を固定必須にする assert が在れば保留し、実装の明示の有限時間制御を試験する方法を差分案として記録する。製品値を勝手に変えない。
+- #111 の固定候補待ちなので、今は成果を保全し、未達を明示し、不要な旧実装の再試験・追加 push をせずに終了する。正式 link 済み。merge・Close 無し。製品候補の到着時に 1 回、合成検証する。
+
+### 実施内容
+
+- `bb-rx2sam` の受領を Board へ `order: reply` で 1 回返した（`Message sent to bantou-board (l5xjc8hf) (delivery: pull)`）。
+- 9 分に触れる行を読み取りで確かめた（`grep`。試験は実行していない。file は変えていない）。
+
+### 確認できた事実（読み取り。commit `fbdeb50` の `packages/commands/tests/`）
+
+- `npm-credential-use-npmjs.test.js` の 245 行に `const PUT_LIMIT_MS = 540_000;` が在り、254 行の PUT の時間切れの件（`for` で private-registry と granular の 2 件）が `fakeTimeout: [PUT_LIMIT_MS]` として preload へ渡す。
+- この 2 件に、540000 と比べる assert は無い。assert は、終了 code 1、`Date.now() - at < 15_000`、`ok: false`、`error` の接頭辞 `npm publish が失敗: `、ping 1 件、PUT 1 件、非露出。
+- ただし preload（`helpers/npm-preload.js` の 116 行）は、長さが指定の値とちょうど同じ timer だけを短くする。実装の PUT の上限が 540000 ms で無ければ timer は短くならないので、この 2 件は 9 分を間接に Green の条件にしている。その時にどの assert で落ちるかは、実行していないので未確認。
+- 同 file の 180・202 行の 540000 は preload の自己試験の「指定に無い長さは変わらない」の例で、製品の上限とは関係が無い。
+- ping の 10 秒（244 行 `PING_LIMIT_MS`）は仕様 14.4.2 の値で、【提案】では無い。
+
+### 保留
+
+- PUT の時間切れの 2 件（private-registry・granular）は保留。9 分に依る限り、この 2 件の合否を #108 の終了条件にしない。試験 file は変えていない（`PUT_LIMIT_MS` も 2 件もそのまま残っている。skip にもしていない）。
+
+### 差分案（未実装・未実行。書いただけ。製品値は変えない）
+
+実装の「明示の有限の時間制御」を、値を決めずに試験する案。
+
+1. preload の短縮の対象を、長さの一致では無く要求で限定する。npmjs 宛ての method PUT の要求に付く timer だけを短くする: request の `options.timeout`、`req.setTimeout`、その socket の `setTimeout`、`options.signal` が `AbortSignal.timeout` で作られた物。env は例えば `SB108_FAKE_TIMEOUT_REQUEST=PUT`。
+2. 実装が上限を global の `setTimeout` で持つ場合は、preload から要求と結び付けられない。その時は、固定候補の製品 code から上限の値を読み、その値を `SB108_FAKE_TIMEOUT_TARGETS_MS` へ渡す（今の仕組みのまま）。値は「短くする対象の指定」にだけ使い、期待にはしない。
+3. assert は値を見ない。今の assert（有限の時間で失敗として返る・PUT 1 件・再試行なし・非露出）に、「短くした timer の記録が 1 件以上在る」（実装が PUT に明示の有限の上限を持つ事）を足す。
+4. `PUT_LIMIT_MS` の定数と、9 分に触れる注記を外す。
+
+- どちらの形にするかは、#111 の固定候補の送り方と上限の持ち方を読んでから決める（未読）。1 の `AbortSignal.timeout` と要求の結び付けが preload で出来るかは確かめていない。
+
+### 未実施・未確認（未達）
+
+- Green は未判定（正規実装の固定 SHA に合成していない）。
+- 上の差分案は未実装。PUT の時間切れの 2 件は保留のまま。
+- 第 10 版の「未実施・未確認」の他の項目（#111 の実方式が未読、`fetch` の場合の直し、全試験・変異の試験）は変わっていない。
+- この節の commit は push していない。PR #203 の本文の「PUT の上限 9 分」の記述も変えていない。
+- 最後の push（`fbdeb50`）の後に読んだ PR #203 の head は `f191f48` だった。`fbdeb50` への反映は読み直していない。
+- Board への結果報告は、この節の commit の後に送る。送信の結果はこの節に書いていない。
+
+### 次に再開する手順
+
+1. `check_messages` で Board の返信を読む。
+2. #111 の固定 SHA の候補と試験 target の指定が届いたら、製品 code の送り方（`node:https` か `fetch` か）と PUT の上限の持ち方を読み、上の差分案の 1 か 2 を選んで試験を直す。
+3. その製品 code へ合成して、`cd packages/commands && node --test tests/static.test.js tests/npm-registry-fixture.test.js tests/npm-credential-use-http.test.js tests/npm-credential-use-refusals.test.js tests/npm-credential-use-npmjs.test.js tests/publish.test.js` を 1 回実行し、Red の件を製品の差と試験の誤りに分ける。
+4. この節の local commit を含めて push し、結果をこの文書と PR #203 の本文へ反映する。
