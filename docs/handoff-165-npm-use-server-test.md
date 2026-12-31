@@ -100,3 +100,22 @@
 - 報告で判断を仰いだ点: (1) #111 の製品に `npm publish` の `targetBinding` の宣言を足す対応の要否と担当、(2) #96 を `integration/80-12-3-npm-use` に入れる順序。
 - この追記を書いた時点で、Board・Sam からの返信は無い（直前の `check_messages` は `No new messages`）。
 - 残作業は上の「次に再開する手順」のとおり。この追記の commit も docs だけで、head は 1 つ進む。試験 file は `bb4c352` から変えていない。
+
+### 第 2 版の追記（Sam レビュー対応。Board の instruction `bb-p2bgol`。上の「K-22c は識別子を固定していない」「固定 SHA は bb4c352」より新しい状態）
+
+- 指示: 製品の manifest 欠落の Red 2 件は保持。他の registry の routing は決めない。K-25 は既存の `status_path` で `exited`・`exit_code=0`・出力の非露出まで assert。K-26 は実測ログで SKIP でない sandbox 実行と書込拒否の根拠を確認。K-22c は `not_registered` と葉 0 に合わせる。試験 code だけ最小修正、変更した対象だけ 1 回確認、製品変更・新しい PR・追加文書・Development の再操作なし。
+- 変更（試験 file だけ。commit `19df539`、+50 −34。これが試験 file の新しい固定 SHA）:
+  - K-25: 起動の結果の `status_path` を `common::wait_for`（既存、上限 60 秒）で観測し、`state=exited`・`exit_code=0` を assert。output file・status file・`read_background` の結果に合成の値が無い事、`read_background` でも `exited`・`exit_code=0` を assert。publish の記録と tmp の削除を待つだけの判定と、自前の `wait_for` は削除した。
+  - K-22c: `not_registered` と、葉 0・npm 0 を assert。
+  - K-26: 判定は変えず、実行の根拠を 1 行出力する。
+- 実測（変更した 3 件だけを 1 回。ローカル Darwin arm64、対象は #96 `de827c5` + #111 `106c33c` の local 合成、`cargo test --test npm_use_server_165 -- k25 k26 k22c --nocapture --test-threads=1`）: `3 passed; 0 failed; 9 filtered out`。
+  - K-26 は SKIP でない: `leaf.sandbox=true`。偽 npm の publish・ping の両方で `probe={wrote:false, listed:false, writeError:EPERM, listError:EPERM}`。
+- push の後の読み戻し: PR #167 は OPEN、draft、base `integration/80-12-3-npm-use`、head `19df539`、`closingIssuesReferences` は #165。Development の再操作はしていない。
+- 未実施・未確認:
+  - `t1_*` の 2 件は今回は再実行していない（前回の実行で失敗。期待は変えていない）。変更の後の 12 件の通しは実行していない。
+  - 指示の前に始めた `packages/superbash` の全 target の実行は途中で終了させた。途中までの結果: lib 68 件と `apps`・`box`・`cachefix`・`cli_args`・`connection`・`consumer_schema`・`credential_root` は成功。`credential_manager` は 12 件に FAILED の表示。`exec_project_env` は合成の上で compile できない（`Runner::with_credential_root` が無い）。この 2 つの原因は調べていない。`e2e` 以降は未実行。
+  - CI の check の報告、Linux、変異の試験は前の版のとおり未実施。base `3be7625` 単体で compile できない点（#96 が要る）も変わらない。
+- 撤収: 自分の build の生成物を削除した（`.scratch/t165-synth/target` 2,304,728 KB + worktree の `target` 1,135,896 KB = 3,440,624 KB）。source と worktree は残している。再実行には再 build が要る（合成は repo の外の `.scratch/t165-synth`。試験 file は commit と同じ内容を写してある）。
+- 報告: Board へ `bb-p2bgol` の `reply`、Sam へ同じ内容の message を送った（どちらも送信の応答は `Message sent`）。
+- 次に再開する手順: (1) #111 の製品に `npm publish` の `targetBinding` が入り、#96 が `integration/80-12-3-npm-use` に入ったら、その合成で 12 件を通して実行し結果を記録する。(2) Board・Sam の判断（前の版の 2 点）を `check_messages` で確認する。
+- この追記の commit は docs だけで、head は 1 つ進む。試験 file は `19df539` から変えていない。
