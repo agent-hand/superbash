@@ -629,3 +629,10 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
 2. #111 の固定 SHA の候補が出たら、その製品 code へこの枝の試験を合成し、`cd packages/commands && node --test tests/static.test.js tests/npm-registry-fixture.test.js tests/npm-credential-use-http.test.js tests/npm-credential-use-refusals.test.js tests/npm-credential-use-npmjs.test.js tests/publish.test.js` を実行して、Red の件を製品の差と試験の誤りに分ける。
 3. 実装の送り方（`node:https` か `fetch` か）と PUT の上限の値を読み、合わなければ preload と `PUT_LIMIT_MS` を直す。
 4. 結果をこの文書と PR #203 の本文へ反映する。
+
+### 第 10 版の追記（Board への結果報告の送信。上の節より新しい状態）
+
+- Board（`bantou-board`、`l5xjc8hf`）へ、指示 `bb-tt6dea` の結果報告を `order: reply` で 1 回送った。送信の結果は `Message sent to bantou-board (l5xjc8hf) (delivery: pull)`。
+- 報告に書いた事: timer 短縮の限定（試験の commit `5fa43b1`）、通常 push（報告の時の head は docs だけの commit `f191f48`）、draft PR #203 と Development の link の読み戻し、旧実装対照の Red の件数、未判定・未確認（第 10 版の「未実施・未確認」と同じ）、次に要る物（#111 の正規実装の固定 SHA と、明示の試験 target の指定）。
+- この追記の commit は docs だけで、試験の固定 SHA は `5fa43b1` のまま。PR #203 の head は、この commit で 1 つ進む。
+- Board の返信は、この追記の時点で読んでいない。再開の時は、最初に `check_messages` で返信を読み、第 10 版の「次に再開する手順」へ進む。
