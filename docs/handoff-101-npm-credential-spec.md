@@ -251,3 +251,61 @@
 1. Board 経由で Sam の返事を受ける。
 2. 決定に沿って `docs/specs/npm-credential-registration.md` の 12 章を改める。根拠の file は `.scratch/sb101-private/src/` の `p7/`、`a8/`、`c8/`、`6x__*`、`v6-*`。
 3. 承認の後に 5〜7 章へ反映する。
+
+## 2026-12-31 追記 4: bb-x4ls8e（公開 6.x tarball での確認、事前判別、2FA。最新）
+
+この節が最新。追記 3 の事実の表は有効。追記 3 の未確認のうち「v7.0.0 で Basic を送った時の応答」と「公開済み 6.x tarball と branch の差（token route と依存の版）」は、下の読取りで source 上は解消した。仕様 12 章の本文はこの追記の時点では未更新。
+
+### Sam の方針（bb-x4ls8e）
+
+- Web の 1h token は保存しない。`POST /-/npm/v1/tokens` で発行した token を登録する案を優先する。
+- 認証試行の fallback は禁止。認証方式は事前に判別するか、設定項目で指定する。
+- 2FA は回避せず、公式の要求に従う。
+- 保存するのは server 発行の token だけ。raw password と Web token は保持しない。
+- 自動失効の操作は勝手に追加しない。
+
+### 実施内容
+
+- 公開 npm から `verdaccio` 6.11.6（dist-tag `latest-6`、2026-12-27 公開）の tarball を取得して読んだ（`.scratch/sb101-private/src/v6pub/`）。対象 registry への接続、token 発行は 0 件。
+- v7.0.0 の `require-otp.js`、`ping.js`、`auth.js`、`utils.js`、`user-agent.js` を読んだ。
+- 第 1 報を Board へ返信した。
+
+### 確認できた事実（source の読取りだけ。実動作は未確認）
+
+- 公開 npm の dist-tag `latest` は 7.2.1。読んだ 7.x は 7.0.0 だけで、7.2.1 は未読。
+- 6.11.6 の依存は `@verdaccio/auth` 8.1.11。追記 2、3 で読んだ `a8/` と同じ版。
+- 6.11.6 の token 発行は `POST /-/npm/v1/tokens`（`build/api/endpoint/api/v1/token.js` 53 行）。`req.remote_user.name` と body の `password` で `auth.authenticate`（55、62 行）、`storage.saveToken`（86 行）。route に OTP の処理は見当たらない。`apiJWTmiddleware` と `enforceGeneratedTokenMetadata` を配線（`build/api/endpoint/index.js` 33〜38 行）。
+- v7.0.0 で token route へ Basic を送ると、既定 legacy でも JWT 設定でも 401 になる（`auth.js` 371〜381、427〜435 行）。`isAuthHeaderValid` は空白区切り 2 要素の検査だけ（`utils.js` 82〜84 行）。
+- `X-Powered-By` は 6.11.6（`build/api/index.js` 43 行）も v7.0.0（`middleware` の `user-agent.js` 6 行）も `getUserAgent(config.user_agent)` の値。6.11.6 には無効化の分岐が在る（46 行）。
+- v7.0.0 の `GET /-/ping` は空 object を返すだけ（`ping.js` 4〜6 行）。
+- v7.0.0 の `requireOtp`（`require-otp.js` 37〜66 行）: `flags.tfa` が off、利用者が未設定、登録が pending の時は何も求めない。求める時は `npm-otp` header。無い・誤りの時は 401、`WWW-Authenticate: otp`、`npm-notice`。scope `write` は mode が `auth-only` の時だけ免除。
+
+### 案（候補。確定ではない）
+
+- 版・認証方式を確実に事前判別できる公開 endpoint は、読んだ範囲では見つかっていない。registry の登録情報に「token 発行の認証方式」を 1 項目持つ。値は `basic`（6.x）と `web-login`（7.x）。指定した方式だけを 1 回試し、失敗しても他方式を試さない。
+- 401 と `WWW-Authenticate: otp` を受けたら、利用者に OTP を入力させ、`npm-otp` を付けて同じ要求を 1 回送り直す。
+- 6.x の 2FA は未対応扱い。
+
+### 未確認
+
+- `getUserAgent` の本体と、6.11.6 の `X-Powered-By` 無効化の条件。
+- Web UI の公開設定が version や認証方式を載せるか。
+- auth-and-writes の利用者の publish 時の OTP と、既存仕様（#106 の利用側）の適合。
+- Web login 自体の 2FA 時の要求（今回は読み直していない）。
+- 7.2.1 の挙動。
+- 追記 3 の未確認の残り（匿名のままの POST、`security.api.jwt.sign` の期限の既定値、legacy token と password 変更、auth plugin の差替え）。
+
+### 変更ファイル
+
+- `docs/handoff-101-npm-credential-spec.md`（この追記だけ）
+
+### 検証
+
+- 実施: 追記の読み戻し。
+- 未実施: 実の registry での動作確認。試験は無い（docs だけ）。
+
+### 残作業・再開の手順
+
+1. 上の「未確認」の先頭 3 点を `.scratch/sb101-private/src/` の `v6pub/`、`p7/`、`c8/` と `../spec-106-direct-api/docs/specs/npm-credential-use.md` で読む。
+2. `docs/specs/npm-credential-registration.md` の 12 章の候補を、token 発行 API を優先する案へ改める（未承認の候補として）。
+3. Board へ続報を返す。push と PR は行わない。
