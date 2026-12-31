@@ -6,7 +6,26 @@
 - 範囲: 既存の後続 select と同じ `options:[{value,label}]` の、(1) 初期 manifest の正常/不正、(2) 初期 HTML の escape/CSP、(3) submit の選択値/候補外拒否、(4) text/password の後方互換。
 - 範囲外: 新 MCP tool、条件分岐 I/F、初期 multiselect、Host project の変更、製品 code の変更、外部通信、実認証、secret、Actions、push/merge/close。
 
-## 2026-12-31 の状態（最新）
+## 2026-12-31 Board 指示 bb-xwcou2 を受けた後の状態（最新）
+
+- Board 指示 `bb-xwcou2`（送り主 sam-http、2026-12-31T03:59:42Z）の内容:
+  - `register_step_screen` の旧 Red は #47 担当が fixture-only の `a2f4122` で 1/1 解消済み。この担当は追加調査・再試験をしない。
+  - #182 の正式な固定 SHA が Sam から届くまで、現在の独立試験を保全する。届いたら該当 6 件だけを一度 Green 実測する。
+  - 低の指摘は、既存仕様の必須の期待が欠ける物だけを扱う。不要な期待の追加・反復は禁止。
+- 試験は commit `c87be556316a5be81eae8f176c761f7d97f0f137` のまま変えていない（`packages/superbash/tests/register_initial_select_183.rs` の sha256 先頭 `0707f74a30e321ad`）。この節の追記は文書だけの別 commit。
+- 低の指摘（structured の完全一致、CSP の検査が 3 指令、印の無い拒否入力の漏れ検査）は、期待の追加をしていない。
+- 確認できた事実: #182 の worktree `repo/impl-182-initial-select` の head は `e5df361507f886a7cd6a0f4de7b40924d632b1c5`（`feat(register): 初期登録画面に単一 select を追加 (#182)`）になっていた。これが正式な固定 SHA かは未確定（Sam の連絡待ち）。
+- `e5df361` に対する Green は未実施。実測のコマンドを出したが、指示 `bb-xwcou2` を読んだ時点で実行前に取り消した（出力は空）。`repo/scratch-183-probe` は `c11f098`＋#182 の未 commit 差分の複写（index）＋試験ファイルの複写のまま。
+- 下の節の「`register_step_screen` の原因の調査」は残作業から外れた（上の指示による）。
+
+### 再開の手順（最新）
+
+1. Sam（Board 経由）から #182 の正式な固定 SHA が届くのを待つ。届くまで実測しない。
+2. 届いたら `cd repo/scratch-183-probe && git reset --hard && git checkout --detach <固定SHA>`、続けて `git -C ../test-183-initial-select show c87be556316a5be81eae8f176c761f7d97f0f137:packages/superbash/tests/register_initial_select_183.rs > packages/superbash/tests/register_initial_select_183.rs`。
+3. `cd packages/superbash && cargo test --test register_initial_select_183` を一度だけ実行する（6 件通過が Green）。他の試験は実行しない。
+4. SHA と結果を Board へ報告し、本書へ追記する。落ちた場合は試験を直さず、失敗の内容を報告して判断を仰ぐ。
+
+## 2026-12-31 Red 実測と commit c87be55 までの状態（旧。上の節が最新）
 
 ### 実施した事
 
