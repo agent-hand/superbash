@@ -352,3 +352,56 @@ PR #160 のレビューの残 2 点。(1) GU-25 (a) の既定の port を、特�
 2. #96・#112 が `origin/integration/80-12-2-gitea-use` に入ったら、`git merge origin/integration/80-12-2-gitea-use` で追従し、`packages/superbash` で `cargo test --test gitea_use_server`、`packages/commands` で `node --test tests/gitea-use.test.js` を走らせる。
 3. 紐付けを外す時は `removeCloseIssueReferences`（指示がある時だけ）。
 4. merge・Close・製品変更・実 API・追加 PR はしない。
+
+## 追記（2026-12-31 10:55 JST 頃、Board の指示 `bb-dfw9h1`、Issue #110 T5/E5。これが最新。上の節の「GU-07 は直接起動で git credential fill の token を使う」「葉の試験 18 件」は第 4 版までの古い状態）
+
+対象: branch `test/110-gitea-use-adr-0001`（worktree `repo/test-110-adr`）、PR #160、Issue #110。基点の HEAD は `a3b51b2`。仕様は #107 第 5 版の固定 `24ec2b657f91885cef7e9479e7837b8f69f23f00` の 10.4・10.5・10.10。
+
+### 実施した事（試験 3 file だけ。製品コードは変えていない）
+
+- `packages/commands/tests/gitea-use.test.js`（+157 −23）: GU-07 を書き換え（直接起動も stdin の資格情報だけ。stdin が無ければ `invalid_input`・終了 code 4・要求 0。対象不一致は `target_not_allowed`。git・helper は起きない）。GU-28・GU-29・GU-30 を追加。試験は 18 件から 21 件。
+- `packages/commands/tests/publish.test.js`（HEAD 比 +206 −67）: 10.5 の行番号の基準である `683c3aa` の版を `git merge-file` で取り込み、その上に 10.5 の更新を載せた。`683c3aa` 比は +46 −22 で、中身は 10.5 の表の行だけ（`:478` の token の出所を stdin に・fill の入力の検査を除く、`:504`・`:538`・`:550`・`:585` は準備だけ、`:513` は「stdin が無い」、`:615` 末尾の期待の反転、`:102` の語境界の照合）。helper の値は罠 `GITEA_HOST_TRAP`（合成）にした。
+- `packages/commands/tests/exitcodes.test.js`（+3 −3）: gitea の 2 葉が使う道具を `[]` に、注釈を更新。
+
+### 旧仕様と変わる期待（対照）
+
+| 試験 | 旧（第 4 版まで） | 新（第 5 版） |
+|---|---|---|
+| GU-07 | 直接起動は helper の token で成功。stdin を使わない。`cred.log` 2 行 | 直接起動も stdin だけ。stdin 無しは `invalid_input`（4）・要求 0。`cred.log` 無し |
+| GU-28（新） | — | 直接起動・Server 起動の 10 条件で、合成の git・gh・tea・curl の起動 0、`cred.log` 無し |
+| GU-29（新） | — | PATH に git が無くても Server 起動の repo・release と直接起動が成功 |
+| GU-30（新） | — | 端末の stdin は読まず `invalid_input`（4）、要求 0、待たない |
+| publish `:478` | fill に protocol・host が渡る事を見る | token は stdin。fill を呼ばない |
+| publish `:513` | `FAKE_CRED_NONE` で「token が取れない」 | stdin 無しで `（invalid_input）`、API を呼ばない |
+| publish `:615` 末尾 | 直接起動は stdin を読まず helper の token で成功 | stdin を読み `target_not_allowed`（4）、要求は増えない |
+| publish `:102`・exitcodes `:20-21` | 終了 code 4 の説明に git を含む。道具は git | gh も git も道具として含まない（語境界）。道具は `[]` |
+
+GU-01〜06・08〜17、GU-20〜27（`gitea_use_server.rs`）は変えていない。
+
+### 実測（各 1 回。`node --test tests/gitea-use.test.js tests/exitcodes.test.js tests/publish.test.js`）
+
+- Red: 旧実装 `683c3aa` の木（`.scratch/sb110-t5/synth`）に試験 3 file を置いた物。tests 55・pass 43・fail 12（log `/tmp/sb110-t5-run3.tap`）。落ちたのは GU-07・GU-28・GU-29、exitcodes の道具の照合、publish の終了 code 4 の説明、直接起動の gitea 6 件、`:615` の試験。GU-30 は旧実装でも合格。
+- Green（参考）: 同じ `683c3aa` に、scratch だけの仮の実装（`gitea.ts` の分岐を常に stdin にする 1 行と、終了 code 4 の説明の文の差し替え）を当てた木（`.scratch/sb110-t5/green`）。tests 55・pass 55・fail 0（log `/tmp/sb110-t5-green2.tap`）。仮の実装は commit していない。#112 の実装ではない。
+- 試験 file の sha256（branch と 2 つの scratch の木で同じ）: publish `7c594955d1731a0708322f83145ac28d72a51453acbd223225c48e788553044c`、gitea-use `7ba600088b3b32170b5fbce06a8a9477c6da30efc5a2a0aec1a0ae240017d31b`、exitcodes `7252828e20ab0306d94ea30ccd2dc035090c8689306b8885f1536aa26d96d551`。
+
+### 独立照合（読み取りだけの subagent、run 13196）
+
+- 10.5 の表の行は、対応済みまたは部分。未対応の行は無い。
+- subagent が「やり過ぎ」とした 3 点（Server 起動の試験の本体、補足試験、register の後半）は HEAD `a3b51b2` との比較による物。`683c3aa` には同じ名前の試験が `:615`・`:696`・`:771`・`:817` に在り、`683c3aa` 比の差分にこれらの期待の変更は無い（親が `git diff 683c3aa` で確認）。
+- 直接起動が helper の token を前提にした試験は、見た範囲では残っていない。
+
+### 未達・未検証
+
+- GU-28 は試験が挙げた 10 条件だけ（10.5 の「全ての条件」の網羅ではない）。
+- GU-29 は GU-01 の公開設定・description までは見ていない。
+- GU-30 は Web UI・Token の入力を起こさない事の検査を持たない。擬似端末の結合試験は無い。
+- `:513` の error の文は `（invalid_input）` だけを見ている。#112 の確定文との一致は未確認。
+- #112 の実物の実装での実測は未実施。`gitea_use_server.rs`（GU-20〜27）は今回走らせていない。`spec.test.js` への影響は未確認。
+- この branch の `publish.test.js` は `683c3aa` の内容を含む。`683c3aa` が統合先に入る前提であり、統合先との競合は未確認。
+- Sam のレビューは未了。merge・Close はしていない。
+
+### 次に再開する手順
+
+1. `check_messages` で Sam・Board の返事を読む。
+2. #112 の固定 SHA が出たら、その木に試験 3 file を置いて上の `node --test` を 1 回走らせる。
+3. 指摘があれば上の未達から対応する。製品変更・Actions・merge・Close はしない。

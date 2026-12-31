@@ -1,6 +1,6 @@
 'use strict';
 // 終了 code の説明に挙がる道具の名前は、その葉が実際に起動する・探す道具と同じ（全部の葉）。
-// 実際の道具は src で決まる: github は gh だけ（git は使わない）、gitea は git（credential fill）だけ（gh は使わない）、
+// 実際の道具は src で決まる: github は gh だけ（git は使わない）、gitea は道具を使わない（#107 第 5 版 10.4。token は stdin の資格情報。git も gh も起こさない）、
 // npm は npm だけ、macbuild は葉ごとに下の表。
 
 const assert = require('node:assert/strict');
@@ -17,8 +17,8 @@ const TOOLS_OF = {
   'npm publish': ['npm'],
   'github repo create': ['gh'],
   'github release create': ['gh'],
-  'gitea repo create': ['git'],
-  'gitea release create': ['git'],
+  'gitea repo create': [],
+  'gitea release create': [],
   'gitea credential register': [],
   'macbuild info': [],
   'macbuild tauri': ['codesign', 'cargo'],

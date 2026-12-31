@@ -1,10 +1,12 @@
 'use strict';
 // Issue #110: gitea repo create・gitea release create が、Server から stdin で渡された登録済み資格情報を使う事の独立試験。
 // 仕様: docs/specs/gitea-credential-use.md（#107 第 3 版）5.1〜5.3 の GU-01〜GU-17。
+// #107 第 5 版（固定 24ec2b6 の 10.4・10.5・10.10）: 直接起動も stdin の資格情報だけを使う。GU-07 を書き換え、GU-28・GU-29・GU-30 を足した。
 // 登録の処理は起こさない。合成の Gitea（127.0.0.1）・合成の git・合成の値だけを使う。
 // GU-20〜GU-25（Server を通す条件）は #96 の受渡しが要るので、この file には無い。
 
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
@@ -27,6 +29,8 @@ const REPO = ['gitea', 'repo', 'create'];
 const REL = ['gitea', 'release', 'create'];
 // Server が葉を起こす時の env（project の scope）。
 const SERVER_ENV = { SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'proj-a' };
+// 合成の道具（PATH の先頭の stub。起きれば record に残る）。第 5 版の GU-28: どれも 1 回も起きない。
+const TRAP_TOOLS = ['git', 'gh', 'tea', 'curl'];
 
 const after = (sec) => new Date(Date.now() + sec * 1000).toISOString();
 const line = (credentials, credentialRef = 'gitea') => JSON.stringify({ credentialRef, credentials }) + '\n';
@@ -49,7 +53,7 @@ function listFiles(dir, base = dir, out = []) {
 async function useSetup(t, serverOpts = {}) {
   const work = H.makeTmp('gitea-use-test-');
   t.after(() => rmTmp(work));
-  const bin = H.makeFakeBin(path.join(work, 'bin'), ['git']);
+  const bin = H.makeFakeBin(path.join(work, 'bin'), TRAP_TOOLS);
   const { home } = H.makeFakeHome(work);
   const record = path.join(work, 'record');
   fs.mkdirSync(record);
@@ -101,6 +105,7 @@ function assertClean(ctx, r, label, servers = [ctx.server]) {
     for (const s of SECRETS) assert.ok(!text.includes(s), `${label}: file ${f} に ${s}`);
   }
   assert.equal(ctx.gitCalls().length, 0, `${label}: 合成の git が起きた`);
+  assert.deepEqual(H.readRecords(ctx.record).map((x) => x.name), [], `${label}: 合成の道具（git・gh・tea・curl）が起きた`);
   assert.ok(!fs.existsSync(path.join(ctx.work, 'cred.log')), `${label}: credential helper が起きた`);
   for (const srv of servers) {
     for (const q of srv.requests) {
@@ -239,29 +244,49 @@ test('GU-05: expires_at が無い・scopes_verified が false・refresh_token �
   }
 });
 
-test('GU-07: SUPERBASH_PROJECT_STATE の無い env（直接起動）は git credential fill の token を使い、stdin の資格情報を使わない', async (t) => {
-  const DIRECT = 'synthetic-direct-DDDDDDDDDDDDDDDD0110';
-  const work = H.makeTmp('gitea-use-test-');
-  t.after(() => rmTmp(work));
-  const bin = H.makeFakeBin(path.join(work, 'bin')); // git は本物。HOME の偽の credential helper が DIRECT を返す
-  const { home } = H.makeFakeHome(work);
-  const server = await H.startFakeGitea({ token: DIRECT });
-  t.after(() => server.close());
-  const credRecord = path.join(work, 'cred.log');
-  const env = H.baseEnv({ home, bin, work, extra: { FAKE_CRED_VALUE: DIRECT, FAKE_CRED_RECORD: credRecord } });
-  const cred = { version: 1, url: server.url, access_token: A, refresh_token: R, expires_at: after(3600), scopes: ALL_SCOPES, scopes_verified: true, login: USER };
-  for (const input of [undefined, line(cred)]) {
-    const n = server.requests.length;
-    const r = await H.runPublish([...REPO, '--url', server.url, `${USER}/mine`], { env, cwd: work, input });
-    assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(r.json, { ok: true, repo: `${USER}/mine`, visibility: 'private', url: `${server.url}/${USER}/mine` });
-    assert.equal(server.requests.length, n + 2);
-    for (const q of server.requests.slice(n)) assert.equal(q.headers.authorization, `token ${DIRECT}`);
-    for (const s of [DIRECT, A, R]) assert.ok(!r.stdout.includes(s) && !r.stderr.includes(s), `出力に ${s}`);
+test('GU-07: SUPERBASH_PROJECT_STATE の無い env（直接起動）も stdin の資格情報だけを使う。stdin が無ければ invalid_input（終了 code 4）で要求は 0。git・helper は起きない', async (t) => {
+  // #107 第 5 版 10.4・10.5。第 4 版までの期待（git credential fill の token を使い、stdin を読まない）は逆になった。
+  const ctx = await useSetup(t);
+  const DIRECT = {}; // Server の印（SUPERBASH_PROJECT_STATE・SUPERBASH_PROJECT）を置かない
+  assert.ok(!('SUPERBASH_PROJECT_STATE' in ctx.env) && !('SUPERBASH_PROJECT' in ctx.env), '直接起動の env');
+
+  // GU-01 と同じ条件: 結果の形は Server 起動と同じ。
+  const r = await ctx.run(REPO, [`${USER}/mine`], { state: DIRECT, input: line(ctx.c0()) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.json, { ok: true, repo: `${USER}/mine`, visibility: 'private', url: `${ctx.server.url}/${USER}/mine` });
+  assert.deepEqual(ctx.server.requests.map((q) => [q.method, q.url]), [['GET', '/api/v1/user'], ['POST', '/api/v1/user/repos']]);
+  for (const q of ctx.server.requests) assert.equal(q.headers.authorization, `token ${A}`);
+  assertClean(ctx, r, 'GU-07 repo create');
+
+  // GU-03 と同じ条件。
+  const n3 = ctx.server.requests.length;
+  putAsset(ctx);
+  const rel = await ctx.run(REL, ASSET_ARGS, { state: DIRECT, input: line(ctx.c0({ scopes: ['write:repository'] })) });
+  assertReleaseWithAsset(ctx, rel, n3, 'GU-07 release create');
+  assertClean(ctx, rel, 'GU-07 release create');
+
+  // stdin を渡さない（閉じた stdin・空）: helper が H を返せる状態でも、そこへ進まない。
+  const n = ctx.server.requests.length;
+  const before = listFiles(ctx.work);
+  for (const [label, input] of [['stdin が閉じている', undefined], ['stdin が空', '']]) {
+    for (const [cmd, args] of [[REPO, [`${USER}/x`]], [REL, ['example-org/repo', 'v1']]]) {
+      const name = `GU-07 ${label}（${cmd.slice(1).join(' ')}）`;
+      const x = await ctx.run(cmd, args, { state: DIRECT, input });
+      assertRejected(x, name, { code: 'invalid_input' });
+      assert.equal(ctx.server.requests.length, n, `${name}: Gitea への要求は 0`);
+      assertClean(ctx, x, name);
+      assert.deepEqual(listFiles(ctx.work), before, `${name}: 新しい file が無い`);
+    }
   }
-  const fills = fs.readFileSync(credRecord, 'utf8').trim().split('\n');
-  assert.equal(fills.length, 2, '直接起動は毎回 git credential fill を使う');
-  assert.ok(JSON.parse(fills[0]).includes(`host=${server.host}\n`));
+
+  // 対象の不一致: 直接起動でも stdin を読み、credentials.url が --url と違えば target_not_allowed。要求は増えない。
+  for (const [cmd, args] of [[REPO, [`${USER}/x`]], [REL, ['example-org/repo', 'v1']]]) {
+    const name = `GU-07 対象の不一致（${cmd.slice(1).join(' ')}）`;
+    const x = await ctx.run(cmd, args, { state: DIRECT, input: line(ctx.c0({ url: `${ctx.server.url}/other` })) });
+    assertRejected(x, name, { code: 'target_not_allowed' });
+    assert.equal(ctx.server.requests.length, n, `${name}: Gitea への要求は 0`);
+    assertClean(ctx, x, name);
+  }
 });
 
 test('GU-08: stdin の資格情報でも、url 無しの応答は null・redirect は追わない・asset の失敗は作成済みの release を返す', async (t) => {
@@ -608,4 +633,113 @@ test('GU-25 (a) 既定の port: http の :80・https の :443 の省略と明示
       assert.deepEqual(listFiles(ctx.work), before, `${name}: 新しい file が無い`);
     }
   }
+});
+
+// ---- #107 第 5 版（10.4・10.5・10.10）: 外部の道具・host の情報を使わない事、端末の stdin ----
+
+test('GU-28: 直接起動・Server 起動のどの条件でも、合成の git・gh・tea・curl の起動の記録が 0 で、helper の記録（cred.log）が無い', async (t) => {
+  // 照合の目: 合成の道具と helper は、起きれば記録を残す。
+  const eye = await useSetup(t);
+  for (const name of TRAP_TOOLS) {
+    const p = spawnSync(path.join(eye.work, 'bin', name), ['probe'], { env: eye.env, cwd: eye.work, encoding: 'utf8' });
+    assert.equal(p.status, 0, `${name}: ${p.stderr}`);
+  }
+  assert.deepEqual(H.readRecords(eye.record).map((x) => x.name).sort(), [...TRAP_TOOLS].sort(), '照合の目: 合成の道具の記録');
+  spawnSync(process.execPath, [path.join(eye.work, 'cred-helper.js'), 'get'], { env: eye.env, cwd: eye.work, input: 'protocol=http\n', encoding: 'utf8' });
+  assert.ok(fs.existsSync(path.join(eye.work, 'cred.log')), '照合の目: helper の記録');
+
+  const WRONG = 'synthetic-wrong-WWWWWWWWWWWWWWWW0110';
+  for (const [mode, state] of [['直接起動', {}], ['Server 起動', SERVER_ENV]]) {
+    const ctx = await useSetup(t);
+    const c = ctx.c0();
+    // [条件, 葉, 引数, stdin, 終了 code]
+    const cases = [
+      ['成功（repo create）', REPO, [`${USER}/mine`], line(c), 0],
+      ['成功（release create と asset）', REL, ASSET_ARGS, line(c), 0],
+      ['stdin が閉じている', REPO, [`${USER}/x`], undefined, EXIT.ENV],
+      ['stdin が空', REL, ['example-org/repo', 'v1'], '', EXIT.ENV],
+      ['JSON でない', REPO, [`${USER}/x`], 'not json\n', EXIT.ENV],
+      ['access_token が無い', REL, ['example-org/repo', 'v1'], line(without(c, 'access_token')), EXIT.ENV],
+      ['対象の不一致', REPO, [`${USER}/x`], line({ ...c, url: `${ctx.server.url}/other` }), EXIT.ENV],
+      ['scope の不足', REL, ['example-org/repo', 'v1'], line({ ...c, scopes: [] }), EXIT.ENV],
+      ['期限切れ', REPO, [`${USER}/x`], line({ ...c, expires_at: after(-3600) }), EXIT.ENV],
+      ['Gitea の 401', REPO, [`${USER}/x`], line({ ...c, access_token: WRONG }), EXIT.FAIL],
+    ];
+    putAsset(ctx);
+    for (const [label, cmd, args, input, exit] of cases) {
+      const name = `GU-28 ${mode}・${label}`;
+      const r = await ctx.run(cmd, args, { state, input });
+      assert.equal(r.status, exit, `${name}: ${r.stderr}`);
+      assert.ok(!r.stdout.includes(WRONG) && !r.stderr.includes(WRONG), `${name}: 出力に token`);
+      assert.deepEqual(H.readRecords(ctx.record).map((x) => x.name), [], `${name}: 合成の道具が起きた`);
+      assert.ok(!fs.existsSync(path.join(ctx.work, 'cred.log')), `${name}: credential helper が起きた`);
+      assertClean(ctx, r, name);
+    }
+  }
+});
+
+test('GU-29: PATH に git が無い env でも、GU-01・GU-03（Server 起動）と直接起動の成功の条件が通る', async (t) => {
+  const ctx = await useSetup(t);
+  const empty = path.join(ctx.work, 'no-tools');
+  fs.mkdirSync(empty);
+  const more = { PATH: empty };
+  // 照合の目: この PATH では git（と gh・tea・curl）が見つからない。
+  for (const name of TRAP_TOOLS) {
+    const p = spawnSync(name, ['--version'], { env: { ...ctx.env, ...more }, cwd: ctx.work });
+    assert.equal(p.error && p.error.code, 'ENOENT', `照合の目: PATH に ${name} が在る`);
+  }
+  for (const [mode, state] of [['Server 起動', SERVER_ENV], ['直接起動', {}]]) {
+    const n = ctx.server.requests.length;
+    const r = await ctx.run(REPO, [`${USER}/mine`], { state, more, input: line(ctx.c0()) });
+    assert.equal(r.status, 0, `GU-29 ${mode} repo create: ${r.stderr}`);
+    assert.deepEqual(r.json, { ok: true, repo: `${USER}/mine`, visibility: 'private', url: `${ctx.server.url}/${USER}/mine` });
+    assert.deepEqual(ctx.server.requests.slice(n).map((q) => [q.method, q.url]), [['GET', '/api/v1/user'], ['POST', '/api/v1/user/repos']]);
+    for (const q of ctx.server.requests.slice(n)) assert.equal(q.headers.authorization, `token ${A}`);
+    assertClean(ctx, r, `GU-29 ${mode} repo create`);
+
+    const n3 = ctx.server.requests.length;
+    putAsset(ctx);
+    const rel = await ctx.run(REL, ASSET_ARGS, { state, more, input: line(ctx.c0({ scopes: ['write:repository'] })) });
+    assertReleaseWithAsset(ctx, rel, n3, `GU-29 ${mode} release create`);
+    assertClean(ctx, rel, `GU-29 ${mode} release create`);
+  }
+});
+
+test('GU-30: 端末（isTTY が真）の stdin は読まずに error。stdinCredential は invalid_input（終了 code 4）になり、Gitea への要求は 0、入力を待たない', { timeout: 30_000 }, async (t) => {
+  const ctx = await useSetup(t);
+  const { readStdinText } = require('../src/lib/stdin.ts');
+  const { stdinCredential } = require('../src/gitea/lib/use.ts');
+  // 合成の端末: 読もうとすれば reads が増え、終わらない（待ち続ける）。
+  let reads = 0;
+  const tty = { isTTY: true, [Symbol.asyncIterator]: () => ({ next: () => (reads++, new Promise(() => {})) }) };
+  // 照合の目: 端末でない stream は読む。
+  const piped = { isTTY: false, async *[Symbol.asyncIterator]() { yield Buffer.from('abc'); } };
+  assert.equal(await readStdinText(piped), 'abc', '照合の目');
+
+  await assert.rejects(readStdinText(tty), (e) => {
+    assert.equal(e.exitCode, EXIT.USAGE, e.message);
+    return true;
+  });
+  assert.equal(reads, 0, 'readStdinText は端末を読まない');
+
+  const before = listFiles(ctx.work);
+  for (const leaf of ['gitea repo create', 'gitea release create']) {
+    const secrets = [];
+    await assert.rejects(
+      stdinCredential({ baseUrl: ctx.server.url }, { addSecret: (v) => secrets.push(v) }, leaf, { readInput: () => readStdinText(tty) }),
+      (e) => {
+        assert.equal(e.exitCode, 4, `${leaf}: 終了 code: ${e.message}`);
+        assert.ok(e.message.includes('（invalid_input）'), `${leaf}: ${e.message}`);
+        for (const s of SECRETS) assert.ok(!e.message.includes(s), `${leaf}: error の文に ${s}`);
+        return true;
+      },
+      leaf,
+    );
+    assert.deepEqual(secrets, [], `${leaf}: 伏せる対象は無い`);
+  }
+  assert.equal(reads, 0, 'stdinCredential の経路でも端末を読まない');
+  assert.equal(ctx.server.requests.length, 0, '合成の Gitea への要求は 0');
+  assert.deepEqual(H.readRecords(ctx.record).map((x) => x.name), [], '合成の道具が起きた');
+  assert.ok(!fs.existsSync(path.join(ctx.work, 'cred.log')), 'credential helper が起きた');
+  assert.deepEqual(listFiles(ctx.work), before, '新しい file が無い');
 });
