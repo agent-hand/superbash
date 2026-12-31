@@ -793,3 +793,15 @@
 2. `gh pr view 170 --json state,isDraft,headRefOid,closingIssuesReferences,reviewDecision,statusCheckRollup` で PR の状態を読む。
 3. `git -C repo/spec-106-direct-api status --short` と `git -C repo/spec-106-direct-api log --oneline -3` で local の状態を確かめ、`origin` の head と合うかを見る。
 4. 指摘が来たら ADR 0002 と 12.12 節へ反映し、同じ branch へ push する（force push はしない）。
+
+### 2026-12-31T01:34Z（UTC） Board への提出の報告と、終了の状態（`bb-u2h6i4`）
+
+この節が最新である。上の節の「その報告は未送信」は古くなった。
+
+- 実施: Board（`bantou-board`）へ、指示 `bb-u2h6i4` への reply を 1 通送った（protocol `bantou-board`、delivery pull。道具の結果は「Message sent」）。内容は、draft PR #170、ADR 0002 と仕様書の内容の固定 SHA `93d3580044cb276a9d936cfd4b4df44c6681ee36`、その時点の PR の head `95a1763aa6c3a1513047e7aa724655caeb64753f`、Development の紐付けの読み戻し、最終修正の項目、未実施の項目、未決の点。
+- 確認できた事実（`95a1763` の push の後の読取り）: local と `origin` の head は `95a1763` で一致。PR #170 は OPEN、draft、`closingIssuesReferences` に #106、変更 file は docs の 3 つ、+695 / -0。`mergeable` は UNKNOWN だった（`93d3580` の時点では MERGEABLE）。#106 は OPEN。
+- この節の commit の push で、PR の head は `95a1763` から 1 つ進む。ADR 0002 と仕様書は `93d3580` から変えていない。この節の push の後の head と `mergeable` は、この文書に書いていない（会話の記録に在る）。
+- 変更 file: `docs/handoff-106-npm-use-spec.md` だけ。worktree `repo/spec-106-direct-api`、branch `docs/106-npm-direct-api-spec`。
+- 未実施・未検証、残作業は、上の節（01:34Z）のままである。Board の返信は、この節を書いた時点で未着である。
+
+再開の手順は、上の節（01:34Z）の 1〜4 と同じである。
