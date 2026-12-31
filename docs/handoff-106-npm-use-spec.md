@@ -917,3 +917,32 @@
 - 未実施・未検証、行っていない事、残作業は、上の節（02:46Z）のままである（Board への報告を除く）。13.14 の方針は、どれも実装と試験が未実施で、実証していない（H2 が env の proxy を参照しない事を含む）。Board・Sam の返信は、この節を書いた時点で未着である。
 
 再開の手順は、上の節（02:46Z）の 1〜4 と同じである。
+
+### 2026-12-31T05:03Z（UTC） 第 7 版の改訂案: 仕様書の 14 章（`bb-vgv11s`）
+
+最新の状態はこの節である。上の節（02:46Z・02:47Z）は、PR #175 の head `13a88f3` までの状態で、worktree `repo/spec-106-npm-private-use` の物である。この節の作業は別の worktree・別の local branch で行った。
+
+- 指示: Board の指示 `bb-vgv11s`（送り主 sam-http）。名称 SB-106-npm-publish-http-spec。#106 の T5/E5 に限る。docs だけ。
+- worktree と branch: `repo/spec-106-publish-http`、local branch `docs/106-npm-publish-http-final-local`。基点は PR #175 の head `13a88f311f0505c5291b9fd0cd1252769534b163`。upstream は無い。push していない。
+- 実施した事:
+  - 仕様書 `docs/specs/npm-credential-use.md` の末尾に 14 章（14.1〜14.10）を追記し、冒頭の状態の一覧に 14 章の 1 行を足した。1〜13 章の本文は変えていない（削除 0 行）。
+  - 14.1: 旧 publish の公開の契約（usage、target、引数の検査、結果の key、`registry`・`tag`・`access`・`pingSkipped`、届かない registry、`publishConfig.registry`、失敗の文、終了 code 4、子 process、host の設定、scope の registry）を、head `13a88f3` の code・試験・`toolconfig.json` と照合した表。
+  - 14.2: target の 3 つの組（A: tarball、B: lifecycle script の無い dir、C: 在る dir）。B は対応して #111 の完了の条件に含める。C は断る（F3）。13.14.3 の 1 の解釈（dir を全部断る）は取り下げた。
+  - 14.3〜14.5: 葉の中の順（11 段）、操作ごとの I/F（manifest、ping、publish、dry-run・権限・2FA）、失敗の表。
+  - 14.6: 受入条件 A-1〜A-13（14.10.2 で A-14 を足した）。K-54 を改めた。
+  - 14.7: 残る判断点を 2 点にした。(1) 組 B の file の選択の受入の基準と、P1 が成り立たない時の手段。(2) 【#101 候補】の型の承認（PR #172 の Q-J・Q-K）。
+  - 14.10: 委任した調査（公式の根拠。read-only）の報告 R-1〜R-18 と、それによる補正 C-1〜C-11。
+- 委任: read-only の subagent を 2 つ起こした。既存の I/F の調査（Sub-01）は報告をまとめる前に終わったので、既存の I/F は当枠が自分で読んだ（14 章の冒頭に書いた file）。公式の根拠の調査（Sub-02）は報告を返した。当枠はその原文を取り直していない。
+- 確認できた事実: 仕様書は 1374 行、基点から +215 / -0。`git diff --check` は通った。14 章の表の行の `|` の数は 4・5・6 の 3 種で、列数の崩れは無い（code の中の `|` は `\|` にした）。
+- 変更 file: `docs/specs/npm-credential-use.md`、`docs/handoff-106-npm-use-spec.md`（この節）。
+- 未実施・未検証: 実装、試験 code、試験の実行、build、Node 18 での読込み、P1 の成立、H2 が env の proxy を参照しない事（K-41）、B の組の版（libnpmpublish 9.0.9、tar 6.2.1、npm-packlist 8.0.2）での R-1〜R-4・R-14〜R-16 の読み直し、PUT の公式の server の契約、#165 の本文の読取り、markdown の描画の目視。14 章は全部が【提案】で、Sam のレビューを受けていない。
+- 補足: 14.10.2 の C-2（`--tag`・`--access` が無い時に `publishConfig.tag`・`publishConfig.access` を送る値に使う）は、既存の動きを保つ向きの【提案】で、指示の文に直接は無い。レビューで確かめが要る。
+- 行っていない事: push、PR の作成・更新、merge、Issue の close、Actions の起動、実の publish、実の秘密・実の認可を使う操作、新しい ADR、実装・test の変更。PR #175・PR #170 と他の `spec-106*` worktree には書き込んでいない。
+- 残作業: 14.7 の 2 点の判断。14 章の Sam のレビュー。この local branch を PR #175 へ載せるか（push は指示で止められているので、別の指示が要る）。Board への完了報告は、この節を書いた時点で未送信である。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+2. `git -C repo/spec-106-publish-http status -sb` と `git -C repo/spec-106-publish-http log --oneline -3` で local の状態を見る。
+3. 指摘が来たら 14 章へ反映する（14.10 と同じく追記で、1〜13 章の本文は変えない）。
+4. push・PR への反映は、Board か Sam の指示を受けてから行う。

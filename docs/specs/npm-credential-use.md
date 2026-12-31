@@ -8,6 +8,7 @@
 - 本人の確定による改訂（Sam レビュー済）: 12.12 節と ADR 0002（`docs/adr/0002-npm-no-host-information.md`）。マシン上の情報を使わず、登録済みの 1 件の資格情報とその registry だけを使い、宛先は登録先に固定する。host の設定・認証を使う旧い案（12.11 の C1・C2 など）は撤回済みである。12.12 が正本で、1〜11 章と 12.1〜12.11 の食い違う記述より優先する
 - 第 6 版の改訂案（未承認）: 13 章。Board の指示 `bb-gfdp54`・`bb-yt9jr0`（送り主 sam-http）による。区分 Private Registry の credential の型の候補（PR #172 の 12.5.3。未承認）を受ける形、期限、宛先の一致、操作ごとの I/F、library の利用可否、独立試験の差分をまとめた。Sam のレビューを受けていない。12.12 と ADR 0002 が優先する。1〜12 章の本文は変えていない
 - 第 6 版の改訂案への Sam のレビューによる修正と固定: 13.14 節。Board の指示 `bb-8n6s6l`（送り主 sam-http）による、具体の技術方針である（本人の新しい決定・ADR では無い）。13.1〜13.13 と食い違う所は 13.14 が優先する。実装と試験は未実施である
+- 第 7 版の改訂案（未承認）: 14 章。Board の指示 `bb-vgv11s`（送り主 sam-http）による。旧 publish の公開の契約の照合、target ごとの分離（tarball・lifecycle script の無い dir・在る dir）、操作ごとの HTTP の I/F、#111・#108・#165 へ渡す受入条件、残る判断点 2 点をまとめた。dir のサポートを保つので、13.14.3 の 1 の解釈は取り下げた。Sam のレビューを受けていない。実装と試験は未実施である
 - 第 3 版までの状態: Sam のレビューの判断（Board の指示 `bb-ih28tb` と `bb-hqwhzq` の中継。`bb-hqwhzq` の対象は PR #120 の head `1ea2e36` の本文）を【決定】として反映した。反映した後の本文は Sam のレビューを受けていない。個別の仕様として決めた所と、共通の検討・実 Host の受入へ分けた所は、7 章と 9 章で分ける
 - 範囲: 既存の `npm publish` の葉が、共通管理の登録済み資格情報を実行の時に受け取って使う接合だけ。登録と Token の発行（#101・#49）、共通側の保管と受渡しの実装（#89）、新しい CI の機構は含めない
 - この作業では製品 code・試験 code を変えていない。実の registry・実の秘密・実の認可は使っていない。6 章の試験はどれも未実施である
@@ -1157,3 +1158,217 @@ ADR 0002 の 6 章と 12.12.5 の未決は、そのまま残る。この章で�
 
 - 実装、試験 code、試験の実行、build、library の呼出しと source の読み直し、Node の版ごとの proxy の動作の確かめ、実の registry への操作、秘密を使う操作。
 - merge、Issue の close、Actions の起動、新しい ADR、ADR 0002 と 1〜12 章と 13.1〜13.13 の本文の書換え、#101 の仕様（PR #172）の変更。
+
+## 14. 第 7 版の改訂案: 既存の publish の機能を保つ、HTTP の直接の I/F の具体仕様（T5/E5。未承認）
+
+- 出所: Board の指示 `bb-vgv11s`（送り主 sam-http）。基点は PR #175 の head `13a88f311f0505c5291b9fd0cd1252769534b163`、branch は `docs/106-npm-publish-http-final-local`（local だけ。push していない）である。
+- この章は、12.12（ADR 0002）と 13.14（F1〜F13）を前提に、第 6 版（13 章）を再利用して、#111（実装）と #108・#165（独立試験）へ渡す受入条件を 1 つにまとめる。全部が【提案】で、Sam のレビューを受けていない。1〜13 章の本文は変えていない。
+- 優先の順: ADR 0002 と 12.12、次に 13.14、次にこの章。ただし dir の扱い（14.2）だけは、指示 `bb-vgv11s` の「既存の package の dir のサポートを勝手に外さない」に依り、13.14.3 の 1 の解釈（Sam の確認を受けていなかった物）を取り下げる。
+- 範囲の外: 実装、試験 code、新しい機能、新しい公開の引数・key・終了 code、登録の方式（#101・#49）、共通の stdin の実装（#96）、新しい ADR。
+- この章の【現行】は、head `13a88f3` の tree の `packages/commands/src/npm/lib/npm.ts`、`src/npm/command/publish.ts`、`src/lib/{errors,proc,runtime}.ts`、`tests/publish.test.js`（200〜394 行）、`tests/helpers/publish.js`（1〜60 行）、`.manifest/toolconfig.json`（308〜368 行）を 2026-12-31 に読んだ事である。試験は実行していない。
+
+### 14.1 旧 publish の公開の契約の照合【現行】と、この章の扱い
+
+| 項目 | 現行 | 根拠 | この章の扱い |
+|---|---|---|---|
+| usage | `npm publish [--registry <url>] [--tag <tag>] [--access <public\|restricted>] [--dry-run] <target>` | `toolconfig.json` 320 行 | 変えない |
+| `<target>` | dir か tarball（`.tgz`・`.tar.gz`）。相対の path は cwd から絶対にする。無い path と、他の file は終了 code 2 | `publish.test.js` の 222 行と 339 行の試験 | 変えない |
+| `--registry` の形 | URL で無い値、`http`・`https` の他の scheme、userinfo の在る値、query の在る値は終了 code 2。npm も ping も起こさない | `publish.test.js` の 373 行の試験 | 変えない。この検査は登録先との比較より先に行う。HTTP は 0 件 |
+| `--tag`・`--access` の形 | `--tag -x`、`--access secret` は終了 code 2 | `publish.test.js` の 339 行の試験 | 変えない |
+| 成功の結果の key | `ok`・`registry`・`target`・`targetKind`・`name`・`version`・`tag`・`access`・`dryRun`・`pingSkipped`（`deepEqual` で固定） | `publish.test.js` の 207 行の試験 | 変えない。足さない |
+| 結果の `registry` | 明示の `--registry` の値。無ければ null | 同じ試験、`toolconfig.json` の stdout の説明 | 変えない（F11） |
+| `tag`・`access` が無い時 | null | `publish.test.js` の 222 行の試験、`npm.ts` の `values.access ?? null` | 変えない（12.11.4） |
+| `pingSkipped` | `--registry` が無く、scope 付きか `publishConfig.registry` 付きの時に true。stderr に「ping を省く」の行 | `publish.test.js` の 269 行の試験 | key は残す。値は常に false になる（13.6）。「ping を省く」の行は出なくなる |
+| 届かない registry | 終了 code 1、`ok: false`、`error` は「registry に届かない」と「ローカルネットワーク制限」を含む。数秒以内に返る。publish は走らない。dry-run でも同じ | `publish.test.js` の 302 行の試験 | 変えない。確かめの手段だけが HTTP の GET になる |
+| `publishConfig.registry` の食い違い | `--registry` が在る時、食い違えば終了 code 1、`error` に `publishConfig.registry`。npm を起こさない | `publish.test.js` の 339 行の試験 | 保つ。加えて、どちらの値も登録先と比べ、不一致は終了 code 1、HTTP 0 件（12.12.3 の 3） |
+| `--registry` が無い時の `publishConfig.registry` | npm 自身に任せる（確かめは無い） | 同じ試験の末尾 | 改まる。登録先と比べ、不一致は断る（ADR 0002 の D4） |
+| publish の失敗 | 終了 code 1、`ok: false`、`error` は「npm publish が失敗」を含む。合成の token と env の秘密が出力に無い | `publish.test.js` の 339 行の試験 | 先頭の文を保つ。続きは固定の文になる（F12、14.5） |
+| npm が PATH に無い | 終了 code 4、`error` は「npm が PATH に無い」 | `publish.test.js` の 385 行の試験 | 届かなくなる。`EXIT.ENV` の定義と `toolconfig.json` の宣言は残す（12.11.5） |
+| 子 process | `npm ping`、`npm publish`、tarball の manifest の `tar -xzOf` | `npm.ts`、`proc.ts` の `run` | 0 件（ADR 0002 の D2） |
+| host の設定 | 受けた env をそのまま npm へ渡す（`NPM_CONFIG_USERCONFIG` が渡る事を試験が固定） | `publish.test.js` の 207 行の試験の末尾 | 読まない。渡す先が無い（ADR 0002 の D1） |
+| scope の registry | 明示の `--registry` と scope 付きの name の時、npm へ `--@scope:registry=` を足す | `publish.test.js` の 222 行の試験 | 作らない（13.5）。公開の引数では無い |
+
+- 手段が変わる既存の試験: 207・222・239・255・269・324・385 行の試験は、偽の npm の stub（`helpers/publish.js`）が受けた argv・env を確かめている。直接の HTTP では、同じ公開の期待を合成の HTTP の受け口で確かめる形へ移す（13.10）。試験 code の改訂は #108・#165 の側で、この章は変えない。
+- 239 行の試験は、試験の準備に本物の `tar` を使う。これは試験の側の準備で、葉の動きでは無い。
+
+### 14.2 target ごとの分離（dir のサポートを保つ）
+
+| 組 | target | 要る物 | 子 process | 扱い |
+|---|---|---|---|---|
+| A | tarball | `node:fs`、`node:zlib`、tar の header の読取り（葉が読むか、tar の library。14.4.1） | 0 件 | 対応する。registry への HTTP の他に、外への依存が無い |
+| B | lifecycle script の無い dir | A に加えて、file の選択（候補は npm-packlist 8.0.2）と、gzip の archive の作成（候補は tar 6.2.1） | 0 件 | 対応する。既存の機能として保つ。#111 の完了の条件に含める（14.6） |
+| C | lifecycle script の在る dir | 現行は npm CLI が script を子 process で走らせる（12.5 の【照合】） | script の実行に必須 | 断る（F3）。終了 code 1、HTTP 0 件。子 process を起こさずに同じ結果を作る手段が無い |
+
+- 13.14.3 の 1（dir の pack を実証まで行わず、その間は dir の target を全部断る）は取り下げる。dir を全部断る状態を、#111 の完了として扱わない。13.14.2 の K-54 は 14.6 で改める。
+- C の判定: dir の `package.json` の `scripts` に、`prepublishOnly`・`prepack`・`prepare`・`postpack`・`publish`・`postpublish` のどれかの key が在る時（12.11.3）。断り方は、既存の `publishConfig.registry` の食い違いと同じ `FailError`（終了 code 1）である。新しい key・code は足さない。`error` には script の名前と、先に tarball を作って target に渡す案内を書く。
+- C の現行との違い: 該当の script を持つ dir の publish が、成功から終了 code 1 へ変わる。tarball の経路（A）は、引数・結果の key・終了 code が現行と同じなので、利用者は build 済みの tarball を渡せば publish できる。
+- B の追加の断り: `bundleDependencies`（`bundledDependencies`）が空で無い dir は、依存の辺が要るので C と同じ形で断る（12.5 の P1）。
+- B が読む物: dir の中の package の内容（`package.json`、tarball に入れる file、file の選択の規則の file）。dir の中の `.npmrc` は設定として読まない（12.12.3 の 7）。
+- Node の互換: 契約は `packages/commands/package.json` の `node >=18` のままである。12.11.2 の検査で engines が Node 18.0.0 を含まなかった 2 個（`@sigstore/protobuf-specs`・`encoding`）は、libnpmpublish と npm-registry-fetch の側の依存で、F1 でそれらを採らないので対象から外れる。tar 6.2.1 と npm-packlist 8.0.2 の engines の値そのものは、この作業で読んでいない【未確認】。
+- 部品の根拠: tar 6.2.1 と npm-packlist 8.0.2 の入口からは、静的な `require` で `child_process` と network の組み込み module に届かない（12.11.2）。npm-packlist に Arborist の tree の代わりの最小の object を渡す形（P1）は未検証である（14.7 の 1）。
+
+### 14.3 葉の中の順
+
+どの段で止まっても、それより後の HTTP は出さない。子 process は、どの段でも起こさない。
+
+| 順 | 段 | 失敗の時 |
+|---|---|---|
+| 1 | 引数の検査（14.1 のとおり。現行のまま） | 終了 code 2。HTTP 0 件 |
+| 2 | 共通の stdin から登録済みの資格情報を 1 件受ける。`token` を読めた時点で `addSecret`。13.3 の 1〜6 と 13.4 の検査 | 終了 code 1。HTTP 0 件 |
+| 3 | target の解決と manifest の読取り（14.4.1） | 読めない時は終了 code 1。HTTP 0 件（12.4.2） |
+| 4 | dir の時: C の判定と `bundleDependencies` の判定（14.2） | 終了 code 1。HTTP 0 件 |
+| 5 | 宛先の検査: `--registry` と `publishConfig.registry` の食い違い（現行）、各の値と登録先の一致（F4）、granular の時の対象と name の一致（13.3 の 7） | 終了 code 1。HTTP 0 件 |
+| 6 | manifest の検査: `private: true`、version、SemVer の範囲として読める tag、scope の無い package の `restricted`（12.4.5） | 終了 code 1。HTTP 0 件 |
+| 7 | dir の時: pack（B）。tarball の時: file の bytes を読む | 終了 code 1。HTTP 0 件 |
+| 8 | URL を組み、origin と prefix を確かめる（F5） | 終了 code 1。HTTP 0 件 |
+| 9 | ping（14.4.2） | 終了 code 1。PUT は 0 件 |
+| 10 | `--dry-run` の時はここで終わる。`ok: true`、`dryRun: true` | — |
+| 11 | publish の PUT（14.4.3） | 終了 code 1 |
+
+- 2 を 1 の後に置くので、使い方の誤りは現行と同じく、資格情報の有無に依らず終了 code 2 になる。
+- MCP 経由の未登録は、Server が葉を起こす前に `not_registered` で止める（4.1、12.12.4）。直接の使用で資格情報を受ける手順は #96 の側の未決で、この章は決めない（14.7 の末尾）。
+
+### 14.4 操作ごとの I/F
+
+#### 14.4.1 manifest と tarball の bytes
+
+- tarball: file を読み、`node:zlib` で展開し、memory の中で `package/package.json` の entry を取る。tar の header を葉が読むか tar 6.2.1 を使うかは実装が選ぶ。どちらも子 process は 0 件である。B で tar の library を使う時は、同じ library で揃えてよい。
+- dir: `package.json` を `node:fs` で読む（現行のまま）。
+- 読めない時、結果の `name`・`version` は null のままで、HTTP を出さずに終了 code 1 にする（12.4.2）。
+- 一時の file は作らない。archive と body は memory の中で持つ。
+
+#### 14.4.2 ping
+
+- `GET <base>-/ping`（`<base>` は登録先。末尾は `/`。相対の path を繋ぐ。F5）。`Authorization` を付けない。上限は 10 秒、retry は 0（現行の `--fetch-timeout=10000`・`--fetch-retries=0` と同じ値。`publish.test.js` の 255 行の試験）。
+- 出し方は F1（`node:https`・`node:http`、専用の Agent、env の proxy を参照しない、redirect を追わない）。
+- 成功は 2xx の応答である【提案】。接続の失敗、時間切れ、2xx の他の応答（401・403 と redirect を含む。F7・F10）は失敗で、現行の「registry に届かない…」で始まる文を返す。
+- `--dry-run` でも出す（現行と同じ）。
+
+#### 14.4.3 publish
+
+- `PUT <base><escape した name>`（12.4.5 の `<escapedName>`）。header は `Authorization: Bearer <token>` と JSON の content-type。token を付ける要求は、これ 1 件だけである。
+- body は 12.4.5 の形（`dist-tags`・`versions`・`_attachments`）で、葉が組む。tag は `--tag` の値、無ければ `latest`。`access` は `--access` の値、無ければ null（12.11.4）。integrity は `node:crypto` で計算する。field の細部は、実装の時に libnpmpublish 9.0.9 の `publish.js` と照合する（この作業では読み直していない）。
+- provenance は扱わない（現行の公開の引数に無い）。
+- 上限の時間は、現行の子 process の上限（9 分。`proc.ts` の `run` の既定）と同じにする【提案】。retry は 0。
+- 成功は 2xx の応答である。応答の本文の値を、結果にも宛先にも使わない（F7・F12）。結果の `name`・`version` は manifest の値である（現行は npm の `--json` の出力で上書きしていた）。
+
+#### 14.4.4 dry-run・権限・2FA
+
+- dry-run: 14.3 の 1〜9 を行い、PUT を出さない。token は検査するが、どこへも送らない。現行の宣言のとおり、dry-run の成功は認証を保証しない（`toolconfig.json` の説明）。
+- 権限: granular（npmjs）は、葉が対象と name の一致を検査する（13.3 の 7）。private-registry は、registry が判定する（F8）。どちらも、registry の拒否は publish の失敗（終了 code 1）である。
+- 2FA: registry が 401 と、`otp` を含む `www-authenticate` を返した時は、失敗として返す。再試行、入力の要求、browser の起動、`--otp` の引数は無い（3.9、12.4.6、13.6）。葉は header を分類の為に読むだけで、出力へ出さない（F12）。
+
+### 14.5 失敗の表
+
+`error` は固定の文だけで、応答の本文・header を入れない（F12）。文言はこの章では決めない。先頭の文と分け方だけを決める。
+
+| 事 | HTTP | 終了 code | `error` |
+|---|---|---|---|
+| 使い方の誤り | 0 件 | 2 | 現行のまま（stdout に結果を出さない。`toolconfig.json` の説明） |
+| 資格情報が無い・型に合わない・期限切れ | 0 件 | 1 | 4 章・13.3 の文 |
+| 宛先の不一致（`--registry`・`publishConfig.registry`・登録先） | 0 件 | 1 | `publishConfig.registry` の食い違いは現行の文。登録先との不一致は固定の文 |
+| lifecycle script の在る dir、`bundleDependencies` の在る dir | 0 件 | 1 | script の名前と tarball の案内（14.2） |
+| manifest が読めない・`private`・version・tag・access の不整合 | 0 件 | 1 | 固定の文 |
+| ping の失敗 | GET 1 件 | 1 | 「registry に届かない」で始まる現行の文 |
+| publish の拒否（401、2FA、403、409 など）・時間切れ・接続の失敗・redirect | GET 1 件と PUT 1 件 | 1 | 「npm publish が失敗: 」に、分類ごとの固定の文を続ける |
+
+- 分類に使うのは、HTTP の status と、2FA の時の `www-authenticate` に `otp` が在るか、だけである【提案】。status の数字を文に入れるかは、実装が固定の文を決める時に決める。本文・header の値は入れない。
+
+### 14.6 受入条件（#111・#108・#165 へ渡す物）
+
+番号 K-xx は 13.10 と 13.14.2 の物である。どれも未実施である。確かめは合成の受け口（loopback）だけで行う（F13）。実の registry・実の秘密・実の認可は使わない。
+
+| 番号 | 渡す先 | 条件 |
+|---|---|---|
+| A-1 | #111・試験 | 14.1 の表の「変えない」の行が、合成の受け口で現行と同じ結果になる（引数の誤りの終了 code 2、結果の key の集合、`registry`・`tag`・`access` の null、届かない registry の文と数秒以内の返り、`publishConfig.registry` の食い違い） |
+| A-2 | #111・試験 | 組 A: tarball の publish が成功する。受け口が受けるのは、token の無い GET の ping が 1 件と、`Authorization` の付いた PUT が 1 件だけである。PUT の body の `name`・`version`・tag・`access` が引数と manifest に合う |
+| A-3 | #111・試験 | 組 B: lifecycle script の無い dir の publish が成功する。A-2 と同じ要求の数である。PUT の `_attachments` の archive を展開した file の集合が、期待の集合と合う（期待の作り方は 14.7 の 1） |
+| A-4 | #111・試験 | 組 C: lifecycle script の在る dir（6 つの名前の各）と、`bundleDependencies` の在る dir は、終了 code 1、HTTP 0 件。`error` に script の名前が在る。K-47 |
+| A-5 | #111・試験 | dry-run: tarball と dir の両方で、GET が 1 件、PUT が 0 件、`Authorization` の付いた要求が 0 件、`ok: true`、`dryRun: true` |
+| A-6 | #111・試験 | 子 process が 0 件: 成功・失敗・dry-run、tarball・dir の全部で、PATH に置いた合成の `npm`・`tar`・`git`・`sh` の記録が 0 件（K-42）。PATH が空でも A-2・A-3 が通る。束ねた成果物に `child_process` の読込みが無い（静的な検査。既存の 169 行の試験と同じ手段） |
+| A-7 | #111・試験 | host の情報を読まない: 合成の `.npmrc`（user・global・dir の中）、`npm_config_*`、`NPM_TOKEN`、`NODE_AUTH_TOKEN`、proxy の env を置いても、宛先・認証・結果が変わらない。合成の proxy が受ける接続が 0 件（K-41。F1 の採用の前提） |
+| A-8 | #111・試験 | 宛先: 未登録と不一致は HTTP 0 件（K-36・K-49・K-51）。prefix の保持（K-48）、prefix の外へ出る name の拒否（K-50）、redirect を追わない（K-46）、応答の値で宛先を決めない（K-52） |
+| A-9 | #111・試験 | ping の拒否は失敗で、token を付けた送り直しが無い（K-53） |
+| A-10 | #111・試験 | 非露出: 401・403・2FA・`Authorization` を写した応答・目印を入れた応答で、stdout・stderr に合成の token と目印が無い。`error` は固定の文（K-39）。長さ 4 未満の合成の token でも同じ |
+| A-11 | #111・試験 | 期限: granular の null は断る。private-registry の null は通し、新しい key・stderr の行が無い（K-32） |
+| A-12 | #111 | Node 18 で、束ねた成果物の読込みと A-2・A-3 が通る（`engines` の `node >=18` を変えない） |
+| A-13 | #111 | `toolconfig.json` と `publish.ts` の説明の文（「host の npm login を使う」「npm ping で確かめる」など）を、動きに合わせて改める。usage、option、終了 code の宣言は変えない |
+
+- K-54 を改める: lifecycle script の無い dir は成功する（A-3）。13.14.2 の「dir の pack が実証されるまで断る」の期待は取り下げる。
+- K-42・K-43 の「tarball と dir の両方」は、dir の側も成功で確かめる（C の dir は断る側で確かめる）。
+- 完了の扱い: A-2 だけが通り A-3 が通らない状態は、未完了である。A-3 が通らない時は、14.7 の 1 の判断へ戻す。dir を黙って外さない。
+- #165 の Issue の本文は、この作業で読んでいない。12 章と 13.10 が「#108・#165 の試験」と書く事に依って、渡す先に並べた。
+
+### 14.7 残る判断点（2 点）
+
+1. 組 B の file の選択の受入の基準。【提案】npm-packlist 8.0.2 に最小の object を渡す形（P1）を使い、受入は「同じ dir から npm CLI が作る tarball と、file の集合が同じ」事にする（bytes の一致は求めない。期待の集合は、試験の fixture に固定の一覧で書き、試験の実行の時に npm CLI を起こさない）。判断が要る事: この基準でよいか。P1 が実証で成り立たない時に、(a) @npmcli/arborist を照合して使う（P2）か、(b) 葉が `files`・`.npmignore` の規則を自分で持つか。どちらの時も、dir のサポートは外さない。
+2. 【#101 候補】の型の承認（PR #172 の Q-J・Q-K: `kind: private-registry`、`expiresAt` の null、`http` の registry を受けるか）。#101 の側の決定待ちで、決まった値にこの章と 13.2〜13.4 が従う。
+
+判断点から外した物（この章の受入を止めない）:
+
+- 13.11 の 2〜9 は、13.14.1 の方針で閉じている。
+- 13.14.3 の 1 は取り下げた（14.2）。2（tarball の manifest の読取り）は、実装の選択にした（14.4.1）。
+- 直接の使用で資格情報を受ける手順（#96）、proxy の設定、2 つ以上の registry（ADR 0002 の 6 章、12.12.5）は、この章の範囲の外である。決まるまで、直接の使用は資格情報が無いので HTTP 0 件で断る。
+
+### 14.8 根拠の出所と、確かめていない事
+
+- 既存の I/F: 14 章の冒頭に書いた file の読取り。npm と library の source の照合は、12.1 と 12.11.2 の物を引いた。この作業では読み直していない。
+- 確かめていない事: 実装、試験の実行、build、Node 18 での読込み、P1 の成立、H2 が env の proxy を参照しない事（K-41）、libnpmpublish 9.0.9 の body の field の細部、tar 6.2.1 と npm-packlist 8.0.2 の engines の値、#165 の本文、#101 の正規化の規則の全体。
+
+### 14.9 この章で行っていない事
+
+- 実装、試験 code、試験の実行、build、library の呼出し、実の registry への操作、実の publish、実の秘密・実の認可を使う操作。
+- push、merge、Issue の close、Actions の起動、新しい ADR、ADR 0002 と 1〜13 章の本文の書換え、#101 の仕様の変更。
+
+### 14.10 公式の根拠の照合と、それによる補正（2026-12-31）
+
+- 出所: 当枠が委任した調査（read-only）の報告である。公開の文書・source と registry の公開の metadata の静的な読取りで、実行・実の通信・実の publish は無い。当枠は原文を取り直していない。
+- 読んだ版は現行の major である（npm CLI 12.2.3 の `latest`、libnpmpublish 12.0.1、npm-registry-fetch 20.0.2、pacote 22.0.2、npm-packlist 11.3.2、tar 7.5.22・8.2.3、ssri 14.0.0、@npmcli/package-json 8.0.1）。12.11.2 の B の組（libnpmpublish 9.0.9、tar 6.2.1、npm-packlist 8.0.2 など）の source では無い。下の事を B の組へ当てる時は、実装の時にその版で読み直す【未確認】。
+- `main`・`latest` の branch の source と、公開済みの package の一致は、libnpmpublish 12.0.1 の `publish.js`（commit `e60c978d6768c508f678fb0f258bf84b0693bc8c`）の他は確かめていない。
+- 14.1〜14.9 と食い違う所は、この節が優先する。
+
+#### 14.10.1 報告された事
+
+| 番号 | 対象 | 報告された事 | 出所 |
+|---|---|---|---|
+| R-1 | publish の要求 | `PUT`、path は `spec.escapedName`。body は `_id`（manifest の name）・`name`・`description`・`dist-tags`・`versions`・`access`・`_attachments`。attachment は `content_type: application/octet-stream`、`data`（tarball の base64）、`length` | libnpmpublish 12.0.1 `lib/publish.js`（上の commit） |
+| R-2 | tag | `manifest.tag` が在ればそれ、無ければ `opts.defaultTag`（既定 `latest`）。`opts.tag` は使わない | 同じ |
+| R-3 | integrity | 送る tarball の bytes から、`dist.integrity` は sha512、`dist.shasum` は sha1 の hex | 同じ（ssri 14.0.0 を使う） |
+| R-4 | manifest | 浅い copy に `_nodeVersion` と、渡した時の `_npmVersion` を足す。正規化は `fixName` の step だけと `semver.clean` である。full の prepare と同じ正規化では無い | 同じ、@npmcli/package-json 8.0.1 |
+| R-5 | access の既定 | libnpmpublish 12.0.1 の既定は `access: null` である（9.0.9 は `public`。12.11.4） | 同じ |
+| R-6 | header | object の body は JSON にして `Content-Type: application/json`。token が在れば `Authorization: Bearer`。`npm-otp`・`npm-auth-type`・`npm-command` は、対応する opts が在る時だけ付く。server が必須とする header の一覧は確認できていない | npm-registry-fetch `lib/index.js`（`main`） |
+| R-7 | 応答 | `status >= 400` を error にする。公式の試験の正常系は `201` の mock である。実の registry の成功の code の契約は確認できていない。publish の失敗の理由と status の対応表も確認できていない | npm-registry-fetch `lib/check-response.js`、libnpmpublish `test/publish.js` |
+| R-8 | 2FA | 401 の `www-authenticate` に `OTP` が在れば EOTP。header が無くても、本文が `one-time pass` に合えば EOTP | npm-registry-fetch `lib/check-response.js`・`lib/errors.js` |
+| R-9 | retry | libnpmpublish は 8.0.0 から、409 への 1 回の自動の再試行を行わない | libnpmpublish `CHANGELOG.md` |
+| R-10 | registry の文書 | `npm/registry` の `REGISTRY-API.md` の読んだ本文に、PUT の publish の説明は無い。Errors の節は空である | `npm/registry` `docs/REGISTRY-API.md` |
+| R-11 | publishConfig | manifest の `publishConfig` を平らにして opts へ当てるのは npm CLI である（CLI で明示した key が優先）。libnpmpublish の本体が自動で当てる処理は確認できない | npm CLI `lib/commands/publish.js`（`latest`） |
+| R-12 | lifecycle | publish の順は `prepublishOnly`・`prepack`・`prepare`・`postpack`・`publish`・`postpublish`。dir の時だけ走る。pacote が走らせるのは `prepare` だけで、`prepack`・`postpack` は libnpmpack、残りは npm CLI である | npm docs v12 の scripts、各の source |
+| R-13 | dry-run | npm CLI は dry-run の時に libnpmpublish を呼ばない（PUT は出ない）。packument の照会、OIDC の helper の呼出し、pack、script は、その条件の外に在る | npm CLI `lib/commands/publish.js`（`latest`） |
+| R-14 | file の選択 | `packlist(tree)` の形で、tree は Arborist の `loadActual()` の結果を渡すと README が書く。`files`、`.npmignore`・`.gitignore`、`bundleDependencies` を扱う。入れ子の ignore と file の選択の関係は 11 系で変わった。読んだ実行時の実装に子 process は無い | npm-packlist `README.md`・`CHANGELOG.md`・`lib/index.js`（`main`） |
+| R-15 | tar の作成の option | pacote は `prefix: "package/"`、`portable: true`、`gzip: {level: 9}`、`mtime: 1985-10-26T08:15:00.000Z`、bin の実行の permission の補正を渡す | pacote `lib/util/tar-create-options.js`（`main`） |
+| R-16 | tar と env | tar 7.5.22 の `WriteEntry` は `process.env.USER` を読む。`portable` でも読出しは止まらない | node-tar v7.5.22 `src/write-entry.ts` |
+| R-17 | library と env | npm-registry-fetch は module の読込みの時に env `NOPROXY` を読む。@npmcli/agent 5.0.2 は読込みの時に proxy の env を集める。libnpmpublish が読み込む ci-info 4.5.0 は読込みの時に CI の env を読む | 各の source（`main`・`master`） |
+| R-18 | engines | libnpmpublish 12.0.1・npm-registry-fetch 20.0.2・pacote 22.0.2・npm-packlist 11.3.2・ssri 14.0.0・@npmcli/package-json 8.0.1 は `^22.22.2`、`^24.15.0`、`>=26.0.0` のどれか。tar 8.2.3 は `>=22`、tar 7.5.22 は `>=18` | registry の `latest` の metadata、node-tar v7.5.22 `package.json` |
+
+#### 14.10.2 この章への補正
+
+| 番号 | 補正する所 | 補正 |
+|---|---|---|
+| C-1 | 14.4.3 の body | 葉が組む body の field を R-1・R-3・R-4 の形にする: `_id`・`name`・`description`・`dist-tags`・`versions`・`access`・`_attachments`、`dist.integrity`（sha512）・`dist.shasum`（sha1）、`_nodeVersion`。`_npmVersion` は足さない（葉は npm では無い）【提案】。R-1 に無い field（`dist.tarball` など）が要るかは報告に無いので、実装の時に 9.0.9 の `publish.js` で読む【未確認】 |
+| C-2 | 14.4.3 の tag・access と `publishConfig` | 現行は npm CLI が `publishConfig` の `tag`・`access` を当てている（R-11。12.4.3 の (b) が引く npm 10.9.4 の `publish.js` 215〜222 行も同じ向き）。既存の機能を保つ為に、葉は、`--tag` が無い時に `publishConfig.tag`、`--access` が無い時に `publishConfig.access` を送る値に使う【提案】。明示の引数が優先する。結果の `tag`・`access` は引数の値のまま（無ければ null）で、key は足さない。`publishConfig` の他の key は読まない。`publishConfig.registry` は 14.3 の 5 の比較だけに使う |
+| C-3 | 14.4.3 の成功の判定 | 「2xx が成功」は【提案】のままである。公式の契約は確認できていない（R-7・R-10）。合成の受け口は `201` を返す形にする |
+| C-4 | 14.4.4 の 2FA の分類 | 葉が分類に使うのは、401 の `www-authenticate` だけである（14.5）。npm は本文でも EOTP と判定する（R-8）ので、header の無い 2FA の拒否は、葉では 401 の一般の失敗の文になる。どちらも終了 code 1 で、key は同じである。本文を分類に使うかは実装が決めてよいが、出力へは出さない（F12） |
+| C-5 | 14.4.4 の dry-run | 葉の dry-run が出す HTTP は ping の 1 件だけである。現行の npm CLI が dry-run で出し得る他の照会（R-13）は出さない。現行の宣言のとおり、dry-run の成功は認証を保証しない |
+| C-6 | 14.2 の組 B の archive | tar の library へ渡す option は R-15 の値に合わせる【提案】。bytes の一致は求めない（14.7 の 1） |
+| C-7 | 14.2 の組 B と host の情報 | tar の library は env `USER` を読み得る（R-16。6.2.1 では未確認）。`portable: true` を渡し、A-7 の env の組に `USER`・`LOGNAME` を足す: 値を変えても、PUT の `_attachments` の bytes が変わらない事。通らない時は、library の採否を 14.7 の 1 の判断へ戻す |
+| C-8 | 14.7 の 1 の期待の集合 | file の選択の規則は major で変わる（R-14）。期待の集合は、採用する npm-packlist の版を固定して作る。P1（最小の object）は README の書く使い方（`loadActual()` の tree）と違うので、未検証のままである |
+| C-9 | F1（H1 を採らない）の裏付け | 現行の major でも、npm-registry-fetch とその依存は読込みの時に env を読む（R-17）。「子 process が無い」と「host の env を読まない」は別の条件で、A-6 と A-7 を別々に確かめる |
+| C-10 | Node の版 | 現行の major は Node 18 を含まない（R-18）。`node >=18` を保つには、12.11.1 のとおり B の組か、葉の自前の code になる。tar 7.5.22 の engines は `>=18` で、tar を 6.2.1 と 7 系のどちらにするかは実装が選ぶ（どちらも A-6・A-7・A-12 を通す事） |
+| C-11 | retry | PUT の retry は 0 のままである（14.4.3）。npm も 409 を再試行しない（R-9） |
+
+- 受入条件への反映: A-2 に C-1 の field と `201` の受け口（C-3）、A-7 に C-7 の env を含める。C-2 は A-14 として足す: `publishConfig.tag`・`publishConfig.access` を持つ package で、引数が無い時は PUT の body にその値が載り、引数が在る時は引数の値が載る。結果の `tag`・`access` は引数の値のままである。
+- 14.7 の判断点は 2 点のままである。C-2 は既存の動きを保つ向きの【提案】で、Sam のレビューで向きが違えば改める。
+
+#### 14.10.3 残る未確認
+
+- PUT の公式の server の契約と、失敗の status の対応（R-7・R-10）。B の組の版での R-1〜R-4・R-14〜R-16 の読み直し。全部の推移的な依存の監査。固定した版での、送らない事の試験（K-41・A-6・A-7）。
