@@ -150,3 +150,53 @@
 1. `cd repo/spec-99-direct-pat && git status -sb && git log --oneline -3` で、`2285aa3` とこの追記の commit が在る事を確かめる。
 2. `check_messages` で Board・Sam の返信を読む。指摘が在れば仕様を直して版を上げる。
 3. push と PR の指示が来たら、ADR 0003（PR #173）が `develop` に入ったかを確かめ、冒頭の「ADR 0003 は … `origin/develop` には無い」の文を現状に合わせてから出す。
+
+## 追記 2026-12-31（第 4 版の push と draft PR。ここが最新の状態）
+
+上の「残作業・阻害要因」の「push・PR は … していない」と、「サブエージェント（run 14029）は、完了の報告を受けていない」は古い状態である。最新は下のとおり。
+
+- worktree: `repo/spec-99-direct-pat`、branch: `docs/99-gitea-direct-pat-spec`（base `develop` `0b8ae79`）
+
+### 実施内容
+
+- Board の指示 `bb-rcd4r5`（送り主 sam-http）を受領し、返信した。指示は、同じ branch の通常 push、draft PR の作成、`Closes #99` と Development の両方向の紐付け、未承認の仕様案である事の明記である。
+- `docs/99-gitea-direct-pat-spec` を通常 push した（force 無し）。
+- draft PR [#174](https://github.com/agent-hand/superbash/pull/174) を base `develop` で作った。base を `develop` にした理由: merge-base が `origin/develop` `0b8ae79` と一致し、ADR 0003 の PR #173 も `develop` 向けである。
+- 本文の `Closes #99` だけでは、PR の `closingIssuesReferences` が空だった（repository の既定 branch は `main`、base は `develop`）。GraphQL `addCloseIssueReferences`（引数は `issueId` と `pullRequestIds`）を実行した。1 回目は引数名の誤りで失敗し、何も変わらなかった。2 回目で成功した。
+
+### 確認できた事実（読み戻し）
+
+- PR #174: `state=OPEN`、`isDraft=true`、base `develop`、変更 file は `docs/handoff-99-gitea-credential-spec.md` と `docs/specs/gitea-credential-registration.md` の 2 つ、`closingIssuesReferences=[99]`。
+- Issue #99: `state=OPEN`、`closedByPullRequestsReferences` に #113（MERGED）と #174（OPEN、draft）。
+- 旧 PR #113 は MERGED のまま。remote の `docs/149-no-preapp-auth-spec` は `9507cd5` のまま。旧 branch `docs/99-gitea-credential-spec` は remote に無い（`git ls-remote` が返さなかった。この作業では削除していない）。
+- 仕様の固定 commit は `2285aa3` で、この追記の commit は引継ぎ文書だけを変える。
+
+### 公式 source の再確認（作成者が直接読んだ。仕様の 3.5 には未反映）
+
+サブエージェント（run 14029）の報告は commit `8bfb5bc` の後に届いた。その内の下の点は、作成者が go-gitea/gitea の tag の file で読んだ（作業用 `scratch-99/src2`）。実機では確かめていない。
+
+- 空の scope を断る文言 `access token must have a scope` は、`v1.22.2` の `routers/api/v1/user/app.go` に無く、`v1.22.3` に在る。
+- `modules/structs/user_app.go` に `expires` を含む行は、`v1.26.4`・`v1.27.3`・`v28.0.0` に無く、`v29.0.0` に 4 行在る。
+- `v1.26.4` の `app.example.ini` の `ENABLE_BASIC_AUTHENTICATION` の注記: “If you set this to false you will not be able to access the tokens endpoints on the API with your password” “setting this to false will not disable OAuth Basic or Basic authentication using a token”。
+- `v1.26.4` の `api.go`: `/tokens` の group は `reqSelfOrAdmin(), reqBasicOrRevProxyAuth()`、POST と DELETE は `reqToken()` を持つ。`basic.go` の `Verify` は、`VerifyAuthToken` を `EnableBasicAuth` の検査より先に呼ぶ。
+- 現行の公式文書（docs.gitea.com/development/api-usage/）の文: “Use HTTP Basic with your password or a write:user token that covers the requested permissions.” “With a security key or passkey, use an access token as your password.”
+- 報告の内、失敗の status（401・422・500 の経路）は、作成者は読み直していない。
+
+### 検証
+
+- 実施: push の後の remote の head の読取り、PR #174 と Issue #99 の両側の読み戻し。
+- 未実施: build・test（文書だけの変更）、実機、mermaid の描画、第 4 版の独立した点検、Sam のレビュー、9.3 の #45 の行番号の再照合、#47・#48 の guard の確認、`develop` への merge で #99 が自動で閉じるかの確認。
+
+### 残作業・阻害要因
+
+- Sam のレビュー待ち。第 4 版の【提案】は未承認である。merge・close はしていない。
+- 上の再確認の結果を 3.5 へ反映する改訂（Token を Basic 認証の password の位置に入れた時の扱い、`v1.22.3` の境界、`ENABLE_BASIC_AUTHENTICATION` の範囲）。反映するかは Sam のレビューの指示に従う。
+- #102・#45 への正式な引渡しは、Sam のレビューの後に行う。#107 への引渡しもしていない。
+- 未決の項目は仕様の 10.3 のまま。
+
+### 再開の手順
+
+1. `cd repo/spec-99-direct-pat && git status -sb && git log --oneline -4` で、local と remote の head が一致する事を確かめる。
+2. `gh pr view 174 --json state,isDraft,headRefOid,closingIssuesReferences` で PR の状態を確かめる。
+3. `check_messages` で Board・Sam の返信を読む。指摘が在れば仕様を直して版を上げ、同じ branch へ通常 push し、PR 本文の固定 SHA を直す。
+4. ADR 0003（PR #173）が `develop` に入ったら、仕様の冒頭の「`origin/develop` には無い」の文を現状に合わせる。
