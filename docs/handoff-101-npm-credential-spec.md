@@ -553,3 +553,43 @@
 - 未実施: build・test、実の registry への要求、製品・試験・ADR の変更、merge。Issue #80・#104・#106 のコメントの本文は読んでいない。
 - 残る判断（Board へ報告済み。回答はまだ無い）: (1) 同じ接続元で区分 npmjs と区分 Private Registry の両方を登録すると、保存のキーが同じ `(scope, npm)` になる事の扱い（文書の読みで、試験では確かめていない）。(2) 6.x の legacy の token を opaque として保存して良いかの本人の確認。
 - 再開の手順: `git fetch origin && git status --short --branch && git log --oneline -3` で状態を確かめ、Board の回答を受けて、仕様の 12.0.3 の該当の項目を 12.0.1 か 12.0.2 へ移す。
+
+## 2026-12-31 追記: 指示 bb-kwumba（併存の既決・再登録の現行挙動・legacy token の技術方針。上のどの節よりも新しい状態）
+
+担当は SB-101-npm-registration-spec。worktree は `repo/sb-101-npm-registration-spec`、local の枝は `docs/101-npm-registration-spec-review-local`、PR #172 の枝は `docs/101-npm-private-registry-spec`。この節を書く前の PR の head は `087ec6d` である。
+
+### 実施内容
+
+- 仕様 `docs/specs/npm-credential-registration.md` の 12.0 と 12.11 の Q-E を直した。
+  1. 12.0.1 の K7 に「同じ接続元と同じ `npm` で、2 つの資格情報は併存しない」を足した（既決。ADR 0001。指示 `bb-kwumba`、送り主 sam-http）。
+  2. 12.0.2 の「保存の帰結」を、「併存（既決）」と「再登録（共通側の現行の挙動）」に置き換えた。再登録の機能は足していない。
+  3. 12.0.3 の未合意から、併存と、legacy の token の本人の確認の 2 点を外した。解除と失効（revoke）は 1 行にまとめ、別の未決のまま残した。
+  4. Q-E を、opaque のまま共通の保管へ渡す技術方針（`bb-kwumba` で「技術方針で良い」。本人の決定・ADR では無い）に直し、発行元・リスク・範囲（3 つの版だけ、実の provider は未確認）を書いた。
+- PR #172 の本文を、12.0 の区分に合わせて書き直した（この節と同じ作業で `gh pr edit` を行う。成否は下の再開の手順 1 で確かめる）。
+
+### 確認できた事実（base の枝 `origin/integration/80-09-npm-registration` の原文の読取り。SHA は仕様の 12.0.2 に在る）
+
+- `packages/superbash/src/mcp/registration.rs` の `apply`: 保存の材料 `StoreJob` を返すのは `Step::Completed` の分岐だけである（862〜885 行）。走行中の取消・期限切れと、`password` 型の値を `credentials` に入れた応答では返さない。`Step::Failed` と error は保存へ進まない（806 行〜）。`cancel` は 946〜955 行。
+- `packages/superbash/src/credential.rs` の `store_project`: 一時 file を書いてから `rename` で置き換え、失敗の時は一時 file を消す（143〜182 行）。
+- `register_v12_internal_tests.rs` に、取消の後に `put` が呼ばれない事を見る試験が在る（449 行〜）。
+
+### 変更ファイル
+
+- `docs/specs/npm-credential-registration.md`
+- `docs/handoff-101-npm-credential-spec.md`（この節）
+
+### 検証と未実施
+
+- 実施: `git diff --check`、差分の読み戻し、旧い表現（「本人の確認は、まだ無い」「保存の帰結」）が残っていない事の grep。
+- 未実施: build・test（共通側の上の試験も実行していない）、実の registry への要求、製品・試験の変更、draft の解除、merge。区分 Private Registry を通した再登録の試験は、読んだ範囲に無い。リスクの項の「password が復元され得るか」は推測で、確かめていない。
+
+### 残作業と阻害要因
+
+- 未合意のまま: Q-H、Q-I（12.6）、解除と失効（Q-F）、製品名、2FA の `reason` の 5.8 への反映、非 loopback の http と 2048 文字の上限、Q-J の反映の時期、Q-K、Q-B、Q-C。
+- ADR 0002 は PR #170 に在り、未 merge である。
+
+### 再開の手順
+
+1. `cd repo/sb-101-npm-registration-spec && git fetch origin && git rev-parse HEAD origin/docs/101-npm-private-registry-spec` で、2 つが同じである事（この節を含む commit が push 済みである事）を確かめる。違う時は、push は済んでいない。`gh pr view 172 -R agent-hand/superbash --json headRefOid,body` で head と本文を確かめる。
+2. 未合意の点が決まったら、12.0.3 から外し、該当の節の本文へ反映する。
+3. 取り消す時は、revert の commit を足して通常の push を行う（force push はしない）。

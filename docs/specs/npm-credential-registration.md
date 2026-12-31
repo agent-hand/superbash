@@ -383,7 +383,7 @@ type NpmCredentials = {
 | K4 | 利用者による Token の手入力は禁止 | 12.10・12.13 |
 | K5 | 既存の登録の UI と共通 I/F を使う | 12.13 |
 | K6 | Private Registry は URL を入力で受ける | 12.3 の P1・12.13 |
-| K7 | 資格情報の保存のキーは、接続元のキーと最上位の command 名だけ | 12.0.2 の「保存」 |
+| K7 | 資格情報の保存のキーは、接続元のキーと最上位の command 名だけ。同じ接続元と同じ `npm` で、2 つの資格情報は併存しない | 12.0.2 の「保存」「再登録」 |
 
 出所: K1〜K6 は Board の指示 `bb-qkrhdk` の確定事項と ADR 0002（PR #170 に在り、未 merge）。K7 は ADR 0001 と `credential-key.md`。
 
@@ -406,19 +406,24 @@ type NpmCredentials = {
 | token の扱い | 発行元の opaque な token のまま。復号しない。平文を取り出さない | 12.11 の Q-E |
 
 - 保存の照合で読んだ物: `credential-key.md`（`origin/develop`）の「保存キーの command 名」と、`origin/integration/80-09-npm-registration` の `packages/superbash/src/credential.rs` の `put`（97 行）・`get`（118 行。引数は `scope` と `command_name`）。
-- 保存の帰結（この文書の読みで、試験では確かめていない）: 同じ接続元で区分 npmjs と区分 Private Registry の両方を登録する時、キーは同じ `(scope, npm)` になる。2 つを同時に保持する形は、今の I/F に無い。
+- 併存（既決。ADR 0001。指示 `bb-kwumba`、送り主 sam-http）: 同じ接続元で区分 npmjs と区分 Private Registry の両方を登録する時、キーは同じ `(scope, npm)` で、2 つは併存しない。保持するのは 1 件である。
+- 再登録（共通側の現行の挙動。`origin/integration/80-09-npm-registration` の `2b12b42` の原文の読取りで、この改訂で機能は足していない）: 新しい登録が `completed` で終わった時だけ、共通側が `put` を 1 回呼び、同じキーの 1 件を置き換える。失敗と取消の時は `put` へ進まないので、既存の 1 件はそのまま残る。
+  - `packages/superbash/src/mcp/registration.rs` の `apply`: 保存の材料（`StoreJob`）を返すのは `Step::Completed` の分岐だけで、走行中に取消・期限切れになった時と、`password` 型で受けた値を `credentials` に入れた応答の時は返さない（862〜885 行）。`Step::Failed` と error は保存へ進まない（806〜808 行）。取消（`cancel`、946〜955 行）は記録を `cancelled` で終わらせる。
+  - `packages/superbash/src/credential.rs` の `store_project`: 一時 file を書いてから `rename` で置き換える。途中で失敗した時は一時 file を消し、既存の record は書き換えない（143〜182 行）。
+  - 同じ file の試験は、同じ project・同じ command の 2 回目の `put` の後、record が 1 つで、値が後の物である事を見ている（361〜365 行）。取消の後に `put` が呼ばれない事は `register_v12_internal_tests.rs` の試験（449 行〜）が見ている。この文書の作業では、これらの試験を実行していない。
+  - 区分 Private Registry の登録を通した再登録（npmjs の後に Private Registry、またはその逆）の試験は、読んだ範囲に無い。
 
 #### 12.0.3 未合意（決めていない。この改訂で足していない）
 
 - 対応の範囲を 3 つの版より広げるか（Q-H）。
 - 明示の設定・方式の選択の I/F（12.6、Q-I）。
-- 登録の解除・失効（Q-F）。この作業の範囲の外で、保留である。
 - 個別の製品名を設定・型・表示に入れる事。入れていない（ADR 0002 の D10）。
 - 2FA の `reason` を 5.8 へどう反映するか。5.8 に無い 4 語を足すか（12.7）。
 - 非 loopback の http の拒否と、2048 文字の上限を、本人の決定として固定するか（12.13）。
-- legacy の token を opaque として保存して良いかの、本人の確認（Q-E）。
 - 型を 6 章と PR #170 へ反映する時期（Q-J）、`expiresAt: null`（Q-K）、Q-B・Q-C（引継ぎ文書）。
-- 同じ接続元での 2 つの区分の併存（12.0.2 の保存の帰結）。
+- 登録の解除と、発行済みの token の失効（revoke）。今回の認証の設定の仕様に要らない別の未決で、足していない（Q-F）。
+
+以前この一覧に在った 2 点は、指示 `bb-kwumba`（送り主 sam-http）で外した: 同じ接続元での 2 つの区分の併存（既決。12.0.1 の K7、12.0.2 の「併存」）と、legacy の token を opaque のまま保管へ渡す事（技術方針として良い。12.11 の Q-E）。
 
 #### 12.0.4 履歴として読む記述（現行の契約では無い）
 
@@ -644,7 +649,11 @@ type NpmCredentials = NpmjsGranularCredentials | PrivateRegistryCredentials;  //
 
 Sam の決定が要る事:
 
-- Q-E: 6.x の legacy の token は、name・password を AES で暗号化して含む（12.9）。【技術方針】（指示 `bb-8z6xq0`、送り主 sam-http。本人の決定では無い）: 発行元の opaque な token のまま扱う。登録の側は、token を復号しない、token から平文（name・password）を取り出さない、平文を得る為の再取得をしない。保存するのは token の文字列だけである。この扱いで保存して良いかの本人の確認は、まだ無い。
+- Q-E: 6.x の legacy の token は、name・password を AES で暗号化して含む（12.9）。【技術方針】（指示 `bb-8z6xq0`・`bb-kwumba`、送り主 sam-http。`bb-kwumba` で「技術方針で良い」とされた。本人の決定・ADR では無い）: この token は server が発行した物で、合意済みの登録の手順で取得すべき credential そのものである。発行元の opaque な token のまま、共通の保管へ渡す。登録の側は、token を復号しない、token から平文（name・password）を取り出さない、password の平文を保存しない、平文を得る為の再取得をしない。保存するのは token の文字列だけである。
+  - 発行元: registry の server。`POST -/npm/v1/tokens` の成功応答の `token`（12.5.1）。
+  - リスク: 6.x の legacy の token は name・password を暗号化して含む（12.9）ので、保管した token は password に由来する値を持つ。token と server の側の秘密の両方が漏れた時に password が復元され得るかは、12.9 の読取りからの推測で、確かめていない。保管の秘密の扱いは共通側に依る。
+  - 範囲: 読取りで確かめた 6.11.6・7.0.0・7.2.1 だけである。実の provider では 1 件も確かめていない。
+  - 失効（revoke）は別の未決で、足していない（Q-F）。
 - Q-F: 登録の解除の時に失効の要求を送るか。この文書の範囲は登録だけで（冒頭の「範囲」）、登録の手順は失効の要求を送らない（12.5）。解除はこの作業に要らないので、未決のまま保留する。解除・失効の I/F は足していない。
 - Q-H: 対応の範囲を、読取りで確かめた 3 つの版より広げるか（先頭の数が 6 か 7 の版の全体など）。現行の技術候補・PR #184（`89c60b0`）の実装・#104 の試験（`2726b50`）は、6.11.6・7.0.0・7.2.1 と完全に一致する時だけで、他は版が不明である（12.0.2）。広げる事は未合意で、広げていない。
 - Q-I: 明示の設定の I/F（12.6）の名前・値・置き場と、指定と読んだ版が食い違う時の扱い。 現行の技術候補には無く、足していない。
