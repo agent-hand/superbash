@@ -769,3 +769,27 @@
 1. `mcp__agent-messenger__check_messages` で Board の返信（`bb-qwfnuy` の転記へのレビュー）を読む。
 2. `git -C repo/spec-106-direct-api log --oneline -4` と `git -C repo/spec-106-direct-api status --short` で、head がこの節の commit で、作業 tree が clean である事を確かめる。
 3. レビューの指摘は ADR 0002 と 12.12 節へ反映する。push・PR は指示が出てから。PR は `integration/80-12-3-npm-use` 宛を原則とし、rebase と ADR 0001 の複製はしない。
+
+### 2026-12-31T01:34Z（UTC） Sam レビュー済の最終修正、draft PR #170 の作成、Development の紐付け（`bb-u2h6i4`）
+
+この節が最新である。上の節の「push・PR は指示が出てから」は古くなった（指示 `bb-u2h6i4` が出て、実施した）。
+
+- 経緯: Board から指示 `bb-u2h6i4` が届き、受領を返信した（道具の結果は「Message sent」）。
+- 実施 1（文書）: ADR 0002 を書き直し、仕様書の 12.12 節を置き換え、冒頭の状態の行を「Sam レビュー済」へ改めた。commit `93d3580`。`git diff --numstat e31901a 93d3580` は ADR 0002 +32 / -33、仕様書 +42 / -29。仕様書の変更は冒頭の 1 行と 12.12 節だけで、1〜11 章と 12.1〜12.11 の本文は変えていない。
+- 実施 2（push と PR）: branch `docs/106-npm-direct-api-spec` を `origin` へ push し（新しい branch。force push なし）、draft PR [#170](https://github.com/agent-hand/superbash/pull/170) を作った。base は `integration/80-12-3-npm-use`（その時点の head `3be7625`）。
+- 実施 3（紐付け）: 本文の `Closes #106` だけでは `closingIssuesReferences` が空だったので、GraphQL の `addCloseIssueReferences` を 1 回実行した（入力は #106 の node ID と #170 の node ID）。#120・#158 と同じ手段である。
+- 確認できた事実（PR の作成の直後の読取り）: PR #170 は OPEN、draft、`mergeable` は MERGEABLE、変更 file は 3 つ（`docs/adr/0002-npm-no-host-information.md`、`docs/handoff-106-npm-use-spec.md`、`docs/specs/npm-credential-use.md`）、+671 / -0、head は `93d3580044cb276a9d936cfd4b4df44c6681ee36`。docs の外の変更は 0 件。
+- 確認できた事実（紐付けの後の両側の読取り）: PR #170 の `closingIssuesReferences` に #106 が入った。#106 の `closedByPullRequestsReferences` に #120（MERGED）・#158（MERGED）・#170（OPEN、draft）が在り、`ConnectedEvent`（actor `tamamushi`、2026-12-31T01:33:30Z、対象 #170）が在る。#106 は OPEN のままである。
+- 確認できた事実（文書の検査）: ADR 0002 と 12.12 節の表の列の崩れは 0 件。どちらにも Board の指示の ID（`bb-` で始まる物）は 0 件。
+- ADR 0001 の file は、この branch と base の `integration/80-12-3-npm-use` には無い（`origin/develop` に在る）。ADR 0002 は develop の URL で引用し、複製していない。
+- この節の commit の push で、PR #170 の head は `93d3580` から進む。新しい head は push の後に読み戻して Board へ知らせる。この節を書いた時点では、その報告は未送信で、送信の結果はこの文書に書いていない。
+- 変更 file: `docs/adr/0002-npm-no-host-information.md`、`docs/specs/npm-credential-use.md`、`docs/handoff-106-npm-use-spec.md`。worktree `repo/spec-106-direct-api`、branch `docs/106-npm-direct-api-spec`（upstream `origin/docs/106-npm-direct-api-spec`）。
+- 未実施・未検証: 実装、試験 code、試験の実行、build、実の registry への操作、秘密を使う操作、Actions の起動。PR の check の結果は読んでいない。merge・ready への切替え・Issue の close はしていない。12.11.10 の未検証の項目（Node 18 での読込み、library の関数の呼出しなど）はそのままである。
+- 残作業: PR #170 のレビューと、ready への切替え・merge の判断（Sam・本人）。12.12.5 と ADR 0002 の 6 章の未決の点。1〜11 章と 12.1〜12.11 の古い記述の整理は、指示が出てから行う。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+2. `gh pr view 170 --json state,isDraft,headRefOid,closingIssuesReferences,reviewDecision,statusCheckRollup` で PR の状態を読む。
+3. `git -C repo/spec-106-direct-api status --short` と `git -C repo/spec-106-direct-api log --oneline -3` で local の状態を確かめ、`origin` の head と合うかを見る。
+4. 指摘が来たら ADR 0002 と 12.12 節へ反映し、同じ branch へ push する（force push はしない）。
