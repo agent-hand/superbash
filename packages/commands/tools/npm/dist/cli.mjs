@@ -9918,7 +9918,8 @@ async function receiveCredentialInput({
   } catch {
     return { state: "absent" };
   }
-  if (stream.isTTY || !(st.isFIFO() || st.isSocket() || st.isFile())) return { state: "absent" };
+  if (stream.isTTY) return { state: "unreadable", reason: "tty" };
+  if (!(st.isFIFO() || st.isSocket() || st.isFile())) return { state: "absent" };
   return readBounded(stream, timeoutMs, maxBytes);
 }
 function readBounded(stream, timeoutMs, maxBytes) {
@@ -10261,6 +10262,13 @@ function send({ url, method, headers, body, timeoutMs }) {
 function isOk(status) {
   return status >= 200 && status <= 299;
 }
+function checkPublishTarget({ registry, name } = {}) {
+  if (typeof name !== "string") return publishFailure(HTTP_ERRORS.publishBadManifest);
+  if (!PACKAGE_NAME_RE.test(name)) return publishFailure(HTTP_ERRORS.publishBadName);
+  if (!resolveDestination(registry, "-/ping")) return publishFailure(HTTP_ERRORS.publishBadRegistry);
+  if (!resolveDestination(registry, name.replace("/", "%2f"))) return publishFailure(HTTP_ERRORS.publishBadName);
+  return { ok: true };
+}
 async function pingRegistry({ registry, token, timeoutMs = PING_TIMEOUT_MS } = {}) {
   void token;
   const fail3 = (why) => ({ ok: false, error: `${HTTP_ERRORS.pingHead}\uFF08${why}\uFF09\u3002${HTTP_ERRORS.pingTail}` });
@@ -10420,7 +10428,8 @@ var INPUT_ERRORS = Object.freeze({
   absent: "Superbash \u306E server \u304B\u3089\u306E\u8D77\u52D5\u3060\u304C\u3001stdin \u306B\u8CC7\u683C\u60C5\u5831\u304C\u6E21\u3055\u308C\u3066\u3044\u306A\u3044\u3002host \u306E\u8A8D\u8A3C\u306F\u4F7F\u308F\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09",
   timeout: "stdin \u306E\u8CC7\u683C\u60C5\u5831\u3092\u8AAD\u307F\u5207\u308C\u306A\u3044\uFF08\u6642\u9593\u5207\u308C\uFF09\u3002host \u306E\u8A8D\u8A3C\u306F\u4F7F\u308F\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09",
   too_large: "stdin \u306E\u8CC7\u683C\u60C5\u5831\u3092\u8AAD\u307F\u5207\u308C\u306A\u3044\uFF08\u4E0A\u9650\u306E\u5927\u304D\u3055\u3092\u8D85\u3048\u305F\uFF09\u3002host \u306E\u8A8D\u8A3C\u306F\u4F7F\u308F\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09",
-  read_error: "stdin \u306E\u8CC7\u683C\u60C5\u5831\u3092\u8AAD\u307F\u5207\u308C\u306A\u3044\uFF08\u8AAD\u53D6\u308A\u306E error\uFF09\u3002host \u306E\u8A8D\u8A3C\u306F\u4F7F\u308F\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09"
+  read_error: "stdin \u306E\u8CC7\u683C\u60C5\u5831\u3092\u8AAD\u307F\u5207\u308C\u306A\u3044\uFF08\u8AAD\u53D6\u308A\u306E error\uFF09\u3002host \u306E\u8A8D\u8A3C\u306F\u4F7F\u308F\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09",
+  tty: "stdin \u304C\u7AEF\u672B\u306A\u306E\u3067\u8CC7\u683C\u60C5\u5831\u3092\u53D7\u3051\u3089\u308C\u306A\u3044\u3002host \u306E\u8A8D\u8A3C\u306F\u4F7F\u308F\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09"
 });
 var MANIFEST_UNREADABLE = "package \u306E manifest\uFF08package.json\uFF09\u3092\u8AAD\u3081\u306A\u3044\u306E\u3067 publish \u3057\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09";
 var MANIFEST_PRIVATE = "package \u304C private \u306A\u306E\u3067 publish \u3057\u306A\u3044\uFF08npm \u306F\u8D77\u52D5\u3057\u3066\u3044\u306A\u3044\uFF09";
@@ -10582,6 +10591,8 @@ async function publishRegistered(values, ctx, input, asked, t) {
   const packed = await (t.kind === "dir" ? packer.packDir(t.abs, pkg) : packer.readTarballFile(t.abs));
   if (!packed || packed.ok !== true) return refuse(packed && packed.error || PACK_FAILED);
   const dest = d.registry;
+  const destOk = checkPublishTarget({ registry: dest, name });
+  if (!destOk.ok) return refuse(destOk.error);
   ctx.stderr.write(
     `publish: ${ctx.label}: ${name || path2.basename(t.abs)}${version ? "@" + version : ""} -> ${dest}${values.dryRun ? "\uFF08dry-run\uFF09" : ""}
 `
@@ -10608,6 +10619,9 @@ async function publishInner(values, ctx, input) {
   checkOptions(values);
   const asked = values.registry === void 0 ? null : normalizeUrl(values.registry, "--registry").href;
   const t = resolveTarget(values.target, ctx.cwd || process.cwd());
+  if (input.state === "unreadable" && (input.reason === "too_large" || input.reason === "tty")) {
+    throw new UsageError(INPUT_ERRORS[input.reason]);
+  }
   if (!bound && input.state === "absent") {
     const pkg = manifestObject(readManifestInProcess(t));
     return {

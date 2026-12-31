@@ -155,6 +155,20 @@ function isOk(status) {
 }
 
 /**
+ * publish の宛先の検査（仕様 14.3 の 8）。HTTP を出す前に、name から組む URL が登録先の origin と path の prefix の内側に収まる事を確かめる。
+ * putPackage の中の検査と同じ条件。ping より先に呼ぶ（K-50）。HTTP は出さない。
+ * @param {{ registry: string, name: unknown }} opts registry は末尾 '/' の絶対指定。
+ * @returns {{ ok: true } | { ok: false, error: string }}
+ */
+export function checkPublishTarget({ registry, name } = {}) {
+  if (typeof name !== 'string') return publishFailure(HTTP_ERRORS.publishBadManifest);
+  if (!PACKAGE_NAME_RE.test(name)) return publishFailure(HTTP_ERRORS.publishBadName);
+  if (!resolveDestination(registry, '-/ping')) return publishFailure(HTTP_ERRORS.publishBadRegistry);
+  if (!resolveDestination(registry, name.replace('/', '%2f'))) return publishFailure(HTTP_ERRORS.publishBadName);
+  return { ok: true };
+}
+
+/**
  * registry の疎通を確かめる。GET <registry>-/ping。Authorization は付けない（token は受けても送らない）。
  * 成功は 2xx だけ。接続の失敗・時間切れ・2xx の他の応答（401・403・redirect を含む）は失敗。
  * @param {{ registry: string, token?: string, timeoutMs?: number }} opts registry は末尾 '/' の絶対指定。

@@ -10,7 +10,7 @@ const DEFAULT_MAX_BYTES = 64 * 1024;
 /**
  * stdin から資格情報の文字列を受ける。
  * @param {{ stream?: NodeJS.ReadableStream & { isTTY?: boolean }, fd?: number, timeoutMs?: number, maxBytes?: number }} [opt]
- * @returns {Promise<{ state: 'absent' } | { state: 'present', text: string } | { state: 'unreadable', reason: 'timeout' | 'too_large' | 'read_error' }>}
+ * @returns {Promise<{ state: 'absent' } | { state: 'present', text: string } | { state: 'unreadable', reason: 'timeout' | 'too_large' | 'read_error' | 'tty' }>}
  */
 async function receiveCredentialInput({
   stream = process.stdin,
@@ -24,7 +24,8 @@ async function receiveCredentialInput({
   } catch {
     return { state: 'absent' };
   }
-  if (stream.isTTY || !(st.isFIFO() || st.isSocket() || st.isFile())) return { state: 'absent' };
+  if (stream.isTTY) return { state: 'unreadable', reason: 'tty' };
+  if (!(st.isFIFO() || st.isSocket() || st.isFile())) return { state: 'absent' };
   return readBounded(stream, timeoutMs, maxBytes);
 }
 

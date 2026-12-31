@@ -12,7 +12,7 @@ import { PROJECT_STATE_ENV } from '../../lib/credentials.ts';
 import { registerTokenSecret } from './credential.ts';
 import { receiveCredentialInput } from './credential-input.ts';
 import { checkDestination, checkRegisteredCredential } from './registered.ts';
-import { pingRegistry, putPackage } from './http.ts';
+import { checkPublishTarget, pingRegistry, putPackage } from './http.ts';
 import { packDir, readTarballFile } from './pack.ts';
 
 const ACCESS = new Set(['public', 'restricted']);
@@ -29,6 +29,7 @@ const INPUT_ERRORS = Object.freeze({
   timeout: 'stdin の資格情報を読み切れない（時間切れ）。host の認証は使わない（npm は起動していない）',
   too_large: 'stdin の資格情報を読み切れない（上限の大きさを超えた）。host の認証は使わない（npm は起動していない）',
   read_error: 'stdin の資格情報を読み切れない（読取りの error）。host の認証は使わない（npm は起動していない）',
+  tty: 'stdin が端末なので資格情報を受けられない。host の認証は使わない（npm は起動していない）',
 });
 
 const MANIFEST_UNREADABLE =
@@ -220,6 +221,9 @@ async function publishRegistered(values, ctx, input, asked, t) {
   if (!packed || packed.ok !== true) return refuse((packed && packed.error) || PACK_FAILED);
 
   const dest = d.registry;
+  // 14.3 の 8: URL の origin と prefix の検査は ping より先（K-50）。
+  const destOk = checkPublishTarget({ registry: dest, name });
+  if (!destOk.ok) return refuse(destOk.error);
   ctx.stderr.write(
     `publish: ${ctx.label}: ${name || path.basename(t.abs)}${version ? '@' + version : ''} -> ${dest}${values.dryRun ? '（dry-run）' : ''}\n`,
   );
@@ -247,6 +251,10 @@ async function publishInner(values, ctx, input) {
   checkOptions(values);
   const asked = values.registry === undefined ? null : normalizeUrl(values.registry, '--registry').href;
   const t = resolveTarget(values.target, ctx.cwd || process.cwd());
+  // 上限を超える stdin と端末の stdin は使い方の誤り（終了 code 2。仕様 3.5・4.2・K-08）。引数の検査の後に置く。
+  if (input.state === 'unreadable' && (input.reason === 'too_large' || input.reason === 'tty')) {
+    throw new UsageError(INPUT_ERRORS[input.reason]);
+  }
   if (!bound && input.state === 'absent') {
     const pkg = manifestObject(readManifestInProcess(t));
     return {
