@@ -482,6 +482,7 @@ command を実行する道具は 1 つ: `superbash-command`（登録画面の道
 - 道具の meta: `register_tool` だけが共通 App の固定 URI `ui://superbash/register` を指す。
 - `resources/list`: 共通 App（固定 URI）だけを並べる。
 - 設定一覧（`open_settings`、`ui://superbash/settings`）の登録の button は、`register_tool` を呼ばずに `ui://superbash/register?command=...` を `resources/read` で読む。`open_settings` の成功の `content` は、共通 App への標準の `resource_link` を 1 つ持つ（#231、[ADR 0007](adr/0007-settings-register-resource-navigation.md)）。
+- 追加入力の画面と認可待ちは、省略できる表示の宣言 `display: "list"`・`submitLabel`・`userCode` を持てる（#230、[credential-interface.md](specs/credential-interface.md) 5.4）。無い時の表示は変わらない。GitHub の対象の一覧は [ADR 0006](adr/0006-github-account-lookup-credential.md)。
 - `resources/read`（MIME はどちらも `text/html;profile=mcp-app`）:
   - 固定 URI → 共通 App の HTML 1 枚。公式 App SDK（`packages/superbash/mcp-app/vendor/`。npm `@modelcontextprotocol/ext-apps` の `app-with-deps.js` を編集せず同梱）と `packages/superbash/mcp-app/register.js` を inline の module に入れた物。
   - `ui://superbash/register?command=...` → URI だけから command を解き、その要素の `register.screen` から superbash が HTML を作る（`packages/superbash/src/mcp/apps.rs` の `screen_html`。全 command で共通の処理で、command ごとの HTML・分岐は無い）。直前の tool call は見ない。

@@ -104,16 +104,35 @@ code の期限は公式の既定で 15 分だが、共通側の待ちの期限�
 | L-11 | `client_id` が無い | 従来の画面のまま | 同上 |
 | L-12 | `userCode` の形・待ちの間だけの表示 | 次の段・終りで消える | `registration.rs`、`register-ui` UI-27 |
 
-## 6. 残っている事
+## 6. 公式 OAuth App の登録設定（提案。未作成・未承認）
 
-- 公式 OAuth App の作成（device flow を有効にする）と `client_id` の設定。所有者と App の名前は未決定。
+| 項目 | 提案 | 理由・注意 |
+|---|---|---|
+| 所有者 | Organization `agent-hand` | 配布元の repository と同じ所有者にする。個人の所有だと、その個人の account に依存する。作るには、その Organization の管理の権限が要る（公式） |
+| Application name | `Superbash` | 認可の画面で利用者が見分ける名前。使えるかは作成の時に確かめる |
+| Homepage URL | `https://github.com/agent-hand/superbash` | Manifest の `url` と同じ公開の URL |
+| Application description | `GitHub の登録で、対象の個人・Organization の一覧を読むために使う` | 任意の欄 |
+| Authorization callback URL | `https://github.com/agent-hand/superbash` | device flow の要求に callback の欄は無い。空にできるかは公式に記載が無いので、公開の URL を入れる。内部の URL は入れない |
+| Enable Device Flow | 有効 | 無効だと `device_flow_disabled` で止まる |
+| Expire user access tokens | 有効のまま | 2027-01-05 以降に作る App では無効にできない（公式）。token は直ぐ捨てるので影響しない |
+| client secret | 作らない・受け取らない・配らない | device flow では使わない。作成の時に自動で作られるかは公式に記載が無い。作られても、どこにも保存しない |
+
+- 必要な値は、公開の値の `client_id` 1 つだけである。
+- 設定の位置は `packages/commands/src/github/lib/register.ts` の `LOOKUP_CLIENT_ID` の 1 か所。値を入れて `npm run build` で配布物（`tools/github/dist/`）へ写す。
+- 環境変数・引数・設定 file では受けない。登録の葉は外から設定を読まない規則のままにする。
+- 値を入れる変更は、実認可での確認と一緒に別の承認で行う。
+
+## 7. 残っている事
+
+- 6 章の設定の承認と、公式 OAuth App の作成。
 - 実認可での確認。
 - 公式資料で確かめられていない事:
   - OAuth App の利用を制限している Organization が一覧に出るか。SAML SSO を済ませていない Organization には token の access が無い（公式）が、一覧から消えるかの記載は無い。出ない Organization は選べない。
   - 選んだ Organization に App を作れるかの事前の判定。`role` は `admin`・`member`・`billing_manager` で、App manager を区別しない。このため role で候補を除かず、可否は GitHub の画面に任せる。
 
-## 7. 出典
+## 8. 出典
 
+- [Creating an OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
 - [Authorizing OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
 - [Scopes for OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)
 - [Best practices for creating an OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/best-practices-for-creating-an-oauth-app)
