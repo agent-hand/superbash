@@ -905,3 +905,15 @@
 2. `gh pr view 175 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences` で PR の状態を読む。
 3. `git -C repo/spec-106-npm-private-use status -sb` と `git -C repo/spec-106-npm-private-use log --oneline -3` で local と `origin` の head が合うかを見る。
 4. 指摘が来たら 13.14 へ反映し、同じ branch へ push する（force push はしない）。
+
+### 2026-12-31T02:47Z（UTC） Board への完了報告の記録と、終了の状態（`bb-8n6s6l`）
+
+最新の状態はこの節である。内容の正本は、上の節（02:46Z）である。上の節の「Board への報告は、この節を書いた時点で未送信である」「push の後の head と PR の状態は読んでいない」は古くなった。
+
+- 実施した事: Board（bantou-board）へ、指示 `bb-8n6s6l` への reply として完了報告を 1 通送った（protocol `bantou-board`、delivery pull。道具の結果は「Message sent」）。報告の内容は、固定の head `f071f339da2d06aacc4558175a876ceb769605d9`（この節の commit でもう 1 つ進む事を含む）、13.14 節の追記（仕様書 +70 / -0）、方針 F1〜F13、試験の期待の対応（K-32・K-36・K-39・K-41・K-46・K-47 の改めと K-48〜K-54 の追加）、解釈で Sam の確認が要る 2 件（13.14.3）、確かめていない事、残る未決、PR #170 の保全、検証の実施と未実施、行っていない事である。
+- 確認できた事実（報告の送信の後の読取り、02:47Z）: PR #175 は OPEN、draft、head `f071f33`、`mergeable` は MERGEABLE、`mergeStateStatus` は CLEAN、`closingIssuesReferences` に #106。local は clean で、upstream と一致していた。`check_messages` の結果は「No new messages」だった。PR #170 は、f071f33 の push の直後の読取りで OPEN、draft、head `ee1087ee6c656176949b7ca0670995ac83531f63` のままだった。
+- 変更 file: `docs/handoff-106-npm-use-spec.md` だけ（この節）。仕様書と ADR 0002 は `f071f33` から変えていない。
+- この節の commit の push で、PR #175 の head は `f071f33` から進む。push の後の head は、この文書には書いていない（`git ls-remote` か `gh pr view 175` で読む）。この最終の head そのものは、Board へ伝えていない（「もう 1 つ進む」と予告しただけである）。
+- 未実施・未検証、行っていない事、残作業は、上の節（02:46Z）のままである（Board への報告を除く）。13.14 の方針は、どれも実装と試験が未実施で、実証していない（H2 が env の proxy を参照しない事を含む）。Board・Sam の返信は、この節を書いた時点で未着である。
+
+再開の手順は、上の節（02:46Z）の 1〜4 と同じである。
