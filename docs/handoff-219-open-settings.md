@@ -53,3 +53,11 @@
 2. draft の解除・merge・close は Board・Sam の判断で行う（こちらからは行っていない）。
 3. 取り消す時: PR #220 を close、`removeCloseIssueReferences`、Issue 本文は `.issue-219-body.before-check.md` で戻す。remote の枝の削除・force push は Board・Sam の判断で。
 - 作業ディレクトリ（repo の外）に `.issue-219-body.md`・`.issue-219-body.before-check.md`・`.issue-219-body.checked.md`・`.pr-219-body.md` が残っている。
+
+## 2026-12-31 追記: 結果提出と T5 の checkbox（最新。上の節より後の状態）
+
+- 文書だけの commit `e3f49adc17556862943fff707c67ae32069b067a`（本書の追加）を通常 push した。push の直後の PR #220 の判定は `UNKNOWN` で、読み直すと head `e3f49ad` で `MERGEABLE` / `CLEAN`、check 0 件、`closingIssuesReferences` は #219 だった。
+- Board へ指示 `bb-6wpfm5` の結果（固定 SHA `db5bc91`、PR #220、試験の結果、未実施の項目、経過の不備）を提出した。返答はこの追記の時点で受けていない。
+- Issue #219 本文の T5 の checkbox を `[x]` にした（変更はその 1 行だけ。読み戻しで T1〜T5 の 5 行が `[x]`、Issue は OPEN。変更前の本文は作業ディレクトリの `.issue-219-body.before-t5.md`）。上の節の「T1〜T4 を `[x]`」はこの追記より前の状態。
+- この追記も文書だけの commit で、PR #220 の head は進む。実装と試験の固定 SHA は `db5bc91` のまま。この追記の後に試験は再実行していない。
+- 未実施・未確認と残作業は上の節から変わらない（実 Host での表示確認、全件試験、merge 時の自動 close、レビュー。draft の解除・merge・close は Board・Sam の判断）。
