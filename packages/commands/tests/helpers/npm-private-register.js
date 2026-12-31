@@ -39,6 +39,8 @@ const REGISTRY_TYPE = 'private-registry';
 const ORIGIN = 'http://127.0.0.1:4873';
 /** 別の origin（redirect の先など。要求が来たら記録して断る）。 */
 const OTHER_ORIGIN = 'http://127.0.0.1:4874';
+/** 既存の npmjs の登録の begin が呼ぶ宛先。setup の npmjsLogin を渡した時だけ、合成の応答を返す（他は記録して断る）。 */
+const NPMJS_LOGIN_URL = 'https://registry.npmjs.org/-/v1/login';
 /** registry の base（12.4.1 の <base>）。root は path の prefix 無し、prefixed は有り。 */
 const BASES = Object.freeze({ root: `${ORIGIN}/`, prefixed: `${ORIGIN}/npm/` });
 /** 設定のフローで受けた形（prefixed は末尾の `/` が無い形で渡し、<base> への正規化を見る）。 */
@@ -178,7 +180,7 @@ function realize(d) {
  * - 3xx＋location の応答: init.redirect が 'manual' ならそのまま返す。'error' は TypeError。
  *   その他（既定の follow）は、実の fetch と同じに辿る（別の origin では Authorization を落とす）。辿った先も記録する。
  */
-function makeRegistry({ base = BASES.root, version = '6.11.6' } = {}) {
+function makeRegistry({ base = BASES.root, version = '6.11.6', npmjsLogin = null } = {}) {
   const requests = [];
   const cfg = {};
   const b = new URL(base);
@@ -231,6 +233,11 @@ function makeRegistry({ base = BASES.root, version = '6.11.6' } = {}) {
     rec.origin = u.origin;
     rec.path = u.pathname;
     rec.query = Object.fromEntries(u.searchParams);
+    // 既存の npmjs の経路との互換の検査（P-I03）の時だけ: 合成の npmjs の login の開始に応える（socket は開かない。既定は下で断る）。
+    if (npmjsLogin && method === 'POST' && u.href === NPMJS_LOGIN_URL) {
+      rec.answered = 200;
+      return new Response(JSON.stringify(npmjsLogin), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     if (u.origin !== p0.origin || u.username !== '' || u.password !== '') return blocked(rec);
     if (u.pathname.startsWith(p0.basePath)) rec.rel = u.pathname.slice(p0.basePath.length);
     if (rec.rel !== null) {
@@ -352,7 +359,9 @@ function fill(screen, values) {
  *   返す値: 最後の call の結果に、全ての段の stderr・requests・events・files をまとめた物。
  *   加えて steps（各段の call の結果の列）と note（進められなかった理由。無ければ null）。
  */
-function setup(t, { base = 'root', version = '6.11.6' } = {}) {
+function setup(t, { base = 'root', version = '6.11.6', npmjsLogin = null } = {}) {
+  // npmjsLogin: 既存の npmjs の fixture の login の開始の応答の body（{ loginUrl, doneUrl }）。P-I03 だけが渡す。既定は応えない。
+  if (npmjsLogin !== null && !isPlain(npmjsLogin)) throw new Error('fixture: npmjsLogin は応答の body の object だけ');
   if (!(base in BASES)) throw new Error(`fixture: 知らない base: ${base}`);
   if (!VERSIONS.includes(version)) throw new Error(`fixture: 読取りで確かめた版の他は使わない: ${version}`);
   const p0 = makeHandle({ base: BASES[base], version });
@@ -389,7 +398,7 @@ function setup(t, { base = 'root', version = '6.11.6' } = {}) {
     const cfgFile = path.join(logs, `cfg-${id}.json`);
     const outFile = path.join(logs, `out-${id}.json`);
     const evFile = path.join(logs, `events-${id}.jsonl`);
-    fs.writeFileSync(cfgFile, JSON.stringify({ base: p0.base, version, ...p0._state(), out: outFile, events: evFile }));
+    fs.writeFileSync(cfgFile, JSON.stringify({ base: p0.base, version, npmjsLogin, ...p0._state(), out: outFile, events: evFile }));
     const before = snapshot(box);
     const child = cp.spawn(process.execPath, ['--import', GUARD, CLI, ...CLI_ARGV], { cwd: work, env: { ...env, FIXTURE_NPM_PRIVATE_CFG: cfgFile }, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';

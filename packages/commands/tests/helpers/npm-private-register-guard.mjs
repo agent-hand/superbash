@@ -3,7 +3,8 @@
 // - globalThis.fetch: 合成の registry p0（helpers/npm-private-register.js の makeRegistry）が応える。
 //   合成の loopback の origin の他は、記録して断る。socket は開かない。
 // - net.Socket#connect: 全ての接続を記録して断る（fetch の他の経路で外へ出ない事の検査）。
-// - child_process: 起こした子 process の名前と引数を記録する（実行は止めない）。
+// - child_process: 起こそうとした子 process の名前と引数を記録して、実行の前に断る（host の command を実際には動かさない）。
+//   この preload は登録コマンドの process の中だけに入る。試験の process から CLI を起こす経路（helper の cp.spawn）には掛からない。
 // 設定は FIXTURE_NPM_PRIVATE_CFG の file（JSON: base・version・spec・consumed・out・events）で受ける。
 // 要求の記録は out の file に（要求の度に全体を書き直す）、子 process・接続の記録は events の file に 1 行 1 つの JSON で足す。
 
@@ -18,7 +19,7 @@ const { readFileSync, writeFileSync, appendFileSync } = fs;
 const cfg = JSON.parse(readFileSync(CFG, 'utf8'));
 const H = createRequire(import.meta.url)('./npm-private-register.js');
 
-const p0 = H.makeRegistry({ base: cfg.base, version: cfg.version });
+const p0 = H.makeRegistry({ base: cfg.base, version: cfg.version, npmjsLogin: cfg.npmjsLogin || null });
 p0.set(Object.fromEntries(Object.entries(cfg.spec).map(([k, list]) => [k, list.map(H.realize)])));
 p0.skip(cfg.consumed);
 
@@ -56,10 +57,9 @@ net.Socket.prototype.connect = function guardConnect(...args) {
 
 const jsonable = (v) => (typeof v === 'string' ? v : Array.isArray(v) ? v.map((x) => String(x)) : null);
 for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) {
-  const real = cp[name];
   cp[name] = function guardSpawn(...a) {
     log({ kind: 'spawn', fn: name, args: a.map(jsonable).filter((x) => x !== null) });
-    return real.apply(this, a);
+    throw new Error('fixture: 子 process の起動は禁止');
   };
 }
 syncBuiltinESMExports();

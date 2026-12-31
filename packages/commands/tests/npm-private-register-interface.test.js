@@ -65,20 +65,33 @@ test('P-I02 userinfo の付いた registry の URL は failed で、追加入力
   }
 });
 
-test('P-I03 begin の input が空の時と registryType が npmjs の時は同じ経路で、Private Registry へ要求しない', async (t) => {
-  const label = 'P-I03';
-  const fx = setup(t, { base: 'root', version: VERSIONS[0] });
-  const a = await fx.call(begin({}));
-  const b = await fx.call(begin({ registryType: 'npmjs' }));
-  assert.notEqual(a.step, null, label + ' input 空' + why(a));
-  assert.notEqual(b.step, null, label + ' npmjs' + why(b));
-  assert.equal(kindOf(b), kindOf(a), label + ' kind');
-  assert.equal(b.status, a.status, label + ' status');
-  const sig = (r) => r.requests.map((q) => q.method + ' ' + q.url);
-  assert.deepEqual(sig(b), sig(a), label + ' 要求の並び');
-  for (const r of [a, b]) {
+// 既存の npmjs の独立試験（npm-register.test.js の N-T01）の fixture の値と、同じ既存契約を使う。新しい I/F は足さない。
+const N = require('./helpers/npm-register.js');
+
+test('P-I03 begin の input が空の時と registryType が npmjs の時は、どちらも既存の npmjs の正常 begin（interaction）で、Private Registry へ要求しない', async (t) => {
+  const fx = setup(t, { base: 'root', version: VERSIONS[0], npmjsLogin: N.res.loginStart().body });
+  const cases = { 'input 空': {}, '明示 npmjs': { registryType: 'npmjs' } };
+  const steps = [];
+  for (const [name, input] of Object.entries(cases)) {
+    const label = 'P-I03 ' + name;
+    const r = await fx.call(begin(input));
+    const reason = r.step && r.step.kind === 'failed' ? ' reason=' + r.step.reason : '';
+    // N-T01 と同じ期待: interaction、終了 code 0、POST /-/v1/login の 1 つ、loginUrl・poll、doneUrl は context の中だけ。
+    assert.equal(kindOf(r), 'interaction', label + ' kind' + reason + why(r));
+    assert.equal(r.status, 0, label + ' 終了 code');
+    assert.deepEqual(r.requests.map((q) => q.method + ' ' + q.url), ['POST https://registry.npmjs.org/-/v1/login'], label + ' 要求の並び');
+    const s = r.step;
+    assert.equal(s.url, N.URLS.login, label + ' url');
+    assert.equal(s.wait.type, 'poll', label + ' wait');
+    assert.equal(s.context.phase, 'login', label + ' phase');
+    assert.ok(!h.outside(r, ['context']).includes(N.URLS.loginDone), label + ' doneUrl は context の他に無い');
+    assert.ok(JSON.stringify(s.context).includes(N.URLS.loginDone), label + ' doneUrl は context に在る');
     assert.deepEqual(r.requests.filter((q) => q.origin === ORIGIN).map((q) => q.url), [], label + ' Private Registry へ要求しない');
-    assert.notEqual(r.step.credentials && r.step.credentials.kind, 'private-registry', label + ' 型');
+    assert.equal(Object.hasOwn(s, 'credentials'), false, label + ' credentials');
+    assert.equal(Object.hasOwn(s, 'screen'), false, label + ' Private Registry の追加入力を返さない');
+    assert.deepEqual(r.events, [], label + ' 子 process・fetch の他の接続が無い');
     assertNoHostInfo(r, label);
+    steps.push(s);
   }
+  assert.deepEqual(steps[1], steps[0], 'P-I03 明示 npmjs の応答は input 空の応答と同じ');
 });
