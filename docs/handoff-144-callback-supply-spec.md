@@ -124,3 +124,14 @@
 - 結論の更新: R2 は M-1〜M-3 に加えて D-2 の決定が要る。D-1 と D-2 は決めていない。T2/E2 は未達のまま、T3/E3 は未実施のまま。
 - 未実施: 試験、要求の送信による到達の確認、Host の `src-tauri/src` の下の dir と他の package の読取り、push・PR。
 - 再開の手順は上の節と同じ。判断を受ける項目は D-1〜D-4。
+
+### 追補 2（2026-12-31、Board `bb-0i4i6w`、送り主 sam-http。同じ session・同じ worktree。この段が最新）
+
+- 指示: D-1 を未解決のまま返さず、配備・global URL の設定が要らない論理 loopback callback URI を候補として比べる。D-2 は既存の欄の有無を実コードで確かめ、必要なら Host 向けの最小の I/F 案だけを書く。docs に 1 枚。実認可・配備・製品の実装・push は禁止。
+- 実施: 読取りだけ。`github/docs` の 2 つの資料（`.scratch/144-r2/` に取得）、`repo/impl-47`（`17c8370`）の `registration.rs`・`apps.rs`・`http.rs`、`repo/impl-48`（`0a895d7`）の `register.js`、bantou の PR #212（`6c1e280`）の `mcp-app-host.ts` と設計書。
+- 確認できた事実: 公式チュートリアルの Prerequisites に `http://localhost:4567/github/callback` の例が在る（登録済み App の callback URL）。callback の識別情報を Host へ返せる既存の欄は、読んだ範囲に無い。`impl-48` の `register.js` は仮の要求 `superbash/auth-webview/open` を `{url}` で送る。
+- 変更ファイル: `docs/specs/callback-logical-uri-proposal.md`（新規）、この文書。前の commit は `ddf18c4`（12 章と D-2 の更新。終了コード 0 を確認）。
+- 書いた事: D-1 の案 L-1（製品に固定の論理 loopback URI）、D-2 の案 I-1〜I-4、Sam の決定 S-1〜S-6、未実証 4 点。全部 proposal で未合意。
+- 試験・検証: 試験は実行していない。Manifest での受理、WebView の横取り、Center からの GET の到達は未実証。
+- 残作業: T2/E2 は S-1・S-2 の決定待ち。T3/E3（Sam のレビュー）は未実施。push・PR はしていない。
+- 再開の手順: `git -C repo/spec-144-r2 log --oneline -4` で状態を確かめ、S-1〜S-6 の決定を受けて 2 つの仕様書を決定へ書き換える。#183 への連絡と push・PR は指示が出てから。
