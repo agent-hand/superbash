@@ -60,7 +60,15 @@
 - Development: 作成の直後は PR #184 の `closingIssuesReferences` が空だった（既定 branch は `main`）。GraphQL の `addCloseIssueReferences`（`issueId`、`pullRequestIds`）で #49 と PR #184 を紐付け、両側を読み戻した（PR 側 `closingIssuesReferences` に #49、Issue 側 `closedByPullRequestsReferences` に #131・#184、Issue #49 は OPEN）。
 - 旧 PR・旧 branch の保全: PR #131 は MERGED で head `1b2418875d23141ca81ad3b0d1ef7d95746e6b72`、紐付けは #49 のまま。remote の `feat/49-npm-registration` も `1b24188` のまま。
 - この追記の commit を同じ branch へ通常 push する。push の後の head は、この文書には書いていない（`git log -1` と PR #184 で確かめる）。
-- 未実施のまま: 初期画面の宣言（C1）、#104 の新版（PR #181）の独立試験での実行、mergeable の確認（統合先に対して behind。衝突の有無は確かめていない）、実の registry での確認、Linux での実行、Server 側との結合。
+- 未実施のまま: 初期画面の宣言（C1）、#104 の新版（PR #181）の独立試験での実行、実の registry での確認、Linux での実行、Server 側との結合。
+
+### push の後の確認（2026-12-31。`da25f64` の後に追記）
+
+- `da25f64`（上の節の追記）を通常 push した後、local と remote の head はどちらも `da25f643deee8fcc4417e43410668b643622218b`、tree の差分は両方向とも無し、PR #184 の file は 6 件で local の差分と一致、紐付けは PR 側 #49・Issue 側 #131・#184、Issue #49 は OPEN だった。
+- mergeable: `gh pr view 184` は head `da25f64` で `mergeable: MERGEABLE`・`mergeStateStatus: CLEAN` を返した（push の直後は `UNKNOWN` で、取り直した値）。統合先 `4df141b` に対して ahead 4・behind 7。local の `git merge-tree --write-tree` は usage の表示で終わり、実行できていない。local での merge の試行はしていない。
+- 仕様 branch `origin/docs/101-npm-private-registry-spec` が `25f291d` から `d30f09c` へ進んだ（1 commit、仕様 file に 10 行の追加。12.14「初期登録画面の選択欄の不足と最小接合（Sam技術候補）」）。読んだ範囲の要点: 12.13 の「既存select型」は後続の画面の型に限る。初期の `register.screen.fields` の `type:"select"` は #182（共通側）と #183（別担当の試験）で扱う。#49 の manifest は、区分 `registryType`（npmjs が最初の選択肢、private-registry の表示名は Private Registry）と、任意の text 欄 `registry` にする。12.14 は「Sam技術候補」で、承認済みの決定では無い。出力は 1 行 240 字で切って読んだので、各行の後ろは読んでいない。
+- 12.14 に対して、この branch では何も変えていない（`bb-0kt0bd` の「manifest・schema・apps を追加で変えない」による）。葉の実装が 12.14 に合うか（private の URL の未入力を begin で拒否する、npmjs の時に private の URL を使わない、等）の照合はしていない。
+- 結果の報告（Board への `bb-0kt0bd` の reply と Sam への送信）は、この追記の commit を push した後に送る。送信の成否と返信は、この文書には書いていない。
 
 ### 再開の手順（この節が最新）
 
@@ -69,7 +77,7 @@
 3. `cd packages/commands && npm run build && node --test` と、上の「検証」の #104 の実行で 157・21・23 を確かめる。
 4. `select` 型の扱いが決まったら、要素 `npm` の `register.screen.fields` に `registryType`・`registry` を足し、`spec.test.js` と全体の試験を通す。
 5. push・draft PR #184・Development の紐付けは `bb-0kt0bd` で実施済み（上の節）。merge・close は、指示を受けてから行う。実装者は承認済みの独立試験を変えない。
-6. manifest・schema・apps は、Sam の共通側の仕様が出るまで変えない（`bb-0kt0bd`）。手順 4 はその後である。
+6. manifest・schema・apps は、Sam の共通側の仕様が出るまで変えない（`bb-0kt0bd`）。手順 4 はその後である。着手の前に、仕様 branch の 12.14 を全文で読み（`git show origin/docs/101-npm-private-registry-spec:docs/specs/npm-credential-registration.md`）、葉の `begin` の入力の扱いを 12.14 と照合する。
 7. #104 の担当の修正が完了したと Board から知らせが来たら、PR #181 の最新の固定の独立試験を、この branch の build に対して実行し、結果を PR #184 と Board へ出す。
 
 ## 2026-12-31 PR #131 の base を統合先へ合わせ、candidate で確定 schema と照合する（Board 指示 `bb-po48gz`。上の節より前の記録）
