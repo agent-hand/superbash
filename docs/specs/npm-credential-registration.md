@@ -372,6 +372,7 @@ type NpmCredentials = {
 
 - 区分 Private Registry の登録で、ID と password を受けて、server の発行した token を得る手順の候補である。最初の検証の対象は Verdaccio である（ADR 0002 の D10。公開の設定・型・表示に製品名は入れない）。
 - この章は候補で、決定では無い。ADR には書いていない。
+- 改訂（指示 `bb-81wwkt`、送り主 sam-http。レビューの指摘の 4 点だけ）: token 発行の成功応答の key と型（12.5.1）、成功した token の whoami の検査（12.5.2）、Private Registry の credential の型の案（12.5.3）、registry の base path からの URL の解決（12.4.1）。この 4 点の他は変えていない。
 - 明示の設定の I/F（12.6）は未合意で、候補として書いている。
 - 1〜11 章は npmjs の登録の仕様である。この章が承認されるまで、食い違う所は 1〜11 章が優先する。承認の後に 5〜7 章へ反映する。
 
@@ -396,17 +397,27 @@ type NpmCredentials = {
 | P2 | 版を読む（12.4）。明示の設定（12.6）が在る時は、この段階を行わず、設定の方式を使う | 版を読めない時は `failed`。認証の要求は 1 件も送らない |
 | P3 | 版の系で、標準の処理を 1 つ選ぶ（12.5） | 6 系・7 系のどちらでも無い時は `failed` |
 | P4 | 選んだ処理を 1 回だけ行う | `failed`。他の方式を試さない（12.7） |
-| P5 | token 発行の route が返した token だけを、登録の資格情報にする | — |
+| P5 | token 発行の route が返した token（12.5.1）を Bearer に付けて、whoami の検査（12.5.2）を 1 回行う。通った時だけ、その token を登録の資格情報（12.5.3）にする | `failed`。何も保存しない |
 | P6 | password と Web token を破棄する。失敗の時も同じである | — |
 
 ### 12.4 版の読取り（P2）の候補
 
-- 要求: `GET <registry の URL の origin>/-/static/ui-options.js`。`Authorization` を付けない。ID・password を送らない。
+- 要求: `GET <base>-/static/ui-options.js`。`<base>` は registry の base の URL である（12.4.1）。registry の URL の path の prefix を捨てない。`Authorization` を付けない。ID・password を送らない。
 - 本文の扱い: 文字列として読む。`window.__VERDACCIO_BASENAME_UI_OPTIONS=` で始まり `;` で終わる形の時だけ、間の部分を JSON として解析し、`version` の文字列を取り出す。script として評価しない。
 - 版が不明と扱う時: 200 で無い、形が合わない、JSON として解析できない、`version` が文字列で無い、空文字、先頭の数が 6 でも 7 でも無い。
-- 別の origin への redirect には従わない（「同じ origin」の条件による候補）。
+- 別の origin への redirect には従わない（12.4.1）。
 - `X-Powered-By` は、版の判別の根拠にしない。設定で任意の文字列・`hidden` になる（12.9）。
-- `url_prefix`・reverse proxy の配下での path は未確認である（12.11）。
+
+#### 12.4.1 registry の base path からの URL の解決（候補）
+
+以前の版は、版の GET を registry の URL の origin の直下へ送る形で、path の prefix を捨てていた。次へ改める。
+
+- `<base>` は、設定のフローで受けた registry の URL から query と fragment を除き、path の末尾が `/` で無い時は `/` を足した物である。例: `https://host.example/npm` の `<base>` は `https://host.example/npm/`。
+- この章の要求の宛先は、どれも `<base>` に相対の path（先頭に `/` を付けない）を繋いで作る: `-/static/ui-options.js`、`-/verdaccio/sec/login`、`-/npm/v1/tokens`、`-/whoami`。12.5 の表の `/-/…` は、この相対の path を指す。
+- 作った URL の origin は、registry の URL の origin と同じである。応答の本文の値（`ui-options.js` の `base` など）を、宛先の決定に使わない。
+- 別の origin への redirect には、どの要求でも従わない。その時は `failed` とし、ID・password・Web token・token を別の origin へ送らない。
+- 読取りの根拠: 公開設定の `base` は `getPublicUrl(config.url_prefix, …)` の値で、`combineBaseUrl` が `wrapPrefix(prefix)` を host の URL に繋ぐ（`@verdaccio/url` 13.1.11・14.0.0-next-9.53 の `build/index.js`。前者は `@verdaccio/middleware` 8.2.5、後者は 9.0.0-next-9.53 の依存）。`wrapPrefix` は、空で無い prefix の前後に `/` を補う。registry が、公開の URL に path の prefix を持つ構成を想定している事の根拠である。
+- 未確認: server が各 route を `url_prefix` の下で受けるか、reverse proxy が prefix を除くかは読んでいない。`VERDACCIO_PUBLIC_URL` の設定の時の挙動と、実の registry での動作も確かめていない（12.11）。
 
 ### 12.5 標準の処理（P3・P4）
 
@@ -416,8 +427,61 @@ type NpmCredentials = {
 | 7 系 | `POST /-/verdaccio/sec/login` へ `{username, password}` を 1 回送る。返った Web token を Bearer に付けて、`POST /-/npm/v1/tokens` へ同じ body を 1 回送る。Web token は、その後に破棄する | 7.0.0 は、token の route への Basic が 401 になり、Web token の Bearer は既定でも JWT の設定でも受ける。7.2.1 の token の route は 7.0.0 と挙動の差が無い（差分は 12 行で、lodash の除去） |
 
 - どちらの処理も `PUT /-/user/org.couchdb.user:<name>` と signup の route を呼ばない（12.10）。読んだ token の route と Web login の route に、`add_user` の呼出しは無い。
-- token の route の応答の key は、実装の時に source で固定する（この章では確かめていない）。
-- 登録コマンドは、失効の要求（`DELETE`）を自動では送らない（5.6 の N-9 と同じ扱い）。
+- token の route の成功応答の key と型は 12.5.1 に固定する。
+- 登録コマンドは、失効の要求（`DELETE`）を自動では送らない（5.6 の N-9 と同じ扱い）。whoami の検査（12.5.2）で失敗した時も同じである。
+
+#### 12.5.1 token 発行の成功応答（読取りで固定）
+
+`POST -/npm/v1/tokens` の成功の時、route は次の object を `normalizeToken` に通して返す（6.11.6 は `build/api/endpoint/api/v1/token.js` 89〜96 行。7.0.0・7.2.1 は `@verdaccio/api` の `build/v1/token.js` の `route.post` の中）。
+
+| key | 型 | 値 | 6.11.6 | 7.0.0 | 7.2.1 |
+|---|---|---|---|---|---|
+| `token` | string | 発行した token の本体。server は mask した値だけを保存する（7.0.0・7.2.1 の source の注記） | 在る | 在る | 在る |
+| `user` | string | 認証した利用者名 | 在る | 在る | 在る |
+| `key` | string | token の識別子（7.0.0・7.2.1 は `generateRandomHexString(16)` の値） | 在る | 在る | 在る |
+| `cidr` | array | 要求の `cidr_whitelist` | 在る | 在る | 在る |
+| `readonly` | boolean | 要求の `readonly` | 在る | 在る | 在る |
+| `created` | string | 作成の時刻。`new Date(created).toISOString()` の形 | 在る | 在る | 在る |
+| `cidr_whitelist` | array | `cidr` と同じ値、無ければ `[]` | 無い | 在る | 在る |
+
+- 期限の key は、3 つの版のどれにも無い。応答から token の期限は分からない。
+- 7.2.1 の `@verdaccio/config` の既定は `security.api = { legacy: true }` で、API の token の署名の期限の既定は、この既定の中に無い（`build/security.js` 3〜9 行）。JWT を設定した時の期限は読んでいない（12.11）。
+- 7.0.0・7.2.1 は、`readonly` が boolean で無い時と `cidr_whitelist` が配列で無い時に `BAD_DATA` を返す。granular の指定（`packages`・`scopes`・`orgs` など）は、警告を記録して無視する。6.11.6 の同じ検査は、今回は読めていない。
+- status: 7.0.0・7.2.1 の成功の経路と、7.2.1 の `final` middleware（`final.js` 7〜40 行）に、status を設定する行は無い。Express の既定の 200 と読めるが、実動作は確かめていない。`Cache-Control` は付く。
+- 【提案】登録の側は、status が 2xx で、本文が JSON の object で、`token` が空で無い文字列の時だけ、成功とする。それ以外は `failed`。使う key は `token` だけで、他の key は保存しない。`token` の中身を解析しない（opaque）。
+
+#### 12.5.2 成功した token の whoami の検査（以前の案を戻す）
+
+以前の版（commit `7635708` の 419 行）に在った検査を戻す。
+
+- 要求: `GET -/whoami`（`<base>` に相対。12.4.1）。`Authorization: Bearer <12.5.1 の token>` を付ける。1 回だけ送る。読取りだけの要求である。
+- 読取りの根拠: 3 つの版とも、path は `/-/whoami`（`USER_API_ENDPOINTS.whoami`）で、`remote_user.name` が在る時は `{ "username": <name> }` を返し、無い時は `getUnauthorized`（401）を返す（6.11.6 の `build/api/endpoint/api/whoami.js`、7.0.0・7.2.1 の `@verdaccio/api` の `build/whoami.js`）。
+- 【提案】通る条件: status が 2xx で、本文が JSON の object で、`username` が文字列で、入力の ID と完全に一致する。大文字・小文字の変換と前後の空白の除去はしない。
+- 通らない時（401、400、その他の status、形が合わない、利用者名の不一致、別の origin への redirect）は `failed`。何も保存しない。他の方式を試さない（12.7）。
+- この時、発行済みの token は server の側に残る。登録コマンドは、自動の失効の要求を足さない（12.5）。
+- 未確認: 発行した token を Bearer に付けた whoami が、実の registry で利用者名を返す事（以前の版の U-6。12.11）。
+
+#### 12.5.3 Private Registry の credential の型（案。未確定）
+
+利用の側（#106、PR #170 の `npm-credential-use.md`）は、3.4 で 6 章の型をそのまま根拠にし（U-9）、12.12.2 で「型と項目は #101 と共通の I/F で決める。この節は型を確定しない」としている。区分 Private Registry の型が無いと、利用の側へ渡せない。次を案とする。
+
+```ts
+type PrivateRegistryCredentials = {
+  kind: "private-registry";   // 値の名前は未確定。製品の固有名を入れない（ADR 0002 の D10）
+  registry: string;           // 登録した registry の base の URL（12.4.1 の <base>）
+  token: string;              // server の発行した token（12.5.1 の token）。opaque。秘密
+  expiresAt: string | null;   // provider が返した期限の事実だけ。返さない時は null
+};
+
+type NpmCredentials = NpmjsGranularCredentials | PrivateRegistryCredentials;  // kind で分ける
+```
+
+- `NpmjsGranularCredentials` は、6 章の現行の型（`kind: "granular"`）をそのまま指す。npmjs の GAT の型と、期限を必須とする決まり（6 章の N-2）は変えない。この案は、それと分けた別の variant である。
+- 入れる物は、provider の事実だけである: registry、server の発行した opaque な token、期限。`targetType`・`targetName`・`permission`・`expiresInDays` は入れない（token の route は対象・権限の指定を受けず、期限を返さない。12.5.1）。
+- 12.5.1 の応答に期限の key は無いので、今の読取りの範囲では `expiresAt` は常に `null` になる。登録の側は、期限を推定で作らない。
+- 秘密: password と Web token は入れない（保存しない。12.3 の P6）。`token` は server の発行した opaque な token としてだけ扱う。
+- 利用の側への境界: 利用の側は `kind` で分け、`registry` との一致の検証（ADR 0002 の D4）と `token` の Bearer の付与に、この 3 項目だけを使う。host の認証への fallback は無い（D1・D9）。
+- 未確定（12.11 の Q-J・Q-K）: `kind` の値の名前。`expiresAt` が `null` の credential を認めるか（6 章の「期限の無い credential は作らない」は npmjs の決まりで、この variant にどう当てるかは決まっていない）。`completed` の `target`（7.1）に何を入れるか。6 章と PR #170 の 3.4 へ反映する時期。承認されるまで、6 章と PR #170 の型は変えない。
 
 ### 12.6 明示の設定（未合意の候補）
 
@@ -491,10 +555,12 @@ type NpmCredentials = {
 
 - 実の registry での動作（どれも確かめていない）。
 - 6.11.6・7.0.0・7.2.1 の他の版の挙動。
-- `url_prefix`・reverse proxy の配下での公開設定の path。
+- server が各 route を `url_prefix` の下で受けるか、reverse proxy が prefix を除くか。`VERDACCIO_PUBLIC_URL` の設定の時の挙動（12.4.1）。
+- 発行した token を Bearer に付けた `GET -/whoami` が、実の registry で利用者名を返す事（12.5.2）。
+- token の発行の成功応答の status の実の値。6.11.6 の `readonly`・`cidr_whitelist` の検査（12.5.1）。
 - 7.2.1 の Web login（`web/build/api/user.js`）の差分 81 行のうち、先頭 20 行より後。
-- token の route の応答の key。`remote_user` が匿名のまま token の route へ POST した時の結果。
-- legacy の token が password の変更の後に使えるか。`security.api.jwt.sign` の期限の既定値。
+- `remote_user` が匿名のまま token の route へ POST した時の結果。
+- legacy の token が password の変更の後に使えるか。`security.api.jwt` を設定した時の token の期限。
 - auth plugin を差し替えた registry での挙動。
 - auth-and-writes の利用者の publish の時の OTP（利用の側は #106）。
 - `PUT /-/user/.../-rev/<rev>` の route の定義（使わない経路なので、採否に影響しない）。
@@ -505,6 +571,8 @@ Sam の決定が要る事:
 - Q-F: 登録の解除の時も失効の要求を送らない、で良いか。
 - Q-H: 版の系（先頭の数が 6 か 7 か）で処理を選ぶか、読取りで確かめた 3 つの版だけに限るか。
 - Q-I: 明示の設定の I/F（12.6）の名前・値・置き場と、指定と読んだ版が食い違う時の扱い。
+- Q-J: Private Registry の credential の型の案（12.5.3）で良いか。`kind` の値の名前、`completed` の `target` に入れる値、6 章と PR #170 の 3.4 へ反映する時期。
+- Q-K: 応答が期限を返さないので、`expiresAt` が `null` の credential になる（12.5.1・12.5.3）。これを認めるか。
 
 以前の版の問いの扱い: Q-1（ID と password の入力）・Q-D（認証方式の指定）・Q-G（OTP の扱い）は、Sam 技術案（12.2）の内容に置き換わった。Q-2・Q-3 は、Web token を保存しない方針で無くなった。Q-B・Q-C は引継ぎ文書に在り、未回答である。
 
@@ -513,5 +581,6 @@ Sam の決定が要る事:
 - 実の registry への要求、ログイン、token の発行、認可。
 - 製品の code、試験の code、設定の変更。
 - ADR の変更。
-- 既存の token の手入力の追加。
+- 既存の token の手入力の追加。自動の失効の追加。認証の fallback の追加。
+- PR #172 に含まれる、本書の他の文書（指示 `bb-81wwkt` の言う他の 8 docs）の変更。それらは #145 の確定済みの内容に依存する物で、指示 `bb-81wwkt` の改訂では変えていない。
 - remote への push。

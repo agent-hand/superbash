@@ -425,3 +425,14 @@
 1. worktree `repo/spec-101-private-registry`、branch `docs/101-npm-private-registry-spec` で `git log --oneline -3` を見て、この追記の commit が HEAD である事を確かめる。
 2. Board 経由の Sam の返事を読む。
 3. push の指示が在れば、branch を push して draft PR を作る。承認が在れば、5〜7 章へ反映する。
+
+## 2026-12-31 追記: 指示 bb-81wwkt（PR #172 の 12 章のレビュー指摘 4 点）
+
+- 対象: worktree `repo/spec-101-private-registry`、PR #172 の branch。以前の状態は、この節より上の記述である。
+- 実施: `docs/specs/npm-credential-registration.md` の 12 章を、指摘の 4 点だけ直した。12.4.1（registry の base path からの URL の解決。同一 origin、別 origin への redirect に従わない）、12.5.1（token 発行の成功応答の key と型）、12.5.2（成功した token の whoami の検査を戻す）、12.5.3（Private Registry の credential の型の案）。12.3 の P5、12.11 の未確認と Q-J・Q-K、12.12 も合わせた。
+- 確認できた事（tarball の読取りだけ）: 応答の key は `token`・`user`・`key`・`cidr`・`readonly`・`created`（7.0.0・7.2.1 は `cidr_whitelist` も）。期限の key は無い。whoami は `/-/whoami` で `{username}`、利用者名が無い時は 401。`getPublicUrl` は `url_prefix` を host の URL に繋ぐ。
+- 未確認: 実の registry での動作のすべて。成功応答の status の実の値。6.11.6 の POST の route の検査の部分（今回は読めていない）。server が route を `url_prefix` の下で受けるか。JWT の設定の時の token の期限。
+- 変更ファイル: 上の仕様と、この引継ぎ文書の 2 件だけ。PR #172 の他の 8 docs は #145 の確定済みの内容に依存する物で、変えていない。製品・試験の code、ADR は変えていない。
+- 検証: docs だけの変更で、試験は無い。差分の読み戻しだけを行う。
+- 残作業: local commit の SHA と差分を Board へ報告する。push は Sam の確認の後。Q-E・Q-F・Q-H・Q-I・Q-J・Q-K は Sam の決定待ち。merge・close はしない。
+- 再開の手順: `git log -1` と `git status` で commit の有無を確かめる。未 commit なら docs 2 件だけを commit する。Sam の確認が在れば push する。
