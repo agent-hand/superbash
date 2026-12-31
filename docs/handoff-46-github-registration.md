@@ -259,3 +259,33 @@
 3. #103 の追加差分が入ったら取り込み、失敗 4 件が消える事を確かめる。
 4. static の例外が決まったら、`src/github/lib/registration.ts` の宛先を固定 URL にし、resolver から origin を外す。
 5. #47 の schema 側と合流し、server での読込み試験をする。通るまで develop へ入れない。
+
+### `bb-gw8o4v`: 既存 PR128 への提出の照合（2026-12-31。この節が上のどの節よりも新しい）
+
+指示（Board 経由、Sam）: 製品 code と static・独立試験は変えない。PR128 と機能 7 の正式な最新 head に対する祖先・差分を照合し、通常の fast-forward で PR128 を更新でき、差分が製品の葉・対象の補助試験・docs・dist だけなら push と提出をする。force 無し、新しい重複 PR 無し。`MANIFEST_HOME` の行の static の例外は、#196 の独立試験の担当へ Sam が連携する（この branch では対応しない）。
+
+照合の実測（push の前。固定 SHA `bd306832ac03b09cddf0c0bd7233d5fe535bf742`）:
+
+- PR128: OPEN・draft、base `develop`、head branch `feat/46-github-registration`、head `ee6d8ca`。`closingIssuesReferences` は空、`mergeable` は `UNKNOWN`（照会の時点）。#46 を題に持つ open の PR は 128 だけ。branch `feat/46-github-manifest-registration` の PR は無い。
+- `ee6d8ca` は `bd30683` の祖先（behind 0 / ahead 6）。通常の fast-forward で更新できる。
+- `ee6d8ca..bd30683` の差分は 11 file: 葉 4（`src/github/lib/` の `app.ts`・`manifest.ts`・`register.ts`・`registration.ts`）、補助試験 4（`tests/github-app`・`github-manifest`・`github-registration`・`github-usage` の各 `.test.js`）、dist 2（`tools/github/dist/cli.mjs`・`main.mjs`）、docs 1（この文書）。
+- 機能 7 の head `origin/integration/80-07-github-registration` = `9691d42`。merge-base は `0ab2d5d`。80-07 に在ってこの branch に無い commit は 7 件、逆は 14 件。80-07 が merge-base から変えた 10 file と上の 11 file に重なりは無く、3 者 merge の試算（`git merge-tree`）で競合の印は 0。
+- `origin/develop` = `0ad7c99`: behind 51 / ahead 14。重なる file は無く、競合の印は 0。
+
+#103 の独立試験との合成の実測（worktree の外の写し `.scratch/sb46-manifest-ctx/combo-bd30683-7ee3a09…`。`bd30683` の `packages/commands` に、#103 の固定 SHA `7ee3a09` の `tests/` を重ねた。この branch と #103 の試験は書き換えていない）:
+
+- 全体 197 件、成功 158、失敗 38、skip 1。
+- **#103 の登録試験 2 file（`github-register-cli.test.js`・`github-register.test.js`）は 45 件中、成功 8・失敗 37。** PR128 の本文に在る旧 head の時の記録は 45 件中 45 成功だったので、Manifest flow への書替えの後に 37 件が失敗へ変わった。
+- 37 件の失敗の message の内訳: 30 件は「順 2: failed の reason: app_config_missing」（期待 interaction、実際 failed）、6 件は「begin: failed を期待した。kind: input」、1 件は「App の設定が無いので failed」。
+- #103 の helper は `createGithubRegistration({ resolveAppConfig, endpoints, now })` で、`endpoints` に `{ web, api }` だけを渡す（`home` は無い）。App の設定を resolver で渡す前の契約の形。失敗の原因は message と helper の該当行を読んだだけで、個々の試験は追っていない（未確定）。
+- static「宛先を持たない」は 1 件失敗（`src/github/lib/register.ts` の `MANIFEST_HOME` の行。52 行目の `https://github.com/` の検査）。
+- この branch の補助試験 4 file は、合成でも 30 件中 30 件成功。
+
+未達のまま（完了ではない）:
+
+- T-15 は実行側 #196 の独立試験の項目。この branch の `github-usage.test.js` は補助の静的な検査だけ。
+- 共通側 #193・#194 との合成、Rust の試験は未実施。
+- 実際の GitHub との通信・App の作成・conversion・install・認可は一切していない。
+- #103 の登録試験 37 件の失敗と、static の `MANIFEST_HOME` の行。どちらも独立試験の側の判断が要り、この branch では直していない。
+
+push と PR128 の本文の更新は、この追記の commit の後に行う。結果は下の追記を見る。追記が無い時は未実施として扱い、`git ls-remote origin refs/heads/feat/46-github-registration` と `gh pr view 128 --repo agent-hand/superbash` で確かめる。
