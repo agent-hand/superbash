@@ -109,3 +109,13 @@
 - 専用 worktree `repo/sb-219-open-settings` は、この commit の push の後に外す（この追記の時点では未実施。結果は上の PR の本文と Board への報告に書く）。
 - 作業ディレクトリの直下に、Issue 本文の控え `.issue-219-body*.md` と追記の下書き `.handoff-219-append*.md` が残っている（git の管理外。消していない）。
 - 再開する時は、`develop` の最新から新しい worktree を作る。実 Host での表示確認を行う場合は、最初の節の「残作業・次に再開する手順」を見る。
+
+## 2026-12-31 追記 5: worktree の撤収・PR #221・Board への結果報告（最新。上の 5 節より後の状態）
+
+- 追記 4 で「未実施」としていた専用 worktree `repo/sb-219-open-settings` の撤収は実施した。`git worktree remove`（force 無し）は exit 0 で、directory は無くなり、`git worktree list` からも消えた。追記 4 の「この追記の時点では未実施」は古い状態。
+- 追記 4 の commit `9bdac5100540584da0858d378859ca3b16d40f08` を枝 `docs/219-handoff-after-merge` で push し、`develop` 向けの PR #221 を作った（作成の直後の読み戻しは OPEN・draft ではない・`MERGEABLE` / `CLEAN`・本書 1 file）。PR #221 は merge していない。merge は指示 `bb-etmgu8` の承認の範囲に無く、Board・Sam の判断を待つ。
+- Board へ指示 `bb-etmgu8` の結果（merge SHA `ed3bbf4`、Issue #219 の close、枝と worktree の撤収、PR #221、対象外の `main` / tag / npm 公開 / 203 切替に触っていない事）を報告した。送信の結果は `Message sent to bantou-board`。その後の `check_messages` は未読 0 件で、返答はこの追記の時点で受けていない。
+- この追記は worktree を使わず、GitHub の contents API で枝 `docs/219-handoff-after-merge` へ直接 commit した（本書 1 file だけ）。local の同名の枝はこの commit を含まない場合がある。remote を正とする。
+- 試験は実行していない（文書だけの変更）。未実施・未確認は追記 4 から変わらない。
+- 残っている物: 枝 `docs/219-handoff-after-merge`（PR #221 用）、作業ディレクトリの直下の git 管理外の控え（`.issue-219-body*.md`、`.handoff-219-append*.md`、`.pr-219-handoff-body.md`）。
+- 次に再開する手順: PR #221 の merge の判断を Board・Sam から受ける。承認があれば merge し、枝 `docs/219-handoff-after-merge` を消す。#219 の実装の作業は残っていない。
