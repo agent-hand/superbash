@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 
 use crate::mcp::exec::BoundedOutcome;
-use crate::mcp::registration_events::{Due, Event, EventError, Events, Next, Wait};
+use crate::mcp::registration_events::{
+    Due, Event, EventError, Events, FORM_PATH_PREFIX, MAX_POST_FIELDS_BYTES, Next, PostForm, Wait,
+};
 
 /// 登録 step の stdout の JSON 全体の上限（改行を含む）。
 pub const STEP_STDOUT_LIMIT: usize = 65536;
@@ -276,6 +278,8 @@ pub enum Step {
         url: String,
         wait: StepWait,
         context: Value,
+        /// 中継する form の名前と値。無い時は None（従来の open action）。
+        post: Option<Vec<(String, String)>>,
     },
     Pending {
         retry_after_ms: u64,
@@ -304,6 +308,64 @@ pub enum StepError {
     Credentials,
     RetryAfter,
     ContextTooLarge,
+    /// `post` の形・件数・合計・待ち方・`https` 以外。値は持たない。
+    Post,
+}
+
+/// `post.fields`。無い時は None。在る時は object で、値は全部文字列、名前は空でない。
+fn take_post(
+    o: &Map<String, Value>,
+    url: &str,
+    wait: StepWait,
+) -> Result<Option<Vec<(String, String)>>, StepError> {
+    let Some(post) = o.get("post") else {
+        return Ok(None);
+    };
+    let Some(post) = post.as_object() else {
+        return Err(StepError::Post);
+    };
+    if post.len() != 1 || !post.contains_key("fields") {
+        return Err(StepError::Post);
+    }
+    let Some(fields) = post.get("fields").and_then(Value::as_object) else {
+        return Err(StepError::Post);
+    };
+    if fields.len() > MAX_FIELDS {
+        return Err(StepError::Post);
+    }
+    if !matches!(wait, StepWait::Callback) || !url.starts_with("https://") {
+        return Err(StepError::Post);
+    }
+    let mut out = Vec::with_capacity(fields.len());
+    let mut bytes = 0usize;
+    for (name, value) in fields {
+        if name.is_empty() {
+            return Err(StepError::Post);
+        }
+        let Some(s) = value.as_str() else {
+            return Err(StepError::Post);
+        };
+        bytes = bytes.saturating_add(name.len()).saturating_add(s.len());
+        if bytes > MAX_POST_FIELDS_BYTES {
+            return Err(StepError::Post);
+        }
+        out.push((name.clone(), s.to_string()));
+    }
+    Ok(Some(out))
+}
+
+/// callback URL から `scheme://authority` だけを切る。path・query・fragment は捨てる。
+fn callback_origin(url: &str) -> Option<String> {
+    let (scheme, rest) = if let Some(rest) = url.strip_prefix("https://") {
+        ("https", rest)
+    } else {
+        ("http", url.strip_prefix("http://")?)
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    Some(format!("{scheme}://{authority}"))
 }
 
 fn valid_url(u: &str) -> bool {
@@ -394,10 +456,12 @@ pub fn parse_step(o: &BoundedOutcome) -> Result<Step, StepError> {
                 },
                 _ => return Err(StepError::Shape),
             };
+            let post = take_post(obj, url, wait)?;
             Ok(Step::Interaction {
                 url: url.to_string(),
                 wait,
                 context: take_context(obj)?,
+                post,
             })
         }
         "pending" => Ok(Step::Pending {
@@ -781,6 +845,33 @@ impl Registry {
         Ok(job)
     }
 
+    /// callback 待ちへ入れた後に中継 form を結び、画面の action を中継 URL に差し替える。
+    /// 失敗した時は待ちを消し、action は残さない（呼ぶ側が終端にする）。
+    fn bind_form(
+        &self,
+        id: &str,
+        owner: &str,
+        rec: &mut Record,
+        form: PostForm,
+        resumed: bool,
+        now: Instant,
+    ) -> Result<(), EventError> {
+        let Some(origin) = rec.callback_url.as_deref().and_then(callback_origin) else {
+            return self
+                .close_events(id, owner, resumed, now)
+                .and(Err(EventError::Internal));
+        };
+        match self.events.attach_form(id, owner, form, now) {
+            Ok(form_id) => {
+                rec.action_url = Some(format!("{origin}{FORM_PATH_PREFIX}{form_id}"));
+                Ok(())
+            }
+            Err(_) => self
+                .close_events(id, owner, resumed, now)
+                .and(Err(EventError::Internal)),
+        }
+    }
+
     /// step が待ちを返した時。`take_due` の再開なら `finish_resume`、他は `open`。
     fn enter_wait(
         &self,
@@ -852,17 +943,44 @@ impl Registry {
                     .close_events(id, &owner, resumed, now)
                     .and(Err(EventError::Internal)),
             },
-            Ok(Step::Interaction { url, wait, context }) => {
+            Ok(Step::Interaction {
+                url,
+                wait,
+                context,
+                post,
+            }) => {
                 rec.context = context;
                 rec.status = Status::Waiting;
-                rec.action_url = Some(url);
+                // 中継する時は、元の url を記録へ残さない。成功した時だけ中継 URL を入れる。
+                rec.action_url = if post.is_none() {
+                    Some(url.clone())
+                } else {
+                    None
+                };
                 match wait {
                     StepWait::Callback => {
                         rec.waiting = Waiting::Callback;
                         // callback 待ちへ入れるのは、callback URL を固定した登録だけ。
                         match state.filter(|_| rec.callback_url.is_some()) {
                             Some(state) => {
-                                self.enter_wait(id, &owner, resumed, Wait::Callback { state }, now)
+                                let entered = self.enter_wait(
+                                    id,
+                                    &owner,
+                                    resumed,
+                                    Wait::Callback { state },
+                                    now,
+                                );
+                                match (entered, post) {
+                                    (Ok(()), None) => Ok(()),
+                                    (Ok(()), Some(fields)) => {
+                                        let form = PostForm {
+                                            action: url,
+                                            fields,
+                                        };
+                                        self.bind_form(id, &owner, rec, form, resumed, now)
+                                    }
+                                    (Err(e), _) => Err(e),
+                                }
                             }
                             // callback URL が無い登録（無設定、または Host から作れなかった）。callback 型は登録失敗。
                             None => self
@@ -873,6 +991,7 @@ impl Registry {
                     StepWait::Poll { retry_after_ms } => {
                         rec.retry_after_ms = Some(retry_after_ms);
                         rec.waiting = Waiting::Poll;
+                        rec.action_url = Some(url);
                         self.enter_wait(id, &owner, resumed, Wait::Poll { retry_after_ms }, now)
                     }
                 }
@@ -1361,6 +1480,132 @@ mod tests {
         assert!(job.request.get("start").is_none());
         // 起動中の二重の送信は通らない。
         assert!(reg.resume_input(&id, "conn-a", &step_id, &values).is_err());
+    }
+
+    #[test]
+    fn interaction_without_post_is_unchanged() {
+        let step = parse_step(&outcome(
+            r#"{"kind":"interaction","url":"http://127.0.0.1:9/a","wait":{"type":"callback"},"context":{}}"#,
+        ))
+        .unwrap();
+        let Step::Interaction {
+            url, wait, post, ..
+        } = step
+        else {
+            panic!("interaction で無い");
+        };
+        assert_eq!(url, "http://127.0.0.1:9/a");
+        assert_eq!(wait, StepWait::Callback);
+        assert_eq!(post, None);
+    }
+
+    #[test]
+    fn interaction_post_is_read_in_order() {
+        let step = parse_step(&outcome(
+            r#"{"kind":"interaction","url":"https://login.example/submit","wait":{"type":"callback"},"context":{},"post":{"fields":{"login":"a","token":"b"}}}"#,
+        ))
+        .unwrap();
+        let Step::Interaction {
+            post: Some(fields), ..
+        } = step
+        else {
+            panic!("post が無い");
+        };
+        assert_eq!(
+            fields,
+            vec![
+                ("login".to_string(), "a".to_string()),
+                ("token".to_string(), "b".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn interaction_post_rejects_bad_shapes() {
+        fn err(body: &str) -> StepError {
+            parse_step(&outcome(body)).unwrap_err()
+        }
+        assert_eq!(
+            err(
+                r#"{"kind":"interaction","url":"ftp://h/x","wait":{"type":"callback"},"context":{},"post":{"fields":{"a":"b"}}}"#
+            ),
+            StepError::Url
+        );
+        for body in [
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"callback"},"context":{},"post":{"fields":{"a":1}}}"#,
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"callback"},"context":{},"post":{"fields":{"":"x"}}}"#,
+            r#"{"kind":"interaction","url":"http://login.example/s","wait":{"type":"callback"},"context":{},"post":{"fields":{"a":"b"}}}"#,
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"poll","retryAfterMs":1000},"context":{},"post":{"fields":{"a":"b"}}}"#,
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"callback"},"context":{},"post":[]}"#,
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"callback"},"context":{},"post":{}}"#,
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"callback"},"context":{},"post":{"fields":{"a":"b"},"extra":1}}"#,
+        ] {
+            assert_eq!(err(body), StepError::Post, "{body}");
+        }
+        let mut fields = String::from("{");
+        for i in 0..65 {
+            if i > 0 {
+                fields.push(',');
+            }
+            fields.push_str(&format!(r#""f{i}":"x""#));
+        }
+        fields.push('}');
+        let too_many = format!(
+            r#"{{"kind":"interaction","url":"https://login.example/s","wait":{{"type":"callback"}},"context":{{}},"post":{{"fields":{fields}}}}}"#
+        );
+        assert_eq!(err(&too_many), StepError::Post);
+        let big = "a".repeat(MAX_POST_FIELDS_BYTES);
+        let too_big = format!(
+            r#"{{"kind":"interaction","url":"https://login.example/s","wait":{{"type":"callback"}},"context":{{}},"post":{{"fields":{{"n":"{big}"}}}}}}"#
+        );
+        assert_eq!(err(&too_big), StepError::Post);
+    }
+
+    #[test]
+    fn post_rewrites_action_and_hides_fields() {
+        const SECRET: &str = "SYNTH-POST-VALUE";
+        const ACTION: &str = "https://login.example/submit";
+        let step = parse_step(&outcome(&format!(
+            r#"{{"kind":"interaction","url":"{ACTION}","wait":{{"type":"callback"}},"context":{{"m":1}},"post":{{"fields":{{"login":"{SECRET}"}}}}}}"#
+        )));
+        let events = Events::new(Some("http://127.0.0.1:1/credential/callback".to_string()));
+        let reg = Registry::default().with_events(events);
+        let job = reg.create(new_reg()).unwrap();
+        let id = job.registration_id.clone();
+        let Applied::View(v) = reg.apply(&id, step) else {
+            panic!("view で無い");
+        };
+        assert_eq!(v.status, Status::Waiting);
+        let action = v.action_url.clone().unwrap();
+        let form_id = action
+            .strip_prefix("http://127.0.0.1:1/credential/form/")
+            .unwrap();
+        assert_eq!(form_id.len(), 64);
+        assert!(form_id.chars().all(|c| c.is_ascii_hexdigit()));
+        let text = v.to_json().to_string();
+        assert!(!text.contains(SECRET), "{text}");
+        assert!(!text.contains(ACTION), "{text}");
+        assert!(!text.contains("login"), "{text}");
+        assert!(!format!("{v:?}").contains(SECRET));
+        let got = reg.events().take_form(form_id, Instant::now()).unwrap();
+        assert_eq!(got.action, ACTION);
+        assert_eq!(got.fields, vec![("login".to_string(), SECRET.to_string())]);
+        assert_eq!(reg.events().take_form(form_id, Instant::now()), None);
+    }
+
+    #[test]
+    fn post_without_callback_url_fails_registration() {
+        let step = parse_step(&outcome(
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"callback"},"context":{},"post":{"fields":{"a":"b"}}}"#,
+        ));
+        let reg = Registry::default();
+        let job = reg.create(new_reg()).unwrap();
+        let Applied::View(v) = reg.apply(&job.registration_id, step) else {
+            panic!("view で無い");
+        };
+        assert_eq!(v.status, Status::Failed);
+        assert_eq!(v.code, Some(code::REGISTRATION_FAILED));
+        assert!(v.action_url.is_none());
     }
 
     fn begin_keys(request: &Value) -> Vec<String> {
