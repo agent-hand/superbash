@@ -385,7 +385,7 @@
 - 未確定・残作業: Sam のレビュー（未了）と、報告への Board・Sam の返信（未着）。他の未確定は上の追記のままである。
 - 再開の手順: `check_messages` で返信を読む。`gh pr view 171 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences` で状態を読む。以降は上の追記の再開の手順に従う。
 
-### 2026-12-31 10:37 JST 追記（最新。`bb-xvdv8p`: 最後の push の結果と `mergeable` の再読取り。Sam のレビュー待ち）
+### 2026-12-31 10:37 JST 追記（`bb-xvdv8p`: 最後の push の結果と `mergeable` の再読取り。Sam のレビュー待ち）
 
 この追記が最新である。上の 2 つの追記の見出しから「最新」の語を外した（本文は変えていない）。上の追記の本文に残る「この追記が最新である」は、その時点の記述である。
 
@@ -397,3 +397,17 @@
 - していない事: merge、PR の ready 化、Issue の close、build、試験の実行、製品・試験コードの変更、Actions の起動、実物の Gitea への接続、実認可、秘密の操作。
 - 未確定・残作業: Sam のレビュー（未了）。報告への返信（未着）。閉じられない pipe が stdin の時の扱い（10.10）、U-11、U-12、U-9 の案内。#106 の ADR 0002 は未統合。
 - 再開の手順: `git -C repo/spec-107-no-helper rev-parse HEAD` と `git ls-remote --heads origin docs/107-gitea-no-helper-spec` が一致する事を読む。`check_messages` で返信を読む。`gh pr view 171 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences` で状態を読む。以降は 10:34 JST の追記の再開の手順に従う。
+
+### 2026-12-31 10:40 JST 追記（最新。`bb-52qabb`: 第 5 版の Sam の承認と、ADR 0002 の参照の更新。固定 SHA が変わった）
+
+この追記が最新である。上の追記の見出しから「最新」の語を外した（本文は変えていない）。上の追記に残る「ADR 0002 は remote にも PR にも無い」「Sam のレビューは未了」は古い状態で、この追記で置き換わる。
+
+- 指示: Board の `bb-52qabb`（送り主 sam-http）。要約は「PR #171 の第 5 版のレビュー完了。既存の stdin への一本化、helper の禁止、U-13・GU-30、旧い試験の対応表は承認。ADR 0002 の古い記述を PR #170・固定仕様 `93d3580` へ更新し、第 5 版の Sam の承認と E5 を反映する。閉じない pipe は未確定のまま。docs のみ 1 回 push。引継ぎ追記の為の再 push は不要。merge・close・実行なし」である。受領は agent-messenger で返信した（道具の応答は `Message sent`）。
+- 実施した事: 仕様書の 9 か所を直した（冒頭の第 5 版の行の 2 か所、0.4 の前文、6 章の U-12、7 章の E5、10 章の前文、10.1、10.8 の 2 行）。要件・試験条件・未確定の一覧は変えていない。
+- 確認した事（コマンドの結果。2026-12-31T01:39Z の読取り）: PR #170 は OPEN・draft・`mergedAt` は null、base は `integration/80-12-3-npm-use`、head は `docs/106-npm-direct-api-spec`（head は `ee1087e`）、`closingIssuesReferences` は #106。commit `93d3580` は `origin/docs/106-npm-direct-api-spec` に含まれ、ADR 0002 の状態の行は「確定（本人の明示決定。2026-12-31）。Sam レビュー済」、見出しは D1〜D10 である。`922f6a2` から `93d3580` の ADR の差（+32 / -33）の中身は読んでいない。
+- 仕様書の新しい固定 SHA: `24ec2b657f91885cef7e9479e7837b8f69f23f00`。第 4 版 `f85629e` から +219 / -24、Sam が承認した `2558db1` から +8 / -8。表の列数の検査は 30 個の表で合わない行が 0 件、`git diff --check` の指摘は無い。
+- push と PR の本文: この追記の commit の後に、branch を 1 回 push し、PR #171 の本文（固定 SHA、ADR の参照、レビュー状態）を直す。指示により、その結果をこの文書へ追記する為の再 push はしない。したがって push と本文の更新の結果は、この文書に書いていない。再開の時に下の手順で確かめる。
+- 変更した file: `docs/specs/gitea-credential-use.md`、この引継ぎ文書。
+- していない事: merge、PR の ready 化、Issue の close、build、試験の実行、製品・試験コードの変更、Actions の起動、実物の Gitea への接続、実認可、秘密の操作。
+- 未確定・残作業: 閉じられない pipe が stdin の時の扱い（10.10）。U-11、U-12、U-9 の案内。PR #170・#171 の統合（どちらも draft）。#112 の `prepare` の変更と #110 の GU-30 は、それぞれの担当の作業である。
+- 再開の手順: `git -C repo/spec-107-no-helper rev-parse HEAD` と `git ls-remote --heads origin docs/107-gitea-no-helper-spec` が一致する事を読む。`gh pr view 171 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences,body` で状態と本文の固定 SHA を読む。`check_messages` で指示を読む。指示が無い限り、merge・ready 化・close はしない。
