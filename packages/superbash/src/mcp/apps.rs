@@ -270,11 +270,19 @@ pub fn plan_submit(commands: &[Command], args: &Map<String, Value>) -> Result<Su
     };
     let fields = &register.screen.fields;
     for (key, value) in values {
-        if !fields.iter().any(|field| &field.name == key) {
+        let Some(field) = fields.iter().find(|field| &field.name == key) else {
             return Err("values に画面に無い欄がある".into());
-        }
-        if !value.is_string() {
+        };
+        let Some(text) = value.as_str() else {
             return Err("values の値は string".into());
+        };
+        // 選択の欄（#182）は候補の value だけを受ける。空は「選んでいない」で、必須の検査が下で拒む
+        // （追加入力の画面の `validate_values` の select と同じ意味）。誤りの文に値は入れない。
+        if field.ty == FieldType::Select
+            && !text.is_empty()
+            && !field.options.iter().any(|option| option.value == text)
+        {
+            return Err("values に候補に無い値がある".into());
         }
     }
     for field in fields.iter().filter(|field| field.required) {
@@ -566,13 +574,6 @@ fn esc(text: &str) -> String {
     out
 }
 
-fn input_type(ty: FieldType) -> &'static str {
-    match ty {
-        FieldType::Text => "text",
-        FieldType::Password => "password",
-    }
-}
-
 /// 画面定義から HTML を作る（全 command で共通の処理。command ごとの分岐は無い）。
 /// 定義の文字列はすべて `esc` を通し、script は入れない。CSP でも script と送信を止める。
 pub fn screen_html(screen: &ScreenDef) -> String {
@@ -599,13 +600,38 @@ fn screen_html_with(screen: &ScreenDef, submit: bool) -> String {
     for (i, field) in screen.fields.iter().enumerate() {
         h.push_str("<div class=\"field\">\n");
         let _ = writeln!(h, "<label for=\"field-{i}\">{}</label>", esc(&field.label));
-        let _ = writeln!(
-            h,
-            "<input id=\"field-{i}\" name=\"{}\" type=\"{}\"{}>",
-            esc(&field.name),
-            input_type(field.ty),
-            if field.required { " required" } else { "" }
-        );
+        let required = if field.required { " required" } else { "" };
+        match field.ty {
+            // 単一選択（#182）。形は追加入力の画面（`step_html`）の select と同じ
+            FieldType::Select => {
+                let _ = writeln!(
+                    h,
+                    "<select id=\"field-{i}\" name=\"{}\"{required}>",
+                    esc(&field.name)
+                );
+                for option in &field.options {
+                    let _ = writeln!(
+                        h,
+                        "<option value=\"{}\">{}</option>",
+                        esc(&option.value),
+                        esc(&option.label)
+                    );
+                }
+                h.push_str("</select>\n");
+            }
+            FieldType::Text | FieldType::Password => {
+                let ty = if field.ty == FieldType::Password {
+                    "password"
+                } else {
+                    "text"
+                };
+                let _ = writeln!(
+                    h,
+                    "<input id=\"field-{i}\" name=\"{}\" type=\"{ty}\"{required}>",
+                    esc(&field.name)
+                );
+            }
+        }
         if let Some(description) = &field.description {
             let _ = writeln!(h, "<p class=\"hint\">{}</p>", esc(description));
         }
@@ -917,6 +943,131 @@ mod tests {
         assert_eq!(
             plan("three").ok().map(|s| (s.credential_ref, s.command)),
             Some((None, "one reg".to_string()))
+        );
+    }
+}
+
+/// 初期画面の選択の欄（#182）: HTML と `register_submit` の値の検査。
+#[cfg(test)]
+mod initial_select_182_tests {
+    use super::*;
+
+    fn commands() -> Vec<Command> {
+        serde_json::from_value(json!([
+            {
+                "name": "pick",
+                "tool": "t",
+                "register": {
+                    "available": true,
+                    "screen": {
+                        "title": "選択",
+                        "fields": [
+                            {
+                                "name": "registryType", "label": "<b>種別</b>", "type": "select",
+                                "required": true, "description": "'h'",
+                                "options": [
+                                    { "value": "npmjs", "label": "npmjs" },
+                                    { "value": "private-registry", "label": "Private <i>Registry</i>" },
+                                    { "value": "q\"x", "label": "Q" }
+                                ]
+                            },
+                            { "name": "registry", "label": "URL" },
+                            { "name": "opt", "label": "任意", "type": "select", "options": [{ "value": "a", "label": "A" }] },
+                            { "name": "pw", "label": "PW", "type": "password" }
+                        ]
+                    },
+                    "submit": { "command": "pick reg" }
+                },
+                "subcommands": [ { "name": "reg", "spec": { "usage": "t pick reg" } } ]
+            }
+        ]))
+        .unwrap()
+    }
+
+    fn plan(values: Value) -> Result<Submission, String> {
+        let args = json!({ "uri": screen_uri("pick"), "values": values });
+        plan_submit(&commands(), args.as_object().unwrap())
+    }
+
+    #[test]
+    fn initial_screen_renders_single_select_with_escaped_options() {
+        let html = read(&commands(), &screen_uri("pick")).unwrap();
+        for want in [
+            "<form id=\"fields\" autocomplete=\"off\" data-submit=\"1\">",
+            "<label for=\"field-0\">&lt;b&gt;種別&lt;/b&gt;</label>",
+            "<select id=\"field-0\" name=\"registryType\" required>",
+            "<option value=\"npmjs\">npmjs</option>",
+            "<option value=\"private-registry\">Private &lt;i&gt;Registry&lt;/i&gt;</option>",
+            "<option value=\"q&quot;x\">Q</option>",
+            "</select>\n<p class=\"hint\">&#39;h&#39;</p>",
+            "<input id=\"field-1\" name=\"registry\" type=\"text\">",
+            "<select id=\"field-2\" name=\"opt\">",
+            "<input id=\"field-3\" name=\"pw\" type=\"password\">",
+            "content=\"default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\"",
+        ] {
+            assert!(html.contains(want), "{want} が無い:\n{html}");
+        }
+        for banned in ["<script", "<b>", "<i>", "multiple", "field-4"] {
+            assert!(!html.contains(banned), "{banned} がある:\n{html}");
+        }
+        assert_eq!(html.matches("<option ").count(), 4);
+    }
+
+    #[test]
+    fn submit_accepts_only_declared_option_values() {
+        // 候補の値は、他の欄と同じ形（string）のまま stdin と input へ入る
+        let values = json!({ "registryType": "private-registry", "registry": "https://r.example" });
+        let Ok(ok) = plan(values.clone()) else {
+            panic!("候補の値が拒まれた");
+        };
+        assert_eq!(Value::Object(ok.input.clone()), values);
+        assert_eq!(ok.stdin.last(), Some(&b'\n'));
+        assert_eq!(serde_json::from_slice::<Value>(&ok.stdin).unwrap(), values);
+        assert!(plan(json!({ "registryType": "npmjs" })).is_ok());
+        assert!(plan(json!({ "registryType": "q\"x" })).is_ok());
+        // 必須で無い選択の欄は、空（選んでいない）と候補の値を受ける
+        assert!(plan(json!({ "registryType": "npmjs", "opt": "" })).is_ok());
+        assert!(plan(json!({ "registryType": "npmjs", "opt": "a" })).is_ok());
+
+        let err = |values: Value| plan(values).err();
+        // 候補に無い値（文に値は出ない）
+        for bad in [
+            json!({ "registryType": "SYNTH-other" }),
+            json!({ "registryType": "NPMJS" }),
+            json!({ "registryType": "npmjs " }),
+            json!({ "registryType": "npmjs", "opt": "SYNTH-z" }),
+        ] {
+            let e = err(bad.clone()).unwrap_or_else(|| panic!("{bad} が通った"));
+            assert_eq!(e, "values に候補に無い値がある", "{bad}");
+        }
+        // 配列・数は string で無い
+        for bad in [
+            json!({ "registryType": ["npmjs"] }),
+            json!({ "registryType": 1 }),
+            json!({ "registryType": null }),
+        ] {
+            assert_eq!(
+                err(bad.clone()).as_deref(),
+                Some("values の値は string"),
+                "{bad}"
+            );
+        }
+        // 必須の選択の欄の欠け・空
+        for bad in [
+            json!({}),
+            json!({ "registryType": "" }),
+            json!({ "registry": "x" }),
+        ] {
+            assert_eq!(
+                err(bad.clone()).as_deref(),
+                Some("必須の欄が空: registryType"),
+                "{bad}"
+            );
+        }
+        // 画面に無い欄は今までどおり
+        assert_eq!(
+            err(json!({ "registryType": "npmjs", "other": "x" })).as_deref(),
+            Some("values に画面に無い欄がある")
         );
     }
 }

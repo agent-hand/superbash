@@ -62,18 +62,30 @@ const buildScreen = (htmlText) => {
   fields.id = "fields";
   let index = 0;
   for (const source of form.querySelectorAll(".field")) {
-    const input = source.querySelector("input[name]");
-    if (!input) continue;
+    // 単一選択（select）か input。複数選択（multiple）は写さない
+    const select = source.querySelector("select[name]:not([multiple])");
+    const input = select ? null : source.querySelector("input[name]");
+    const from = select ?? input;
+    if (!from) continue;
     const id = `field-${index++}`;
     const row = el("div");
     row.className = "field";
     const label = el("label", source.querySelector("label")?.textContent ?? "");
     label.htmlFor = id;
-    const field = el("input");
+    const field = el(select ? "select" : "input");
     field.id = id;
-    field.name = input.getAttribute("name") ?? "";
-    field.type = input.getAttribute("type") === "password" ? "password" : "text";
-    field.required = input.hasAttribute("required");
+    field.name = from.getAttribute("name") ?? "";
+    if (select) {
+      // 候補は value と文字だけを写す
+      for (const option of select.querySelectorAll("option")) {
+        const item = el("option", option.textContent ?? "");
+        item.value = option.getAttribute("value") ?? "";
+        field.append(item);
+      }
+    } else {
+      field.type = input.getAttribute("type") === "password" ? "password" : "text";
+    }
+    field.required = from.hasAttribute("required");
     field.autocomplete = "off";
     row.append(label, field);
     const hint = source.querySelector(".hint");
@@ -124,7 +136,7 @@ const showScreen = async (result) => {
 
 submitEl.addEventListener("click", async () => {
   if (!currentUri) return;
-  const fields = Array.from(screenEl.querySelectorAll("#fields input[name]"));
+  const fields = Array.from(screenEl.querySelectorAll("#fields input[name], #fields select[name]"));
   // 必須の欄が空なら送らない（server も拒むが、空の値を Host へ渡さない）
   const missing = fields.find((field) => field.required && field.value === "");
   if (missing) {
@@ -150,6 +162,8 @@ submitEl.addEventListener("click", async () => {
   }
   // 成功なら全ての欄を、失敗なら秘密の欄（password）だけを消す（他の欄は直して送り直せるよう残す）
   for (const field of fields) if (ok || field.type === "password") field.value = "";
+  // 選択の欄は空にできないので、最初の候補へ戻す
+  for (const field of fields) if (field.tagName === "SELECT" && field.selectedIndex < 0) field.selectedIndex = 0;
   resultEl.textContent = message;
   resultEl.hidden = false;
   submitEl.disabled = false;
