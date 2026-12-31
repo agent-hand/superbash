@@ -402,12 +402,64 @@ impl ToolConfig {
                 }
             }
         }
+        validate_registration(self)?;
         Ok(())
     }
 }
 
 /// bin の直後の予約の語（設計 3.4・6.9）。
 const HELP: &str = "help";
+
+/// 登録の宣言の検査（credential-interface.md 5.3、P-12）。
+/// `register.credentialRef` は、書いてあれば空で無く、toolset の中で重複しない。
+/// `targetBinding` は葉だけが持ち、`credentialRef`・`targetArg` は空で無い。
+/// `available: true` の時の `credentialRef`・`submit` の必須は、ここでは検査しない
+/// （基点の fixture に、どちらも無い `available: true` の宣言がある。登録の開始の時に断る）。
+fn validate_registration(cfg: &ToolConfig) -> Result<()> {
+    fn walk<'a>(nodes: &'a [Command], path: &str, refs: &mut Vec<(&'a str, String)>) -> Result<()> {
+        for c in nodes {
+            let here = if path.is_empty() {
+                c.name.clone()
+            } else {
+                format!("{path} {}", c.name)
+            };
+            if let Some(cr) = c
+                .register
+                .as_ref()
+                .and_then(|r| r.credential_ref.as_deref())
+            {
+                if cr.trim().is_empty() {
+                    bail!("command {here} の register.credentialRef が空");
+                }
+                if let Some((_, other)) = refs.iter().find(|(x, _)| *x == cr) {
+                    bail!(
+                        "command {here} の register.credentialRef {cr} が command {other} と重複"
+                    );
+                }
+                refs.push((cr, here.clone()));
+            }
+            if let Some(tb) = &c.target_binding {
+                if c.is_group() {
+                    bail!("command {here} は群なので targetBinding を持てない");
+                }
+                if tb.credential_ref.trim().is_empty() {
+                    bail!("command {here} の targetBinding.credentialRef が空");
+                }
+                if tb
+                    .target_arg
+                    .as_deref()
+                    .is_some_and(|a| a.trim().is_empty())
+                {
+                    bail!("command {here} の targetBinding.targetArg が空");
+                }
+            }
+            walk(&c.subcommands, &here, refs)?;
+        }
+        Ok(())
+    }
+    let mut refs = Vec::new();
+    walk(&cfg.commands, "", &mut refs)
+}
 
 /// 資格情報の宣言（`register.credentialRef`・`targetBinding`）の形を確かめる。
 fn check_credentials(commands: &[Command]) -> Result<()> {
