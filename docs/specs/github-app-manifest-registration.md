@@ -1,7 +1,7 @@
 # GitHub 事前 App 登録なし登録（App Manifest flow）契約仕様（提案・第 1 版）
 
 - 対象: #149 の 13:37 の T2a・T2b・T2c・T3。実装は #46、独立試験は別タスク。
-- 状態: 【提案】。Sam のレビュー前。第 4 版（2026-12-31）: Board の指示（bb-vrj7h6）を受け、保存・取得の軸の記述を ADR 0001 と F6 `6896d2ea` に合わせて訂正した。第 3 版の「対象の account ごとに 1 つ」「scope・credentialRef・対象キーの 1 件」「対象キーは `completed.target` まで決まらない」は撤回した（2 章 C-16〜C-24、4.2、5.1、6.2、6.3、8 章）。第 3 版（2026-12-31）: Board の技術レビュー（bb-mrwra9）を受け、「登録ごとに App を作る」案を取り下げた。App 設定を既存の credential record に入れ、期限切れの後は同じ App で認可だけをやり直す形に改めた（4.2・5.1・6・8 章）。本人の決定が要る事は 8 章の 2 点。
+- 状態: 【提案】。実装は無い。第 4 版の残判断の反映（2026-12-31。Board 指示 bb-ixidb7）: D-1 は Sam の技術判断で「GQ-4 を訂正する」、6.3 の 2 つの規則は採用方向、D-2（実 App 作成・実認可）は不許可と回答された。保管と再認可の規則・旧 record の互換・試験条件を 6.4 に書いた。第 4 版（2026-12-31）: Board の指示（bb-vrj7h6）を受け、保存・取得の軸の記述を ADR 0001 と F6 `6896d2ea` に合わせて訂正した。第 3 版の「対象の account ごとに 1 つ」「scope・credentialRef・対象キーの 1 件」「対象キーは `completed.target` まで決まらない」は撤回した（2 章 C-16〜C-24、4.2、5.1、6.2、6.3、8 章）。第 3 版（2026-12-31）: Board の技術レビュー（bb-mrwra9）を受け、「登録ごとに App を作る」案を取り下げた。App 設定を既存の credential record に入れ、期限切れの後は同じ App で認可だけをやり直す形に改めた（4.2・5.1・6・8 章）。本人の決定が要る事は 8 章の 2 点。
 - 前提の固定物: #100 `docs/specs/github-credential-registration.md`（以下 #100）、ADR 0004（develop `ac4cf7d`）、Gitea は #99 正式版（`b60bc1c`）で確定済みで対象外。旧 PR173（head `9507cd55`）の `no-preapp-auth.md` 2 章（G-1〜G-8、GU-5〜GU-9、GM-1〜GM-9）の調査を再利用し、再調査していない。
 - この文書は製品コードを変えない。実 App 作成・実認可・実 HTTP 要求は行っていない。
 
@@ -20,9 +20,9 @@
 1. 個別コマンド（`github credential register` の葉）が manifest を組み立て、conversion と code 交換を HTTP で行う。外部 CLI・token 手入力・事前 App 作成は無い。本体（共通側）は GitHub と通信しない。
 2. Manifest flow の開始は `POST` の form である（【公式】A）。現行の `Step::Interaction` は「開く URL」1 本だけを持つ（【現行】）ので、**form を載せた page を出す口が現行に無い**。共通側に「form の中継 page」を 1 つ足す（3 章）。
 3. `redirect_url`・`setup_url`・`callback_urls` は全て ADR 0004 の callback URL（`start.callbackUrl`）1 本にする。新しい Host 依存・新しい callback path を足さない。
-4. App は、接続元キーと最上位 command `github` の組に 1 つだけ持つ（ADR 0001 D3。record が 1 件なので App 設定も 1 つ）。conversion が返す `slug`・`client_id`・`client_secret` は `completed.credentials` の `app` 欄に入れ、既存の credential record（接続元キーと最上位 command 名で決まる 1 件。C-17）に保存する。App の所有者・installation・許可された repository は保存キーではなく record の内容である。別の保管場所は作らない。`pem`・`webhook_secret` は受けた process で捨てる。期限切れの後は、保存済みの App で認可だけをやり直す（4.2）。App は増えない。#46 の `resolveAppConfig`（常に undefined）は除く（6 章）。
-5. 共通側に足す I/F は 2 つ: form の中継 page（3 章）と、登録の開始で既存 record を葉へ渡す欄 `existing`（6.2）。保存の型・`put`/`get`・保存の軸は変えない。新しい key・複数の credential は作らない。`client_secret` を利用の時の葉へ渡さないための規則は未確定（6.3）。自動 refresh は足さない。期限切れは再登録（既決）で、その再登録が再認可になる。
-6. #100 GQ-4（`client_secret` を資格情報に保存しない）の訂正が要る。これが本人の決定 D-1（8 章）。
+4. App は、接続元キーと最上位 command `github` の組に 1 つだけ持つ（ADR 0001 D3。record が 1 件なので App 設定も 1 つ）。conversion が返す `slug`・`client_id`・`client_secret` は `completed.credentials` の `registration.app` 欄（6.3・6.4）に入れ、既存の credential record（接続元キーと最上位 command 名で決まる 1 件。C-17）に保存する。App の所有者・installation・許可された repository は保存キーではなく record の内容である。別の保管場所は作らない。`pem`・`webhook_secret` は受けた process で捨てる。期限切れの後は、保存済みの App で認可だけをやり直す（4.2）。App は増えない。#46 の `resolveAppConfig`（常に undefined）は除く（6 章）。
+5. 共通側に足す I/F は 2 つ: form の中継 page（3 章）と、登録の開始で既存 record を葉へ渡す欄 `existing`（6.2）。保存の型・`put`/`get`・保存の軸は変えない。新しい key・複数の credential は作らない。`client_secret` を利用の時の葉へ渡さないための規則は 6.3 の 2 つ（bb-ixidb7 で採用方向。未実装）。自動 refresh は足さない。期限切れは再登録（既決）で、その再登録が再認可になる。
+6. #100 GQ-4（`client_secret` を資格情報に保存しない）は訂正する（D-1。bb-ixidb7 で Sam の技術判断として回答された。8 章）。訂正の文の案は 6.4。#100 の本文はこの branch では書き替えていない。
 
 ## 2. 現行 I/F の確認（【現行】）
 
@@ -143,7 +143,7 @@ sequenceDiagram
 | 3 | `resume`（callback。`code`） | `POST <api>/app-manifests/{code}/conversions`。応答の `slug`・`client_id`・`client_secret`・`permissions`・`owner` を取り、`pem`・`webhook_secret` は保持せず捨てる。応答の `permissions` が要求と合う事を見る | `interaction`（`<web>/apps/<slug>/installations/new?state=`） | `phase:'setup', features, app:{slug, clientId, clientSecret, ownerLogin}` | 【公式】A・B、【提案】 |
 | 4 | `resume`（callback。`installation_id`） | #100 5.3 の順 3 と同じ。App 設定は `context.app` から読む | `interaction`（authorize。PKCE） | `phase:'oauth'`、`installationId`、`codeVerifier` | #100 |
 | 5 | `resume`（callback。`code`） | #100 5.3 の順 4。`context.app.clientSecret` で交換 | `input`（対象の確認） | `phase:'confirm'`。`app` は順 6 まで保つ | #100 |
-| 6 | `resume`（input） | #100 5.3 の順 5。`credentials` に `app:{slug, clientId, clientSecret, ownerLogin}` を足す | `completed` | 無し | #100・既決 |
+| 6 | `resume`（input） | #100 5.3 の順 5。`credentials` に `registration:{app:{slug, clientId, clientSecret, ownerLogin}}` を足す | `completed` | 無し | #100・既決 |
 
 - state: 共通側は step の起動のたびに新しい state を `start.state` で渡す（C-11）。葉はその step の `req.start.state` を URL に入れる。順 2・3・4 の待ちは、それぞれ別の state になる。照合と消費は共通側だけが行う（C-5）。葉は state を作らない。
 - 期限: 順 2 の送信から順 3 の conversion まで 1 時間以内（【公式】A「You must complete this step ... within one hour」）。共通側の登録の期限の既定は 10 分（C-13）で、こちらが短いので既定のままならこちらに従う。App 作成・install・認可・対象の確認が 10 分に収まるかは測っていない（V-8）。この文書は期限の値を増やさない。収まらない時の扱いは実証の結果を見て別に決める。
@@ -157,9 +157,9 @@ sequenceDiagram
 
 | 順 | 葉への入力 | 葉の処理 | 応答 |
 |---|---|---|---|
-| R1 | `begin`。input は空。要求に `existing`（6.2）が在る | `existing.credentials.app` の形を見る。正しければ manifest・conversion を飛ばす。無い・形が違う時は初回の経路（順 1）へ | `interaction`（authorize。PKCE。`client_id` は `app.clientId`）。`context` は `phase:'oauth', app, reauth:true` |
+| R1 | `begin`。input は空。要求に `existing`（6.2）が在る | `existing.registration.app` の形を見る。正しければ manifest・conversion を飛ばす。無い・形が違う時は初回の経路（順 1）へ | `interaction`（authorize。PKCE。`client_id` は `app.clientId`）。`context` は `phase:'oauth', app, reauth:true` |
 | R2 | `resume`（callback。`code`） | `app.clientSecret` で code 交換。`GET /user/installations` で、`app_slug` が `app.slug` の installation を探す | 在れば `input`（対象の確認）。無ければ `interaction`（install。順 3 の URL）で、以後は初回の順 4 から |
-| R3 | `resume`（input） | #100 5.3 の順 5 | `completed`（`credentials` に同じ `app` を入れ直す。C-21） |
+| R3 | `resume`（input） | #100 5.3 の順 5 | `completed`（`credentials.registration` に同じ `app` を入れ直す。C-21） |
 
 - 再認可で利用者が通る GitHub の画面は認可の 1 つだけ（install が残っている時）。App 作成と install は通らない。
 - 既存の App の web application flow で token を取り直せる事、code 交換に `client_secret` が要る事は【公式】（V-14）。
@@ -205,7 +205,7 @@ sequenceDiagram
 |---|---|---|---|
 | `code`（manifest） | 順 3 の callback | 葉の process の中だけ | 順 3 の終わり |
 | `pem`・`webhook_secret` | conversion の応答 | 保持しない | 受けた直後 |
-| `slug`・`client_id`・`client_secret`・`ownerLogin` | 同上 | 段間は `context.app`。完了で `completed.credentials.app` → 共通側の `put` | record が置換・削除される時。再認可の `completed` に同じ `app` を入れ直す（C-21） |
+| `slug`・`client_id`・`client_secret`・`ownerLogin` | 同上 | 段間は `context.app`。完了で `completed.credentials.registration.app` → 共通側の `put` | record が置換・削除される時。再認可の `completed` に同じ `app` を入れ直す（C-21） |
 | `existing`（6.2） | 共通側の `get` | `begin` の要求の中だけ。葉は `app` を `context.app` へ移す | `begin` の終わり |
 | user access token 等 | 順 5 の交換 | `completed.credentials` → 共通側の `put` | #100 6・7 章のまま |
 
@@ -219,7 +219,7 @@ export interface Deps { endpoints?: Endpoints; fetch?: typeof fetch }  // resolv
 ```
 
 - `AppConfigResolver`・`Deps.resolveAppConfig`・`lib/register.ts` の `unsetAppConfig` を除く。葉から resolver を渡す口は作らない（設定の置き場が要らなくなる）。
-- `begin`（215〜220 行）: `input` の検査は現行のまま（空の object だけ。C-22）。`existing.credentials.app` が在れば 4.2、無ければ初回。設定の読取りと `callback_mismatch` の検査を除く。`callbackUrl` は自分で manifest に入れるので、不一致は起こらない。221 行（`context.callbackUrl` が無い）と endpoints が無い時だけ `app_config_missing` を残す。
+- `begin`（215〜220 行）: `input` の検査は現行のまま（空の object だけ。C-22）。`existing.registration.app` が在れば 4.2、無ければ初回。設定の読取りと `callback_mismatch` の検査を除く。`callbackUrl` は自分で manifest に入れるので、不一致は起こらない。221 行（`context.callbackUrl` が無い）と endpoints が無い時だけ `app_config_missing` を残す。
 - 248・270・350・420 行: `appConfig(deps)` を `context.app` の読取りに替える。形が合わなければ `invalid_input`。
 - `permitsAll(cfg.permissions, features)` は、conversion の応答の `permissions` との照合（順 3）に移す。
 - `REASONS` は増やさない（conversion の失敗は `exchange_failed`）。
@@ -229,7 +229,7 @@ export interface Deps { endpoints?: Endpoints; fetch?: typeof fetch }  // resolv
 
 既存だけで出来る事（【現行】F6 `6896d2ea`）:
 
-- `completed.credentials` に `app` 欄を足して保存する。保存先は、接続元キーと最上位 command 名で決まる 1 件（C-17）。新しい key・別の保管場所・新しい method は要らない（欄名の検査が無い事は C-18。旧 branch の報告）。
+- `completed.credentials` に `registration.app` 欄を足して保存する。保存先は、接続元キーと最上位 command 名で決まる 1 件（C-17）。新しい key・別の保管場所・新しい method は要らない（欄名の検査が無い事は C-18。旧 branch の報告）。
 - 登録の開始の時点で、`get` に要る 2 つの値（`caller.scope_id` と `plan.top_command`）は共通側に揃っている（C-20）。入力の `target` も `completed` も待たずに `get(scope, top_command)` を呼べる。
 
 既存だけでは出来ない事:
@@ -239,15 +239,15 @@ export interface Deps { endpoints?: Endpoints; fetch?: typeof fetch }  // resolv
 
 足す物（これだけ。実装は無い）:
 
-1. 登録の開始で、共通側は `registry.create` の前に `get(scope, top_command)` を呼ぶ。record が在れば `begin` の要求に `existing: { credentials }` を足す。record が無い時は足さない（現行と同じ要求）。それ以外の読取りの失敗の扱いは実装の設計で決める。`resume` には足さない。
+1. 登録の開始で、共通側は `registry.create` の前に `get(scope, top_command)` を呼ぶ。record の最上位に欄 `registration` が在れば、`begin` の要求に `existing: { registration }` だけを足す（6.3）。record が無い時・欄が無い時は足さない（現行と同じ要求）。それ以外の読取りの失敗は登録の開始を失敗にする（6.4）。`resume` には足さない。
 2. `existing` は stdin の要求だけで渡す。argv・env・保存の根は現行どおり渡さない。model・MCP の結果・log に出さない（`context` と同じ扱い）。
-3. 葉は `existing.credentials.app` だけを読む。古い token は使わない。
+3. 葉は `existing.registration.app` だけを読む。古い token は使わない。
 
 足さない物: 新しい保存キー、複数の credential、別の保管場所、record の列挙、`put`/`get` の宣言の変更、初期入力の `target`、自動 refresh。`existing` は provider に依らない（GitHub の語を共通側に入れない）。
 
 第 3 版からの訂正: 第 3 版は「初期入力に `target` が在る時だけ `get(scope, credentialRef, target)` を行う」と書いた。保存の軸に credentialRef と target は無い（C-17）ので誤りである。`target` の入力と、#46 の `begin` の `input` の検査の変更は要らなくなった。
 
-### 6.3 `client_secret` を要らない所へ渡さない事（【未確定】）
+### 6.3 `client_secret` を要らない所へ渡さない事（【提案】。bb-ixidb7 で採用方向。未実装）
 
 Board の条件（bb-vrj7h6）: `client_secret` は共通側の保護された record にだけ持ち、通常の利用の葉・HTML・model・log へ渡さない。
 
@@ -256,14 +256,62 @@ Board の条件（bb-vrj7h6）: `client_secret` は共通側の保護された r
 - 通常の利用の葉へは渡る。`server.rs:457-466` は `get` の結果の object 全体を `credentials` として stdin に載せ、欄を選ばない（C-16）。record に `app.clientSecret` を入れると、現行のままでは利用の葉へ渡る。既存 I/F だけでは Board の条件を満たせない。
 - UI・log について、F6 の `mcp/registration.rs` には注釈「`context`・state・`credentials` は、ここから UI・log へ出さない。`View` は秘密を持たない。」（`:4`）と「UI へ返せる状態。秘密（`context`・state・`credentials`・`reason`）を持たない。」（`:553`）が在る。これは注釈の文である。追加確認で grep の範囲は確かめた（10 章の末尾）。HTML・model・log へ `credentials` が出ない事を code の経路の全部を追って確かめてはいない（未検証）。
 
-条件を満たす最小の案（【提案】。未合意・未実装）:
+条件を満たす最小の案（【提案】。bb-ixidb7 で採用方向。未実装）:
 
 - record の最上位に、登録の時だけ使う欄を 1 つ決める（名前は仮に `registration`。provider に依らない）。
 - 共通側は、利用の時はこの欄を除いた object を `credentials` として渡す。登録の `begin` では、この欄だけを `existing: { registration }` として渡す（古い token は登録の葉へも渡らない）。
 - 共通側は欄の中身を解釈しない。足す規則は「最上位の 1 欄を利用の時に除く」「`begin` でその欄だけを渡す」の 2 つ。
-- GitHub の葉は `registration.app` に `slug`・`clientId`・`clientSecret`・`ownerLogin` を入れる。この案を採る時は、4 章・4.2・6 章の `credentials.app`・`existing.credentials.app` を `credentials.registration.app`・`existing.registration.app` と読み替える。
+- GitHub の葉は `registration.app` に `slug`・`clientId`・`clientSecret`・`ownerLogin` を入れる。4 章・4.2・6 章の欄の名前はこの形に書き替えた（bb-ixidb7 の反映）。
 
-採らない時は、利用の葉へ `client_secret` が渡り、Board の条件に反する。採否と欄の名前は Sam のレビューで決める。
+採らない時は、利用の葉へ `client_secret` が渡り、Board の条件に反する。bb-ixidb7 で採用方向と回答された。欄の名前 `registration` は仮で、実装の PR のレビューで固定する。
+
+### 6.4 登録専用値の保管と再認可の規則（bb-ixidb7 の反映。【提案・採用方向】。実装は無い）
+
+6.2・6.3 をまとめ、残っていた未確定の点を埋める。共通側は `registration` の中身を解釈しない。
+
+| 事 | 規則 | 根拠・区分 |
+|---|---|---|
+| 同じキー | 保存・取得は接続元キーと最上位 command 名（`github`）の 1 件だけ。新しい key・複数の credential・別の保管場所は作らない | C-17・C-23。【現行】のまま |
+| record の形 | 最上位の欄 `registration` が登録専用の値（GitHub は `registration.app` に `slug`・`clientId`・`clientSecret`・`ownerLogin`）。それ以外の欄が利用の時の値（token 等） | 6.3。【提案】 |
+| 利用の時（規則 1） | 共通側は `get` の結果から最上位の `registration` を除いた object を `credentials` として葉の stdin へ渡す | 6.3。【提案】。現行は全体を渡す（C-16） |
+| 登録の開始（規則 2） | 共通側は `registry.create` の前に `get(scope, top_command)` を呼び、`registration` が在れば `begin` の要求に `existing: { registration }` だけを足す。token 等は登録の葉へ渡さない。`resume` には足さない | 6.2。【提案】。2 つの値が揃う事は C-20 |
+| 既存の登録の状態 | record 無し: `existing` 無し、初回の経路。record 在り・`registration` 無し（旧 record）: `existing` 無し、初回の経路。`registration` 在り: `existing` を渡し、葉が形を見て 4.2 か初回かを決める。record 無し以外の読取りの失敗: 登録の開始を失敗にし、葉を起こさない（既存の App を知らないまま作り直して置き換える事を避ける） | 【提案】 |
+| 成功の時の置換 | `put` は `completed` の時だけ。record の全体を置き換える（一時 file と `rename`）。共通側は前の record と混ぜない。葉は `completed.credentials.registration` に `app` を必ず入れる（再認可では `existing` から受けた同じ値） | C-21。置換は【現行】、葉の義務は【提案】 |
+| 取消・失敗・期限切れ | `put` を呼ばない。既存の record（token と `registration`）はそのまま残る。保存の途中の失敗でも、`rename` の前なら前の file が残る | 保存の呼出しは `completed` の適用の後だけ（C-20・10 章「経路の確認」の `store`）。【現行】を読んだ範囲。試験では確かめていない |
+| App の作り直し | `existing.registration.app` が在る時、葉は最初の `input` で「同じ App で認可し直す（既定）／ App を作り直す」を選ばせる。葉だけの事で、共通側の I/F は増えない | 4.2 の未確定だった点への【提案】。実装の PR のレビューで固める |
+| secret の非露出 | `registration` が在ってよい所: record の file（`0o600`）、`begin` の stdin の要求、登録の葉の process、段間の `context`。出さない所: 通常の実行の葉、argv、env、MCP の結果（本文・`structuredContent`）、`screen`・中継 page・callback page の HTML、log、stderr、`failed` の理由 | Board の条件。共通側の経路は 10 章で読んだ範囲。`screen`・`context` の保持の経路は未検証 |
+
+旧 record との互換:
+
+- `registration` の無い record（この変更の前に保存された物、他の provider の物）は、利用の時は現行と同じ内容で葉へ渡る（除く欄が無い）。登録の開始では `existing` が付かず、現行と同じ要求になる。移行の処理は要らない。
+- 第 3 版の形（最上位の `app`）は実装されていないので、その形の record は無い。
+- 最上位の `registration` は「利用の時に渡さない欄」の予約名になる。各 provider の葉は、利用の時に要る値をこの名前の下に置かない。既存の record（Gitea 等）に同じ名前の欄が無い事は、実装の初回に確かめる（未検証）。
+
+#100 GQ-4 の訂正の文（案。#100 の本文の書き替えは別の commit で、未実施）:
+
+> App の `slug`・`client_id`・`client_secret` は manifest に入れない。conversion で得た値を、共通側の credential record（接続元キーと最上位 command `github` の 1 件）の `registration` 欄にだけ保存する。通常の実行の葉へは渡さない。callback と権限構成は、葉が manifest を組む時に決める。
+
+ADR 0001 D4（同じコマンドの再登録の扱い）は ADR では未決定のままである。ADR は本人の決定の記録なので、この反映では書き替えていない。上の「成功の時の置換」「取消・失敗・期限切れ」が、bb-ixidb7 の回答に沿った設計の側の規則である。
+
+試験の条件（全て合成。実 App・実認可・GitHub への実際の要求は使わない。D-2）:
+
+| 番号 | 側 | 条件 | 期待 |
+|---|---|---|---|
+| T-1 | 共通 | `registration` の在る record で通常の command を実行 | 葉の stdin の `credentials` に `registration` が無い。他の欄は record と同じ |
+| T-2 | 共通 | `registration` の無い旧 record で通常の command を実行 | stdin は変更の前と同じ |
+| T-3 | 共通 | `registration` の在る record で登録を開始 | `begin` の要求に `existing.registration` が在り、record の値と同じ。token 等の他の欄は要求に無い |
+| T-4 | 共通 | record 無しで登録を開始 | 要求の欄は `op`・`input`・`context` だけ（現行と同じ） |
+| T-5 | 共通 | 旧 record（`registration` 無し）で登録を開始 | `existing` が無い |
+| T-6 | 共通 | `resume` | 要求に `existing` が無い |
+| T-7 | 共通 | `completed` | 同じ接続元キー・同じ最上位 command 名の 1 file が全体で置き換わる。file は 1 つのまま、権限は `0o600` |
+| T-8 | 共通 | `failed`・取消・期限切れ・`holds_secret`・`target` の不一致・保存の失敗 | 既存の record の bytes が変わらない |
+| T-9 | 共通 | `registration` に目印の文字列を入れて登録と利用を通す | 目印が MCP の結果（本文・`structuredContent`）、`View` の JSON、中継 page・callback page の HTML、argv、env、log の出力に現れない |
+| T-10 | 共通 | record の file が壊れている状態で登録を開始 | 開始が失敗し、葉は起きず、file は変わらない |
+| T-11 | 葉 | `begin` に正しい `existing.registration.app`、同じ App を選ぶ | authorize の `interaction`（`client_id` は保存済みの値）。manifest・conversion への要求が無い |
+| T-12 | 葉 | `existing` 無し、または形が違う | 初回の経路（manifest から） |
+| T-13 | 葉 | 初回・再認可のそれぞれの `completed` | `credentials.registration.app` が在る（再認可では受けた値と同じ）。`pem`・`webhook_secret` が `context`・`credentials` に無い |
+| T-14 | 葉 | 全ての段 | `clientSecret` が `screen`・`interaction.url`・`post.fields`・`failed` の理由に無い |
+| T-15 | 葉（利用） | `registration` の無い `credentials` で通常の command | 動作が変更の前と同じ。`registration` を要求しない |
 
 ## 7. 公式根拠と未実証の境界
 
@@ -288,7 +336,14 @@ Board の条件（bb-vrj7h6）: `client_secret` は共通側の保護された r
 
 V-3〜V-7・V-16 は実 App 作成を伴うので、本人の許可の在る実証タスクで確かめる。この文書では確かめていない。
 
-## 8. 本人の決定が要る事（2 点）
+## 8. 判断が要った事（2 点。bb-ixidb7 で回答済み）
+
+回答（Board 指示 bb-ixidb7。2026-12-31。指示の文は「Sam 技術判断」）:
+
+- D-1: GQ-4 を訂正する。登録専用の値は、既存の record（接続元キーと `github` の 1 件）に共通側で保管し、通常の実行の葉へは渡さない。6.3 の 2 つの規則は採用方向。規則の全体は 6.4。
+- D-2: 実 App 作成・実認可は許可しない。合成の仕様（試験は合成の応答）だけで進める。V-3〜V-7・V-16 は【未実証】のまま残る。
+
+以下はこの回答の前の記述で、経緯として残す。
 
 第 2 版からの変更:
 
@@ -364,3 +419,10 @@ V-3〜V-7・V-16 は、実際に App を作らないと確かめられない。�
 - 6.3 の懸念はこの確認では消えない: 利用の時、共通側は record の全体を `{credentialRef, credentials}` として葉の stdin へ渡す（`server.rs:457-466`）。record に `app.client_secret` を入れると、通常の利用の葉へもそれが渡る。通常の利用の葉の stdout・stderr は `outcome_result` が本文と `structured_content` に入れて返す（`server.rs:620-636`）。葉が出さない事は葉の実装に依る。共通側で `app` を外して渡す処理は F6 に無い。
 - 読んでいない物: `apps::plan_submit` が返す誤りの文の中身（`rejected(INVALID_INPUT, &message)` の `message`）、`input` の step の `screen` を HTML にする経路（`resources/read`）、`Events`・callback の route（`http.rs`）、`context` を記録に持つ箇所。`screen` は葉が作るので、葉が秘密を `screen` に入れない事は葉の実装に依る。
 - 実行して確かめた物は無い。
+
+### bb-ixidb7 の反映（2026-12-31）
+
+- 行った事: 状態の行、1 章 4〜6、4 章の順 6、4.2 の R1・R3、6 章の表と `begin` の項、6.2、6.3 の区分、6.4 の新設、8 章の冒頭の回答。欄の名前を `credentials.registration.app`・`existing.registration` に書き替えた。
+- 新しく読んだ code・公式ページは無い。6.4 の【現行】の行は、2 章と上の 2 つの確認の節で読んだ範囲に依る。
+- 6.4 の規則と試験の条件は設計であり、実装・試験・build は行っていない。T-1〜T-15 は 1 つも実行していない。
+- 未検証のまま残る物: V-3〜V-9・V-12・V-16（D-2 が不許可なので実証しない）、`screen` を HTML にする経路、`Events`・callback の route、`context` を記録に持つ箇所、`apps::plan_submit` の誤りの文、既存の record に最上位の `registration` が無い事、公式ページの全文。

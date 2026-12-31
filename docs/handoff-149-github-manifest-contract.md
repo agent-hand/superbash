@@ -173,3 +173,19 @@
 - まだ未検証: `apps::plan_submit` の誤りの文、`screen` を HTML にする経路、`Events`・callback の route、`context` を持つ箇所。公式ページの全文。V-3〜V-9・V-12・V-16（実際の要求が要る）。
 - 未確定・残作業・阻害要因: 「第 4 版の訂正」の節と同じ（D-1、D-2、6.2・6.3 の採否、ADR 0001 D4。T3 は未着手）。Board・Sam の回答はこの追記の時点で受けていない。
 - 再開の手順: 1) `mcp__agent-messenger__check_messages` で Board の回答を読む。2) 回答が在ればその指示に沿って仕様書を直す。3) 無ければ上の「まだ未検証」の 4 つを F6 の `apps.rs`・`http.rs`・`registration.rs` で読む。push・実 App 作成・実認可は Board の指示が在ってから。
+
+## bb-ixidb7 の反映（2026-12-31。最新の状態。これより前の節は古い状態）
+
+- branch / worktree: `docs/149-github-manifest-contract-local` / `repo/spec-149-github-manifest`。local だけ。push していない。
+- 受けた指示: Board `bb-ixidb7`（from は sam-http）。#149 の残判断への回答。D-1 は Sam の技術判断で GQ-4 を訂正し、既存の scope と `github` の 1 件に登録専用の値を共通側で保管、通常の実行の葉へ渡さない。6.3 の 2 つの規則は採用方向。D-2（実 App 作成・実認可）は不許可で、合成の仕様だけ。実装は始めない。受領は返信済み（送信の結果は「Message sent」）。
+- 実施内容: `docs/specs/github-app-manifest-registration.md` に 6.4（同じキー、record の形、利用の時に `registration` を除く、`begin` で `existing: { registration }` だけを渡す、既存の登録の状態、成功の時の置換、取消・失敗・期限切れの維持、App の作り直し、secret の非露出、旧 record の互換、GQ-4 の訂正の文の案、試験の条件 T-1〜T-15）を足した。状態の行、1 章 4〜6、4 章の順 6、4.2、6 章、6.2、6.3、8 章の冒頭、10 章の末尾を合わせた。
+- 確認できた事実: 新しく読んだ code・公式ページは無い。6.4 の【現行】の行は第 4 版で読んだ F6 `6896d2ea` の範囲に依る。
+- 変更ファイル: 仕様書とこの文書。製品コード、#100 の本文、ADR 0001 は変えていない。
+- 検証: 置換は各 1 件の一致を assert して行い、書いた後に grep で読み戻した。build・試験・実行・GitHub への要求・実 App 作成・実認可・秘密の操作は未実施。T-1〜T-15 は未実行。
+- 未検証: V-3〜V-9・V-12・V-16（D-2 が不許可なので実証しない。特に V-4 と V-5 は、通らなければ 4 章の順が成り立たない）、`screen` を HTML にする経路、`Events`・callback の route、`context` を記録に持つ箇所、`apps::plan_submit` の誤りの文、既存の record に最上位の `registration` が無い事、公式ページの全文。
+- 残作業・阻害要因: 実装（共通側の規則 1・2、中継 page、#46 の葉）は別の作業で、始めていない。#100 GQ-4 の本文の訂正は未実施。欄の名前 `registration` は仮。T3 は未着手。push・PR は Board の指示が要る。
+- 再開の手順:
+  1. `cd repo/spec-149-github-manifest && git log --oneline -3 && git status --short` で状態を確かめる。
+  2. `mcp__agent-messenger__check_messages` で Board の回答を読む。
+  3. PR を出す指示が在れば、この branch を push して docs だけの PR にする。#100 GQ-4 の本文の訂正を同じ PR に入れるかは Board に確かめる。
+  4. 実装の指示が在れば、6.4 の T-1〜T-10（共通側）と T-11〜T-15（葉）を先に試験として書く。
