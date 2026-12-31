@@ -2,6 +2,8 @@
 
 > 2026-12-31、Board `bb-afg8zd`（送り主 sam-http）、session `SB-144-generic-callback-spec`。基点 `03557c1`（PR #146 の head）。対象は #144 の GitHub の callback の供給で、相手の Host が Bantou で無い時も成り立つ形に限る。値・名前・採否は Sam の決定で、この文書は決めない（6 章）。実認可・App の作成・配備・製品と試験と ADR の変更・試験の実行はしていない。
 >
+> **Board `bb-l6c780` の伝達（2026-12-31。送り主 sam-http）**: 共通案は、標準の `ui/open-link`（Bantou の WebView は Host の選択）・既存の callback・`register_status` とする。Bantou 固有の I/F を必須にしない。U-1・U-2 は未承認の候補のまま。D-5 は未決のまま保留。具体的な新しい I/F・期限の値・実装は、この文書で決めていない。
+>
 > **撤回（Board の伝達に拠る。本人の原文は読んでいない）**: `callback-logical-uri-proposal.md` の L-1（誰も待ち受けない論理 loopback URI を Host が横取りする）と I-1〜I-4（`returnUrl`、`superbash/auth-webview/open`、Center の転送口）は、共通仕様から外す。Bantou だけで成り立つ物だからである。その文書の本文はこの commit では変えていない。
 
 ## 1. 実証済み（この session で親が command の出力で読んだ物だけ）
@@ -56,8 +58,8 @@ sequenceDiagram
 | G-3 | 2 段（Manifest の `redirect_url` → conversions、次に認可の `redirect_uri`。setup URL を使う時は 3 段）は、同じ callback URL と、段ごとの新しい state で受ける。段の区別は個別コマンドの `context`。Manifest の `redirect_url`・`callback_urls`（・`setup_url`）には同じ 1 つの URL を書き、wildcard matching に依らない | E-2〜E-5・E-10、GQ-6・10 |
 | G-4 | 相関は state → 登録の記録 → owner。registrationId・接続の情報を URL に載せない。Host・View は state を解釈しない | E-10・E-11。変更無し |
 | G-5 | 再送: 同じ URL を 2 度開いても state は同じで、2 度目の戻りと browser の再読込みは 400（固定の HTML）。値は上書きされない。期限切れ・取消の後の戻りも同じ 400。やり直しは新しい `register` | E-7・E-10。変更無し |
-| G-6 | 秘密: `code` は browser → Superbash の 1 本だけを通り、Host・View・model・道具の結果・log へ出さない。View と Host が見るのは `action.url`（state と `code_challenge` を含む。`code_verifier`・`pem`・token は含まない）だけ | E-7・E-11 |
-| G-7 | 完了の UX: browser は固定の「Authorization received. You can close this window.」を出すだけ。View は `retryAfterMs` で `register_status` を呼び続け、次の段の `action` が来たら再び `ui/open-link`、`completed` で完了を出す。`openLinks` の能力が無い、または `ui/open-link` が error の時は、View が URL を文字として出し、利用者が自分で開く | E-1。View（`register.js`）の変更 |
+| G-6 | 秘密: `code` は browser → Superbash の 1 本だけを通り、Host・View・model・道具の結果・log へ出さない。View と Host が見るのは `action.url`（state と `code_challenge` を含む。`code_verifier`・`pem`・token は含まない）だけ。URL・state・`code` を model・会話の履歴・log へ出さない（Board `bb-l6c780`）。現行の登録の結果がこれを満たすかは読んでいない（5 章） | E-7・E-11 |
+| G-7 | 完了の UX: browser は固定の「Authorization received. You can close this window.」を出すだけ。View は `retryAfterMs` で `register_status` を呼び続け、次の段の `action` が来たら再び `ui/open-link`、`completed` で完了を出す。`openLinks` の能力が無い、または `ui/open-link` が error の時の fallback は、App（View）の画面の中だけに URL を文字として出し、利用者が自分で開く。この URL を model に見える所（道具の結果の text、`ui/message` など）・会話の履歴・log へ出さない（Board `bb-l6c780`） | E-1。View（`register.js`）の変更 |
 
 ## 3. 技術案: サーバー単位の実到達 URL
 
@@ -65,8 +67,8 @@ callback URL はサーバー（起動）ごとに 1 つで、接続ごと・登�
 
 | # | 案 | 内容 |
 |---|---|---|
-| U-1（推す） | 配備者の明示の値 | 起動の時に外向きの base URL を 1 つ受け、`Events::new(Some(base + "/credential/callback"))` を `ConnectionServer` と `Bound` の両方へ渡す（E-9）。置き場（CLI の引数か env か）と名前は未決。検査の案: `http:`／`https:` の絶対 URL、userinfo・query・fragment 無し、host が loopback で無い時は `https:` だけ（`code` が平文で流れるのを避ける） |
-| U-2（任意の既定） | 待ち受けからの導出 | 明示が無く、`--host` が loopback の literal（`127.0.0.1`・`::1`・`localhost`）の時だけ、`http://<その host>:<実際に bind した port>/credential/callback` を使う。根拠にするのは本体が自分で bind した address（`Bound.addr`）だけ |
+| U-1（候補。未承認） | 配備者の明示の値 | 起動の時に外向きの base URL を 1 つ受け、`Events::new(Some(base + "/credential/callback"))` を `ConnectionServer` と `Bound` の両方へ渡す（E-9）。置き場（CLI の引数か env か）と名前は未決。検査の案: `http:`／`https:` の絶対 URL、userinfo・query・fragment 無し、host が loopback で無い時は `https:` だけ（`code` が平文で流れるのを避ける） |
+| U-2（候補。未承認） | 待ち受けからの導出（loopback に限る） | 明示が無く、`--host` が loopback の literal（`127.0.0.1`・`::1`・`localhost`）の時だけ、`http://<その host>:<実際に bind した port>/credential/callback` を使う。根拠にするのは本体が自分で bind した address（`Bound.addr`）だけ |
 | U-3（採らない） | 要求からの導出 | `Host`・`Origin`・`X-Forwarded-*`・`Forwarded` の header、接続 URL の query、道具の引数から作る。どれも要求を出す側が決められる値で、認可の `code` の届け先を他人が決める事になる。`bb-mv8dx1` の不採用（接続元が `callbackUrl` を決める形）と同じ理由 |
 
 導出できる条件と、できない条件（U-2）:
@@ -80,7 +82,7 @@ callback URL はサーバー（起動）ごとに 1 つで、接続ごと・登�
 ## 4. 信頼境界（読解）
 
 - callback の GET は認証が無く、MCP の Host・Origin の確かめ（E-6）の外に在る route である。条件は state の一致と peer の範囲だけ（E-7・E-8）。
-- 一般の browser で開くと、state は `action.url` として View・Host・browser の履歴に出る。state を知る者は、自分の `code` を先に届けられる（1 回の消費を奪う）。認可の段は `code_challenge`（E-4）で、`code_verifier` を持つ個別コマンドだけが換えられる。**Manifest の段に PKCE に当たる物は無く**（E-2）、他人が作った App の `code` を掴まされ得る。受容の判断は出ていない（6 章 D-5）。
+- 一般の browser で開くと、state は `action.url` として View・Host・browser の履歴に出る。state を知る者は、自分の `code` を先に届けられる（1 回の消費を奪う）。認可の段は `code_challenge`（E-4）で、`code_verifier` を持つ個別コマンドだけが換えられる。**Manifest の段に PKCE に当たる物は無く**（E-2）、他人が作った App の `code` を掴まされ得る。state の秘匿・1 回の消費・owner の一致・期限だけで、悪意ある `code` の混入を防げるとは断定しない。対策の候補（どれも未決・未実証。新しい I/F・期限の値・実装は決めない）: (a) conversions の結果が、登録の期待する owner・対象と合う事を確かめる（conversions の応答に owner が含まれるかは読んでいない）。(b) 後続のユーザー認可の段で確かめてから `completed` にする。受容か対策かは未決のまま保留（6 章 D-5）。
 - Manifest の `code` は 1 時間以内に `pem` へ換えられる値で、認可の `code` より重い。U-1 の「非 loopback は https だけ」はこのための案である。
 
 ## 5. 未実証
@@ -88,7 +90,8 @@ callback URL はサーバー（起動）ごとに 1 つで、接続ごと・登�
 - Manifest の `redirect_url`・`callback_urls` が `http://127.0.0.1:<port>/…`・`http://localhost:<port>/…` を受理するか（F-1 は登録済み App の設定の例）。
 - インストール URL の `state` が setup URL への redirect に付いて戻るか（既存の GQ-7）。
 - 一般の Host（Bantou 以外）が `ui/open-link` を実際に既定の browser で開くか、`openLinks` を示すか。Host を動かしていない。
-- 2 段・3 段が、最初の `open` から 600 秒の期限（E-10）に収まるか。期限が段ごとに延びるかは読んでいない。
+- 2 段・3 段が、最初の `open` から 600 秒の期限（E-10）に収まるか。期限は最初の `open` から数え、後の `open` では延ばさない（`registration_events.rs` 291・313 行と、試験名 `deadline_counts_from_first_open` を読んだ。試験は実行していない）。
+- 現行の登録の結果が、`action.url`（state 入り）を model に見える所・会話の履歴・log へ載せているか。読んでいない。
 - 中継の後ろでの到達。配備していない。
 - この案の実装と試験（#95 の外の 4 Red、#47/#82 の外の 5 Red は、U-1 が決まり正式起動が値を渡すまで Red のまま）。
 
@@ -96,10 +99,10 @@ callback URL はサーバー（起動）ごとに 1 つで、接続ごと・登�
 
 | ID | 決める事 |
 |---|---|
-| D-1 | U-1 の置き場（CLI の引数か env か）と名前、検査の規則（非 loopback の `http:` を拒むか） |
-| D-2 | U-2（loopback の時の導出の既定）を入れるか。入れる時、#88 P-HK-14 の「推測しない」の文言の直し |
+| D-1 | U-1（未承認の候補）を採るか。採る時の置き場（CLI の引数か env か）と名前、検査の規則（非 loopback の `http:` を拒むか） |
+| D-2 | U-2（未承認の候補。loopback に限る導出）を入れるか。入れる時、#88 P-HK-14 の「推測しない」の文言の直し |
 | D-3 | `register.js` を標準の `ui/open-link` へ替える事と、能力が無い Host での URL の文字の表示（G-7）の可否 |
 | D-4 | Bantou（#183）は `ui/open-link` の実装として WebView を選ぶだけにし、横取り・転送口（旧 I-3・I-4）を要件から外すか |
-| D-5 | Manifest の段の `code` のすり替えの危険（4 章）の受容、または対策 |
+| D-5 | Manifest の段の `code` の混入の危険（4 章）。state の秘匿・1 回・owner・期限だけで防げるとは断定しない。候補は、conversions の結果と期待する owner・対象の整合、後続の認可での確認。**未決のまま保留** |
 | D-6 | 待ちの期限 600 秒と、Manifest の 1 時間・複数の段との関係 |
 | D-7 | 5 章の実証（App の作成と実認可を伴う物）を、誰がいつ行うか |

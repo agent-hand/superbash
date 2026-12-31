@@ -153,7 +153,7 @@
 - 残作業: S-1〜S-6 の決定待ち（追補 2）。T2/E2 未達、T3/E3 は Sam のレビュー待ち。
 - 再開の手順: `gh pr view 146 --json headRefOid` と `git -C repo/spec-144-r2 rev-parse HEAD` が同じかを確かめ、決定を受けて仕様書を書き換える。
 
-### 追補 5（2026-12-31、Board `bb-afg8zd`、送り主 sam-http。この段が最新）
+### 追補 5（2026-12-31、Board `bb-afg8zd`、送り主 sam-http。追補 6 が最新）
 
 - session `SB-144-generic-callback-spec`。worktree `repo/spec-144-generic`、branch `docs/144-generic-callback-spec`（基点 `03557c1`＝PR #146 の head。local だけ）。`repo/spec-144-r2` と PR #146 には書いていない。
 - 指示: 相手の Host が Bantou で無い時にも成り立つ仕様案を docs 1 枚で出す。Bantou だけの loopback 捕捉は共通仕様から撤回。標準 `ui/open-link` → GitHub → 利用者の browser が Superbash の実 HTTP callback へ戻る → `register_status` で完了を得る。固定の global relay・Bantou 必須の独自 I/F を足さない。製品・test・ADR の変更、実認可、push・merge は禁止。
@@ -165,3 +165,13 @@
 - していない事: push、PR の作成・更新、merge、製品・test・ADR の変更、実サービスへの認可、App の作成。
 - 残作業: D-1〜D-7 の決定待ち。決定の後、`callback-url-supply.md` と `callback-logical-uri-proposal.md` をこの案と整合させる（今は旧い案のまま）。
 - 再開の手順: `git -C repo/spec-144-generic log --oneline -3` で head を確かめ、Board の決定を `callback-generic-host-proposal.md` の 6 章へ反映する。PR #146 へ載せるかは Board の指示を待つ。
+
+### 追補 6（2026-12-31、Board `bb-l6c780`、送り主 sam-http。この段が最新）
+
+- 指示: 共通案は標準 `ui/open-link`（Bantou の WebView は Host の選択）・既存 callback・`register_status`。Bantou 固有 I/F を必須にしない。U-1（明示 base）・U-2（loopback 限定の導出）は未承認の候補。G-7 の URL の文字の fallback は App 内だけで、model・履歴・log へ URL・state・code を出さない。D-5 は断定せず、候補（conversions の結果と期待 owner・対象の整合、後続認可での確認）を書いて未決保留。新 I/F・TTL・実装は決めない。祖先関係を確かめ、通常の ff push で PR #146 を更新し、本文に撤回・未承認・未実証を書く。merge・close・製品・test・実認可は禁止。
+- 実施: `callback-generic-host-proposal.md` を上のとおり直した（冒頭の注記、G-6・G-7、U-1・U-2 の見出し、4 章、5 章、D-1・D-2・D-5）。この追補と合わせて 1 commit にし、PR #146 の head branch `docs/144-callback-supply-spec` へ通常の push（force 無し）で送る手順である。push の結果と固定の head はこの文書に書いていない（Board への報告に在る）。
+- 確認できた事実（実測）: `git fetch` の後、`origin/docs/144-callback-supply-spec` は `03557c1` で、local の祖先（`merge-base --is-ancestor` が成功、`HEAD..remote` は空）。PR #146 は OPEN・draft・base `develop`・closing の Issue は #144。Issue #144 の側からも PR #146 が紐付いている。待ちの期限は最初の `open` から数え、後の `open` では延ばさない（`registration_events.rs` 291・313 行。読んだだけ）。追補 5 で未確認とした引用の行（`http.rs`・`server.rs` 542・560・1052、`main.rs` 86、`registration.rs` 999〜1015、`apps.mdx` 631〜632・996、Manifest 41・64〜66、user access token 156）は読み直して合っていた。
+- 確認していない事: `main.rs` の CLI の定義の本体（`cli.host`・`cli.port` を使う 86 行だけ読んだ）。現行の登録の結果が `action.url` を model に見える所へ載せているか。conversions の応答に owner が含まれるか。mermaid の描画。旧文書の F-1・F-3・F-5 の原 source。
+- 変更ファイル: `docs/specs/callback-generic-host-proposal.md` とこの文書。試験・build は実行していない。
+- 残作業: D-1〜D-7 の決定待ち（D-5 は保留）。`callback-url-supply.md` と `callback-logical-uri-proposal.md` は旧い案のまま。
+- 再開の手順: `gh pr view 146 --json headRefOid` と `git -C repo/spec-144-generic rev-parse HEAD` が同じかを確かめ、決定を 6 章へ反映する。
