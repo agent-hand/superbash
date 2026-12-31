@@ -444,3 +444,14 @@
 - 未 push。branch `docs/101-npm-private-registry-spec` は upstream より先（この追記の commit を含む）。merge・close はしていない。
 - 未検証: 実の registry での動作のすべて（上の節の「未確認」と同じ）。
 - 再開の手順: `check_messages` で Board・Sam の返事を読む。push の確認が在れば、この branch を push する。Q-J・Q-K の決定が在れば、12.5.3 と 6 章へ反映する。
+
+### 2026-12-31 追記（指示 bb-5z9lcy。上の bb-81wwkt の 2 つの節より新しい状態）
+
+- 指示: Board 経由（送り主 sam-http）の `bb-5z9lcy`。Q-J・Q-K の技術案と #106 への型の引渡しを 12 章に明記し、通常の ff push で PR #172 を更新する。push は、この指示で確認済み。
+- 実施: `docs/specs/npm-credential-registration.md` の 12.5.3 と 12.11 の Q-J・Q-K だけを直した。`kind` は `"private-registry"`（製品名なし）。`completed` の `target` は正規化済みの registry の URL で、対象の内容としてだけ使う（保存のキーと lookup に使わない。ADR 0001）。provider が期限を返さない時は `expiresAt: null` で、意味は期限不明（無期限の保証では無い）。npmjs の GAT の期限必須は変えていない。#106（PR #170）へ渡す型は 12.5.3 の `PrivateRegistryCredentials` と明記した。
+- 変えていない物: 6 章、PR #170 の本文、ADR、製品・試験の code、PR #172 の他の文書。
+- 未決のまま: Q-E・Q-F・Q-H・Q-I（版が不明の時・Web が無効の時の設定の選択など）、6 章と PR #170 の 3.4 の本文へ反映する時期。
+- 未検証のまま: 実の registry での動作のすべて（12.11 の未確認）。
+- 検証: `git diff --check` の通過と差分の読み戻しだけ。試験は無い。
+- push: この追記を含む commit を、通常の ff push で `docs/101-npm-private-registry-spec` へ送る。この文書は push の前に書いているので、push の結果はここに無い。結果は Board への最終報告に在る。
+- 再開の手順: `git fetch origin` の後、`git rev-list --left-right --count @{u}...HEAD` が `0 0` なら push 済み。`gh pr view 172 --json headRefOid,isDraft,state` で PR の head と draft を確かめる。merge・close はしない。未決の決定が在れば 12 章へ反映する。

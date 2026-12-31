@@ -461,16 +461,16 @@ type NpmCredentials = {
 - この時、発行済みの token は server の側に残る。登録コマンドは、自動の失効の要求を足さない（12.5）。
 - 未確認: 発行した token を Bearer に付けた whoami が、実の registry で利用者名を返す事（以前の版の U-6。12.11）。
 
-#### 12.5.3 Private Registry の credential の型（案。未確定）
+#### 12.5.3 Private Registry の credential の型（技術案）
 
 利用の側（#106、PR #170 の `npm-credential-use.md`）は、3.4 で 6 章の型をそのまま根拠にし（U-9）、12.12.2 で「型と項目は #101 と共通の I/F で決める。この節は型を確定しない」としている。区分 Private Registry の型が無いと、利用の側へ渡せない。次を案とする。
 
 ```ts
 type PrivateRegistryCredentials = {
-  kind: "private-registry";   // 値の名前は未確定。製品の固有名を入れない（ADR 0002 の D10）
+  kind: "private-registry";   // 技術案（指示 `bb-5z9lcy`）。製品の固有名を入れない（ADR 0002 の D10）
   registry: string;           // 登録した registry の base の URL（12.4.1 の <base>）
   token: string;              // server の発行した token（12.5.1 の token）。opaque。秘密
-  expiresAt: string | null;   // provider が返した期限の事実だけ。返さない時は null
+  expiresAt: string | null;   // provider が返した期限の事実だけ。返さない時は null（期限不明。無期限の保証では無い）
 };
 
 type NpmCredentials = NpmjsGranularCredentials | PrivateRegistryCredentials;  // kind で分ける
@@ -481,7 +481,12 @@ type NpmCredentials = NpmjsGranularCredentials | PrivateRegistryCredentials;  //
 - 12.5.1 の応答に期限の key は無いので、今の読取りの範囲では `expiresAt` は常に `null` になる。登録の側は、期限を推定で作らない。
 - 秘密: password と Web token は入れない（保存しない。12.3 の P6）。`token` は server の発行した opaque な token としてだけ扱う。
 - 利用の側への境界: 利用の側は `kind` で分け、`registry` との一致の検証（ADR 0002 の D4）と `token` の Bearer の付与に、この 3 項目だけを使う。host の認証への fallback は無い（D1・D9）。
-- 未確定（12.11 の Q-J・Q-K）: `kind` の値の名前。`expiresAt` が `null` の credential を認めるか（6 章の「期限の無い credential は作らない」は npmjs の決まりで、この variant にどう当てるかは決まっていない）。`completed` の `target`（7.1）に何を入れるか。6 章と PR #170 の 3.4 へ反映する時期。承認されるまで、6 章と PR #170 の型は変えない。
+- 【技術案】（指示 `bb-5z9lcy`、送り主 sam-http。12.11 の Q-J・Q-K）:
+  - `kind` の値は `"private-registry"` とする。製品の固有名を入れない。
+  - `completed` の `target`（7.1）は、正規化済みの registry の URL（12.4.1 の `<base>`）とする。対象の内容としてだけ使う。保存のキーと lookup には使わない（ADR 0001）。
+  - provider が期限を返さない時は `expiresAt: null` とする。意味は「期限不明」で、無期限の保証では無い。
+  - npmjs の GAT の期限を必須とする決まり（6 章の N-2）は変えない。
+- #106 への型の引渡し: 利用の側（#106、PR #170）へ渡す区分 Private Registry の型は、この節の `PrivateRegistryCredentials` である。PR #170 の 12.12.2 が「#101 と共通の I/F で決める」とした型に当たる。6 章と PR #170 の 3.4 の本文は、この改訂では変えていない。
 
 ### 12.6 明示の設定（未合意の候補）
 
@@ -571,8 +576,8 @@ Sam の決定が要る事:
 - Q-F: 登録の解除の時も失効の要求を送らない、で良いか。
 - Q-H: 版の系（先頭の数が 6 か 7 か）で処理を選ぶか、読取りで確かめた 3 つの版だけに限るか。
 - Q-I: 明示の設定の I/F（12.6）の名前・値・置き場と、指定と読んだ版が食い違う時の扱い。
-- Q-J: Private Registry の credential の型の案（12.5.3）で良いか。`kind` の値の名前、`completed` の `target` に入れる値、6 章と PR #170 の 3.4 へ反映する時期。
-- Q-K: 応答が期限を返さないので、`expiresAt` が `null` の credential になる（12.5.1・12.5.3）。これを認めるか。
+- Q-J: Private Registry の credential の型（12.5.3）。【技術案】（指示 `bb-5z9lcy`）: `kind` は `"private-registry"`、`completed` の `target` は正規化済みの registry の URL（対象の内容としてだけ。保存のキーと lookup に使わない。ADR 0001）。6 章と PR #170 の 3.4 の本文へ反映する時期は決まっていない。
+- Q-K: 応答が期限を返さない時の `expiresAt`（12.5.1・12.5.3）。【技術案】（指示 `bb-5z9lcy`）: `expiresAt: null` とし、意味は「期限不明」である。無期限の保証では無い。npmjs の GAT の期限を必須とする決まりは変えない。
 
 以前の版の問いの扱い: Q-1（ID と password の入力）・Q-D（認証方式の指定）・Q-G（OTP の扱い）は、Sam 技術案（12.2）の内容に置き換わった。Q-2・Q-3 は、Web token を保存しない方針で無くなった。Q-B・Q-C は引継ぎ文書に在り、未回答である。
 
