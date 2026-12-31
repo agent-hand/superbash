@@ -4,7 +4,62 @@
 - 枝: `feat/214-github-registration-product`（基点 `3fd55873fdcc24fa4db3748d8a73b7ef449422c3`）。worktree: `repo/sb-214-github-registration-product`。
 - この文書は未 commit（作成時点）。
 
-## 2026-12-31 19:18 JST T3 待ち（最新）
+## 2026-12-31 19:22 JST T3 の結果と PR215 の紐付け（最新）
+
+Board 指示 bb-amcbbg・bb-4r6sxu（Sam 由来）を受領して実施した。
+
+### 対象
+
+- 固定候補: `dce8efaa6f661508085a1239313252181f0b75c9`（枝 `candidate/80-integration-with-80-07-bb-k9f09u`、PR215 の head）。
+- 独立 worktree: `repo/sb-214-t3-dce8efa`（detached）。実行後の `git status --short` は 0 行。H の元 worktree には触れていない。
+- 製品・試験 file への書込みなし。
+
+### 試験の実測（合成だけ、19:21）
+
+`packages/commands` で file 単位に `node --test --test-force-exit --test-timeout=30000 --test-reporter=tap`。
+
+| file | 結果 |
+|---|---|
+| `tests/github196-initial.test.js` | rc=0 tests 40 / pass 40 / fail 0 / skipped 0 |
+| `tests/github196-reauth.test.js` | rc=0 tests 10 / pass 10 / fail 0 / skipped 0 |
+| `tests/static.test.js` | rc=0 tests 9 / pass 9 / fail 0 / skipped 0 |
+| `tests/github-use.test.js` | rc=0 tests 33 / pass 33 / fail 0 / skipped 0 |
+
+- 4 file の一括実行（`node --test`）も tests 92 / pass 92 / fail 0。stderr はどれも 0 byte。
+- sha256 は `github196-initial.test.js` が `6c40d0f9…cfc4d`、`github196-reauth.test.js` が `0ff93aca…0fdb`。H の文書（`docs/handoff-196-github-manifest-tests.md`）の値と一致。
+- `node_modules` は無いまま実行できた（Node v24.16.0）。
+
+### 読取りで確かめた事
+
+- `existing` は `op: begin` の request にだけ入る（`packages/superbash/src/mcp/registration.rs` 810〜812 行）。
+- 通常利用の stdin は `without_registration(credentials)` を通る（`packages/superbash/src/mcp/server.rs` 499 行）。
+- `packages/superbash/src/mcp/relay_form.rs` が在り、`http.rs` 254 行で使う。
+- 葉の `lib/registration.ts`・`lib/manifest.ts`・`lib/app.ts`・`lib/register.ts`・`command/credential/register.ts` は 80-07（`3fd55873`）と blob が同一。
+- 候補は 80-02（`8362c09`）・80-07（`3fd55873`）・80-12-1（`91498f8`）を祖先に持つ。`packages` と `toolconfig.schema.json` に衝突の印は無い。
+- H の top commit（親 `8d235be`）: 旧 3 file の削除、`github196-initial.test.js` への追加（kind の assert、旧 T02 の `assertHidden` と reason、C05 の 3 種と J01〜J03 の 3 種で 42 → 48 流れ）、対応表の文書。
+
+### #214 と PR215 の紐付け
+
+- GraphQL `addCloseIssueReferences`（issueId `I_kwDOV2rQLs8AAAABuYbiyA`、pullRequestIds `PR_kwDOV2rQLs8AAAABbzzJzA`）を 19:21 に実行、rc=0。
+- readback: PR215 の `closingIssuesReferences` に #214、Issue #214 の `closedByPullRequestsReferences` に PR215（`gh` と GraphQL の両方）。
+- PR215 は OPEN・draft・merged=false、base は `integration/80-mcp-apps`（default は `main`）。Issue #214 は OPEN。
+- 取消しは `removeCloseIssueReferences`。merge・公開はしていない。
+
+### 未実施・未確認
+
+- Rust 側の試験（`cargo test`）と build。共通経路の 3 点は code の読取りだけで、動作では確かめていない。
+- 葉の dist（`tools/github/dist/cli.mjs`・`main.mjs`）は 80-07 と違う。build し直しての src との一致は確かめていない。
+- H の対応表（維持 38・置換 7）の行を旧試験と 1 件ずつ突き合わせる照合。
+- `packages/commands` の全試験の一括、T4（実 Host・実 provider）、共通側 T-1〜T-10。
+
+### 再開の手順
+
+1. `check_messages` で Board の次の指示を読む。
+2. 再実行する時は `cd repo/sb-214-t3-dce8efa/packages/commands` で上の命令を file 単位に実行し、件数を比べる。
+3. 紐付けの確認は `gh pr view 215 --repo agent-hand/superbash --json closingIssuesReferences`。
+4. 独立 worktree が要らなくなったら `git worktree remove repo/sb-214-t3-dce8efa`（未実施。Board の判断を待つ）。
+
+## 2026-12-31 19:18 JST T3 待ち（古い状態。上の節が最新）
 
 Board 指示 bb-dex20h（Sam 由来）を受領した。
 
