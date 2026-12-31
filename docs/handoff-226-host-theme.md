@@ -74,3 +74,44 @@
 ### 備考
 
 - 作業の終了時、`.scratch/sb-release/wt43/target/debug/superbash --host 127.0.0.1 --port 17391`（pid 53731）が動いていた。この作業の物ではないので触っていない。
+
+## 追記 2026-12-31T16:55Z: Sam レビュー後の引き渡し（Board bb-xaa59x・bb-4eh13q）
+
+最新の状態。これより上の節は当時の記録。
+
+### 実施内容
+- Sam レビュー（bb-xaa59x）を受領。Development は繰返し操作しない。PR #227 の base は `fix/224-settings-table` のまま保全し、#225 統合後に main へ変える担当は Sam。
+- 白い下余白の確認: 撮影の host 役の page（`.capture-226/capture.cjs` の `hostPage`）の style は `html,body{margin:0}` と iframe の指定だけで、背景の指定が無い。viewport は 720x420、iframe は初期 420px で、App の `ui/notifications/size-changed` の高さへ縮める。画像の画素では App の背景は css 288px（設定一覧）／218px（登録）までで、その下の 420px までが純白。fixture Host 側の余白で、App の描画範囲の外。実 Bantou 配色での結合は #269 へ引き渡す。
+- 固定 SHA `b308806a611b10603002a8765b815cb177236504` の既存 binary（`repo/sb-226-host-theme/target/debug/superbash`、追加 build なし。source は binary より新しくない）を、撮影時と同じ隔離構成（一時 HOME、使い捨て bare repo、127.0.0.1）で起動し、次を取り直した。
+- github の `register_tool` を 1 回、返却 URI の `resources/read` を 1 回だけ呼んだ（bb-4eh13q）。`register_submit`・`register_status`・`register_cancel`・認可開始・実資格情報・本番・build はしていない。
+
+### 引き渡す物（同じ Mac、所有者 koube、dir は 700）
+`/Users/koube/work/mcp-tools/superbash/.capture-226/refetch/`（`SHA256SUMS` あり）
+- `settings.html` 295553 bytes `1d2b46f22b7a1500572c24a80ae00f05009519cf1982b65a1321bd22fb91062e`
+- `register.html` 284886 bytes `cf613709a06e8779bb5fb71c119b8a4e6ec78d6cbba8764211bef0e33fa41de8`
+- `tools-list.result.json`（tool 定義 7 件）`d02ab1ff38897d61468fc43553dc7858b964a831ae4a7bccb1944da7a1160c51`
+- `resources-list.result.json` `5393e54d50826cbd1263fa82792965355b5b05b44c8d444de68ebaac13af58fd`
+- `initialize.result.json` `5f7ec81dfa4403824e79b787d2df6220b90b1ad66553decf2834f9424b68e16e`
+- `open_settings.result.real.json`（隔離 server の応答そのまま。最上位は macbuild=not_required、github・gitea・npm=unregistered）`2b071c8cbb86dd8c4fa4068cc0df65090144814d2ec34000fee242d46f860b51`
+- `settings.html`・`register.html`・`open_settings` の digest は撮影時の物と一致した。
+
+`/Users/koube/work/mcp-tools/superbash/.capture-226/refetch-register/`（`SHA256SUMS` あり）
+- `register_tool.github.request.json`（`{"command":"github"}`）`28009617da6c7867c1c6f3b8f93ae9953107657ed2078eda0370a806efa4ca58`
+- `register_tool.github.result.json`（isError=false、`structuredContent.uri` = `ui://superbash/register?command=github`）`75eea02b22f5a0bb1c70110d7ec4f91a7d9d73b6abf5595c9462ae08ad70f6e2`
+- `register.github.initial.html` 759 bytes、`text/html;profile=mcp-app` `58f7797711f5fd26336ad4040e545bbe1a2cfe88badfd683a1b0289cea837b59`。題「GitHub App 接続」、`form#fields` は空（固定 SHA の manifest の github の `register.screen.fields` が空）、`<script>` は無い。
+- `register.github.read.meta.json` `6598413bc7b560cf393d35f24ecbe31152f540493a1912f0b7621fc13015bd07`
+
+- 秘密・path の語（`ghp_`・`github_pat_`・`gho_`・`Bearer `・`/Users/`・`/var/folders`・`/tmp/` ほか）の一致は、tools-list・resources-list・initialize・open_settings・register_tool の結果・初期 HTML で 0 件。
+- 登録状態を合成した撮影用の入力は `.capture-226/capture.cjs` の `synth` が作る（file としては保存していない）。
+- 既存の fixture: `.scratch/sb214`・`.capture-224`・`.capture-226` に、github の `register_tool` 成功応答（`ui://superbash/register?command=` を含む json・log・out）は無かった。上の `refetch-register/` が今回取った物。`.scratch/sb214/leaf-begin.out` は別 worktree（sb-214）の CLI の begin の出力で、`register_tool` の応答ではなく、固定 SHA との対応は確認していない。
+
+### 変更ファイル
+- この文書だけ。product の code は `b308806` から変えていない。`.capture-226/` は repo の外（作業領域）で、commit していない。
+
+### 未実施
+- 追加 build、全件試験、Actions、Mac の正式 build、統合、配備、実認可、Bantou Host の実画面での確認。
+
+### 残作業・再開の手順
+- 実 Bantou 配色での結合は #269 担当。上の path の物を digest で照合して使う。
+- #225 が main へ入った後、PR #227 の base を main へ変えるのは Sam。
+- 取り直すときは `bash .capture-226/fetch-tools.sh`（tool 定義ほか）と `bash .capture-226/fetch-register.sh`（github の 1 往復）。どちらも既存 binary を使い、build しない。
