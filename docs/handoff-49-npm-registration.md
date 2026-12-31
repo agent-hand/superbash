@@ -70,6 +70,28 @@
 - 12.14 に対して、この branch では何も変えていない（`bb-0kt0bd` の「manifest・schema・apps を追加で変えない」による）。葉の実装が 12.14 に合うか（private の URL の未入力を begin で拒否する、npmjs の時に private の URL を使わない、等）の照合はしていない。
 - 結果の報告（Board への `bb-0kt0bd` の reply と Sam への送信）は、この追記の commit を push した後に送る。送信の成否と返信は、この文書には書いていない。
 
+### PR #181 の最新の固定（26 条件）での実測と、仕様 12.14 の照合（2026-12-31。Board `bb-1fjjwb`。`1b51ed9` の後に追記）
+
+- 指示: Board `bb-1fjjwb`（送り主 sam-http、2026-12-31T03:29Z）。PR #181 head `2726b50`（code `24f95f8`）の 26 条件を `ce132f0` の製品へ試験専用の隔離合成で適用して実測する。Red が在れば製品側だけを直し、test は変えない。manifest は #182 の select 対応まで触らない。#101 12.14（`d30f09c`）を読む。merge・close は無し。受領は Board へ返信した。
+- 合成（2 回目。結果に使った物）: `git worktree add --detach .scratch/sb49-priv-t6-wt ce132f0`（repo の外の detached worktree）へ、`2726b50` の試験 5 file（`tests/helpers/npm-private-register-guard.mjs` `528113d`、`tests/helpers/npm-private-register.js` `ec088c8`、`tests/npm-private-register-interface.test.js` `221273a`、`tests/npm-private-register-negative.test.js` `b53ad24`、`tests/npm-private-register-success.test.js` `7afe1fa`）だけを重ねた。5 file の blob は `2726b50` と一致。`packages/commands/src`・`packages/commands/tools`・`toolconfig.schema.json` は `ce132f0` と差分無し。`tools/npm/dist/cli.mjs` の blob は `52facab` で、`ce132f0` とこの worktree の物と同じ。env の上書き（`SUPERBASH_TEST_NPM_CLI`・`SUPERBASH_TEST_NPM_REGISTER`）は外した。
+- 結果（macOS、node v24.16.0、local。全て合成）: `node --test` の 3 file で 26 件中 成功 26・失敗 0・skip 0（P-I01〜P-I03、P-N01〜P-N13、P-S01〜P-S10）。終了 code 0。log は `.scratch/sb49-priv-t6/run2.log`。同じ合成先で既存の `tests/npm-register.test.js` は 21 件中 成功 21・失敗 0（`run2-npmjs.log`）。
+- 1 回目の実行（結果に使っていない）: 試験 5 file だけを置いた `.scratch/sb49-priv-t6/packages/commands` で、`SUPERBASH_TEST_NPM_CLI` を付けて走らせた。P-N・P-S の 23 件は成功、I/F の試験 file は `Cannot find module './helpers/npm-register.js'` で読込みに失敗し、P-I01〜P-I03 は 1 件も実行されなかった（集計は 24 件中 成功 23・失敗 1。`run1.log`）。既存の helper `npm-register.js` を置かなかった合成の不足で、製品の失敗では無い。このため合成を作り直して 2 回目を走らせた。「1 回適用」の指示に対して、実行は合計 2 回である。
+- 製品・test の変更: 無し。Red が無かったので製品は `ce132f0` のまま。この branch へ試験の file は入れていない。manifest・schema・apps も変えていない。
+- 12.14（`d30f09c`）は全文を読んだ。葉の `begin` の実測（自作の probe `.scratch/sb49-priv-t6/probe-1214.test.js`。独立試験では無く、表示だけで assert は無い。同じ合成先の helper を使った。`probe.log`）:
+
+| 入力 | 結果 | 要求 |
+| --- | --- | --- |
+| `registryType: private-registry`、`registry` の key 無し・空文字・空白だけ | `failed`、reason `registry_invalid` | 0 件 |
+| `registryType: npmjs`、`registry` に private の URL | `failed`、reason `bad_request` | 0 件 |
+| `registryType: npmjs`、`registry` が空文字 | `interaction`（npmjs の begin） | `POST https://registry.npmjs.org/-/v1/login` の 1 件。Private Registry へは 0 件 |
+| `registryType` が候補外（`other`）・空文字 | `failed`、reason `bad_request` | 0 件 |
+| `registryType` 無しで `registry` だけ | `failed`、reason `bad_request` | 0 件 |
+
+- 12.14 との照合: 「private の URL 未入力を個別の begin で拒否」は、上の 1 行目の通り拒否する。「空 input の既存経路を維持」は P-I03 が通っている。「npmjs を選ぶ場合には private URL を使用しない」は、葉は URL を使わない（要求 0 件）が、無視して npmjs の begin へ進むのでは無く `bad_request` で失敗にする（`register.ts:363`）。12.14 は `registry` を常に表示する任意の text 欄とするので、npmjs を選んで URL を入れた送信は、今の葉では登録が始まらない。「使用しない」が「無視して進む」の意味かは、12.14 の文からは決まらない。Sam の判断待ちで、製品は変えていない。
+- 未実施のまま: 初期画面の宣言（manifest。#182 の後）、Host が select の値を submit で渡せるかの確認、初期 manifest→HTML→`register_submit`→葉の経路（#183 の試験）、実の registry での確認、Linux での実行、Server 側との結合。
+- 合成先の片付け: `git -C repo/impl-49-private worktree remove --force ../../.scratch/sb49-priv-t6-wt`（未追跡の試験 5 file が在るので `--force` が要る）。`.scratch/sb49-priv-t6/` は log と probe で、消しても repo に影響は無い。片付けはしていない。
+- 結果は PR #184 のコメントにも書いた（https://github.com/agent-hand/superbash/pull/184#issuecomment-8243113605 。投稿の時の PR の head は 1b51ed9）。この節の追記は、1 回目の挿入が見出しの重複（「再開の手順（この節が最新）」が 2 か所）で中止になり、コメントの投稿の後にやり直した物である。Board・Sam への報告の成否は、この文書には書いていない。
+
 ### 再開の手順（この節が最新）
 
 1. `check_messages` で Board の返信を読む。
@@ -78,7 +100,8 @@
 4. `select` 型の扱いが決まったら、要素 `npm` の `register.screen.fields` に `registryType`・`registry` を足し、`spec.test.js` と全体の試験を通す。
 5. push・draft PR #184・Development の紐付けは `bb-0kt0bd` で実施済み（上の節）。merge・close は、指示を受けてから行う。実装者は承認済みの独立試験を変えない。
 6. manifest・schema・apps は、Sam の共通側の仕様が出るまで変えない（`bb-0kt0bd`）。手順 4 はその後である。着手の前に、仕様 branch の 12.14 を全文で読み（`git show origin/docs/101-npm-private-registry-spec:docs/specs/npm-credential-registration.md`）、葉の `begin` の入力の扱いを 12.14 と照合する。
-7. #104 の担当の修正が完了したと Board から知らせが来たら、PR #181 の最新の固定の独立試験を、この branch の build に対して実行し、結果を PR #184 と Board へ出す。
+7. PR #181 の最新の固定（head 2726b50）の 26 条件は bb-1fjjwb で実測済み（26/26。上の節）。#181 の head が進んだ時は、同じ合成の手順で走らせ直す。
+8. npmjs を選んで registry に URL が入った時の扱い（今は bad_request）は、Sam の判断が出てから変える。判断が出るまで製品は変えない。
 
 ## 2026-12-31 PR #131 の base を統合先へ合わせ、candidate で確定 schema と照合する（Board 指示 `bb-po48gz`。上の節より前の記録）
 
@@ -135,7 +158,7 @@
 - N-2（発行の成功の応答の key）は未確定のまま。fixture `res.issueOk` は変えていない。
 - Linux での実行、実の registry・認可・2FA・publish は未実施。
 
-### 再開の手順（この節が最新）
+### 再開の手順（古い記録。最新は上の同名の節）
 
 1. `check_messages` と `gh pr view 131 --repo agent-hand/superbash --json baseRefName,headRefOid,state,mergeable` で、新しい指示と PR の状態を読む。
 2. #96 が統合先へ入ったら、統合先へ PR head を merge した tree で `cd packages/superbash && cargo test --no-fail-fast`、`cd packages/commands && node --test`（`node_modules` が要る）、`node ../../.scratch/t49/validate.cjs <schema> <manifest>` をやり直す。
