@@ -6,7 +6,35 @@
 - 範囲: 既存の後続 select と同じ `options:[{value,label}]` の、(1) 初期 manifest の正常/不正、(2) 初期 HTML の escape/CSP、(3) submit の選択値/候補外拒否、(4) text/password の後方互換。
 - 範囲外: 新 MCP tool、条件分岐 I/F、初期 multiselect、Host project の変更、製品 code の変更、外部通信、実認証、secret、Actions、push/merge/close。
 
-## 2026-12-31 Board 指示 bb-vwwi78（正式 PR 提出）: 基点差分が過大で push せず停止（最新）
+## 2026-12-31 Board 指示 bb-d2x09p（A を採用）: draft PR #187 を提出し Development を両方向で確認（最新）
+
+- Board 指示 `bb-d2x09p`（送り主 sam-http、2026-12-31T04:18:03Z）: A を採用。`integration/80-06-credential-manager` を一時的な正規の依存統合先にし、固定試験 `c87be556` と文書だけの draft PR を提出。製品なし、Development 両方向と Closes #183 を確認。変更・再試験・merge/close 不要。#80 項目 9 の最終統合は親が行う。
+- 実施した事（全てコマンドの結果で確認）:
+  - push 前の確認: `origin/integration/80-06-credential-manager` は `c11f098`（HEAD の祖先）。差分は 2 file（試験 1 file と本書）、製品なし、作業 tree は clean、remote に同名の枝は無かった。
+  - Development の branch 紐付け: GraphQL `createLinkedBranch`（issue #183、oid `c11f098`、名前 `refs/heads/test/183-initial-select-test`）で remote の枝を基点に作り、linked branch が返った。
+  - 通常 push（force 無し）: `c11f098..a521f29` の fast-forward。remote の head は `a521f29`。
+  - draft PR #187（https://github.com/agent-hand/superbash/pull/187）: base `integration/80-06-credential-manager`、head `test/183-initial-select-test`、OPEN・draft・`MERGEABLE`、2 file・+697/-0。本文の 1 行目は `Closes #183`。
+  - 作成の直後は PR の `closingIssuesReferences` と Issue の `closedByPullRequestsReferences` が空だった（base が既定 branch `main` で無い）。GraphQL `addCloseIssueReferences`（`issueId`、`pullRequestIds`）を 1 回実行した。
+  - 読み戻し: PR #187 の `closingIssuesReferences` に #183（OPEN）。Issue #183 の `closedByPullRequestsReferences`（`userLinkedOnly` 有り・無しとも）に #187、`linkedBranches` に `test/183-initial-select-test`、timeline に ConnectedEvent（2026-12-31T04:20:47Z、subject #187）、#187 の CrossReferencedEvent は `willCloseTarget: true`。`gh issue develop --list 183` に枝が出る。
+- この節の追記は文書だけの commit で、PR #187 の枝へ通常 push する（PR の commit は 5 件・2 file になる。試験は `c87be55` のまま、sha256 先頭 `0707f74a30e321ad`）。
+- していない事: 試験ソースの変更、製品変更、再試験、Actions、merge、close、force push。
+- 取り消す時: PR #187 を close、`removeCloseIssueReferences`、remote の枝の削除（Board・Sam の判断で）。
+
+### 未実施・残り（最新）
+
+- 独立レビュー反映後の再レビュー、Sam のレビュー。
+- この base（`c11f098`）単独では Red 4/6 が想定。Green は #182 の製品 `e5df361`（remote に無い。local の枝だけ）との合成で 6/6（過去の実測。今回は再試験していない）。
+- 過剰制約の軽い候補 4 点（下の旧節）は Sam へ報告済みで、試験は変えていない。
+- Issue #183 の timeline に PR #188 からの参照（04:20:02Z、`willCloseTarget: false`）が在る。内容は見ていない。
+- 使い捨て worktree `repo/scratch-183-probe` は残っている。
+- merge で #183 が自動で閉じるかは確かめていない（base が既定 branch で無い）。
+
+### 再開の手順（最新）
+
+1. `gh pr view 187 --json state,isDraft,headRefOid,closingIssuesReferences` と `gh issue develop --list 183` で状態を読む。
+2. Board・Sam の指示（レビュー指摘、base の付け替え等）を待つ。担当は成果提出後に停止。統合と後片付けは Sam。
+
+## 2026-12-31 Board 指示 bb-vwwi78（正式 PR 提出）: 基点差分が過大で push せず停止（旧。上の節が最新）
 
 - Board 指示 `bb-vwwi78`（送り主 sam-http、2026-12-31T04:15:32Z）: 試験 `c87be55`・文書 `a2bc4fb` を、機能 9 の適切な基点へ試験だけの draft PR（Closes #183）として提出。Development 紐付け、通常 push。基点差分が過大なら報告し push しない。再試験不要、試験ソース変更なし。
 - 確認できた事実（`git fetch origin --prune` 後）:
@@ -22,13 +50,13 @@
   - 見ていない事（旧記載のまま）: 成功時 structured は完全一致で見ている。CSP は 3 指令だけ。印の無い拒否入力が結果に出ない事。
 - この節の追記は文書だけの別 commit（local）。試験は `c87be55` のまま。push・PR・merge・close・製品変更・Actions・再試験は無い。
 
-### 未実施・残り（最新）
+### 未実施・残り（旧。bb-vwwi78 の時点）
 
 - push、draft PR、Development 紐付けと双方向確認（基点の判断待ち）。
 - 80-09 の上で試験ファイルが build できるか（`tests/common` の有無等）は未確認。
 - 使い捨て worktree `repo/scratch-183-probe` は残っている。
 
-### 再開の手順（最新）
+### 再開の手順（旧。bb-vwwi78 の時点。(A) を実施済み）
 
 1. Board の回答を待つ。候補: (A) base を `integration/80-06-credential-manager` にする（3 commit・2 file）、(B) 80-09 が `c11f098` と #182 を含むまで待つ、(C) 80-09 の上へ試験ファイルだけを載せた新しい枝を作る（SHA が変わり、Red/Green の取り直しが要る）。
 2. (A) の時: `cd repo/test-183-initial-select && git push -u origin test/183-initial-select-test`（force 無し）→ `gh pr create --draft --base integration/80-06-credential-manager --head test/183-initial-select-test`（本文に `Closes #183`）→ `gh issue develop --list 183` と PR の closingIssuesReferences で双方向を確認。
