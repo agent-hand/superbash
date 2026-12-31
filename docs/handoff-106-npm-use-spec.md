@@ -731,3 +731,20 @@
 1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
 2. `git -C repo/spec-106-direct-api log --oneline -4` と `git -C repo/spec-106-direct-api status --short` で、head がこの節の commit で、作業 tree が clean である事を確かめる。Board へ head を報告したかは、会話の記録で確かめる。
 3. レビューの指摘は ADR 0002 と 12.12 節へ反映する。push・PR は Sam のレビューの後、指示が出てから。
+
+### 2026-12-31T01:27Z（UTC） Board への報告の記録と、終了の状態（`bb-lmitpo`・`bb-gs0r7y`）
+
+この節が最新である。上の 2 つの節の「Board への報告: 未送信」は古くなった。
+
+- Board への報告: `bb-lmitpo` と `bb-gs0r7y` の固定の diff と SHA を、1 通にまとめて Board（bantou-board）へ送った（道具の結果は「Message sent」。Board が読んだかは確かめていない）。報告した head は `72aaddda55c52f137ba2cf9780155f1c5bd6be3e` である。
+- 報告した内容: `git diff --numstat da386e6 72aaddd` は ADR 0002 +106 / -0（新規、全 106 行）、仕様書 +68 / -0（全 833 行）、引継ぎ +77 / -0。削除の行 0、docs の外の file 0。
+- この節の commit は引継ぎだけを変える。ADR 0002 と仕様書は `922f6a2` の物のままである。head は `72aaddd` から 1 つ進む。
+- 確認できた事実（`bb-gs0r7y` の節が「commit の時の道具の出力で確かめる」と書いた読み戻し）: `git diff --numstat 32883ea 922f6a2` は ADR +19 / -7、仕様書 +10 / -9。足した本文の表の列の数はそろった。ADR 0002 と 12.12 節に小文字の「private registry」は 0 件。`Verdaccio` を含む行は ADR に 2 行、仕様書に 1 行。`da386e6` からの仕様書の削除の行は 0（1〜11 章と 12.1〜12.11 は変わっていない）。
+- Board へ判断を仰いだ事: この branch は `origin/develop` との merge base が `0ab2d5d` で、ADR 0001 の file を含まない。PR の base と rebase の要否。
+- 未実施・未検証、残作業は、上の節（`bb-gs0r7y`）のままである。push・PR はしていない。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+2. `git -C repo/spec-106-direct-api log --oneline -4` と `git -C repo/spec-106-direct-api status --short` で、head がこの節の commit で、作業 tree が clean である事を確かめる。
+3. レビューの指摘は ADR 0002 と 12.12 節へ反映する。push・PR は Sam のレビューの後、指示が出てから。
