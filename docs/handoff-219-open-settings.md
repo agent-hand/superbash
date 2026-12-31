@@ -71,3 +71,11 @@
 - この追記も文書だけの commit で、PR #220 の head は進む。実装と試験の固定 SHA は `db5bc91` のまま。この追記の commit の後に試験は再実行していない。
 - 未実施・未確認（変わらない物）: 実 Host（Bantou）での表示と直接起動、全件試験（Issue の指定で禁止）、merge の時に #219 が自動で閉じるか、レビュー。draft の解除・merge・close は Board・Sam の判断で、こちらからは行っていない。
 - 次に再開する手順は最初の節の「残作業・次に再開する手順」のまま。
+
+## 2026-12-31 追記 3: Board への追報 2 の送信（最新。上の 3 節より後の状態）
+
+- Board へ指示 `bb-6wpfm5` の追報 2 を送信した（送信の結果は `Message sent to bantou-board`）。内容は「追記 2」と同じで、整形後の関連試験の全体の再実行の結果（failed 0）、文書だけの commit `1af7acf32d2b5ba3373b459581ced0aed56f7557`、PR #220 の読み戻し（OPEN・draft・base `develop`・head `1af7acf`・`MERGEABLE` / `CLEAN`・check 0 件・`closingIssuesReferences` は #219）、Issue #219 は OPEN で T1〜T5 の 5 行が `[x]`。
+- Board・Sam の返答は、この追記の時点で受けていない。
+- この追記も文書だけの commit で、PR #220 の head は進む。実装と試験の固定 SHA は `db5bc91` のまま。試験を最後に実行したのは head `bf6bae7` で、それ以降の commit は本書 1 file だけ。
+- 予定（この追記の時点では未実施）: この commit の head の SHA を Board へ 1 回だけ通知する。通知の後は、文書だけの commit を理由にした追報と追記は行わない。
+- 未実施・未確認と、次に再開する手順は上の節から変わらない。
