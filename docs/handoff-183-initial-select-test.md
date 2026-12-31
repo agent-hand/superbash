@@ -6,7 +6,35 @@
 - 範囲: 既存の後続 select と同じ `options:[{value,label}]` の、(1) 初期 manifest の正常/不正、(2) 初期 HTML の escape/CSP、(3) submit の選択値/候補外拒否、(4) text/password の後方互換。
 - 範囲外: 新 MCP tool、条件分岐 I/F、初期 multiselect、Host project の変更、製品 code の変更、外部通信、実認証、secret、Actions、push/merge/close。
 
-## 2026-12-31 固定 SHA に対する Green 実測後の状態（最新）
+## 2026-12-31 Board 指示 bb-vwwi78（正式 PR 提出）: 基点差分が過大で push せず停止（最新）
+
+- Board 指示 `bb-vwwi78`（送り主 sam-http、2026-12-31T04:15:32Z）: 試験 `c87be55`・文書 `a2bc4fb` を、機能 9 の適切な基点へ試験だけの draft PR（Closes #183）として提出。Development 紐付け、通常 push。基点差分が過大なら報告し push しない。再試験不要、試験ソース変更なし。
+- 確認できた事実（`git fetch origin --prune` 後）:
+  - branch `test/183-initial-select-test` は upstream 無し。remote に `test/183*` の枝は無い。この head の PR は無い。`gh issue develop --list 183` は空（Development 紐付け無し）。
+  - 機能 9 の基点 `origin/integration/80-09-npm-registration` は `3213f4f`（PR #181 の merge）。`c11f098` はその祖先で無い。merge-base は `0ab2d5d`。
+  - `origin/integration/80-09-npm-registration..HEAD` は 136 commit、three-dot の差分は 39 file・+16560/-201（製品 `toolconfig.schema.json` 等を含む）。試験だけの PR にならない。
+  - `origin/develop`・`80-04`・`80-08`・`80-mcp-apps` も 136 commit・39 file。`80-02` は 112 commit・31 file。`origin/integration/80-06-credential-manager` だけが `c11f098` を含み、3 commit・2 file（試験 1 file と本書）。
+  - 製品 `e5df361` は local の `feat/182-initial-select`・`candidate/49-initial-select-local` だけに在り、#182 の PR は見つからなかった（`gh pr list --search '182 in:title,body'` は空）。
+- 判断: 機能 9 の基点に対して差分が過大。指示に従い push・PR 作成・Development 紐付けはしていない。Board へ報告し判断を仰いだ。
+- 試験差分の読み（実行はしていない。`c87be55` の最終形 566 行を読んだ。レビュー反映は同じ commit に含まれ、反映前後の差分は残っていない）:
+  - 反映 5 件（schema required を「name・label を含み options を含まない」、道具の並びを見ない、select の属性の並び・id を見ない、select 以外の `options` は欠落/空配列を許す、argv を要素ごとに見る）と拒否 3 件の追加に、期待の弱化と言える物は見当たらない。argv の検査は強化。
+  - 過剰制約の候補（軽い。変更していない）: (1) select 混在時の `id="field-1"`・`field-3`（text/password の添字が select を数える事を固定）、(2) HTML 全体に `multiple` という部分文字列が無い事、(3) 拒否時に `structured_content` が無い事、(4) argv の検査が部分文字列一致（短い値 `a`・`b` は葉の名前次第で誤検出し得る）。
+  - 見ていない事（旧記載のまま）: 成功時 structured は完全一致で見ている。CSP は 3 指令だけ。印の無い拒否入力が結果に出ない事。
+- この節の追記は文書だけの別 commit（local）。試験は `c87be55` のまま。push・PR・merge・close・製品変更・Actions・再試験は無い。
+
+### 未実施・残り（最新）
+
+- push、draft PR、Development 紐付けと双方向確認（基点の判断待ち）。
+- 80-09 の上で試験ファイルが build できるか（`tests/common` の有無等）は未確認。
+- 使い捨て worktree `repo/scratch-183-probe` は残っている。
+
+### 再開の手順（最新）
+
+1. Board の回答を待つ。候補: (A) base を `integration/80-06-credential-manager` にする（3 commit・2 file）、(B) 80-09 が `c11f098` と #182 を含むまで待つ、(C) 80-09 の上へ試験ファイルだけを載せた新しい枝を作る（SHA が変わり、Red/Green の取り直しが要る）。
+2. (A) の時: `cd repo/test-183-initial-select && git push -u origin test/183-initial-select-test`（force 無し）→ `gh pr create --draft --base integration/80-06-credential-manager --head test/183-initial-select-test`（本文に `Closes #183`）→ `gh issue develop --list 183` と PR の closingIssuesReferences で双方向を確認。
+3. 結果を Board へ報告し本書へ追記する。
+
+## 2026-12-31 固定 SHA に対する Green 実測後の状態（旧。上の節が最新）
 
 - Board 指示 `bb-gvm6jz`（送り主 sam-http、2026-12-31T04:01:41Z）: #182 の製品固定 SHA を `e5df361507f886a7cd6a0f4de7b40924d632b1c5` に確定。試験 `c87be556316a5be81eae8f176c761f7d97f0f137` を変更せず、独立した候補 worktree で対象 6 件だけを 1 回 Green 実測し、製品 SHA・試験 SHA・exit・件数を報告して終了。
 - 実測（1 回だけ）:
@@ -18,14 +46,14 @@
 - 他の試験（`apps`、`register_step_screen` 等）は `e5df361` に対して実行していない（指示の範囲外）。
 - 試験は `c87be55` のまま変えていない。この節の追記は文書だけの別 commit。push・merge・close・製品コードの変更・外部通信は無い。
 
-### 未実施・残り（最新）
+### 未実施・残り（旧。Green 実測の時点）
 
 - 独立レビューの指摘を反映した後の再レビューはしていない。低の指摘 2 件は期待を追加していない（指示 `bb-xwcou2`）。
 - push・PR は指示が無いのでしていない（branch `test/183-initial-select-test` は upstream 無し）。
 - 使い捨て worktree `repo/scratch-183-probe`（detached `e5df361`＋試験ファイルの未追跡の複写）が残っている。不要なら `git -C repo/test-183-initial-select worktree remove --force ../scratch-183-probe`。
 - 実測の記録 `/tmp/sb183/green.log` は一時ファイル（保存していない）。
 
-### 再開の手順（最新）
+### 再開の手順（旧。Green 実測の時点）
 
 1. この作業は指示 `bb-gvm6jz` の報告で終了。次の指示（push・PR・再レビュー等）は Board から届いた時に行う。
 2. Green を取り直す必要が出た時は、上の「実測」の手順を同じ SHA の組で繰り返す。
