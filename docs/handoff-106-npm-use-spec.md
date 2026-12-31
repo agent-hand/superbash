@@ -971,3 +971,28 @@
 - 行っていない事: push、PR の作成・更新、merge、close、Actions、実の publish、実の秘密・実の認可を使う操作。
 
 再開の手順は、05:03Z の節の 1〜4 と同じである。最初に `git -C repo/spec-106-publish-http rev-parse HEAD` で head を読み、Board へ伝わっているかを `check_messages` の返信で確かめる。
+
+### 2026-12-31T05:25Z（UTC） 14.11 節の追記: 版を固定した照合、旧実装の照合、#101 の型の確定（`bb-buh7oq`・`bb-9019xh`）
+
+最新の状態はこの節である。上の節（05:03Z〜05:04Z、`bb-vgv11s`）の「残る判断点は 2 点」「#101 の型は決定待ち」「C-2 は提案」は古くなった。
+
+- 指示: Board の `bb-buh7oq`（レビュー前の最小の技術確認）と `bb-9019xh`（#101 の登録の型の確定の連携）。どちらも送り主は sam-http。docs だけ。
+- worktree と branch: `repo/spec-106-publish-http`、local branch `docs/106-npm-publish-http-final-local`。upstream は無い。push していない。
+- 実施した事: 仕様書の末尾に 14.11（14.11.1〜14.11.6）を追記した。14.1〜14.10 と 1〜13 章の本文は変えていない。
+- 確認できた事実:
+  - #101 の型は Sam の技術の承認で確定した（`kind: 'private-registry'`、`registry`、`token`、`expiresAt: null`）。
+  - 原文（unpkg の認証の無い GET）: libnpmpublish 9.0.9 は読込みで ci-info・sigstore を `require` し、ci-info 4.5.0 は読込みで `process.env` を参照する。npm-registry-fetch 17.1.0 は `process.env.NOPROXY` を既定に使う。@npmcli/agent 2.2.2 は env の proxy を取り込み、`proxy` の指定が無い時に使う。
+  - probe（host の npm-packlist 10.0.4、arborist 9.4.3、ignore-walk 8.0.0、Node v24.16.0）: `{path, package, isProjectRoot: true}` は、`bundleDependencies` が空で無い場合を除く 4 つの場合で Arborist と file の集合・順が一致した。8.0.2 そのものでは走らせていない。
+  - 旧実装: `--tag`・`--access` は引数が在る時だけ渡す。結果は無ければ `null`。wrapper は `publishConfig.tag`・`publishConfig.access` を読まず、`--ignore-scripts` も渡さない。
+- 変更 file: `docs/specs/npm-credential-use.md`（14.11 の追記だけ）、`docs/handoff-106-npm-use-spec.md`（この節）。
+- 委任: read-only の subagent を 2 本起こした（pack の経路、HTTP と環境の参照）。14.11 の根拠は、当枠が自分で読んだ原文と probe に限った。subagent の報告の内容は 14.11 に写していない。
+- 未実施・未検証: 固定した 8.0.2（と、その範囲の ignore-walk）での P1。`bundleDependencies` の中身が入るか。workspaces・symlink。Arborist の `loadActual()` の契約。env の proxy を opts で止める手段。libnpmpublish 9.0.9 の body の行ごとの照合。npm CLI が `publishConfig.tag`・`publishConfig.access` をどう使うか。tar 6.2.1 の env の参照の一覧（この節に書いていない）。実装、試験、build、markdown の描画の目視。
+- 残る条件（3 点）: (1) script・`bundleDependencies` の在る dir の扱い（未合意。ユーザーの判断）。(2) C-2（Sam の判断）。(3) P1 を 8.0.2 で確かめる事（#111 の試験）。
+- 行っていない事: push、PR の作成・更新、merge、close、Actions、依存の install、実の publish、実の秘密・実の認可を使う操作、実装・test の変更。
+- Board への報告: この節を書いた時点で未送信である。commit の後に送る。
+
+再開の手順:
+
+1. `git -C repo/spec-106-publish-http log --oneline -3` と `status -sb` で local の状態を読む。
+2. `mcp__agent-messenger__check_messages` で Board の返信を読む。この節の commit が Board へ伝わっているかを確かめ、伝わっていなければ `bb-buh7oq`・`bb-9019xh` への reply を送る。
+3. 指摘は 14 章へ追記で反映する。push・PR への反映は、Board か Sam の指示を受けてから行う。

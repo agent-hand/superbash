@@ -1388,3 +1388,76 @@ ADR 0002 の 6 章と 12.12.5 の未決は、そのまま残る。この章で�
 - 読める事: 組 B の候補の tar 6.2.1 と npm-packlist 8.0.2 の宣言は、どちらも Node 18 を含む。tar 7.5.22 も含む（R-18 と同じ値）。`node >=18` の契約（14.2、C-10）と、宣言の上では食い違わない。
 - 読めない事: 推移的な依存（ignore-walk、minipass など）の engines は読んでいない。Node 18 での実際の読込みと動作は、A-12 で確かめる（未実施）。
 - libnpmpublish 9.0.9 は F1 で採らない。値は 12.11.2 との照合の為に並べた。
+
+### 14.11 版を固定した照合、旧実装の照合、#101 の型の確定（2026-12-31。`bb-buh7oq`・`bb-9019xh`）
+
+- この節は、14.1〜14.10 より新しい。食い違う所は、この節が優先する。14.1〜14.10 の本文は変えていない。
+- 出所: 当枠が読んだ原文（`https://unpkg.com/<name>@<version>/<path>` の認証の無い GET。保存していない）、worktree の中の旧実装、host の npm に同梱の package を使った合成 dir の probe。subagent 2 本（pack の経路、HTTP と環境の参照）を read-only で起こしたが、この節の根拠は当枠が自分で読んだ物に限った。
+
+#### 14.11.1 #101 の登録の型（確定。14.7 の 2 を閉じる）
+
+- Board の指示 `bb-9019xh`（送り主 sam-http）で、#101 の PR #172（`41bab52`）の登録の型が Sam の技術の承認を受けた。14.7 の 2 は判断点から外す。
+- 型: `kind: 'private-registry'`、`registry`（登録先の URL）、`token`（server が発行する opaque な値）、`expiresAt: null`（期限は不明で、無期限の保証は無い）。
+- 条件（指示の文のまま）: 接続元と npm の組で 1 件。成功した put だけが置き換える。通常の利用は宛先が一致する事。loopback で無い HTTP は断る。loopback の合成の fixture は可。2048 の上限は登録の技術の条件。
+- この章と 13.2〜13.4 の【#101 候補】は、上の値に従う。#101 の形式が未決である事を、#106 を待たせる理由にしない。
+
+#### 14.11.2 HTTP と環境の参照（libnpmpublish 9.0.9 の系統。原文）
+
+| 版 | 場所 | 読めた事 |
+|---|---|---|
+| libnpmpublish 9.0.9 | `lib/publish.js` 8 行、`lib/provenance.js` 1・3 行 | 読込みの時点で `ci-info` と `sigstore` を `require` する。provenance を指定しない時も読み込まれる |
+| ci-info 4.5.0 | `index.js` 5 行 | `const env = process.env`。読込みの時点で env を参照する |
+| npm-registry-fetch 17.1.0 | `lib/default-opts.js` 5・8 行 | 既定の registry は `https://registry.npmjs.org/`。`noProxy` の既定は `process.env.NOPROXY` |
+| npm-registry-fetch 17.1.0 | `lib/index.js` 123〜124 行 | proxy は `opts.httpsProxy` か `opts.proxy`、`noProxy` は `opts.noProxy` を下へ渡す |
+| npm-registry-fetch 17.1.0 | `lib/index.js` 213〜247 行 | header は `user-agent`、`npm-auth-type`、`npm-scope`、`npm-session`、`npm-command`、`authorization`（Bearer か Basic）、`npm-otp` |
+| npm-registry-fetch 17.1.0 | `lib/auth.js` 35・79〜97 行、`lib/errors.js` 28〜29・55・63 行 | 認証は registry の key に `:_authToken` を付けた opts か `forceAuth`。失敗の code は `E` と status、`EOTP`、`EAUTHIP` |
+| make-fetch-happen 13.0.1 | `lib/remote.js` 8・38 行 | `@npmcli/agent` の `getAgent` を使う |
+| @npmcli/agent 2.2.2 | `lib/proxy.js` 13〜17・64〜75 行 | 読込みの時点で env の `https_proxy`・`http_proxy`・`proxy`・`no_proxy` を取り込む。`proxy` の指定が無い時は、その値を使う |
+
+- 読める事: libnpmpublish 9.0.9 を使うと、provenance を使わなくても env を参照する module が読み込まれ、proxy を渡さない時は env の proxy が使われ得る。F1（libnpmpublish と npm-registry-fetch を採らず、葉が HTTP を直接送る。H2）を保つ根拠になる。
+- `.npmrc` を自分で読む行は、上の grep（`npmrc`）では npm-registry-fetch 17.1.0 の `lib/` の 5 file に無かった。他の file と推移的な依存は見ていない。
+- 確かめていない事: env の proxy を opts で止める手段。`lib/publish.js` の body の組み立ての行ごとの照合（この節には書かない）。`child_process` の有無（この系統の全部の依存では見ていない）。engines は、上の全部の package の宣言が Node 18 を含む（14.10.4 と同じく宣言の値）。
+
+#### 14.11.3 P1（npm-packlist に最小の object を渡す形）の probe
+
+- 条件: host の npm に同梱の npm-packlist 10.0.4、@npmcli/arborist 9.4.3、ignore-walk 8.0.0、Node v24.16.0。合成 dir は `mktemp -d` で作り、終わりに消した。依存の install、実の registry、秘密、npm CLI の起動は無い。
+- 採用の候補の 8.0.2 そのものでは走らせていない（両 worktree の `node_modules` にその版が無く、install は指示の範囲の外）。8.0.2 の `lib/index.js` と host の 10.0.4 の `lib/index.js` の `diff` の変更の塊は 4 か所 である（この節を書く時に取り直した値）。8.0.2 の `ignore-walk` の範囲は `^6.0.4` で、probe の 8.0.0 とは版が違う。従って、下は参考の値で、8.0.2 の証明では無い。
+
+| 場合 | `{path, package, isProjectRoot: true}` | `isProjectRoot` 無し | `edgesOut` に空の Map | Arborist の `loadActual()` |
+|---|---|---|---|---|
+| `.gitignore` だけ | 一致 | 一致 | 一致 | 基準 |
+| dependencies 在り・bundle 無し | 一致 | 落ちる | 一致 | 基準 |
+| `bundleDependencies` 在り | 落ちる | 落ちる | 落ちない | 基準 |
+| `bundleDependencies` が空 | 一致 | 一致 | 一致 | 基準 |
+| `files` と `.npmignore` | 一致 | 一致 | 一致 | 基準 |
+
+- 「一致」は、file の集合と順が Arborist の tree の結果と同じ事。「落ちる」は `Cannot read properties of undefined (reading 'get')`（`edgesOut` が未定義）で、promise の外で起きて `try`/`catch` では受けられなかった。
+- 読める事: `bundleDependencies` が空で無い dir を除けば、`isProjectRoot: true` を付けた最小の object で、probe の範囲では Arborist と同じ結果になった。`isProjectRoot` を付けない形は採らない。
+- 読めない事: `bundleDependencies` 在りの場合に空の Map で落ちなかったが、合成 dir に依存の実体を置いていないので、bundle の中身が正しく入るかは分からない。workspaces、symlink、nested の `package.json` は試していない。
+- P1 の扱い: 【提案】のままで、受入は A-12 と 14.7 の 1 の基準（固定した 8.0.2 で、fixture の固定の一覧と file の集合が同じ）で #111 の側で確かめる。成り立たない時の最小の代替は、(a) `@npmcli/arborist` の `loadActual()` で tree を作る（その契約と env・子 process の有無は、この作業で読んでいない【未確認】）、(b) 葉が `files`・`.npmignore` の規則を自分で持つ、のどちらかである。
+
+#### 14.11.4 script・`bundleDependencies` の在る dir を断る案は、未合意である
+
+- 14.2 の組 C と「B の追加の断り」は、既存の publish の機能を変える【未合意の案】である。確定として扱わない。
+- 旧実装の事実: wrapper（`packages/commands/src/npm/lib/npm.ts`）は `--ignore-scripts` を渡していない。lifecycle と bundle を扱う code は wrapper に無い（grep 0 件）。dir の pack と script の実行は、起こした npm CLI に任せている（npm CLI の側の動きは 12.5 の【照合】で、この節では取り直していない）。
+- 変わる事: 該当の dir の publish が、成功から終了 code 1（HTTP 0 件）へ変わる。tarball の経路は変わらない。
+- 外部 CLI を起こさない事と両立する、最小の選択肢（ユーザーの判断が要る）:
+  1. 断る（14.2 の案）。利用者は先に build して tarball を渡す。
+  2. script を走らせずに pack して publish する。子 process は 0 件だが、build の成果物が無いまま公開され得る。黙って変えない為の表示が要る。
+  3. `bundleDependencies` だけ、Arborist の tree で対応する（14.11.3 の (a)。未確認）。
+- 外部 CLI を起こして script を走らせる形は、外部 CLI の禁止と両立しないので、選択肢に入れない。
+
+#### 14.11.5 C-2 の照合（仕様にしない）
+
+- 旧実装の事実: `--tag`・`--access` は、引数が在る時だけ npm CLI へ渡す（`npm.ts` 115〜116 行）。結果の `tag`・`access` は、引数が無ければ `null` である（129〜130 行）。wrapper は `publishConfig.tag`・`publishConfig.access` を読んでいない。
+- 従って、引数が無い時に `publishConfig` の値が registry へ届いていたかは、npm CLI の中の動きで決まる。それはこの作業で確かめていない。
+- 14.10.2 の C-2（引数が無い時に `publishConfig.tag`・`publishConfig.access` を送る値に使う）は、確定の仕様として扱わない。Sam の判断待ちにする。確定しているのは、結果の `tag`・`access` が引数の値（無ければ `null`）である事だけである。
+
+#### 14.11.6 確定した範囲と、残る条件
+
+- 確定: #101 の登録の型（14.11.1）。F1・H2（libnpmpublish と npm-registry-fetch を採らない。14.11.2 がその根拠）。tarball の経路（組 A）。結果の `tag`・`access` の形。
+- 残る条件（3 点）:
+  1. script・`bundleDependencies` の在る dir の扱い（14.11.4 の選択肢）。ユーザーの判断。
+  2. C-2（14.11.5）。Sam の判断。
+  3. P1 を固定した 8.0.2 で確かめる事（A-12）。実装の側（#111）の試験で行う。成り立たない時の手段は 14.11.3。
+- #165 へ渡す共通の確定条件（14.6）は、上の 3 点で止めない。組 A に掛かる受入条件は、3 点に依らない。
