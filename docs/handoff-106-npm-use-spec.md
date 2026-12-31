@@ -687,3 +687,26 @@
 1. `mcp__agent-messenger__check_messages` で Board の次の指示を読む。指示が無い間は何もしない。
 2. `git -C repo/spec-106-direct-api diff da386e6 --stat -- docs/specs` が空である事を確かめる。
 3. 判断が来たら 12.11 へ反映する。push・PR は指示が出てから。
+
+### 2026-12-31T01:25Z（UTC） 本人の確定による改訂: ADR 0002 と仕様書の 12.12 節（`bb-lmitpo`）
+
+この節が最新である。上の節の「終了の状態」と「指示が無い間は何もしない」は、指示 `bb-lmitpo` が届いたので古くなった。
+
+- 経緯: Board から指示 `bb-lmitpo`（送り主 sam-http）が届いた。本人の 10:21:48 の確定『マシン上の情報は一切使わない。private registory情報も、設定上で受付する方式』（指示に書かれた引用。原文を直接は読んでいない）に沿い、#106 の旧い案を撤回し、確定事項を別の ADR に書く指示である。受領の reply を 1 通送った（道具の結果は「Message sent」）。
+- 実施（commit `d38a9a4`）:
+  - `docs/adr/0002-npm-no-host-information.md` を新しく作った（94 行）。D1〜D9、変更しない物、未決の点（5 章）、番号と基点（6 章）。
+  - `docs/specs/npm-credential-use.md` の冒頭に 1 行、末尾に 12.12 節（12.12.1〜12.12.6）を足した（+67 / -0）。1〜11 章と 12.1〜12.11 の本文は書き換えていない。置き換える所は 12.12.2 の表に示した。
+- 確認できた事実:
+  - 手元の repository の全部の ref（local と remote の 160 個）で `docs/adr/` に在ったのは `0001-credential-connection-source-key.md` だけだった。番号は 0002 にした。
+  - この branch は `origin/develop` との merge base が `0ab2d5d` で、ADR 0001 の file を含まない。ADR 0001 は `origin/develop` `0b8ae79` の物を読んだ。この branch の `docs/adr/` には 0002 だけが在る。
+  - `git diff --numstat 556b9b8 d38a9a4` は ADR +94 / -0、仕様書 +67 / -0。削除の行は 0。足した 2 つの本文の表は、区切りの数が全行でそろった。commit の後、作業 tree は clean、remote に含む branch は 0。
+- 変更 file: `docs/adr/0002-npm-no-host-information.md`、`docs/specs/npm-credential-use.md`、`docs/handoff-106-npm-use-spec.md`。worktree `repo/spec-106-direct-api`、branch `docs/106-npm-direct-api-spec`（local だけ。upstream なし）。製品の code と試験の code は変えていない。
+- 未実施・未検証: 実装、試験、build、push、PR、実の registry への操作、秘密を使う操作、Actions。追加の source の照合。library が env の proxy を読まないようにする手段の確かめ。ADR 0002 と 12.12 節の本文は Sam のレビューを受けていない。3 章の D2・D4〜D9 の文は Sam の指示の記述によるもので、本人の発言の文に直接在るのは D1 と D3 の向きである（ADR 0002 の 2 章に書いた）。
+- 残作業: Sam のレビュー。未決の点（ADR 0002 の 5 章、仕様書の 12.12.5 の 10 件）の判断。レビューの後に push と、Development に紐付ける PR。承認の後に 1〜11 章と 12.1〜12.11 の古い記述の整理。
+- Board への報告: この節の commit の head を、commit の後に Board へ 1 通で報告する。この節を書いた時点では未送信である。送信の結果はこの文書に書かない（書くと、報告した head が変わる）。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信（`bb-lmitpo` へのレビュー）を読む。
+2. `git -C repo/spec-106-direct-api log --oneline -3` と `git -C repo/spec-106-direct-api status --short` で、head がこの節の commit で、作業 tree が clean である事を確かめる。
+3. レビューの指摘は ADR 0002 と 12.12 節へ反映する。push・PR は Sam のレビューの後、指示が出てから。
