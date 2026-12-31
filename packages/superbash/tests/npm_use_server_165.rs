@@ -80,6 +80,22 @@ const rec = {
   sandbox: process.env.SUPERBASH_SANDBOX !== undefined,
   stdin: { kind },
 };
+// 保存の根への書込の試み（sandbox の試験だけ）。直接 API では npm が起きないので、葉の側の process で観測する。
+if (cfg.env && cfg.env.FAKE_PROBE_DIR) {
+  rec.probe = { wrote: false, listed: false };
+  try {
+    fs.writeFileSync(path.join(cfg.env.FAKE_PROBE_DIR, 'probe-' + process.pid), 'x');
+    rec.probe.wrote = true;
+  } catch (e) {
+    rec.probe.writeError = (e && e.code) || 'error';
+  }
+  try {
+    fs.readdirSync(cfg.env.FAKE_PROBE_DIR);
+    rec.probe.listed = true;
+  } catch (e) {
+    rec.probe.listError = (e && e.code) || 'error';
+  }
+}
 function summarize(buf) {
   const text = buf.toString('utf8');
   const s = { kind, bytes: buf.length, newlines: text.split('\n').length - 1, endsWithNewline: text.endsWith('\n'), json: false };
@@ -735,115 +751,31 @@ fn assert_stdin(leaf: &Value, token: &str, target: &str, what: &str) {
     assert_eq!(leaf["projectState"], json!("valid"), "{what}: {leaf}");
 }
 
-fn arg_after<'a>(args: &'a Value, flag: &str) -> Option<&'a str> {
-    let a = args.as_array()?;
-    let i = a.iter().position(|x| x.as_str() == Some(flag))?;
-    a.get(i + 1)?.as_str()
-}
-
-/// 偽の npm が、登録の token だけで（host の認証を使わずに）ping 1 回・publish 1 回 起きた。
-fn assert_npm_used(fx: &Fx, token: &str, target_dir: &Path, what: &str) {
-    let all = fx.npm_calls();
-    let pings = fx.records("npm-", ".ping.json");
-    let pubs = fx.records("npm-", ".publish.json");
-    assert_eq!(pings.len(), 1, "{what}: npm ping の回数: {all:?}");
-    assert_eq!(pubs.len(), 1, "{what}: npm publish の回数: {all:?}");
-    assert_eq!(
-        all.len(),
-        2,
-        "{what}: npm の起動が ping・publish の他にある: {all:?}"
-    );
-    let host_rc = fx.home.join(".npmrc");
-    for r in &all {
-        let keys: Vec<String> = r["envKeys"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|k| k.as_str().unwrap().to_lowercase())
-            .collect();
-        for banned in [
-            "npm_token",
-            "node_auth_token",
-            "npm_config_userconfig",
-            "superbash_credential_root",
-        ] {
-            assert!(
-                !keys.iter().any(|k| k == banned),
-                "{what}: npm の env に {banned} がある"
-            );
-        }
-        assert_eq!(r["config"]["fromArg"], json!(true), "{what}: {r}");
-        assert_ne!(
-            r["config"]["path"].as_str(),
-            host_rc.to_str(),
-            "{what}: host の .npmrc を使った"
-        );
-        assert_eq!(
-            arg_after(&r["args"], "--registry"),
-            Some(NPMJS),
-            "{what}: {r}"
-        );
-        let shas = r["config"]["tokenSha256"].as_array().unwrap();
-        for host in [HOST_FILE_TOKEN, HOST_ENV_TOKEN, HOST_NODE_AUTH] {
-            assert!(
-                !shas.contains(&json!(sha_hex(host))),
-                "{what}: npm の設定に host の認証がある"
-            );
-        }
-    }
-    // ping には token を渡さない
-    assert_eq!(
-        pings[0]["config"]["hasAuth"],
-        json!(false),
-        "{what}: {}",
-        pings[0]
-    );
-    // publish は一時の設定 file（TMPDIR の下、所有者だけ）に、npmjs の token 1 項目だけ
-    let p = &pubs[0];
-    assert_eq!(
-        p["config"]["exists"],
-        json!(true),
-        "{what}: 一時の設定 file が無い: {p}"
-    );
-    assert_eq!(
-        p["config"]["authKeys"],
-        json!(["//registry.npmjs.org/"]),
-        "{what}: {p}"
-    );
-    assert_eq!(
-        p["config"]["tokenSha256"],
-        json!([sha_hex(token)]),
-        "{what}: {p}"
-    );
-    assert_eq!(p["config"]["fileMode"], json!(0o600), "{what}: {p}");
-    let rc = PathBuf::from(p["config"]["path"].as_str().unwrap());
-    assert!(
-        rc.starts_with(&fx.tmp),
-        "{what}: 一時の設定 file が TMPDIR の下でない: {}",
-        rc.display()
-    );
-    assert_eq!(
-        p["args"][1].as_str(),
-        target_dir.to_str(),
-        "{what}: publish の対象: {p}"
-    );
-}
-
-/// 同期の実行が成功し、葉が stdin を受け、合成の publish が登録の token で行われた。
-fn assert_published(fx: &Fx, o: &Out, token: &str, name: &str, dir: &Path, what: &str) {
+/// 同期の実行が成功し、葉が stdin を受け、葉が登録先へ直接 publish した（Board bb-d623tk）。
+/// 旧 `assert_published` の、旧外部 CLI（偽 npm の起動・一時の設定 file）と旧資格形式（granular＋npmjs）を
+/// 前提にした期待だけを変えた物。結果の契約・stdin・host の認証を使わない事・非露出は保つ。
+fn assert_published_direct(
+    fx: &Fx,
+    reg: &Registry,
+    host: &Registry,
+    o: &Out,
+    token: &str,
+    what: &str,
+) {
     assert!(!o.transport, "{what}: protocol の誤り: {}", o.json);
     let leaf_out = o
         .leaf()
         .unwrap_or_else(|| panic!("{what}: 葉の結果が無い: {}", o.json));
     assert_eq!(leaf_out["ok"], json!(true), "{what}: {}", o.json);
-    assert_eq!(leaf_out["name"], json!(name), "{what}: {}", o.json);
-    assert_eq!(leaf_out["registry"], json!(NPMJS), "{what}: {}", o.json);
+    assert_eq!(leaf_out["name"], json!(PKG_A), "{what}: {}", o.json);
+    // 確定仕様 14.1: 結果の registry は明示の `--registry` の値。無ければ null
+    assert_eq!(leaf_out["registry"], Value::Null, "{what}: {}", o.json);
     assert_eq!(o.exit_code(), Some(0), "{what}: {}", o.json);
     assert!(!o.error, "{what}: {}", o.json);
-    let leaves = fx.leaves();
-    assert_eq!(leaves.len(), 1, "{what}: 葉の起動の回数: {leaves:?}");
-    assert_stdin(&leaves[0], token, name, what);
-    assert_npm_used(fx, token, dir, what);
+    // 葉の起動は 1 回、stdin は 1 行の JSON（登録の値）
+    assert_leaf_received_private(fx, reg, token, what);
+    // 登録先へ ping 1 件と登録の token の PUT 1 件だけ。host の設定の受け口 0 件。PATH の合成の npm 0 件
+    assert_direct_publish(fx, reg, host, token, what);
     assert_no_leak(fx, &[o], what);
 }
 
@@ -865,11 +797,14 @@ fn t1_product_manifest_declares_npm_target_binding() {
 /// T1: 製品の manifest のまま、登録済みの資格情報で publish が成功する（K-24 と同じ期待）。
 #[tokio::test]
 async fn t1_product_manifest_as_is_delivers_registered_credential() {
+    let reg = start_registry_with(true);
+    let host = start_registry_with(true);
     let fx = start("t165-product", Manifest::Product, false).await;
-    fx.seed_npm(KEY_1, PKG_A, TOKEN);
+    point_host_registry_at(&fx, &host);
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
     let c = connect(&fx.url, Some(KEY_1)).await;
     let o = publish(&c, &fx.pkg_a).await;
-    assert_published(&fx, &o, TOKEN, PKG_A, &fx.pkg_a, "製品の manifest のまま");
+    assert_published_direct(&fx, &reg, &host, &o, TOKEN, "製品の manifest のまま");
 }
 
 // ---------- T2: K-24・K-25・K-22b ----------
@@ -877,18 +812,24 @@ async fn t1_product_manifest_as_is_delivers_registered_credential() {
 /// K-24: 登録の後に実行。葉の stdin に 1 行の JSON、合成の publish が成功する。
 #[tokio::test]
 async fn k24_registered_execute_passes_one_line_json_and_publishes() {
+    let reg = start_registry_with(true);
+    let host = start_registry_with(true);
     let fx = start("t165-k24", Manifest::Declared, false).await;
-    fx.seed_npm(KEY_1, PKG_A, TOKEN);
+    point_host_registry_at(&fx, &host);
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
     let c = connect(&fx.url, Some(KEY_1)).await;
     let o = publish(&c, &fx.pkg_a).await;
-    assert_published(&fx, &o, TOKEN, PKG_A, &fx.pkg_a, "K-24");
+    assert_published_direct(&fx, &reg, &host, &o, TOKEN, "K-24");
 }
 
 /// K-25: background の実行でも、K-24 と同じ stdin が葉へ渡り、合成の publish が行われる。
 #[tokio::test]
 async fn k25_background_execute_passes_the_same_stdin() {
+    let reg = start_registry_with(true);
+    let host = start_registry_with(true);
     let fx = start("t165-k25", Manifest::Declared, false).await;
-    fx.seed_npm(KEY_1, PKG_A, TOKEN);
+    point_host_registry_at(&fx, &host);
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
     let c = connect(&fx.url, Some(KEY_1)).await;
     let started = publish_background(&c, &fx.pkg_a).await;
     assert!(
@@ -925,13 +866,13 @@ async fn k25_background_execute_passes_the_same_stdin() {
     .await;
     assert_eq!(status["state"], json!("exited"), "K-25: {status}");
     assert_eq!(status["exit_code"], json!(0), "K-25: {status}");
-    // 終了の時点で、葉の後始末（一時の設定の dir の削除）は済んでいる
+    // 終了の時点で、一時の置き場（TMPDIR）に葉の file は残っていない
     let left = fs::read_dir(&fx.tmp).unwrap().count();
-    assert_eq!(left, 0, "K-25: 一時の設定の dir が残っている");
+    assert_eq!(left, 0, "K-25: 一時の置き場に file が残っている");
     let leaves = fx.leaves();
     assert_eq!(leaves.len(), 1, "K-25: 葉の起動の回数: {leaves:?}");
-    assert_stdin(&leaves[0], TOKEN, PKG_A, "K-25");
-    assert_npm_used(&fx, TOKEN, &fx.pkg_a, "K-25");
+    assert_leaf_received_private(&fx, &reg, TOKEN, "K-25");
+    assert_direct_publish(&fx, &reg, &host, TOKEN, "K-25");
     // 出力の非露出: output file・status file・read_background の結果に合成の値が無い
     let output = fs::read_to_string(&output_path)
         .unwrap_or_else(|e| panic!("K-25: output file を読めない: {e}"));
@@ -957,29 +898,19 @@ async fn k25_background_execute_passes_the_same_stdin() {
 /// K-22b: 同じ接続元キーの、別の MCP セッション（別の initialize）でも、同じ資格情報を受け取る。
 #[tokio::test]
 async fn k22b_same_key_other_session_receives_the_same_credential() {
+    let reg = start_registry_with(true);
+    let host = start_registry_with(true);
     let fx = start("t165-k22b", Manifest::Declared, false).await;
-    fx.seed_npm(KEY_1, PKG_A, TOKEN);
+    point_host_registry_at(&fx, &host);
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
     let first = connect(&fx.url, Some(KEY_1)).await;
     let o1 = publish(&first, &fx.pkg_a).await;
-    assert_published(
-        &fx,
-        &o1,
-        TOKEN,
-        PKG_A,
-        &fx.pkg_a,
-        "K-22b（1 つ目のセッション）",
-    );
+    assert_published_direct(&fx, &reg, &host, &o1, TOKEN, "K-22b（1 つ目のセッション）");
     fx.clear_records();
+    reg.seen.lock().unwrap().clear();
     let second = connect(&fx.url, Some(KEY_1)).await;
     let o2 = publish(&second, &fx.pkg_a).await;
-    assert_published(
-        &fx,
-        &o2,
-        TOKEN,
-        PKG_A,
-        &fx.pkg_a,
-        "K-22b（2 つ目のセッション）",
-    );
+    assert_published_direct(&fx, &reg, &host, &o2, TOKEN, "K-22b（2 つ目のセッション）");
 }
 
 // ---------- T3: K-20・K-21・K-22・K-22c・K-22d・K-26 ----------
@@ -1075,14 +1006,20 @@ async fn k22d_invalid_header_is_scope_invalid() {
 }
 
 /// K-26: `--sandbox` で実行。葉の env に `SUPERBASH_CREDENTIAL_ROOT` が無い。葉の側の process は
-/// 保存の根へ書けない。一時の設定 file は作れる。仕組みが使えない時は skip。
+/// 保存の根へ書けない。仕組みが使えない時は skip。
+/// 「一時の設定 file は作れる（U-3）」は旧外部 CLI に固有の期待なので見ない（Board bb-u807ik）。
+/// 試験の名前は PR #167 との対応のために変えていない。資格情報を含む一時の設定 file が出来ない事は
+/// `assert_direct_publish` で見る。
 #[tokio::test]
 async fn k26_sandbox_hides_the_root_and_allows_the_temporary_config() {
     if let Err(e) = Mechanism::detect().and_then(|m| m.probe().map(|()| m)) {
         eprintln!("SKIP: sandbox が使えない: {e:#}");
         return;
     }
+    let reg = start_registry_with(true);
+    let host = start_registry_with(true);
     let fx = start("t165-k26", Manifest::Declared, true).await;
+    point_host_registry_at(&fx, &host);
     // 前提: 保存の根が既定の write（一時の dir）の中だと、書込の拒否を確かめられない
     let env_tmp = PathEnv::from_process().unwrap().tmpdir;
     for t in [env_tmp, PathBuf::from("/tmp"), PathBuf::from("/var/tmp")] {
@@ -1094,30 +1031,33 @@ async fn k26_sandbox_hides_the_root_and_allows_the_temporary_config() {
             t.display()
         );
     }
-    fx.seed_npm(KEY_1, PKG_A, TOKEN);
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
     let c = connect(&fx.url, Some(KEY_1)).await;
     let o = publish(&c, &fx.pkg_a).await;
-    // 成功・stdin・一時の設定 file（TMPDIR の下に作れて、npm が読めた）・env に保存の根が無い事
-    assert_published(&fx, &o, TOKEN, PKG_A, &fx.pkg_a, "K-26");
+    // 成功・stdin・登録先への直接の request・env に保存の根が無い事
+    assert_published_direct(&fx, &reg, &host, &o, TOKEN, "K-26");
     let leaves = fx.leaves();
     assert_eq!(
         leaves[0]["sandbox"],
         json!(true),
         "K-26: sandbox の実行でない: {leaves:?}"
     );
-    // 保存の根へは書けない（葉と同じ sandbox の中の process からの試み）
-    for r in fx.npm_calls() {
-        eprintln!(
-            "K-26: 実行（SKIP でない）。leaf.sandbox={} npm.kind={} probe={}",
-            leaves[0]["sandbox"], r["kind"], r["probe"]
-        );
-        assert_eq!(
-            r["probe"]["wrote"],
-            json!(false),
-            "K-26: sandbox の中から保存の根へ書けた: {}",
-            r["probe"]
-        );
-    }
+    // 保存の根へは書けない（葉の側の process = 中継の script が、sandbox の中から試みた記録）。
+    // 直接 API では npm が起きないので、観測を偽 npm から中継の script へ移した（Board bb-d623tk）。
+    let probe = &leaves[0]["probe"];
+    eprintln!(
+        "K-26: 実行（SKIP でない）。leaf.sandbox={} probe={probe}",
+        leaves[0]["sandbox"]
+    );
+    assert!(
+        probe.is_object(),
+        "K-26: 保存の根への書込の試みの記録が無い: {leaves:?}"
+    );
+    assert_eq!(
+        probe["wrote"],
+        json!(false),
+        "K-26: sandbox の中から保存の根へ書けた: {probe}"
+    );
     let stray: Vec<_> = fs::read_dir(&fx.cred)
         .unwrap()
         .flatten()
@@ -1127,4 +1067,985 @@ async fn k26_sandbox_hides_the_root_and_allows_the_temporary_config() {
         stray.is_empty(),
         "K-26: 保存の根に file が出来た: {stray:?}"
     );
+}
+
+// ---------- #165 の更新の準備（Board bb-1c72dr）: 合成の registry と、npm の観測に依らない判定 ----------
+//
+// ここから下の `u165_*` は、偽 npm の argv・設定 file の観測（`assert_npm_used`）を判定に使わない。
+// 上の既存の試験と assert は、この節を足した時点では変えていない（後の Board bb-d623tk で、旧 5 件の期待を直接 API へ変えた）。
+// - `start_registry` は loopback の受け口で、届いた request を記録するだけ。応答の表は未確定
+//   （#101・#106 の確定待ち）なので、どの request にも 500 と空の JSON を返し、応答に依る期待は置かない。
+// - 拒否の系（K-20・K-22・K-22c・K-22d）は、識別子・葉 0・受け口への request 0・非露出で判定する。
+//   今の葉は registry へ直接は繋がない（npm を子 process で起こす）ので、「request 0」は葉の直接 API の
+//   実装（#111）の後に意味を持つ。今は、Server 自身と fallback の経路が受け口へ繋がない事だけを見ている。
+// - 成功の系（K-24・K-22b・K-25・K-26）は、既決の部分（stdin の受渡し・接続元キー・background・sandbox）
+//   だけを見る。publish の成否・registry への request の形・葉の終了 code は見ない。
+// - manifest は `Manifest::Declared`（写しにだけ宣言を足した試験専用）。製品の manifest の不足は
+//   `t1_*` の 2 件が Red で示す。
+
+/// 合成の registry へ届いた request。head は小文字にしてある。
+#[derive(Clone, Debug)]
+struct Seen {
+    method: String,
+    path: String,
+    head: String,
+    body: String,
+}
+
+struct Registry {
+    url: String,
+    addr: std::net::SocketAddr,
+    seen: Arc<std::sync::Mutex<Vec<Seen>>>,
+}
+
+impl Registry {
+    fn requests(&self) -> Vec<Seen> {
+        self.seen.lock().unwrap().clone()
+    }
+}
+
+/// 合成の registry（loopback）。request を記録するだけで、どの request にも 500 と空の JSON を返す。
+fn start_registry() -> Registry {
+    start_registry_with(false)
+}
+
+/// `answer_ok` の時だけ、確定仕様 14.12（C-3）の合成の応答を返す: `GET …/-/ping` に 200、PUT に 201、
+/// 他は 404。本文はどれも空の JSON。`false` の時は、どの request にも 500 を返す。
+fn start_registry_with(answer_ok: bool) -> Registry {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen: Arc<std::sync::Mutex<Vec<Seen>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            let head_end = loop {
+                if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break Some(i + 4);
+                }
+                match s.read(&mut chunk) {
+                    Ok(0) | Err(_) => break None,
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                }
+            };
+            let Some(head_end) = head_end else { continue };
+            let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+            let lower = head.to_lowercase();
+            let len: usize = lower
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length:"))
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(0);
+            while buf.len() < head_end + len {
+                match s.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                }
+            }
+            let body = String::from_utf8_lossy(&buf[head_end..]).to_string();
+            let mut first = head.lines().next().unwrap_or("").split(' ');
+            let method = first.next().unwrap_or("").to_string();
+            let target = first.next().unwrap_or("");
+            let path = target.split('?').next().unwrap_or("").to_string();
+            let status = if !answer_ok {
+                "500 Internal Server Error"
+            } else if method == "GET" && path.ends_with("/-/ping") {
+                "200 OK"
+            } else if method == "PUT" {
+                "201 Created"
+            } else {
+                "404 Not Found"
+            };
+            record.lock().unwrap().push(Seen {
+                method,
+                path,
+                head: lower,
+                body,
+            });
+            let _ = s.write_all(
+                format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    Registry {
+        url: format!("http://{addr}"),
+        addr,
+        seen,
+    }
+}
+
+/// 3.4 の型の合成の record で、registry だけを合成の受け口にした物。拒否の系の保存にだけ使う
+/// （葉へ渡らない事を見る record。渡って使われれば、受け口に request が残る）。
+fn npm_credential_at(reg: &Registry, target: &str, token: &str) -> Value {
+    let mut v = npm_credential(target, token);
+    v["registry"] = json!(format!("{}/", reg.url));
+    v
+}
+
+/// host の設定（偽）の registry を合成の受け口へ向ける。host の設定へ fallback する経路が在れば、
+/// 受け口に request が残る。
+fn point_host_registry_at(fx: &Fx, reg: &Registry) {
+    let rc = fx.home.join(".npmrc");
+    let mut text = fs::read_to_string(&rc).unwrap();
+    text.push_str(&format!(
+        "registry={}/\n//{}/:_authToken={HOST_FILE_TOKEN}\n",
+        reg.url, reg.addr
+    ));
+    fs::write(&rc, text).unwrap();
+}
+
+/// 拒否の確定条件: 識別子・葉 0・PATH の合成の npm 0・受け口への request 0・一時の置き場が空・非露出。
+fn assert_refused_before_leaf(fx: &Fx, reg: &Registry, o: &Out, code: &str, what: &str) {
+    assert_code(o, code, what);
+    let leaves = fx.leaves();
+    assert!(leaves.is_empty(), "{what}: 葉が起きた: {leaves:?}");
+    let npm = fx.npm_calls();
+    assert!(
+        npm.is_empty(),
+        "{what}: PATH の合成の npm が起きた: {npm:?}"
+    );
+    // head・body は出さない（値が載り得る）。method と path だけを示す。
+    let seen: Vec<String> = reg
+        .requests()
+        .iter()
+        .map(|s| format!("{} {}", s.method, s.path))
+        .collect();
+    assert!(
+        seen.is_empty(),
+        "{what}: 合成の registry に request が届いた: {seen:?}"
+    );
+    let left = fs::read_dir(&fx.tmp).unwrap().count();
+    assert_eq!(left, 0, "{what}: 一時の置き場に file が出来た");
+    assert_no_leak(fx, &[o], what);
+}
+
+/// 葉が 1 回だけ起き、stdin に登録の値が 1 行の JSON で渡った（npm・registry・publish の成否は見ない）。
+fn assert_leaf_received(fx: &Fx, token: &str, target: &str, what: &str) -> Value {
+    let leaves = fx.leaves();
+    assert_eq!(leaves.len(), 1, "{what}: 葉の起動の回数: {leaves:?}");
+    assert_stdin(&leaves[0], token, target, what);
+    leaves[0].clone()
+}
+
+/// 受け口の自己確認: 届いた request が記録される（「request 0」の判定が空振りでない事）。応答の中身は見ない。
+#[test]
+fn u165_registry_fixture_records_requests() {
+    use std::io::{Read, Write};
+    let reg = start_registry();
+    assert!(reg.requests().is_empty());
+    let mut s = std::net::TcpStream::connect(reg.addr).unwrap();
+    let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
+    let body = "{\"probe\":1}";
+    s.write_all(
+        format!(
+            "PUT /t165-probe?x=1 HTTP/1.1\r\nHost: {}\r\nX-T165-Probe: yes\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            reg.addr,
+            body.len()
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    let mut answer = Vec::new();
+    let _ = s.read_to_end(&mut answer);
+    let seen = reg.requests();
+    assert_eq!(seen.len(), 1, "記録の件数: {seen:?}");
+    assert_eq!(seen[0].method, "PUT");
+    assert_eq!(seen[0].path, "/t165-probe");
+    assert!(seen[0].head.contains("x-t165-probe: yes"), "{seen:?}");
+    assert_eq!(seen[0].body, body);
+}
+
+/// K-20（更新）: 未登録。host の設定は合成の受け口を指す。`not_registered`、葉 0、request 0、非露出。
+#[tokio::test]
+async fn u165_k20_unregistered_reaches_neither_leaf_nor_registry() {
+    let reg = start_registry();
+    let fx = start("u165-k20", Manifest::Declared, false).await;
+    point_host_registry_at(&fx, &reg);
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert_refused_before_leaf(&fx, &reg, &o, "not_registered", "K-20（更新）");
+}
+
+/// K-22（更新）: 別の接続元キーの登録だけがある。`not_registered`、葉 0、request 0、非露出。
+#[tokio::test]
+async fn u165_k22_other_origin_key_reaches_neither_leaf_nor_registry() {
+    let reg = start_registry();
+    let fx = start("u165-k22", Manifest::Declared, false).await;
+    point_host_registry_at(&fx, &reg);
+    fx.seed(KEY_2, "npm", &npm_credential_at(&reg, PKG_A, TOKEN_KEY_2));
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert_refused_before_leaf(&fx, &reg, &o, "not_registered", "K-22（更新）");
+}
+
+/// K-22c（更新）: 同じ接続元キーに、別の最上位 command（gitea・github）の登録だけがある。
+/// `not_registered`、葉 0、request 0、非露出。
+#[tokio::test]
+async fn u165_k22c_other_top_command_reaches_neither_leaf_nor_registry() {
+    let reg = start_registry();
+    let fx = start("u165-k22c", Manifest::Declared, false).await;
+    point_host_registry_at(&fx, &reg);
+    for top in ["gitea", "github"] {
+        fx.seed(KEY_1, top, &npm_credential_at(&reg, PKG_A, TOKEN_OTHER_TOP));
+    }
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert_refused_before_leaf(&fx, &reg, &o, "not_registered", "K-22c（更新）");
+}
+
+/// K-22d（更新）: header が無い。登録が在っても `scope_unbound`、葉 0、request 0、非露出。
+#[tokio::test]
+async fn u165_k22d_missing_header_reaches_neither_leaf_nor_registry() {
+    let reg = start_registry();
+    let fx = start("u165-k22d-missing", Manifest::Declared, false).await;
+    point_host_registry_at(&fx, &reg);
+    fx.seed(KEY_1, "npm", &npm_credential_at(&reg, PKG_A, TOKEN));
+    let c = connect(&fx.url, None).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert_refused_before_leaf(&fx, &reg, &o, "scope_unbound", "K-22d（更新・header 無し）");
+}
+
+/// K-22d（更新）: header が型に合わない。登録が在っても `scope_invalid`、葉 0、request 0、非露出。
+#[tokio::test]
+async fn u165_k22d_invalid_header_reaches_neither_leaf_nor_registry() {
+    let reg = start_registry();
+    let fx = start("u165-k22d-invalid", Manifest::Declared, false).await;
+    point_host_registry_at(&fx, &reg);
+    fx.seed(KEY_1, "npm", &npm_credential_at(&reg, PKG_A, TOKEN));
+    let c = connect(&fx.url, Some("-proj-k1")).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert_refused_before_leaf(&fx, &reg, &o, "scope_invalid", "K-22d（更新・header 不正）");
+}
+
+/// K-24（更新・既決の部分）: 登録の後の実行で、葉が 1 回起き、stdin に 1 行の JSON が渡る。
+#[tokio::test]
+async fn u165_k24_registered_execute_passes_one_line_json() {
+    let fx = start("u165-k24", Manifest::Declared, false).await;
+    fx.seed_npm(KEY_1, PKG_A, TOKEN);
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert!(!o.transport, "K-24（更新）: protocol の誤り: {}", o.json);
+    assert_leaf_received(&fx, TOKEN, PKG_A, "K-24（更新）");
+    assert_no_leak(&fx, &[&o], "K-24（更新）");
+}
+
+/// K-22b（更新・既決の部分）: 同じ接続元キーの別の MCP セッションでも、葉の stdin に同じ値が渡る。
+#[tokio::test]
+async fn u165_k22b_same_key_other_session_passes_the_same_stdin() {
+    let fx = start("u165-k22b", Manifest::Declared, false).await;
+    fx.seed_npm(KEY_1, PKG_A, TOKEN);
+    let first = connect(&fx.url, Some(KEY_1)).await;
+    let o1 = publish(&first, &fx.pkg_a).await;
+    assert!(!o1.transport, "K-22b（更新）: protocol の誤り: {}", o1.json);
+    assert_leaf_received(&fx, TOKEN, PKG_A, "K-22b（更新・1 つ目のセッション）");
+    fx.clear_records();
+    let second = connect(&fx.url, Some(KEY_1)).await;
+    let o2 = publish(&second, &fx.pkg_a).await;
+    assert!(!o2.transport, "K-22b（更新）: protocol の誤り: {}", o2.json);
+    assert_leaf_received(&fx, TOKEN, PKG_A, "K-22b（更新・2 つ目のセッション）");
+    assert_no_leak(&fx, &[&o1, &o2], "K-22b（更新）");
+}
+
+/// K-25（更新・既決の部分）: background の実行でも、葉の stdin に同じ値が渡り、出力に値が出ない。
+/// 葉の終了 code は見ない（registry の応答に依る）。
+#[tokio::test]
+async fn u165_k25_background_execute_passes_the_same_stdin() {
+    let fx = start("u165-k25", Manifest::Declared, false).await;
+    fx.seed_npm(KEY_1, PKG_A, TOKEN);
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let started = publish_background(&c, &fx.pkg_a).await;
+    assert!(
+        !started.transport && !started.error,
+        "K-25（更新）: background の起動が誤りになった: {}",
+        started.json
+    );
+    let sc = &started.value["structuredContent"];
+    let id = sc["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("K-25（更新）: id が無い: {}", started.json))
+        .to_string();
+    let status_path = PathBuf::from(
+        sc["status_path"]
+            .as_str()
+            .unwrap_or_else(|| panic!("K-25（更新）: status_path が無い: {}", started.json)),
+    );
+    let output_path = PathBuf::from(
+        sc["output_path"]
+            .as_str()
+            .unwrap_or_else(|| panic!("K-25（更新）: output_path が無い: {}", started.json)),
+    );
+    let status: Value = common::wait_for(
+        "K-25（更新）: background の終了",
+        Duration::from_secs(60),
+        || {
+            let s: Value = serde_json::from_str(&fs::read_to_string(&status_path).ok()?).ok()?;
+            (s["state"] != "running").then_some(s)
+        },
+    )
+    .await;
+    assert_eq!(status["state"], json!("exited"), "K-25（更新）: {status}");
+    assert_leaf_received(&fx, TOKEN, PKG_A, "K-25（更新）");
+    let output = fs::read_to_string(&output_path)
+        .unwrap_or_else(|e| panic!("K-25（更新）: output file を読めない: {e}"));
+    let status_text = fs::read_to_string(&status_path).unwrap();
+    for s in ALL_SECRETS {
+        assert!(
+            !output.contains(s),
+            "K-25（更新）: output file に合成の値がある"
+        );
+        assert!(
+            !status_text.contains(s),
+            "K-25（更新）: status file に合成の値がある"
+        );
+    }
+    let read = tool(&c, json!({ "action": "read_background", "job_id": id })).await;
+    assert!(
+        !read.transport && !read.error,
+        "K-25（更新）: read_background が誤りになった"
+    );
+    assert_no_leak(&fx, &[&started, &read], "K-25（更新）");
+}
+
+/// K-26（更新・既決の部分）: `--sandbox` の実行で、葉の stdin に値が渡り、葉の env に保存の根が無い。
+/// 「葉の側の process が保存の根へ書けない」の実測は、合成の npm の probe に依るので、ここでは見ない
+/// （既存の `k26_*` が持つ）。仕組みが使えない時は skip。
+#[tokio::test]
+async fn u165_k26_sandbox_passes_stdin_and_hides_the_root() {
+    if let Err(e) = Mechanism::detect().and_then(|m| m.probe().map(|()| m)) {
+        eprintln!("SKIP: sandbox が使えない: {e:#}");
+        return;
+    }
+    let fx = start("u165-k26", Manifest::Declared, true).await;
+    fx.seed_npm(KEY_1, PKG_A, TOKEN);
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert!(!o.transport, "K-26（更新）: protocol の誤り: {}", o.json);
+    // `assert_stdin` が、葉の env に保存の根が無い事（credentialRootEnv が空）も見る
+    let leaf = assert_leaf_received(&fx, TOKEN, PKG_A, "K-26（更新）");
+    eprintln!(
+        "K-26（更新）: 実行（SKIP でない）。leaf.sandbox={}",
+        leaf["sandbox"]
+    );
+    assert_eq!(
+        leaf["sandbox"],
+        json!(true),
+        "K-26（更新）: sandbox の実行でない: {leaf}"
+    );
+    assert_no_leak(&fx, &[&o], "K-26（更新）");
+}
+
+// ---------- #101 の登録型（Board bb-bfye6m）: `private-registry` の合成 credential ----------
+//
+// 確定事項: 登録型は `kind: "private-registry"`・`registry`（登録先 URL）・`token`（server 発行の opaque）・
+// `expiresAt: null`。loopback の合成 fixture の http URL は許容。
+// ここから下の `u165_pr_*` は、その型の合成の record を使い、既決の部分だけを見る:
+// 接続元キー・最上位 command・header の拒否（識別子・葉 0・受け口への request 0・非露出）と、
+// stdin の受渡し（1 行の JSON・key・値）・background・sandbox。
+// 実 HTTP の応答・直接 publish の詳細・葉の終了 code・受け口への request の形は見ない（#106 の確定待ち）。
+// 「非 loopback の http の拒否」は登録の側の検査で、この file の範囲（実行時の受渡し）では見ない。
+// 上の既存の試験と assert は、この節を足した時点では変えていない（後の Board bb-d623tk で、旧 5 件の期待を直接 API へ変えた）。
+
+/// #101 の登録型の合成の record。registry は合成の受け口（loopback の http）。
+fn private_registry_credential(reg: &Registry, token: &str) -> Value {
+    json!({
+        "kind": "private-registry",
+        "registry": format!("{}/", reg.url),
+        "token": token,
+        "expiresAt": null,
+    })
+}
+
+/// 葉の stdin は 1 行の JSON で、`credentials` は #101 の登録型（4 つの key）と同じ値。
+fn assert_stdin_private(leaf: &Value, reg: &Registry, token: &str, what: &str) {
+    let s = &leaf["stdin"];
+    assert!(
+        s["kind"] == "fifo" || s["kind"] == "socket",
+        "{what}: stdin が pipe でない: {leaf}"
+    );
+    assert_eq!(
+        s["json"],
+        json!(true),
+        "{what}: stdin が JSON でない: {leaf}"
+    );
+    assert_eq!(
+        s["newlines"],
+        json!(1),
+        "{what}: stdin が 1 行でない: {leaf}"
+    );
+    assert_eq!(s["endsWithNewline"], json!(true), "{what}: {leaf}");
+    assert_eq!(
+        s["topKeys"],
+        json!(["credentialRef", "credentials"]),
+        "{what}: {leaf}"
+    );
+    assert_eq!(s["credentialRef"], json!("npm"), "{what}: {leaf}");
+    assert_eq!(
+        s["credentialKeys"],
+        json!(["expiresAt", "kind", "registry", "token"]),
+        "{what}: credentials の key が #101 の登録型と違う: {leaf}"
+    );
+    assert_eq!(
+        s["fields"],
+        json!({
+            "kind": "private-registry",
+            "registry": format!("{}/", reg.url),
+            "expiresAt": null,
+        }),
+        "{what}: {leaf}"
+    );
+    assert_eq!(
+        s["tokenSha256"],
+        json!(sha_hex(token)),
+        "{what}: 渡った token が登録の値でない"
+    );
+    assert_eq!(
+        leaf["credentialRootEnv"],
+        json!([]),
+        "{what}: 葉の env に保存の根がある: {leaf}"
+    );
+    assert_eq!(leaf["projectState"], json!("valid"), "{what}: {leaf}");
+}
+
+/// 葉が 1 回だけ起き、stdin に #101 の登録型の値が渡った（npm・registry・publish の成否は見ない）。
+fn assert_leaf_received_private(fx: &Fx, reg: &Registry, token: &str, what: &str) -> Value {
+    let leaves = fx.leaves();
+    assert_eq!(leaves.len(), 1, "{what}: 葉の起動の回数: {leaves:?}");
+    assert_stdin_private(&leaves[0], reg, token, what);
+    leaves[0].clone()
+}
+
+/// K-22（#101 の型）: 別の接続元キーの登録だけがある。`not_registered`、葉 0、request 0、非露出。
+#[tokio::test]
+async fn u165_pr_k22_other_origin_key_reaches_neither_leaf_nor_registry() {
+    let reg = start_registry();
+    let fx = start("u165-pr-k22", Manifest::Declared, false).await;
+    point_host_registry_at(&fx, &reg);
+    fx.seed(
+        KEY_2,
+        "npm",
+        &private_registry_credential(&reg, TOKEN_KEY_2),
+    );
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert_refused_before_leaf(&fx, &reg, &o, "not_registered", "K-22（#101 の型）");
+}
+
+/// K-22c（#101 の型）: 同じ接続元キーに、別の最上位 command の登録だけがある。
+/// `not_registered`、葉 0、request 0、非露出。
+#[tokio::test]
+async fn u165_pr_k22c_other_top_command_reaches_neither_leaf_nor_registry() {
+    let reg = start_registry();
+    let fx = start("u165-pr-k22c", Manifest::Declared, false).await;
+    point_host_registry_at(&fx, &reg);
+    for top in ["gitea", "github"] {
+        fx.seed(
+            KEY_1,
+            top,
+            &private_registry_credential(&reg, TOKEN_OTHER_TOP),
+        );
+    }
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert_refused_before_leaf(&fx, &reg, &o, "not_registered", "K-22c（#101 の型）");
+}
+
+/// K-22d（#101 の型）: header が無い。登録が在っても `scope_unbound`、葉 0、request 0、非露出。
+#[tokio::test]
+async fn u165_pr_k22d_missing_header_reaches_neither_leaf_nor_registry() {
+    let reg = start_registry();
+    let fx = start("u165-pr-k22d-missing", Manifest::Declared, false).await;
+    point_host_registry_at(&fx, &reg);
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
+    let c = connect(&fx.url, None).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert_refused_before_leaf(
+        &fx,
+        &reg,
+        &o,
+        "scope_unbound",
+        "K-22d（#101 の型・header 無し）",
+    );
+}
+
+/// K-22d（#101 の型）: header が型に合わない。登録が在っても `scope_invalid`、葉 0、request 0、非露出。
+#[tokio::test]
+async fn u165_pr_k22d_invalid_header_reaches_neither_leaf_nor_registry() {
+    let reg = start_registry();
+    let fx = start("u165-pr-k22d-invalid", Manifest::Declared, false).await;
+    point_host_registry_at(&fx, &reg);
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
+    let c = connect(&fx.url, Some("-proj-k1")).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert_refused_before_leaf(
+        &fx,
+        &reg,
+        &o,
+        "scope_invalid",
+        "K-22d（#101 の型・header 不正）",
+    );
+}
+
+/// K-24（#101 の型・既決の部分）: 登録の後の実行で、葉が 1 回起き、stdin に登録型の 1 行の JSON が渡る。
+#[tokio::test]
+async fn u165_pr_k24_registered_execute_passes_one_line_json() {
+    let reg = start_registry();
+    let fx = start("u165-pr-k24", Manifest::Declared, false).await;
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert!(
+        !o.transport,
+        "K-24（#101 の型）: protocol の誤り: {}",
+        o.json
+    );
+    assert_leaf_received_private(&fx, &reg, TOKEN, "K-24（#101 の型）");
+    assert_no_leak(&fx, &[&o], "K-24（#101 の型）");
+}
+
+/// K-22b（#101 の型・既決の部分）: 同じ接続元キーの別の MCP セッションでも、葉の stdin に同じ値が渡る。
+#[tokio::test]
+async fn u165_pr_k22b_same_key_other_session_passes_the_same_stdin() {
+    let reg = start_registry();
+    let fx = start("u165-pr-k22b", Manifest::Declared, false).await;
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
+    let first = connect(&fx.url, Some(KEY_1)).await;
+    let o1 = publish(&first, &fx.pkg_a).await;
+    assert!(
+        !o1.transport,
+        "K-22b（#101 の型）: protocol の誤り: {}",
+        o1.json
+    );
+    assert_leaf_received_private(&fx, &reg, TOKEN, "K-22b（#101 の型・1 つ目のセッション）");
+    fx.clear_records();
+    let second = connect(&fx.url, Some(KEY_1)).await;
+    let o2 = publish(&second, &fx.pkg_a).await;
+    assert!(
+        !o2.transport,
+        "K-22b（#101 の型）: protocol の誤り: {}",
+        o2.json
+    );
+    assert_leaf_received_private(&fx, &reg, TOKEN, "K-22b（#101 の型・2 つ目のセッション）");
+    assert_no_leak(&fx, &[&o1, &o2], "K-22b（#101 の型）");
+}
+
+/// K-25（#101 の型・既決の部分）: background の実行でも、葉の stdin に同じ値が渡り、出力に値が出ない。
+/// 葉の終了 code は見ない（registry の応答に依る）。
+#[tokio::test]
+async fn u165_pr_k25_background_execute_passes_the_same_stdin() {
+    let reg = start_registry();
+    let fx = start("u165-pr-k25", Manifest::Declared, false).await;
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let started = publish_background(&c, &fx.pkg_a).await;
+    assert!(
+        !started.transport && !started.error,
+        "K-25（#101 の型）: background の起動が誤りになった: {}",
+        started.json
+    );
+    let sc = &started.value["structuredContent"];
+    let id = sc["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("K-25（#101 の型）: id が無い: {}", started.json))
+        .to_string();
+    let status_path = PathBuf::from(
+        sc["status_path"]
+            .as_str()
+            .unwrap_or_else(|| panic!("K-25（#101 の型）: status_path が無い: {}", started.json)),
+    );
+    let output_path = PathBuf::from(
+        sc["output_path"]
+            .as_str()
+            .unwrap_or_else(|| panic!("K-25（#101 の型）: output_path が無い: {}", started.json)),
+    );
+    let status: Value = common::wait_for(
+        "K-25（#101 の型）: background の終了",
+        Duration::from_secs(60),
+        || {
+            let s: Value = serde_json::from_str(&fs::read_to_string(&status_path).ok()?).ok()?;
+            (s["state"] != "running").then_some(s)
+        },
+    )
+    .await;
+    assert_eq!(
+        status["state"],
+        json!("exited"),
+        "K-25（#101 の型）: {status}"
+    );
+    assert_leaf_received_private(&fx, &reg, TOKEN, "K-25（#101 の型）");
+    let output = fs::read_to_string(&output_path)
+        .unwrap_or_else(|e| panic!("K-25（#101 の型）: output file を読めない: {e}"));
+    let status_text = fs::read_to_string(&status_path).unwrap();
+    for s in ALL_SECRETS {
+        assert!(
+            !output.contains(s),
+            "K-25（#101 の型）: output file に合成の値がある"
+        );
+        assert!(
+            !status_text.contains(s),
+            "K-25（#101 の型）: status file に合成の値がある"
+        );
+    }
+    let read = tool(&c, json!({ "action": "read_background", "job_id": id })).await;
+    assert!(
+        !read.transport && !read.error,
+        "K-25（#101 の型）: read_background が誤りになった"
+    );
+    assert_no_leak(&fx, &[&started, &read], "K-25（#101 の型）");
+}
+
+/// K-26（#101 の型・既決の部分）: `--sandbox` の実行で、葉の stdin に値が渡り、葉の env に保存の根が無い。
+/// 仕組みが使えない時は skip。
+#[tokio::test]
+async fn u165_pr_k26_sandbox_passes_stdin_and_hides_the_root() {
+    if let Err(e) = Mechanism::detect().and_then(|m| m.probe().map(|()| m)) {
+        eprintln!("SKIP: sandbox が使えない: {e:#}");
+        return;
+    }
+    let reg = start_registry();
+    let fx = start("u165-pr-k26", Manifest::Declared, true).await;
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert!(
+        !o.transport,
+        "K-26（#101 の型）: protocol の誤り: {}",
+        o.json
+    );
+    let leaf = assert_leaf_received_private(&fx, &reg, TOKEN, "K-26（#101 の型）");
+    eprintln!(
+        "K-26（#101 の型）: 実行（SKIP でない）。leaf.sandbox={}",
+        leaf["sandbox"]
+    );
+    assert_eq!(
+        leaf["sandbox"],
+        json!(true),
+        "K-26（#101 の型）: sandbox の実行でない: {leaf}"
+    );
+    assert_no_leak(&fx, &[&o], "K-26（#101 の型）");
+}
+
+// ---------- 確定仕様 14.12（#106 afa8637e。Board bb-jep291）: 直接 API の Server 結合 ----------
+//
+// ここから下の `u165_d_*` は、Server → wrapper → 葉 → 合成の registry（loopback）の一続きを見る。
+// - 登録は #101 の登録型（`private-registry`）。受け口は `start_registry_with(true)`（ping 200・PUT 201）。
+// - 見る事: 登録先への request が、token の無い ping 1 件と、登録の token の付いた PUT 1 件だけ（A-2）。
+//   host の設定（偽）が指す別の受け口への request 0 件。PATH の合成の npm 0 件。非露出。
+// - 見ない事（#108・#111 の葉の試験の範囲）: 引数の誤り、宛先の不一致、lifecycle script、dry-run、
+//   pack の中身、PATH の `tar`・`git`・`sh` の記録、PATH が空の実行、body の field の細部。
+// - 葉の直接 API の実装（#111）がこの枝に入るまで、成功の系は Red である（今の葉は npm を子 process で起こす）。
+// - manifest は `Manifest::Declared`（写しにだけ宣言を足した試験専用）。上の既存の試験と assert は、この節を足した時点では変えていない（後の Board bb-d623tk で、旧 5 件の期待を直接 API へ変えた）。
+
+/// 同期の実行が成功した（葉の結果の形と終了 code）。
+fn assert_direct_ok(o: &Out, what: &str) {
+    assert!(!o.transport, "{what}: protocol の誤り: {}", o.json);
+    let leaf_out = o
+        .leaf()
+        .unwrap_or_else(|| panic!("{what}: 葉の結果が無い: {}", o.json));
+    assert_eq!(leaf_out["ok"], json!(true), "{what}: {}", o.json);
+    assert_eq!(leaf_out["name"], json!(PKG_A), "{what}: {}", o.json);
+    assert_eq!(leaf_out["version"], json!("1.0.0"), "{what}: {}", o.json);
+    assert_eq!(o.exit_code(), Some(0), "{what}: {}", o.json);
+    assert!(!o.error, "{what}: {}", o.json);
+}
+
+/// 葉が登録先へ直接出した request が、token の無い ping 1 件と、登録の token の付いた PUT 1 件だけ。
+/// host の設定が指す受け口へは 0 件。PATH の合成の npm は 0 件。head・body は message に出さない。
+fn assert_direct_publish(fx: &Fx, reg: &Registry, host: &Registry, token: &str, what: &str) {
+    let seen = reg.requests();
+    let lines: Vec<String> = seen
+        .iter()
+        .map(|s| format!("{} {}", s.method, s.path))
+        .collect();
+    assert_eq!(
+        seen.len(),
+        2,
+        "{what}: 登録先への request が ping と PUT の 2 件でない: {lines:?}"
+    );
+    let auth = |s: &Seen| -> Vec<String> {
+        s.head
+            .lines()
+            .filter(|l| l.starts_with("authorization:"))
+            .map(|l| l.trim().to_string())
+            .collect()
+    };
+    // 登録先の明示の一致（Board bb-u807ik）: 2 件とも、Host が登録の registry（loopback の受け口）と同じ
+    let authority = reg
+        .url
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_lowercase();
+    for r in &seen {
+        let hosts: Vec<String> = r
+            .head
+            .lines()
+            .filter(|l| l.starts_with("host:"))
+            .map(|l| l.trim().to_string())
+            .collect();
+        assert_eq!(
+            hosts,
+            vec![format!("host: {authority}")],
+            "{what}: request の Host が登録の registry でない: {} {}",
+            r.method,
+            r.path
+        );
+    }
+    assert_eq!(lines[0], "GET /-/ping", "{what}: {lines:?}");
+    assert!(
+        auth(&seen[0]).is_empty(),
+        "{what}: ping に Authorization が付いた"
+    );
+    assert_eq!(seen[1].method, "PUT", "{what}: {lines:?}");
+    assert_eq!(
+        seen[1].path.to_lowercase(),
+        format!("/{}", PKG_A.replace('/', "%2f")).to_lowercase(),
+        "{what}: {lines:?}"
+    );
+    // head は小文字で記録してあるので、token も小文字にして比べる（大文字と小文字の違いは見分けない）
+    assert!(
+        auth(&seen[1]) == vec![format!("authorization: bearer {}", token.to_lowercase())],
+        "{what}: PUT の Authorization が、登録の token の 1 件でない"
+    );
+    let body: Value = serde_json::from_str(&seen[1].body)
+        .unwrap_or_else(|_| panic!("{what}: PUT の body が JSON でない"));
+    assert_eq!(body["name"], json!(PKG_A), "{what}: body の name");
+    assert_eq!(
+        body["dist-tags"]["latest"],
+        json!("1.0.0"),
+        "{what}: body の dist-tags"
+    );
+    assert!(
+        body["versions"]["1.0.0"].is_object(),
+        "{what}: body の versions に 1.0.0 が無い"
+    );
+    assert!(
+        body["_attachments"]
+            .as_object()
+            .is_some_and(|a| a.len() == 1),
+        "{what}: body の _attachments が 1 件でない"
+    );
+    // payload と attachment の対象が、publish の対象の package と同じ（中身は出さない）
+    let version = &body["versions"]["1.0.0"];
+    assert_eq!(version["name"], json!(PKG_A), "{what}: versions の name");
+    assert_eq!(
+        version["version"],
+        json!("1.0.0"),
+        "{what}: versions の version"
+    );
+    let attachments = body["_attachments"]
+        .as_object()
+        .unwrap_or_else(|| panic!("{what}: body の _attachments が無い"));
+    for (key, a) in attachments {
+        assert!(
+            key.starts_with(PKG_A),
+            "{what}: attachment の名前が対象の package でない: {key}"
+        );
+        assert!(
+            a["data"].as_str().is_some_and(|d| !d.is_empty()),
+            "{what}: attachment の中身が空: {key}"
+        );
+    }
+    let stray: Vec<String> = host
+        .requests()
+        .iter()
+        .map(|s| format!("{} {}", s.method, s.path))
+        .collect();
+    assert!(
+        stray.is_empty(),
+        "{what}: host の設定が指す受け口に request が届いた: {stray:?}"
+    );
+    let npm = fx.npm_calls();
+    assert!(
+        npm.is_empty(),
+        "{what}: PATH の合成の npm が起きた: {npm:?}"
+    );
+    assert_no_credential_config_file(fx, what);
+}
+
+/// 直接 API では、資格情報を含む一時の設定 file（旧外部 CLI の一時の `.npmrc`）が出来ない（Board bb-u807ik）。
+/// 旧の「mode 0600・TMPDIR の下・npm の引数」の検査の替わり。一時の置き場（偽の HOME と記録の置き場を除く）に、
+/// 名前に npmrc を含む file も `_authToken` を含む file も無く、偽の HOME の `.npmrc` に登録の値が無い事を見る。
+fn assert_no_credential_config_file(fx: &Fx, what: &str) {
+    fn walk(dir: &Path, skip: &[&Path], out: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if skip.iter().any(|s| p.starts_with(s)) {
+                continue;
+            }
+            if p.is_dir() {
+                walk(&p, skip, out);
+                continue;
+            }
+            let named = p
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().to_lowercase().contains("npmrc"));
+            let auth =
+                fs::read(&p).is_ok_and(|b| String::from_utf8_lossy(&b).contains("_authToken"));
+            if named || auth {
+                out.push(p);
+            }
+        }
+    }
+    let mut hits = Vec::new();
+    walk(
+        &fx.tmp,
+        &[fx.home.as_path(), fx.record.as_path()],
+        &mut hits,
+    );
+    assert!(
+        hits.is_empty(),
+        "{what}: 資格情報を含み得る一時の設定 file が出来た: {hits:?}"
+    );
+    let host_rc = fs::read_to_string(fx.home.join(".npmrc")).unwrap_or_default();
+    for t in [TOKEN, TOKEN_KEY_2, TOKEN_OTHER_TOP] {
+        assert!(
+            !host_rc.contains(t),
+            "{what}: 偽の HOME の .npmrc に登録の値が書かれた"
+        );
+    }
+}
+
+/// 受け口の自己確認: `start_registry_with(true)` は ping に 200、PUT に 201、他に 404 を返し、記録する。
+#[test]
+fn u165_d_registry_fixture_answers_ping_and_put() {
+    use std::io::{Read, Write};
+    let reg = start_registry_with(true);
+    let ask = |method: &str, path: &str| -> String {
+        let mut s = std::net::TcpStream::connect(reg.addr).unwrap();
+        let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
+        s.write_all(
+            format!(
+                "{method} {path} HTTP/1.1\r\nHost: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                reg.addr
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let mut answer = String::new();
+        let _ = s.read_to_string(&mut answer);
+        answer.lines().next().unwrap_or("").to_string()
+    };
+    assert_eq!(ask("GET", "/-/ping"), "HTTP/1.1 200 OK");
+    assert_eq!(ask("PUT", "/t165-probe"), "HTTP/1.1 201 Created");
+    assert_eq!(ask("GET", "/t165-probe"), "HTTP/1.1 404 Not Found");
+    assert_eq!(reg.requests().len(), 3);
+}
+
+/// K-24（14.12）: 登録の後の実行。葉が登録先へ直接、ping 1 件と登録の token の PUT 1 件を出して成功する。
+#[tokio::test]
+async fn u165_d_k24_publish_reaches_the_registered_registry_directly() {
+    let reg = start_registry_with(true);
+    let host = start_registry_with(true);
+    let fx = start("u165-d-k24", Manifest::Declared, false).await;
+    point_host_registry_at(&fx, &host);
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert_direct_ok(&o, "K-24（14.12）");
+    assert_leaf_received_private(&fx, &reg, TOKEN, "K-24（14.12）");
+    assert_direct_publish(&fx, &reg, &host, TOKEN, "K-24（14.12）");
+    assert_no_leak(&fx, &[&o], "K-24（14.12）");
+}
+
+/// K-25（14.12）: background の実行でも、同じ 2 件の request で成功し、出力に値が出ない。
+#[tokio::test]
+async fn u165_d_k25_background_publish_reaches_the_registry_directly() {
+    let reg = start_registry_with(true);
+    let host = start_registry_with(true);
+    let fx = start("u165-d-k25", Manifest::Declared, false).await;
+    point_host_registry_at(&fx, &host);
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let started = publish_background(&c, &fx.pkg_a).await;
+    assert!(
+        !started.transport && !started.error,
+        "K-25（14.12）: background の起動が誤りになった: {}",
+        started.json
+    );
+    let sc = &started.value["structuredContent"];
+    let id = sc["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("K-25（14.12）: id が無い: {}", started.json))
+        .to_string();
+    let status_path = PathBuf::from(
+        sc["status_path"]
+            .as_str()
+            .unwrap_or_else(|| panic!("K-25（14.12）: status_path が無い: {}", started.json)),
+    );
+    let output_path = PathBuf::from(
+        sc["output_path"]
+            .as_str()
+            .unwrap_or_else(|| panic!("K-25（14.12）: output_path が無い: {}", started.json)),
+    );
+    let status: Value = common::wait_for(
+        "K-25（14.12）: background の終了",
+        Duration::from_secs(60),
+        || {
+            let s: Value = serde_json::from_str(&fs::read_to_string(&status_path).ok()?).ok()?;
+            (s["state"] != "running").then_some(s)
+        },
+    )
+    .await;
+    assert_eq!(status["state"], json!("exited"), "K-25（14.12）: {status}");
+    assert_eq!(status["exit_code"], json!(0), "K-25（14.12）: {status}");
+    assert_leaf_received_private(&fx, &reg, TOKEN, "K-25（14.12）");
+    assert_direct_publish(&fx, &reg, &host, TOKEN, "K-25（14.12）");
+    let output = fs::read_to_string(&output_path)
+        .unwrap_or_else(|e| panic!("K-25（14.12）: output file を読めない: {e}"));
+    let status_text = fs::read_to_string(&status_path).unwrap();
+    for s in ALL_SECRETS {
+        assert!(
+            !output.contains(s),
+            "K-25（14.12）: output file に合成の値がある"
+        );
+        assert!(
+            !status_text.contains(s),
+            "K-25（14.12）: status file に合成の値がある"
+        );
+    }
+    let read = tool(&c, json!({ "action": "read_background", "job_id": id })).await;
+    assert!(
+        !read.transport && !read.error,
+        "K-25（14.12）: read_background が誤りになった"
+    );
+    assert_no_leak(&fx, &[&started, &read], "K-25（14.12）");
+}
+
+/// K-26（14.12）: `--sandbox` の実行でも、葉が loopback の登録先へ同じ 2 件の request を出して成功する。
+/// 仕組みが使えない時は skip。
+#[tokio::test]
+async fn u165_d_k26_sandbox_publish_reaches_the_registry_directly() {
+    if let Err(e) = Mechanism::detect().and_then(|m| m.probe().map(|()| m)) {
+        eprintln!("SKIP: sandbox が使えない: {e:#}");
+        return;
+    }
+    let reg = start_registry_with(true);
+    let host = start_registry_with(true);
+    let fx = start("u165-d-k26", Manifest::Declared, true).await;
+    point_host_registry_at(&fx, &host);
+    fx.seed(KEY_1, "npm", &private_registry_credential(&reg, TOKEN));
+    let c = connect(&fx.url, Some(KEY_1)).await;
+    let o = publish(&c, &fx.pkg_a).await;
+    assert_direct_ok(&o, "K-26（14.12）");
+    let leaf = assert_leaf_received_private(&fx, &reg, TOKEN, "K-26（14.12）");
+    eprintln!(
+        "K-26（14.12）: 実行（SKIP でない）。leaf.sandbox={}",
+        leaf["sandbox"]
+    );
+    assert_eq!(
+        leaf["sandbox"],
+        json!(true),
+        "K-26（14.12）: sandbox の実行でない: {leaf}"
+    );
+    assert_direct_publish(&fx, &reg, &host, TOKEN, "K-26（14.12）");
+    assert_no_leak(&fx, &[&o], "K-26（14.12）");
 }
