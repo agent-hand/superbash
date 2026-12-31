@@ -844,3 +844,30 @@
 - 行っていない事: push、PR、merge、close、Actions、実の publish、実の秘密を使う操作。
 
 再開の手順は、上の節（02:38Z）の 1〜3 と同じである。
+
+### 2026-12-31T02:43Z（UTC） 13.13 の追記、通常 push、draft PR #175 の作成、Development の紐付け（`bb-qhv1r5`）
+
+この節が最新である。上の節の「push していない」「upstream は無い」は古くなった（指示 `bb-qhv1r5` が出て、実施した）。
+
+- 経緯: Board から指示 `bb-qhv1r5` が届き、受領を返信した（道具の結果は「Message sent」）。
+- 実施 1（照合）: PR #172 の worktree `repo/spec-101-private-registry` で `docs/specs/npm-credential-registration.md` の 12.4.1 を読み、13 章に足りない所を 13.13 節として仕様書の末尾へ追記した。commit `cd76f88f69fd3f1c656bb0815249306370a64c77`。追記だけで、削除は 0 行である。埋め方は決めていない。
+- 実施 2（push）: branch `docs/106-npm-private-use-spec` を `origin` へ通常 push した（新しい branch。force push なし）。
+- 実施 3（PR）: draft PR [#175](https://github.com/agent-hand/superbash/pull/175) を作った。base は `integration/80-12-3-npm-use`。本文の 1 行目は `Closes #106` である。
+- 実施 4（紐付け）: 本文の `Closes #106` だけでは `closingIssuesReferences` が空だった（base が default branch の `main` で無い）ので、GraphQL の `addCloseIssueReferences` を 1 回実行した（入力は `issueId` と `pullRequestIds`。終了 code 0）。#120・#158・#170 と同じ手段である。
+- 確認できた事実（紐付けの後の読取り、02:42Z）: PR #175 は OPEN、draft、`mergeable` は MERGEABLE、`mergeStateStatus` は CLEAN、head は `cd76f88`、変更 file は 3 つ（`docs/adr/0002-npm-no-host-information.md`、`docs/handoff-106-npm-use-spec.md`、`docs/specs/npm-credential-use.md`）、+989 / -0、`closingIssuesReferences` に #106。#106 は OPEN で、`closedByPullRequestsReferences` は #120・#158・#170・#175。
+- 確認できた事実（旧い成果の保全）: PR #170 は OPEN、draft、base `integration/80-12-3-npm-use`、head `ee1087ee6c656176949b7ca0670995ac83531f63` のままで、`origin/docs/106-npm-direct-api-spec` も同じ SHA である。PR #170 と既存の `spec-106*` worktree には書き込んでいない。
+- 確認できた事実（base との関係）: この branch は PR #170 の head を基点にしていて、base の最新を含まない。push の前の検査では、base だけに在る変更は 2 file、この branch の変更は 3 file で、重なる file は 0 件だった。
+- 途中の失敗: push と PR の作成は、検査の連鎖が 3 回止まった後、4 回目に通った。止まった理由は、base が祖先で無い（`--is-ancestor` が偽）、`git merge-tree --write-tree` が使えない（exit 128）、`sh` が `<( )` を解釈できない、である。止まった 3 回では push も PR の作成も起きていない。
+- この節の commit の push で、PR #175 の head は `cd76f88` から進む。新しい head は push の後に読み戻して Board へ知らせる。この節を書いた時点では、その報告は未送信で、送信の結果はこの文書に書いていない。
+- 変更 file: `docs/specs/npm-credential-use.md`（13.13 節）、`docs/handoff-106-npm-use-spec.md`（この節）。worktree `repo/spec-106-npm-private-use`、branch `docs/106-npm-private-use-spec`（upstream `origin/docs/106-npm-private-use-spec`）。
+- 検証の実施: 13 章の表の列数（不一致 0）、code fence の閉じ、`git diff --check`、削除 0 行、remote の head の読み戻し、PR と Issue の両側の読み戻し。
+- 未実施・未検証: 実装、試験 code、試験の実行、build、library の呼出しと source の読み直し、Node 18 での読込み、実の registry での確かめ、markdown の描画の目視。PR の check の結果は読んでいない。base の最新との実際の merge は試していない（GitHub の `mergeable` の表示を読んだだけである）。
+- 行っていない事: force push、merge、ready への切替え、Issue の close、Actions の起動、実の publish、実の秘密を使う操作、新しい ADR、実装・test の変更。
+- 残作業: Sam のレビュー。13 章と 13.13 は全部が未承認の提案である。未決は 13.11 と 13.13 に在る（型の候補の承認、H1 か H2 か、H1 の時に env の proxy を止める手段、一致の比べ方と path の prefix・query・fragment の扱い、など）。PR #170 と PR #175 のどちらを残すかは決まっていない。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+2. `gh pr view 175 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences,reviewDecision,statusCheckRollup` で PR の状態を読む。
+3. `git -C repo/spec-106-npm-private-use status -sb` と `git -C repo/spec-106-npm-private-use log --oneline -3` で local の状態を確かめ、`origin` の head と合うかを見る。
+4. 指摘が来たら 13 章へ反映し、同じ branch へ push する（force push はしない）。
