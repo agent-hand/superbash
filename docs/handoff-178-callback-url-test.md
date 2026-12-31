@@ -180,3 +180,8 @@
 3. 失敗が出たら、試験の誤りか製品の差かを分けて Board へ報告する。試験を製品に合わせて弱めない。
 4. push と PR #185 の更新（head・本文）は Board・Sam の指示の後。merge・close はしない。
 5. 追記 2 の使い捨て worktree（`.scratch/sb178-green-check`・`.scratch/sb178-compose`）は旧い期待の物。残っているかは `git worktree list` で見る。
+
+### 追記 3 の後の状態（2026-12-31、Board への報告）
+
+- Board（`bantou-board`）へ `bb-j04gnv` の中間結果を送った（送信は成功。固定 SHA `eab67bf`、旧製品での実測、未検証の一覧、次に要る物）。Board からの返信はまだ無い（送信の直前の `check_messages` は新着 0 件）。
+- 待ちは 2 つ: #177 の製品の固定 SHA、push と PR #185 の更新の可否の指示。届くまで試験 file は変えない。
