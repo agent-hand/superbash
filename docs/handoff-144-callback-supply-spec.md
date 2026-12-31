@@ -152,3 +152,16 @@
 - していない事: PR の本文・題・draft の状態の変更、merge、close、新しい PR の作成、試験の実行、`repo/spec-144`（a11 の tree）への書込み。
 - 残作業: S-1〜S-6 の決定待ち（追補 2）。T2/E2 未達、T3/E3 は Sam のレビュー待ち。
 - 再開の手順: `gh pr view 146 --json headRefOid` と `git -C repo/spec-144-r2 rev-parse HEAD` が同じかを確かめ、決定を受けて仕様書を書き換える。
+
+### 追補 5（2026-12-31、Board `bb-afg8zd`、送り主 sam-http。この段が最新）
+
+- session `SB-144-generic-callback-spec`。worktree `repo/spec-144-generic`、branch `docs/144-generic-callback-spec`（基点 `03557c1`＝PR #146 の head。local だけ）。`repo/spec-144-r2` と PR #146 には書いていない。
+- 指示: 相手の Host が Bantou で無い時にも成り立つ仕様案を docs 1 枚で出す。Bantou だけの loopback 捕捉は共通仕様から撤回。標準 `ui/open-link` → GitHub → 利用者の browser が Superbash の実 HTTP callback へ戻る → `register_status` で完了を得る。固定の global relay・Bantou 必須の独自 I/F を足さない。製品・test・ADR の変更、実認可、push・merge は禁止。
+- 実施: `docs/specs/callback-generic-host-proposal.md` を新規に書いた（実証済み E-1〜E-11、技術案 G-1〜G-7・U-1〜U-3、未実証、未決 D-1〜D-7 を分けた）。
+- 確認できた事実（実測。command の出力）: 公式資料 5 つを raw で取得して該当行を読んだ（MCP Apps `2026-01-26/apps.mdx` の `ui/open-link` と `openLinks`、GitHub の Manifest flow・user access token・callback URL・wildcard の reusable、MCP transports `2025-06-18`）。現行 route は `.scratch/sb50-cb-harness`（`cd593a0`）の `http.rs`・`registration_events.rs`・`registration.rs`・`server.rs`・`main.rs` を読んだ。取得した資料は `.scratch/sb144-generic-src/` に在る（追跡外）。
+- 確認していない事: 本人の 11:26 の発言と Sam の回答の原文（Board の伝達だけ）。`callback-logical-uri-proposal.md` の F-1・F-3・F-5 と `github-credential-registration.md` の GQ-6・10 は既存の文書からの引用で、原 source を読み直していない。`main.rs` の CLI の定義（`cli.host`・`cli.port` の型と既定）。
+- 変更ファイル: 上の 1 file とこの文書。`callback-logical-uri-proposal.md` の本文は変えていない（撤回は新しい文書の冒頭に書いた）。
+- 検証: 試験・build は実行していない（docs だけ）。mermaid の描画は確かめていない。
+- していない事: push、PR の作成・更新、merge、製品・test・ADR の変更、実サービスへの認可、App の作成。
+- 残作業: D-1〜D-7 の決定待ち。決定の後、`callback-url-supply.md` と `callback-logical-uri-proposal.md` をこの案と整合させる（今は旧い案のまま）。
+- 再開の手順: `git -C repo/spec-144-generic log --oneline -3` で head を確かめ、Board の決定を `callback-generic-host-proposal.md` の 6 章へ反映する。PR #146 へ載せるかは Board の指示を待つ。
