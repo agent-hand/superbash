@@ -90,3 +90,13 @@
 - 読み戻し: PR #167 は OPEN、draft、base `integration/80-12-3-npm-use`、その時の head `bfddf70`、`mergeable: MERGEABLE`、files は試験 file（+1114）とこの引継ぎ文書の 2 つ、`closingIssuesReferences` に #165 が在る。Issue #165 は OPEN、`closedByPullRequestsReferences` は #167。
 - この追記の commit は docs だけで、head は 1 つ進む。merge・Close・draft の解除は行っていない。
 - Board と Sam への報告は、この追記を書いた時点では未実施。CI（`gh pr checks`）は読んでいない。
+
+### 第 1 版の追記 2（Board と Sam への報告。上の追記の「報告は未実施」「CI は読んでいない」より新しい状態）
+
+- 上の追記の commit は `3ba62ff`。push の後の読み戻しで、PR #167 は OPEN、draft、head `3ba62ff`、`closingIssuesReferences` に #165。`gh pr checks 167` は「no checks reported」（CI の結果は無い）。
+- agent-messenger で報告を送った（どちらも送信の応答は `Message sent`）。
+  - Board: instruction `bb-6ic18r` への `reply`（protocol `bantou-board` 0.10.0）。
+  - Sam: 同じ内容の message。
+- 報告で判断を仰いだ点: (1) #111 の製品に `npm publish` の `targetBinding` の宣言を足す対応の要否と担当、(2) #96 を `integration/80-12-3-npm-use` に入れる順序。
+- この追記を書いた時点で、Board・Sam からの返信は無い（直前の `check_messages` は `No new messages`）。
+- 残作業は上の「次に再開する手順」のとおり。この追記の commit も docs だけで、head は 1 つ進む。試験 file は `bb4c352` から変えていない。
