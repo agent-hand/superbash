@@ -15,6 +15,9 @@
 //!   header の無い接続の MCP セッション単位の保存（旧 T-36・T-37・T-38 の前半。D2）。
 //!   撤回の根拠は、それぞれの試験の説明に残す。
 //! - それ以外の期待（symlink・sandbox・値の非露出・拒否・期限・誤りの code）は変えていない。
+//! - 共通の合成の toolset は、製品の読込みの検査（`ToolConfig::load`）を通る形である。
+//!   `register.credentialRef` は toolset の中で重複しない（仕様 5.3）。
+//!   重複した宣言が読込みで誤りになる事は、別の合成の toolset で確かめる。
 
 mod common;
 
@@ -33,6 +36,7 @@ use rmcp::service::{RoleClient, RunningService};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use serde_json::{Value, json};
+use superbash::config::ToolConfig;
 use superbash::mcp::exec::credential_root_from;
 
 /// 登録コマンドが `credentials.secret` に入れて返す合成の値。
@@ -249,12 +253,14 @@ fn write_toolset(dir: &Path, record: &Path, root: &Path, try_root: bool) {
             None,
             vec![leaf("probe-foreign", target, bind("probe"))],
         ),
-        // 別の最上位の登録の宣言が、`probe` の登録コマンドへ送る（受けてはならない）
+        // 別の最上位の登録の宣言が、`probe` の登録コマンドへ送る（受けてはならない）。
+        // `credentialRef` は toolset の中で一意の値にする（重複は読込みで誤りになる。仕様 5.3）。
+        // 送信先は、別の最上位 `probe` の葉のままである。
         top(
             "cross",
             Some(register_decl(
                 "cross",
-                "probe",
+                "cross",
                 target_field,
                 "probe reg-direct",
             )),
@@ -1174,4 +1180,45 @@ async fn adr0001_one_record_per_key_and_command() {
     let r = exec(&b1, "probe probe-use", json!({ "target": "t1" })).await;
     assert_code(&r, "not_registered", "別の接続元キー");
     assert_eq!(p.count("probe-use"), 3, "別の接続元キーで葉が起きた");
+}
+
+/// 仕様 5.3（`register.credentialRef` は toolset の中で重複しない。検査は toolset の読込みの時）。
+/// 共通の合成の toolset は読込みの検査を通る。その `cross` の `credentialRef` だけを `probe` と
+/// 同じ値にした別の合成の toolset は、`ToolConfig::load` が誤りにする（server・登録・実行は使わない）。
+#[test]
+fn register_credential_ref_duplicate_is_rejected_at_load() {
+    let p = prep("cm_dup_register_ref", false);
+    if let Err(e) = ToolConfig::load(&p.dir) {
+        panic!("共通の合成の toolset が読込みで誤りになった: {e:#}");
+    }
+    let dup = p.sb.dir("credential-tools-dup");
+    write_toolset(&dup, &p.record, &p.root, false);
+    let path = dup.join(".manifest/toolconfig.json");
+    let mut cfg: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let cross = cfg["commands"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|c| c["name"] == "cross")
+        .expect("合成の toolset に cross が無い");
+    assert_eq!(
+        cross["register"]["credentialRef"],
+        json!("cross"),
+        "共通の合成の toolset の cross の credentialRef が一意の値で無い"
+    );
+    assert_eq!(
+        cross["register"]["submit"]["command"],
+        json!("probe reg-direct"),
+        "cross の送信先が別の最上位 probe の葉で無い"
+    );
+    cross["register"]["credentialRef"] = json!("probe");
+    fs::write(&path, serde_json::to_string_pretty(&cfg).unwrap()).unwrap();
+    let msg = match ToolConfig::load(&dup) {
+        Ok(_) => panic!("credentialRef の重複した宣言が読込みを通った"),
+        Err(e) => format!("{e:#}"),
+    };
+    assert!(
+        msg.contains("credentialRef"),
+        "読込みの誤りが credentialRef の検査の物で無い: {msg}"
+    );
 }
