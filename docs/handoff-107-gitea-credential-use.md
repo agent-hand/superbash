@@ -370,3 +370,17 @@
 - 未確定・残作業: Sam のレビュー（未了）。閉じられない pipe が stdin の時の扱い（10.10）。U-11、U-12、U-9 の案内。#106 の ADR 0002 は remote に無く未統合で、統合の時に本文が変わるかは確かめていない。#112 の `prepare` の変更と #110 の GU-30 は、それぞれの担当の作業である。
 - 取り消す時: 連結は `removeCloseIssueReferences`（入力の型 `RemoveCloseIssueReferencesInput` に `issueId`・`pullRequestIds` が在る事だけを読んだ。実行はしていない）。PR は close し、branch は `git push origin --delete docs/107-gitea-no-helper-spec`。どれも Sam の判断を受けてから行う。
 - 再開の手順: `gh pr view 171 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences` で状態を読む。Sam のレビューの指摘が届いた時は、worktree `repo/spec-107-no-helper` で仕様書を直し、固定 SHA をこの文書と PR の本文に書き直して push する。承認の指示が届いた時は、仕様書のレビュー状態の記述と PR の本文を直し、指示が在る時だけ ready にする。merge はしない。
+
+### 2026-12-31 10:35 JST 追記（最新。`bb-xvdv8p`: 引継ぎの push の結果と、Board への結果報告の送信）
+
+この追記が最新である。上の追記の「この追記の push の結果は、この追記には書いていない」は、この追記で済みになった。
+
+- 実施した事:
+  - 上の追記の commit `880b772` を remote へ push した（`04f2115..880b772`。force はしていない）。
+  - Board（`bantou-board`、id `l5xjc8hf`）へ、`bb-xvdv8p` の結果報告を agent-messenger で 1 回送った（protocol `bantou-board`、order `reply`）。道具の応答は `Message sent to bantou-board (l5xjc8hf) (delivery: pull)` である。Board が読んだか、Sam へ届いたかは確かめていない。
+- 確認した事（コマンドの結果。2026-12-31T01:34:56Z の読み戻し。この追記の commit の前）: local の head と remote の branch は `880b772a6f9e6941b6bf7b72b9fa941f595ab569` で一致。PR #171 は OPEN・draft、base は `integration/80-12-2-gitea-use`、`closingIssuesReferences` は #107、file は仕様書（+219 / -24）とこの文書（+132 / -0）の 2 件。Issue #107 は OPEN。`gh run list --branch docs/107-gitea-no-helper-spec` は 0 件。`mergeable` はこの読取りでは `UNKNOWN` だった（head `04f2115` の時は `MERGEABLE`）。
+- 仕様書の第 5 版の固定 SHA は `2558db112bbc4b8dd4eded2b7bd55c6a6c38e691` のままである。この追記の commit で head は `880b772` から 1 つ進む（仕様書は変わらない）。この追記の push の結果は、この追記には書いていない。
+- 変更した file: この引継ぎ文書だけ。
+- していない事: merge、PR の ready 化、Issue の close、build、試験の実行、製品・試験コードの変更、Actions の起動、実物の Gitea への接続、実認可、秘密の操作。
+- 未確定・残作業: Sam のレビュー（未了）と、報告への Board・Sam の返信（未着）。他の未確定は上の追記のままである。
+- 再開の手順: `check_messages` で返信を読む。`gh pr view 171 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences` で状態を読む。以降は上の追記の再開の手順に従う。
