@@ -171,3 +171,34 @@
 1. `check_messages` と `gh pr view 125 --repo agent-hand/superbash --json comments,reviews` で、Sam のレビューと `c33zffho` の返事を読む。
 2. 指摘、または入口・`deps`・応答の key の違いがあれば、`repo/test-104` で試験だけを直し、上の 2 つの確かめ（現行の Red、参照実装＋`mutate.mjs`）をやり直して、新しい固定 SHA と合否を PR #125 と Issue #104 に記録する。
 3. 承認されたら、固定 SHA を #49（Issue #49 と `c33zffho`）へ渡し、Issue #104 の E4 にチェックを入れる。
+
+## 2026-12-31 12:25 追記: Sam のレビュー（bb-ts0tq9）の 2 点の修正と提出（最新）
+
+対象: branch test/104-npm-registration（local の作業 branch は test/104-npm-private-registry-local、worktree は repo/test-104-private-registry）。PR #181（draft、base integration/80-09-npm-registration）。これより前の節は古い状態。
+
+### 実施内容
+- guard（tests/helpers/npm-private-register-guard.mjs）: preload の child_process の wrapper を、記録の後、実行の前に例外で断る形に直した（以前は real.apply で実際に起動していた）。試験の process から CLI を起こす経路（helper の cp.spawn）は preload の外で、変えていない。
+- P-I03（tests/npm-private-register-interface.test.js）: 空 input と明示 npmjs の両方に、既存の N-T01 と同じ期待（kind interaction、終了 code 0、POST https://registry.npmjs.org/-/v1/login の 1 件、url、wait.type poll、context.phase login、doneUrl は context の中だけ）を置いた。両方 failed の一致では通らない。
+- helper（tests/helpers/npm-private-register.js）: setup と makeRegistry に npmjsLogin（既定 null）を足した。渡した時だけ、合成の registry が npmjs の login の開始に応える。既定の動作（他 origin は記録して断る）は同じ。socket は開かない。
+- 既存の npm-register.test.js、helpers/npm-register.js、helpers/npm-register-guard.mjs は変更無し（git diff で確認）。
+- commit: ��push 済み。remote の head の読み戻しが一致）。
+
+### 検証の結果（実測）
+- guard の probe（execFileSync・spawnSync・execFile・CJS の spawn・exec）: 5 経路とも例外、marker の file は 0 件、events の記録は 5 行。
+- 参照 CLI（.scratch/t104p/ref-cli.mjs。製品では無い。commit しない）で 3 file: tests 26、pass 26、fail 0。
+- #49 の CLI（repo/impl-49 の dist/cli.mjs）で interface: P-I01 と P-I03 が fail、P-I02 が pass。P-I03 の失敗の理由は、明示 npmjs が failed（reason=bad_request）。3 file では tests 26、pass 1、fail 25。
+- この branch の既定の CLI で 3 file: tests 26、pass 0、fail 26（Red）。
+
+### Development の紐付け
+- PR 側は成立: PR #181 の closingIssuesReferences に #104、#104 側に #181 の ConnectedEvent、willCloseTarget true（読み戻しで確認）。
+- #104 の linked branch は空のまま（未実施）。
+
+### 未実施・残作業
+- 製品の実装は無い（Red のまま）。PR #181 の merge・close はしていない。
+- 未決の点（userinfo を拒否する時の要求の数、URL が無い時の扱い、欄の並び、failed の reason の値 など）は期待値にしていない。
+- 参照 CLI の npmjs の begin は校正用の道具で、repo の外（.scratch/t104p）に在る。
+
+### 再開の手順
+1. Sam・Board の再レビューの結果を check_messages で読む。
+2. 再確認は packages/commands で: SUPERBASH_TEST_NPM_CLI=<参照 CLI の絶対 path> node --test tests/npm-private-register-*.test.js（26 件 pass のはず）。env 無しでは 26 件 fail のはず。
+3. 追加の指摘が在れば、同じ local branch で直し、通常の push（force 無し）で origin の test/104-npm-registration へ出す。
