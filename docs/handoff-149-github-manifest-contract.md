@@ -4,7 +4,7 @@
 - worktree: `repo/spec-149-github-manifest`、local branch `docs/149-github-manifest-contract-local`（基点 develop `b60bc1c`）
 - push・PR・Issue 更新・merge・close・実 App 作成・実認可・Actions は行っていない。
 
-## 2026-12-31 第 1 版（最新）
+## 2026-12-31 第 1 版（旧。固定 SHA a858384。最新は末尾の第 2 版）
 
 ### 実施内容
 
@@ -46,3 +46,38 @@
 1. `cd repo/spec-149-github-manifest && git log --oneline -3` で固定 SHA を確かめる。
 2. subagent の結果を仕様の 2 章・7 章と突き合わせ、食い違いを直して commit する。
 3. Board へ SHA・結論・D-1/D-2 を報告し、レビューの指示を待つ。push・PR は指示が在ってから。
+
+## 2026-12-31 第 2 版（最新）
+
+### 実施内容
+
+- 第 1 版で未確認とした現行 I/F を `git show`・`git grep` で読み、仕様の 2 章（C-9〜C-12）・4 章の state の行・7 章の V-8 を直した。
+
+### 確認できた事実
+
+- `unsetAppConfig` は `feat/46-github-registration` の `lib/register.ts:15` に在り、`:85` で既定として使われる。`registration.ts:151` が `deps.resolveAppConfig()` を呼ぶ。
+- `CONTEXT_LIMIT` は 32768（`feat/47-registration-with-96` の `registration.rs:22`）。
+- state は step の起動ごとに新しく作られ、callback の受領で消費される（`feat/177-callback-url-impl` の `registration_events.rs`）。第 1 版の「3 回の戻りに同じ state を使う」は誤りで、訂正した。
+- `mcp-app/register.js` に `action` を扱う行は無い。
+
+### 変更ファイル
+
+- `docs/specs/github-app-manifest-registration.md`（2 章・4 章・7 章・冒頭の状態）
+- `docs/handoff-149-github-manifest-contract.md`（この節）
+
+### 検証
+
+- 実施: 置換の件数の assert（各 1 件）、差分の読み戻し、local commit。
+- 未実施: build、試験、GitHub への実要求、仕様 7 章の V-3〜V-7 の実証。
+- 未確認: `action` の URL を開く主体、登録全体の期限の値、`context` の実際の大きさ。
+
+### 残作業・阻害要因
+
+- 独立確認の subagent の結果は、この版の時点でも受け取っておらず、未統合。
+- Sam のレビュー、D-1・D-2 の本人判断、manifest の `url` の値。T3 は未着手。#149 のチェックは付けていない。
+
+### 再開の手順
+
+1. `cd repo/spec-149-github-manifest && git log --oneline -3` で固定 SHA を確かめる。
+2. subagent の結果が届いたら、仕様の 2 章・7 章と突き合わせ、食い違いだけを直して commit する。
+3. Board の指示を待つ。push・PR は指示が在ってから。

@@ -1,7 +1,7 @@
 # GitHub 事前 App 登録なし登録（App Manifest flow）契約仕様（提案・第 1 版）
 
 - 対象: #149 の 13:37 の T2a・T2b・T2c・T3。実装は #46、独立試験は別タスク。
-- 状態: 【提案】。Sam のレビュー前。本人の決定が要る事は 8 章の 2 点。
+- 状態: 【提案】。Sam のレビュー前。本人の決定が要る事は 8 章の 2 点。第 2 版（2026-12-31）: 2 章の C-9〜C-12 を source で確かめ、state の記述（4 章）と V-8 を訂正した。
 - 前提の固定物: #100 `docs/specs/github-credential-registration.md`（以下 #100）、ADR 0004（develop `ac4cf7d`）、Gitea は #99 正式版（`b60bc1c`）で確定済みで対象外。旧 PR173（head `9507cd55`）の `no-preapp-auth.md` 2 章（G-1〜G-8、GU-5〜GU-9、GM-1〜GM-9）の調査を再利用し、再調査していない。
 - この文書は製品コードを変えない。実 App 作成・実認可・実 HTTP 要求は行っていない。
 
@@ -35,9 +35,12 @@
 | C-6 | 葉は `run_registration_bounded` で起こす。stdin に要求、stdout・stderr は上限つき、stderr の本文は返さない。`CREDENTIAL_ROOT_ENV` は除く | `origin/feat/47-registration-with-96` `packages/superbash/src/mcp/exec.rs:372` 付近 |
 | C-7 | #46 の葉は `Deps.resolveAppConfig` だけから App 設定を得る。`app_config_missing` は `registration.ts` の 220・221・248・270・350・420 行。221 行は `context.callbackUrl` が無い時 | `origin/feat/46-github-registration` `packages/commands/src/github/lib/registration.ts` |
 | C-8 | #46 の段階は `features`→`setup`→`oauth`→`confirm`。`begin` は設定の `callback_url` と `context.callbackUrl` の一致を見る（`callback_mismatch`） | 同上 |
-| C-9 | #149 Issue 本文の記録: `lib/register.ts` の `unsetAppConfig` が常に undefined を返し、葉は resolver を渡していない | #149 Issue 本文（この版では source を読み直していない） |
+| C-9 | `unsetAppConfig` は常に undefined を返す（`export const unsetAppConfig: AppConfigResolver = () => undefined;`）。葉の入口は `resolveAppConfig: io.resolveAppConfig ?? unsetAppConfig` で、`registration.ts` は `deps.resolveAppConfig()` だけから設定を得る | `origin/feat/46-github-registration` `packages/commands/src/github/lib/register.ts:15`・`:85`、`lib/registration.ts:151` |
+| C-10 | `CONTEXT_LIMIT` は 32768 | `origin/feat/47-registration-with-96` `packages/superbash/src/mcp/registration.rs:22` |
+| C-11 | state は step ごとに新しい。`prepare_state` は「step の起動に渡す新しい state」で、callback URL が在る時だけ `start` を要求に入れる。`deliver_callback` は一致した state を消費する。`open` は待ち方を置き換え、前の state は無効になる。期限は、その登録の最初の `open` の時刻から数える。#46 の葉は resume のたびに `req.start.state` を読む | `origin/feat/177-callback-url-impl` `packages/superbash/src/mcp/registration_events.rs:237-244`・`:295-297`・`:340-363`、`registration.rs:533-535`。`origin/feat/46-github-registration` `lib/registration.ts:243-244`・`:263-264` |
+| C-12 | 画面の `mcp-app/register.js`（161 行）に `action` を扱う行は無い（`action` の語の grep に一致が無い）。`type` が open の `action` を作るのは `registration.rs:578` だけで、他は試験である | `origin/feat/47-registration-with-96` |
 
-確かめていない事（実装の初回タスクで確かめる）: `CONTEXT_LIMIT` の実値、同じ `state` で callback を 3 回（manifest・setup・OAuth）受けられるか（現行 #46 は 2 回の前提）、`mcp-app/register.js` が `action.type:"open"` をどう扱うか（`url`・`open` の語を grep したが一致が無かった。開く主体は読んだ範囲で特定できていない）。
+確かめていない事（実装の初回タスクで確かめる）: `action` の URL を画面の側で開く主体（C-12 のとおり `register.js` には無い。読んだ範囲で特定できていない）、登録全体の期限の値（C-11 のとおり最初の待ちから数える。値は読んでいない）に App 作成・install・認可の 3 つの画面が収まるか、`context.app` を入れた `context` の実際の大きさ（C-10 の上限との比較は測っていない）。
 
 ## 3. form の中継 page（共通 I/F の追加。【提案】）
 
@@ -110,7 +113,7 @@ sequenceDiagram
 | 5 | `resume`（callback。`code`） | #100 5.3 の順 4。`context.app.clientSecret` で交換 | `input`（対象の確認） | `phase:'confirm'`。**ここで `app.clientSecret` を落とす**（D-1 の A の時） | #100 |
 | 6 | `resume`（input） | #100 5.3 の順 5 | `completed` | 無し | #100・既決 |
 
-- state: 3 回の戻り全てに共通側の `start.state` を使う。照合は共通側だけが行う（C-5）。葉は state を作らない。
+- state: 共通側は step の起動のたびに新しい state を `start.state` で渡す（C-11）。葉はその step の `req.start.state` を URL に入れる。順 2・3・4 の待ちは、それぞれ別の state になる。照合と消費は共通側だけが行う（C-5）。葉は state を作らない。
 - 期限: 順 2 の送信から順 3 の conversion まで 1 時間以内（【公式】A「You must complete this step ... within one hour」）。共通側の既存の登録期限がこれより短ければ既存の値に従う。期限の値は増やさない。
 - 失敗: conversion の 404・422（【公式】B）は `failed('exchange_failed')`。途中で失敗・取消・期限切れになった時、GitHub の側に作られた App は残る。葉は消さない（消す API に要る認証を持たない。利用者が GitHub の設定画面で消す）。画面の文で知らせるかは実装タスクで決める。
 - 権限: 既決の最小権限のまま。`repo.create` は Administration write、`release.create` は Contents write、両方 Metadata read（#100 5.3。#100 の【未確定】はそのまま残る）。新しい scope・対象は足さない。
@@ -172,7 +175,7 @@ export interface Deps { endpoints?: Endpoints; fetch?: typeof fetch }  // resolv
 | V-5 | install URL の `state` が setup URL への戻りに付くか | 【未実証】（#100 5.3）。付かなければ順 4 は成り立たない |
 | V-6 | `hook_attributes` の省略、token 期限の既定、App 名の一意性 | 【未実証】 |
 | V-7 | GitHub の公式画面（App 作成・install・認可）が Bantou の WebView で動くか | 【未実証】（#89 8.4） |
-| V-8 | 同じ `state` での 3 回の callback、`CONTEXT_LIMIT` に `context.app` が収まるか | 【現行】未確認（2 章） |
+| V-8 | `action` の URL を画面の側で開く主体、登録全体の期限に 3 つの画面が収まるか、`context` の実際の大きさ | 【現行】未確認（2 章。C-10〜C-12 は確認済み） |
 
 V-3〜V-7 は実 App 作成を伴うので、本人の許可の在る実証タスクで確かめる。この文書では確かめていない。
 
