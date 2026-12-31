@@ -611,7 +611,7 @@ Board の指示 `bb-apq0vn`（送り主 sam-http）による。この章は全�
 
 ### 10.5 #110 の独立試験の更新条件（対応表）
 
-`test/110-gitea-use-adr-0001`（`a3b51b2`）と `683c3aa` の読取りによる。実行はしていない。試験は直していない。行番号は、`gitea-use.test.js`・`exitcodes.test.js` は `a3b51b2`、`publish.test.js` は `683c3aa` の物である。
+`test/110-gitea-use-adr-0001`（`a3b51b2`）と `683c3aa` の読取りによる。実行はしていない。試験は直していない。行番号は、`gitea-use.test.js`・`exitcodes.test.js` は `a3b51b2`、`publish.test.js` は `683c3aa` の物である。 5.6 の表の `:477`・`:503`・`:512`・`:537`・`:549`・`:584` は、`683c3aa` では `:478`・`:504`・`:513`・`:538`・`:550`・`:585` に在る（試験の名前で対応を取った）。5.6 の `:606` は、`683c3aa` では名前の変わった `:615` の試験に当たると読んだ（同じ試験の後継である事は、履歴では確かめていない）。
 
 | 試験 | 今の期待 | 案 A での期待 | 案 B での期待 | 更新 |
 |---|---|---|---|---|
@@ -621,10 +621,11 @@ Board の指示 `bb-apq0vn`（送り主 sam-http）による。この章は全�
 | GU-01〜GU-06、GU-08、GU-09、GU-11〜GU-16 | Server 起動で stdin の資格情報を使う。合成の `git` は起きない | 変えない | 変えない | 無し |
 | GU-10・GU-17（`:309`・`:368`） | Server 起動で stdin が無い・不正なら `invalid_input`。罠の H（env の `GITEA_TOKEN` など）は届かない | 変えない | 変えない。Server 起動で env の `GITEA_TOKEN` を読まない事を、この罠で確かめる | 無し |
 | GU-20〜GU-27（`gitea_use_server.rs`） | Server を通す条件。GU-21 の罠の env（`GITEA_TOKEN`・`GITEA_ACCESS_TOKEN`・`GIT_PASSWORD`） | 変えない | 変えない | 無し |
-| `publish.test.js:477` | 直接起動の repo の作成。`git credential fill` に `protocol`・`host` が渡る事を見る | token の出所を stdin にする。`fill` の入力の検査を除く | token の出所を env にする。`fill` の入力の検査を除く | 書き換え |
-| `:503`・`:537`・`:549`・`:584` | API の結果の形・redirect・release・asset（直接起動） | 期待は同じ。準備の token の出所だけを変える | 同じ | 準備だけ |
-| `:512` | helper が token を返さない時は終了 code 4 で、error が「token が取れない」に合い、API を呼ばない | 条件を「stdin が無い」に変える。終了 code 4 で API を呼ばない。error の文の照合は #112 の文に合わせる | 条件を「env が無い」に変える。他は同じ | 書き換え |
-| `:606` より後の「`git credential fill` を呼ばない」の検査 | Server 起動で helper の記録が無い | 変えない | 変えない | 無し |
+| `publish.test.js:478` | 直接起動の repo の作成。`git credential fill` に `protocol`・`host` が渡る事を見る | token の出所を stdin にする。`fill` の入力の検査を除く | token の出所を env にする。`fill` の入力の検査を除く | 書き換え |
+| `:504`・`:538`・`:550`・`:585` | API の結果の形・redirect・release・asset（直接起動） | 期待は同じ。準備の token の出所だけを変える | 同じ | 準備だけ |
+| `:513` | helper が token を返さない時（`:532`。`FAKE_CRED_NONE`）は終了 code 4 で、error が「token が取れない」に合い、API を呼ばない | 条件を「stdin が無い」に変える。終了 code 4 で API を呼ばない。error の文の照合は #112 の文に合わせる | 条件を「env が無い」に変える。他は同じ | 書き換え |
+| `:615` の試験の `:660`・`:685` と、`:696` の試験の `:768`（「`git credential fill` を呼ばない」の検査） | Server 起動で helper の記録（`cred.log`）が無い | 変えない | 変えない | 無し |
+| `:615` の試験の末尾（`:687-692`） | 直接起動は、stdin に別の対象・別の token の資格情報を渡しても stdin を読まず、helper の token で成功する。`cred.log` が出来る | 期待が逆になる。stdin を読み、`credentials.url` が `--url` と違うので `target_not_allowed`（終了 code 4）で、要求は増えない。`cred.log` は出来ない | env の `GITEA_TOKEN` の値で成功し、stdin を読まない。`cred.log` は出来ない | 書き換え |
 | `exitcodes.test.js:20-21`（表）と `:3`（注釈） | gitea の 2 つの葉が使う道具は `git` | `[]`（道具を使わない）。終了 code の説明に `git` が出れば落ちる | 同じ | 書き換え |
 | `publish.test.js:102` | 2 つの葉の終了 code 4 の説明が `gh` を含まず、`git` を含む | `gh` も `git` も道具として含まない。今の `/git/` は語の境界を見ないので、検査の式も直す | 同じ | 書き換え |
 
@@ -653,6 +654,6 @@ Board の指示 `bb-apq0vn`（送り主 sam-http）による。この章は全�
 
 ### 10.8 確認の範囲（第 5 版の案）
 
-- 読んだ物: `683c3aa` の `gitea/lib/gitea.ts` の該当の行・`gitea/lib/use.ts`・`gitea/lib/credential.ts`・`lib/proc.ts`・`.manifest/toolconfig.json` の gitea の行、`a3b51b2` の `gitea-use.test.js`（`:40-100`・`:242-266` と試験の名前の一覧）・`exitcodes.test.js:1-60`・`gitea_use_server.rs` の該当の行、`683c3aa` の `publish.test.js:95-110`・`:477-500`・`:512-536`、10.2 の公式の資料 4 件。
+- 読んだ物: `683c3aa` の `gitea/lib/gitea.ts` の該当の行・`gitea/lib/use.ts`・`gitea/lib/credential.ts`・`lib/proc.ts`・`.manifest/toolconfig.json` の gitea の行、`a3b51b2` の `gitea-use.test.js`（`:40-100`・`:242-266` と試験の名前の一覧）・`exitcodes.test.js:1-60`・`gitea_use_server.rs` の該当の行、`683c3aa` の `publish.test.js:95-110`・`:464-500`（`giteaSetup` を含む）・`:512-536`・`:655-662`・`:683-694`・`:764-790` と試験の名前の一覧、10.2 の公式の資料 4 件。
 - していない事: build、試験の実行、製品・試験コードの変更、Actions の起動、実物の Gitea への接続、実物の秘密・認可・公開の操作、push、PR の作成。
-- 確かめていない事: 直接起動の利用者が実際に居るか・どの helper を使っているか。`publish.test.js` の `giteaSetup` の中身。`:606` より後の検査の全文。公式の資料の版ごとの差。`tea` の env の規約。
+- 確かめていない事: 直接起動の利用者が実際に居るか・どの helper を使っているか。`publish.test.js` の `:615`・`:696` の試験の、上に挙げた行の他の部分。`giteaSetup` が使う `setup` と合成の `git` の中身。公式の資料の版ごとの差。`tea` の env の規約。
