@@ -1173,6 +1173,16 @@ impl ServerHandler for ConnectionServer {
 #[path = "register_v12_internal_tests.rs"]
 mod register_v12_internal_tests;
 
+/// #95 の独立試験のうち、crate の内側でしか組めない物（同じ `Events` の共有と callback URL の明示注入）。
+#[cfg(test)]
+#[path = "registration_events_internal_tests.rs"]
+mod registration_events_internal_tests;
+
+/// #95 の期限の独立試験（T-22・T-25・T-26。試験用の clock と期限の内部 fixture）。
+#[cfg(test)]
+#[path = "registration_expiry_internal_tests.rs"]
+mod registration_expiry_internal_tests;
+
 #[cfg(test)]
 mod connection_tests {
     use super::*;
