@@ -1367,6 +1367,8 @@ async function resumeConfirm(ctx, event, deps) {
   if (typeof access_token_expires_at !== "number" || typeof refresh_token_expires_at !== "number") return failed("invalid_input");
   deps.addSecret?.(access_token);
   deps.addSecret?.(refresh_token);
+  const declared = reauth ? ["target", "features"] : ["target"];
+  if (isObject3(event.values) && !Object.keys(event.values).every((k) => declared.includes(k))) return failed("invalid_input");
   const chosen = isObject3(event.values) ? event.values.target : void 0;
   if (chosen !== target) return failed("invalid_target_selection");
   let features = offered;

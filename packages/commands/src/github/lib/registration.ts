@@ -567,6 +567,10 @@ async function resumeConfirm(ctx: Record<string, unknown>, event: Record<string,
   if (typeof access_token_expires_at !== 'number' || typeof refresh_token_expires_at !== 'number') return failed('invalid_input');
   deps.addSecret?.(access_token);
   deps.addSecret?.(refresh_token);
+  // 確認画面で宣言した欄（初回は target、再認可は target と features）以外の key は受け付けない。
+  // repository・owner の選択は GitHub の公式の画面だけで行う（#100 5.3・T01・T02、#149）。
+  const declared = reauth ? ['target', 'features'] : ['target'];
+  if (isObject(event.values) && !Object.keys(event.values).every((k) => declared.includes(k))) return failed('invalid_input');
   // 候補外の値は、やり直しの input にせず failed にする（#100 5.3）。
   const chosen = isObject(event.values) ? event.values.target : undefined;
   if (chosen !== target) return failed('invalid_target_selection');
