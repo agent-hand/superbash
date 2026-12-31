@@ -622,3 +622,64 @@ test('UI-22 open の応答の遅延: 応答が遅い間に完了しても、open
   await assertNoLeak(h, '遅延の後の完了');
   await assertNoFallback(h, '遅延の後の完了');
 });
+
+// Issue #226: Host のテーマ（色）への追従。公式 SDK の標準の機構（ui/initialize の hostContext と ui/notifications/host-context-changed）だけを使う。
+const DARK_CONTEXT = {
+  theme: 'dark',
+  styles: { variables: { '--color-background-primary': '#101820', '--color-background-secondary': '#223344', '--color-text-primary': '#e6edf3', '--color-border-primary': '#445566' } },
+};
+
+test('UI-23 Host のテーマ: 初期の hostContext の theme と標準の色変数を当て、変更の通知で当て直す。書体は変えない（Issue #226）', { timeout: 60000 }, async (t) => {
+  const h = await open(t, () => ({ toolResult, resources: { [URI0]: initialScreen() }, hostContext: DARK_CONTEXT }));
+  await h.waitFor(async () => names(await h.view()).includes('account'), '初期画面の欄の表示');
+  await h.waitFor(async () => (await h.theme()).dataTheme === 'dark', '初期の theme（dark）の適用');
+  const dark = await h.theme();
+  assert.equal(dark.colorScheme, 'dark');
+  assert.equal(dark.backgroundVar, '#101820', 'Host の標準の変数が html の style に入る');
+  assert.equal(dark.background, 'rgb(16, 24, 32)', '背景は Host の --color-background-primary');
+  assert.equal(dark.color, 'rgb(230, 237, 243)', '文字は Host の --color-text-primary');
+  assert.equal(dark.buttonBackground, 'rgb(34, 51, 68)', 'button の背景は Host の --color-background-secondary');
+  assert.equal(dark.buttonColor, 'rgb(230, 237, 243)');
+  assert.equal(dark.buttonBorder, 'rgb(68, 85, 102)', 'button の枠は Host の --color-border-primary');
+  assert.match(dark.fontFamily, /system-ui/, '書体は既存の指定のまま');
+  // 変更の通知: 変わった項目だけが届く
+  assert.equal(await h.contextChanged({ theme: 'light', styles: { variables: { '--color-background-primary': '#fafafa', '--color-text-primary': '#202020' } } }), true);
+  await h.waitFor(async () => (await h.theme()).dataTheme === 'light', '変更の通知の theme（light）の適用');
+  const light = await h.theme();
+  assert.equal(light.colorScheme, 'light');
+  assert.equal(light.background, 'rgb(250, 250, 250)');
+  assert.equal(light.color, 'rgb(32, 32, 32)');
+  assert.match(light.fontFamily, /system-ui/);
+  // テーマの適用で、登録の画面と通信は変わらない
+  assert.deepEqual(names(await h.view()), ['account']);
+  assert.deepEqual(await h.reads(), [{ uri: URI0 }]);
+  assert.deepEqual(await h.stray(), []);
+  assert.deepEqual(h.unexpected, [], 'テーマの適用で外の resource を読まない');
+});
+
+test('UI-24 Host がテーマを出さない時: data-theme を付けず、既定色で読める表示にする（Issue #226）', { timeout: 60000 }, async (t) => {
+  const h = await open(t, () => ({ toolResult, resources: { [URI0]: initialScreen() } }));
+  await h.waitFor(async () => names(await h.view()).includes('account'), '初期画面の欄の表示');
+  // OS の設定に依らない様に prefers-color-scheme を固定する（まず light）
+  await h.emulateColorScheme('light');
+  await h.waitFor(async () => (await h.theme()).background === 'rgb(255, 255, 255)', 'prefers-color-scheme: light の既定色');
+  const th = await h.theme();
+  assert.equal(th.dataTheme, null, 'Host が theme を出さない時は data-theme を付けない');
+  assert.equal(th.backgroundVar, '', 'Host が変数を出さない時は html の style に入れない');
+  // prefers-color-scheme: light での既定色
+  assert.equal(th.background, 'rgb(255, 255, 255)');
+  assert.equal(th.color, 'rgb(17, 17, 17)');
+  assert.equal(th.buttonBackground, 'rgb(246, 246, 246)');
+  assert.equal(th.buttonBorder, 'rgb(153, 153, 153)');
+  assert.match(th.fontFamily, /system-ui/);
+  // prefers-color-scheme: dark での既定色（Host が何も出さなくても暗い画面で読める）
+  await h.emulateColorScheme('dark');
+  await h.waitFor(async () => (await h.theme()).background === 'rgb(30, 30, 30)', 'prefers-color-scheme: dark の既定色');
+  const dk = await h.theme();
+  assert.equal(dk.dataTheme, null);
+  assert.equal(dk.color, 'rgb(240, 240, 240)');
+  assert.equal(dk.buttonBackground, 'rgb(39, 39, 39)');
+  assert.equal(dk.buttonColor, 'rgb(240, 240, 240)');
+  assert.equal(dk.buttonBorder, 'rgb(106, 106, 106)');
+  assert.match(dk.fontFamily, /system-ui/);
+});

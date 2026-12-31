@@ -18,6 +18,23 @@
 // 画面の定義（どの欄を出すか）は superbash の側の HTML が決め、ここには command ごとの分岐を書かない。
 // 欄の値は道具の引数にだけ入れ、表示・保持・記録はしない。
 const app = new SuperbashSdkApp({ name: "superbash-register", version: "__SUPERBASH_VERSION__" });
+
+// Host のテーマ（色）を、この文書へ当てる（Issue #226）。公式 SDK の標準の helper だけを使う（独自の契約は足さない）。
+// superbash が SuperbashSdkTheme の名前で渡す（src/mcp/apps.rs）:
+//   theme（light・dark）→ applyDocumentTheme（html の data-theme と color-scheme）
+//   styles.variables（標準の CSS 変数）→ applyHostStyleVariables（html の style へ setProperty）
+// 書体は対象外（styles.css.fonts は当てず、CSS も書体の変数を使わない。既存の書体のまま）。
+// Host が出さない項目は触らず、CSS の既定色（prefers-color-scheme に従う）のままにする。
+const applyHostTheme = (context) => {
+  if (context === null || typeof context !== "object") return;
+  try {
+    if (context.theme === "light" || context.theme === "dark") SuperbashSdkTheme.applyDocumentTheme(context.theme);
+    const variables = context.styles?.variables;
+    if (variables !== null && typeof variables === "object") SuperbashSdkTheme.applyHostStyleVariables(variables);
+  } catch {
+    // テーマを当てられなくても、登録の処理は続ける
+  }
+};
 const statusEl = document.getElementById("status");
 const screenEl = document.getElementById("screen");
 const submitEl = document.getElementById("submit");
@@ -415,4 +432,8 @@ app.onteardown = async () => {
   endDisplay();
   return {};
 };
-app.connect().catch((error) => showStatus(error?.message ?? error));
+// Host のテーマが変わった時（ui/notifications/host-context-changed）: 変わった項目だけが届くので、そのまま当て直す
+app.addEventListener("hostcontextchanged", (changed) => applyHostTheme(changed));
+// 繋がった時: ui/initialize の結果の hostContext のテーマを当てる
+const connected = app.connect();
+connected.then(() => applyHostTheme(app.getHostContext())).catch((error) => showStatus(error?.message ?? error));
