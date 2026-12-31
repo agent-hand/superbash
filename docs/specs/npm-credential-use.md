@@ -1068,3 +1068,22 @@ ADR 0002 の 6 章と 12.12.5 の未決は、そのまま残る。この章で�
 - 実装、試験 code、試験の実行、build、library の呼出し、library の source の読み直し、Node 18 での読込み。
 - push、PR、merge、Issue の close、Actions の起動、実の registry への操作、秘密を使う操作。
 - 1〜12 章の本文と ADR 0002 の書換え。#101 の仕様（PR #172）の変更。PR #172 の 12.4.1 の読取り。
+
+### 13.13 #101 の 12.4.1（registry の URL の解決の候補）との照合（指示 `bb-qhv1r5`、送り主 sam-http）
+
+- この節は 13.1〜13.12 の後に書いた。13.5 と 13.12 の「PR #172 の 12.4.1 は読んでいない」は、この節で置き換える。
+- 読んだ物: PR #172 の head `b2c186d1ddc0ecd5a7f519b8fb8a8343aa48a877` の `docs/specs/npm-credential-registration.md` の 12.4.1（411〜421 行）だけである。12.4.1 は【#101 候補】で、承認されていない。
+- この節は、13 章に足りない所を書くだけである。新しい仕様は決めない。13.1〜13.12 の本文は変えていない。
+
+| 事 | 12.4.1 の記述 | 13 章の記述 | 13 章に足りない所 |
+|---|---|---|---|
+| path の保持 | `<base>` は registry の URL の path を保ち、末尾が `/` で無い時は `/` を足す。宛先は `<base>` に相対の path（先頭に `/` を付けない）を繋いで作る | 13.6 は `GET <登録先>/-/ping`、`PUT <登録先>/<escape した name>` と書くだけである | 登録先の path の prefix を保つ事、`<base>` に相対の path を繋いで作る事を書いていない。H1 の時に library が path の prefix を保つかは確かめていない（12.1 の限界: `pickRegistry` の本体は未読）。H2 の時は葉が URL を組むので、組み方の記述が要る |
+| query・fragment | `<base>` から除く | 13.3 の 4 は、絶対の URL である事と userinfo が無い事だけを確かめる | `credentials.registry` に query・fragment が在る時の扱い（断るか、除くか）を書いていない。`sameRegistry` は query・fragment を除かない |
+| userinfo | 12.4.1 の本文に、userinfo の記述は無い（読んだ 411〜421 行の範囲）。指示 `bb-qhv1r5` は「userinfo 不使用」と書く | 13.3 の 4 で断る | 13 章の側の不足は無い。登録の側が userinfo をどこで扱うかは、12.4.1 の他を読んでいないので未確認 |
+| same-origin | 作った URL の origin は registry の URL の origin と同じである。応答の本文の値を宛先の決定に使わない | 13.5 は「ping と publish の URL は `credentials.registry` だけから作る」と書く | 作った URL の origin が登録先の origin と同じである事を、送る前に確かめるとは書いていない。応答の本文の値を宛先に使わない事も書いていない |
+| redirect | 別の origin への redirect には従わない。その時は `failed` とし、秘密を別の origin へ送らない | 13.5 と K-46 が同じ向きである | 食い違いは無い。同じ origin の中の redirect に従うかは、12.4.1 も 13 章も書いていない |
+| 末尾の `/` | `<base>` は末尾が `/` である | `sameRegistry` は末尾の `/` を除いて比べる | 食い違いは無い。保管される `registry` の値が `<base>`（末尾の `/` 付き）か、入力のままかは、12.4.1 だけでは分からない（未確認） |
+| 独立試験 | — | 13.10 の K-30〜K-47 | path の prefix を持つ登録先、query・fragment を持つ `registry` の期待が無い |
+
+- 上の「足りない所」をどう埋めるかは、13.11 の 4（一致の比べ方）と 6（H1 か H2 か）と同じく未決で、この節は決めない。
+- 行っていない事: 12.4.1 の他の節（12.4.2 以降、12.5）の読み直し、library の source の読取り、実の registry での確かめ。
