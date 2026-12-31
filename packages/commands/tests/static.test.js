@@ -74,8 +74,13 @@ test('repo の file に手元の home の path を入れない', () => {
 // ---- npm publish の資格情報の利用（#108。#106 仕様 docs/specs/npm-credential-use.md の 14.12 の S1・V3、14.6 の A-6・A-7、ADR 0002 の D1） ----
 // 範囲は npm の葉だけ（src/npm/**/*.ts と tools/npm/dist/*.mjs）。github・gitea の code と、上の 3 つの検査は変えない。
 // 旧い実装の手段（一時の .npmrc へ Token を書いて npm CLI へ渡す）と、host の設定・認証、外部 CLI への依存が残っていない事を見る。
-// 注記（comment）の中の語は妨げない形に絞る: 文字列の定数と import を見る。成果物の child_process だけは語の有無で見る（A-6 と同じ手段）。
-// 動きの側（HTTP 0 件・外部 CLI の起動 0 件・host の値を使わない）は npm-credential-use-http・npm-credential-use-refusals の試験が見る。
+// 注記（comment）の中の語は妨げない形に絞る: 文字列の定数と import を見る。
+// 成果物の child_process は「読込みの形」（import・require・getBuiltinModule）だけを見る。束ねた間接の library の中の
+// 語（文字列・注記）だけでは落とさない（Board の指示 bb-sufx5q）。語だけでは起動の有無を言えないので、起動 0 件は
+// 動きの試験（下の NPM_RUN0_TESTS。PATH に置いた合成の npm・tar・git・sh の記録が 0 件。K-42）と結び付けて確かめる。
+// 動きの側（HTTP 0 件・外部 CLI の起動 0 件・host の値を使わない）は npm-credential-use-http・-refusals・-npmjs の試験が見る。
+const CHILD_PROCESS_LOAD = /(?:\bfrom\s*|\bimport\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|\bgetBuiltinModule\s*\(\s*)['"`](?:node:)?child_process['"`]/;
+const NPM_RUN0_TESTS = ['npm-credential-use-http.test.js', 'npm-credential-use-refusals.test.js', 'npm-credential-use-npmjs.test.js'];
 const NPM_USE_FORBIDDEN = [
   [/['"`][^'"`\n]*npmrc[^'"`\n]*['"`]/i, '.npmrc を指す文字列（読み書き・一時の設定 file）'],
   [/:_authToken/, 'registry の認証の設定 key（.npmrc へ書く形）'],
@@ -101,9 +106,29 @@ test('npm publish の資格情報の利用: npm の葉は、旧い .npmrc の書
     if (/['"](node:)?child_process['"]/.test(text)) found.push(`${rel(f)}: child_process の読込み`);
     if (/from\s+['"][^'"\n]*\/lib\/proc(\.ts)?['"]/.test(text)) found.push(`${rel(f)}: 子 process を起こす部品（lib/proc）の読込み`);
   }
-  // 外部 CLI: 束ねた成果物に child_process の語が無い（A-6）。
+  // 外部 CLI: 束ねた成果物に child_process の読込みが無い（A-6）。語だけ（間接の library の文字列・注記）は数えない。
   for (const f of dist) {
-    if (fs.readFileSync(f, 'utf8').includes('child_process')) found.push(`${rel(f)}: child_process の語`);
+    if (CHILD_PROCESS_LOAD.test(fs.readFileSync(f, 'utf8'))) found.push(`${rel(f)}: child_process の読込み`);
   }
   assert.deepEqual(found, [], 'npm の葉に、旧い .npmrc・host・外部 CLI への依存が残っている');
+});
+
+test('npm publish の資格情報の利用: 静的な検査の読込みの形は、語だけの現れを数えず、読込みは数える（自己試験）', () => {
+  for (const s of ["import{spawn}from\"node:child_process\"", "import { spawn } from 'child_process';", 'require("child_process")', "await import('node:child_process')", "process.getBuiltinModule('node:child_process')", 'import"child_process"']) {
+    assert.equal(CHILD_PROCESS_LOAD.test(s), true, s);
+  }
+  for (const s of ["// uses child_process internally", "const msg = 'child_process is not available';", "const names = ['fs', 'child_process'];", 'x.child_process = 1']) {
+    assert.equal(CHILD_PROCESS_LOAD.test(s), false, s);
+  }
+});
+
+test('npm publish の資格情報の利用: 外部 CLI の起動 0 件は動きの試験が確かめる（静的な検査との結び付け。K-42・A-6）', () => {
+  // 静的な検査は読込みの形だけを見る。起動 0 件の確かめが試験から抜けると、語だけを許した分が素通りになるので、ここで在る事を固定する。
+  for (const name of NPM_RUN0_TESTS) {
+    const f = path.join(__dirname, name);
+    assert.ok(fs.existsSync(f), `${name} が無い`);
+    const text = fs.readFileSync(f, 'utf8');
+    assert.ok(/\bmakeCliRecorders\s*\(/.test(text), `${name}: PATH に合成の CLI を置いていない`);
+    assert.ok(/assert\.deepEqual\(\s*R\.readCliRecords\([^)]*\)\s*,\s*\[\]/.test(text), `${name}: 外部 CLI の記録が 0 件である事を確かめていない`);
+  }
 });
