@@ -1,4 +1,4 @@
-# ADR 0006: 設定一覧から登録画面へは resources/read で進み、open_settings は resource_link を返す
+# ADR 0007: 設定一覧から登録画面へは resources/read で進み、open_settings は resource_link を返す
 
 - 状態: 採用（本人の承認 2027-01-01 04:11 JST と、その範囲の技術接合 04:14 JST。Issue #231 の本文の記録による。作成者は会話の原文を読んでいない）
 - 対象 Issue: #231（親 #213）、Host の側は [Bantou #274](https://github.com/unagents/bantou/issues/274)

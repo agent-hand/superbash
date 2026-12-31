@@ -262,7 +262,7 @@ pub fn credential_status(
 
 /// `open_settings` の処理（Issue #219）。既存の `call_tools_list` の結果に、各要素の `credentialStatus` を加える。
 /// `register.credentialRef` を宣言しない要素は `not_required`。`project` は接続元キー（project 名。無ければ None）。
-/// 成功の `content` には、設定メニューから進む登録画面（固定 URI）を MCP 標準の `resource_link` で加える（Issue #231、ADR 0006）。
+/// 成功の `content` には、設定メニューから進む登録画面（固定 URI）を MCP 標準の `resource_link` で加える（Issue #231、ADR 0007）。
 pub fn call_open_settings(
     commands: &[Command],
     args: &Map<String, Value>,

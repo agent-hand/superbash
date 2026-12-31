@@ -1,4 +1,4 @@
-// 設定一覧から個別の登録画面へ resources/read で進む事の結合試験（Issue #231 の T3、ADR 0006）。
+// 設定一覧から個別の登録画面へ resources/read で進む事の結合試験（Issue #231 の T3、ADR 0007）。
 //
 // 実際の superbash（HTTP）を起動し、その resources/read が返した設定メニューの HTML（製品の View そのもの）を
 // headless Chrome の sandbox iframe に載せる。親ページは合成 Host で、View の tools/call・resources/read を
@@ -7,10 +7,11 @@
 // 実行: cd packages/superbash && cargo build && node --test tests/register-ui/settings-nav-231.test.mjs
 // - SUPERBASH_TEST_BIN: superbash の実行 file（既定は repo の target/debug/superbash）
 // - SUPERBASH_TEST_CHROME: Chrome の実行 file
-// - SUPERBASH_TEST_CAPTURE_DIR: 指定した時だけ、画面の画像と記録（evidence.json）をその dir に書く
+// - SUPERBASH_TEST_CAPTURE_DIR: 指定した時だけ、画面の画像と記録（evidence.json）、superbash の応答そのまま
+//   （rpc-<project>.jsonl。1 行が要求 1 つ。値は合成）をその dir に書く
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -82,6 +83,7 @@ let endpoint;
 
 // 使い捨ての bare repo（供給側・利用側）を作り、隔離した HOME で superbash を起動する。
 before(async () => {
+  if (CAPTURE) mkdirSync(CAPTURE, { recursive: true });
   assert.ok(existsSync(BIN), `superbash の実行 file が無い（先に cargo build）: ${BIN}`);
   work = mkdtempSync(path.join(os.tmpdir(), 'superbash-231-'));
   const git = (cwd, ...args) => {
@@ -157,6 +159,7 @@ async function connect(project) {
     const lines = text.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).filter(Boolean);
     const found = (lines.length ? lines : [text]).map((l) => JSON.parse(l)).find((m) => m.id === id);
     assert.ok(found, `${method} の応答が無い: ${text.slice(0, 300)}`);
+    if (CAPTURE) appendFileSync(path.join(CAPTURE, `rpc-${project}.jsonl`), `${JSON.stringify({ method, params, response: found })}\n`);
     return found;
   };
   const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'nav-231', version: '0' } });
@@ -290,7 +293,6 @@ async function openSettings(t, project, edit = (r) => r) {
     reads: async () => (await host()).log.filter((m) => m.method === 'resources/read').map((m) => m.params.uri),
     shot: async (name) => {
       if (!CAPTURE) return;
-      mkdirSync(CAPTURE, { recursive: true });
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(path.join(CAPTURE, `${name}.png`), Buffer.from(data, 'base64'));
       const h = await host();
@@ -396,6 +398,11 @@ test('NAV-03 server に無い command の行は、resources/read の失敗を表
 test('NAV-04 resources/read は正規の URI だけを受け、register_tool の直接の呼出しは変わらない', { timeout: 60000 }, async () => {
   const rpc = await connect('nav-04');
   const tool = async (name, args) => (await rpc('tools/call', { name, arguments: args })).result;
+  // 登録画面の道具は app だけに見せ、register_tool は model にも見せたまま
+  const { tools } = (await rpc('tools/list', {})).result;
+  const visibility = (name) => tools.find((x) => x.name === name)._meta.ui.visibility;
+  assert.equal(visibility('register_tool'), undefined);
+  for (const name of ['register_submit', 'register_status', 'register_cancel']) assert.deepEqual(visibility(name), ['app']);
   const direct = await tool('register_tool', { command: 'alpha' });
   assert.deepEqual(direct.structuredContent, { uri: `${REGISTER_URI}?command=alpha` });
   assert.ok((await rpc('resources/read', { uri: direct.structuredContent.uri })).result);

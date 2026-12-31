@@ -13,7 +13,7 @@
 //      registered = 登録済み・再登録の button、unregistered = 未登録・登録の button、
 //      not_required = 資格不要・button 無し、unknown = 確認不能（未登録として扱わず、button も無し）
 //   3. button を押した時は、登録画面の既存の URI（ui://superbash/register?command=<名前>）を作り、
-//      共通 App の処理（register.js が toolresult へ付けた処理）へ渡す。道具 register_tool は呼ばない（Issue #231、ADR 0006）。
+//      共通 App の処理（register.js が toolresult へ付けた処理）へ渡す。道具 register_tool は呼ばない（Issue #231、ADR 0007）。
 //      その URI の resources/read・送信・認可待ちは、全て register.js の既存の処理が行う
 //   4. 「一覧へ戻る」は、open_settings を呼び直して一覧を出し直す
 // ここでは登録・認証・command の実行はしない。値は扱わない。
