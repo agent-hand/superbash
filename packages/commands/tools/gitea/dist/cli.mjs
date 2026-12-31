@@ -915,9 +915,6 @@ function giteaProvider(target) {
 function core(target, env) {
   return new CredentialCore({ root: credentialRoot(env), providers: { [COMMAND]: giteaProvider(target) }, resolver: new ProjectScopeResolver() });
 }
-async function registerProjectToken(target, env, token) {
-  return core(target, env).register(connectionFromEnv(env), COMMAND, { token });
-}
 async function projectToken(target, ctx) {
   try {
     const use = await core(target, ctx.env).resolve(connectionFromEnv(ctx.env), COMMAND, COMMAND);
@@ -1127,87 +1124,207 @@ async function readStdinText(stream = process.stdin, maxBytes = 64 * 1024) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-// src/gitea/lib/register.ts
-function targetOf(url) {
-  if (typeof url !== "string" || url === "") throw new UsageError("--url \u304C\u7121\u3044");
+// src/gitea/lib/registration.ts
+import crypto3 from "node:crypto";
+var REQUEST_TIMEOUT_MS2 = 3e4;
+var MIN_VERSION = [1, 23, 0];
+var USERNAME_MAX = 255;
+var TOKEN_RE = /^[\x21-\x7e]+$/;
+var CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/;
+var FEATURES = {
+  repo_user: {
+    label: "\u81EA\u5206\u306E\u914D\u4E0B\u306B repository \u3092\u4F5C\u308B\uFF08\u5229\u7528\u8005\u306E\u8A2D\u5B9A\u306E\u5909\u66F4\u3082\u8A31\u3059\u6A29\u9650 write:user \u3092\u542B\u3080\uFF09",
+    scopes: ["write:user", "write:repository"]
+  },
+  repo_org: {
+    label: "organization \u306E\u914D\u4E0B\u306B repository \u3092\u4F5C\u308B",
+    scopes: ["read:user", "write:organization", "write:repository"]
+  },
+  release: {
+    label: "release \u3092\u4F5C\u308A asset \u3092\u4E0A\u3052\u308B",
+    scopes: ["write:repository"]
+  }
+};
+var failed = (reason) => ({ kind: "failed", reason });
+var isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isText = (v) => typeof v === "string" && v !== "";
+function hasExactKeys(obj, names) {
+  const keys = Object.keys(obj);
+  return keys.length === names.length && names.every((n) => Object.hasOwn(obj, n));
+}
+function normalizeInstanceUrl(value) {
+  if (!isText(value)) return void 0;
   let u;
   try {
-    u = new URL(url);
+    u = new URL(value);
   } catch {
-    throw new UsageError("--url \u304C URL \u306E\u5F62\u3067\u306A\u3044");
+    return void 0;
   }
-  if (u.protocol !== "http:" && u.protocol !== "https:") throw new UsageError("--url \u306F http \u304B https");
-  if (u.username !== "" || u.password !== "") throw new UsageError("--url \u306B\u8A8D\u8A3C\u60C5\u5831\u3092\u5165\u308C\u306A\u3044");
-  if (u.host === "") throw new UsageError("--url \u306B host \u304C\u7121\u3044");
-  return { protocol: u.protocol.slice(0, -1), host: u.host };
+  if (u.protocol !== "http:" && u.protocol !== "https:") return void 0;
+  if (u.username !== "" || u.password !== "") return void 0;
+  if (u.search !== "" || u.hash !== "" || value.includes("?") || value.includes("#")) return void 0;
+  if (u.host === "") return void 0;
+  return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`;
 }
-function checkToken(token) {
-  if (token === "") throw new UsageError("token \u304C\u7A7A\uFF08stdin \u3067\u6E21\u3059\uFF09");
-  if (/[\s\u0000-\u001f\u007f]/.test(token)) throw new UsageError("token \u306B\u7A7A\u767D\u30FB\u6539\u884C\u30FB\u5236\u5FA1\u6587\u5B57\u306F\u4F7F\u3048\u306A\u3044");
-  return token;
+function isInsecureTransport(base) {
+  const u = new URL(base);
+  if (u.protocol !== "http:") return false;
+  return u.hostname !== "127.0.0.1" && u.hostname !== "[::1]";
 }
-function tokenOf(text) {
-  return checkToken(text.replace(/\r?\n$/, ""));
+function scopesFor(features) {
+  const set = /* @__PURE__ */ new Set(["read:user"]);
+  for (const f of features) for (const s of FEATURES[f].scopes) set.add(s);
+  if (set.has("write:user")) set.delete("read:user");
+  return [...set].sort();
 }
-function jsonInputOf(text, addSecret2 = () => {
-}) {
-  let parsed;
+function satisfies(have, need) {
+  if (have === need) return true;
+  return need.startsWith("read:") && have === `write:${need.slice("read:".length)}`;
+}
+function scopesMatch(requested, granted) {
+  const enough = requested.every((r) => granted.some((g) => satisfies(g, r)));
+  const noExtra = granted.every((g) => requested.some((r) => satisfies(r, g)));
+  return enough && noExtra;
+}
+function versionSupported(version) {
+  if (typeof version !== "string") return false;
+  const m = version.trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?![\d.])/);
+  if (!m) return false;
+  const got = [Number(m[1]), Number(m[2]), Number(m[3])];
+  for (let i = 0; i < 3; i++) {
+    if (got[i] !== MIN_VERSION[i]) return got[i] > MIN_VERSION[i];
+  }
+  return true;
+}
+function tokenName(deps = {}) {
+  const at = new Date((deps.now ?? Date.now)()).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  const rand = deps.randomHex ? deps.randomHex() : crypto3.randomBytes(4).toString("hex");
+  return `superbash-${at}-${rand}`;
+}
+var asciiLower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+async function call(deps, url, init) {
+  const f = deps.fetch ?? fetch;
   try {
-    parsed = JSON.parse(text);
+    const res = await f(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS2) });
+    const text = await res.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = void 0;
+    }
+    return { status: res.status, data };
   } catch {
-    throw new UsageError("stdin \u304C JSON \u306E\u5F62\u3067\u306A\u3044");
+    return void 0;
   }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new UsageError("stdin \u306E JSON \u306F object\uFF08url \u3068 token\uFF09");
-  }
-  const input = parsed;
-  if (typeof input.token === "string" && input.token !== "") addSecret2(input.token);
-  for (const key of Object.keys(input)) {
-    if (key !== "url" && key !== "token") throw new UsageError("stdin \u306E JSON \u306B url \u3068 token \u4EE5\u5916\u306E key \u304C\u3042\u308B");
-  }
-  if (typeof input.token !== "string") throw new UsageError("stdin \u306E JSON \u306B token\uFF08string\uFF09\u304C\u7121\u3044");
-  return { url: input.url, token: input.token };
 }
-async function credentialRegister(values, ctx, readInput = () => readStdinText()) {
-  const json = values.stdinJson === true;
-  if (json && values.url !== void 0 && values.url !== "") {
-    throw new UsageError("--stdin-json \u306E\u6642\u306F --url \u3092\u4ED8\u3051\u306A\u3044\uFF08url \u306F stdin \u306E JSON \u3067\u6E21\u3059\uFF09");
-  }
-  let target = json ? void 0 : targetOf(values.url);
-  const text = await readInput();
-  const raw = text.replace(/\r?\n$/, "");
-  if (raw !== "") ctx.addSecret(raw);
-  let token;
-  if (json) {
-    const input = jsonInputOf(raw, (v) => ctx.addSecret(v));
-    token = checkToken(input.token);
-    target = targetOf(input.url);
-  } else {
-    token = tokenOf(text);
-  }
-  if (!target) throw new UsageError("--url \u304C\u7121\u3044");
-  const { protocol, host } = target;
-  try {
-    const status = await registerProjectToken(target, ctx.env, token);
-    if (status.state !== "ready") throw new EnvError(`\u767B\u9332\u3057\u305F\u5185\u5BB9\u3092\u78BA\u304B\u3081\u3089\u308C\u306A\u3044\uFF08${status.state}\uFF09`);
-    return { exitCode: EXIT.OK, result: { ok: true, protocol, host, state: status.state } };
-  } catch (e) {
-    if (e instanceof CredentialError) throw new EnvError(`project \u306E\u8CC7\u683C\u60C5\u5831\u306B ${host} \u306E token \u3092\u767B\u9332\u3067\u304D\u306A\u3044\uFF08${e.code}\uFF09: ${e.message}`);
-    throw e;
-  }
+async function begin(req, deps) {
+  const { input } = req;
+  if (!isObject(input) || !hasExactKeys(input, ["url"]) || typeof input.url !== "string") return failed("invalid_input");
+  const base = normalizeInstanceUrl(input.url);
+  if (base === void 0) return failed("invalid_url");
+  if (isInsecureTransport(base)) return failed("insecure_transport");
+  const res = await call(deps, `${base}/api/v1/version`, { method: "GET", headers: { Accept: "application/json" } });
+  if (!res || res.status !== 200 || !isObject(res.data) || !versionSupported(res.data.version)) return failed("unsupported_version");
+  return {
+    kind: "input",
+    screen: {
+      title: "Gitea \u3078\u306E\u30ED\u30B0\u30A4\u30F3\u3068\u3001\u8A31\u53EF\u3059\u308B\u64CD\u4F5C",
+      fields: [
+        { name: "username", label: "\u30E6\u30FC\u30B6\u30FC\u540D", type: "text", required: true },
+        { name: "password", label: "\u30D1\u30B9\u30EF\u30FC\u30C9", type: "password", required: true },
+        {
+          name: "features",
+          label: "\u5229\u7528\u3059\u308B\u64CD\u4F5C",
+          type: "multiselect",
+          required: true,
+          options: Object.entries(FEATURES).map(([value, f]) => ({ value, label: f.label }))
+        }
+      ]
+    },
+    context: { v: 1, base }
+  };
+}
+function baseOf(context) {
+  if (!isObject(context) || !hasExactKeys(context, ["v", "base"])) return void 0;
+  if (context.v !== 1 || !isText(context.base)) return void 0;
+  return normalizeInstanceUrl(context.base) === context.base ? context.base : void 0;
+}
+async function resumeInput(req, event, deps) {
+  const base = baseOf(req.context);
+  if (base === void 0) return failed("invalid_input");
+  if (isInsecureTransport(base)) return failed("insecure_transport");
+  const values = event.values;
+  if (!isObject(values) || !hasExactKeys(values, ["username", "password", "features"])) return failed("invalid_input");
+  const { username, password, features } = values;
+  if (!isText(username) || username.length > USERNAME_MAX || /[:/]/.test(username) || CONTROL_RE.test(username)) return failed("invalid_input");
+  if (!isText(password)) return failed("invalid_input");
+  if (!Array.isArray(features) || features.length === 0) return failed("invalid_scope_selection");
+  if (!features.every((f) => typeof f === "string" && Object.hasOwn(FEATURES, f))) return failed("invalid_scope_selection");
+  const scopes = scopesFor(features);
+  if (scopes.length === 0) return failed("invalid_scope_selection");
+  const basic = Buffer.from(`${username}:${password}`, "utf8").toString("base64");
+  deps.addSecret?.(password);
+  deps.addSecret?.(basic);
+  const issue = await call(deps, `${base}/api/v1/users/${encodeURIComponent(username)}/tokens`, {
+    method: "POST",
+    headers: { Authorization: `Basic ${basic}`, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ name: tokenName(deps), scopes })
+  });
+  if (issue && issue.status === 401) return failed("authentication_failed");
+  if (!issue || issue.status !== 201) return failed("issue_failed");
+  if (!isObject(issue.data)) return failed("issue_failed");
+  const sha1 = issue.data.sha1;
+  if (!isText(sha1) || !TOKEN_RE.test(sha1)) return failed("issue_failed");
+  deps.addSecret?.(sha1);
+  const granted = issue.data.scopes;
+  if (!Array.isArray(granted) || !granted.every((g) => typeof g === "string")) return failed("scope_mismatch");
+  if (!scopesMatch(scopes, granted)) return failed("scope_mismatch");
+  const me = await call(deps, `${base}/api/v1/user`, {
+    method: "GET",
+    headers: { Authorization: `token ${sha1}`, Accept: "application/json" }
+  });
+  if (!me || me.status !== 200 || !isObject(me.data) || typeof me.data.login !== "string") return failed("verification_failed");
+  if (asciiLower(me.data.login) !== asciiLower(username)) return failed("verification_failed");
+  return {
+    kind: "completed",
+    target: base,
+    credentials: { version: 1, url: base, access_token: sha1, scopes, scopes_verified: true, login: me.data.login }
+  };
+}
+function isRegistrationRequest(req) {
+  return isObject(req) && (req.op === "begin" || req.op === "resume");
+}
+async function handleRegistration(req, deps = {}) {
+  if (req.op === "begin") return begin(req, deps);
+  const event = req.event;
+  if (!isObject(event)) return failed("invalid_input");
+  if (event.type === "input") return resumeInput(req, event, deps);
+  return failed("invalid_input");
 }
 
 // src/gitea/command/credential/register.ts
 var args3 = {
-  url: { type: "string", description: "Gitea \u306E URL\uFF08\u5FC5\u9808\u3002http \u304B https\u3002\u8A8D\u8A3C\u60C5\u5831\u3092\u5165\u308C\u306A\u3044\uFF09\u3002protocol \u3068 host \u304C\u767B\u9332\u306E\u63A5\u7D9A\u5148\u306B\u306A\u308B" },
-  stdinJson: { type: "boolean", description: "stdin \u3092 1 \u884C\u306E JSON\uFF08{ url, token }\uFF09\u3068\u3057\u3066\u8AAD\u3080\uFF08\u767B\u9332\u753B\u9762\u306E\u9001\u4FE1\u306E\u5F62\uFF09\u3002\u3053\u306E\u6642\u306F --url \u3092\u4ED8\u3051\u306A\u3044" }
+  stdinJson: { type: "boolean", description: "stdin \u3092 1 \u884C\u306E JSON\uFF08\u767B\u9332\u306E\u8981\u6C42\u3002op \u306F begin \u304B resume\uFF09\u3068\u3057\u3066\u8AAD\u3080\uFF08\u5FC5\u9808\uFF09" }
 };
 var register = defineCommand({
-  meta: { name: "register", description: "Gitea \u306E token \u3092 project scope \u306E\u8CC7\u683C\u60C5\u5831\u306B\u767B\u9332\u3059\u308B\uFF08\u4FDD\u5B58\u3060\u3051\u3002Gitea \u306E API \u306F\u547C\u3070\u306A\u3044\uFF09\u3002token \u306F stdin \u3067\u53D7\u3051\u3001argv\u30FBenv\u30FB\u51FA\u529B\u306B\u8F09\u305B\u306A\u3044\u3002\u4FDD\u5B58\u5148\u3068 project \u306F Superbash \u306E server \u304C\u6E21\u3059 env \u3067\u6C7A\u307E\u308A\u3001\u7121\u3044\u6642\u30FB\u578B\u306B\u5408\u308F\u306A\u3044\u6642\u306F\u62D2\u5426\u3059\u308B\u3002" },
+  meta: { name: "register", description: "Gitea \u306E\u8CC7\u683C\u60C5\u5831\u306E\u767B\u9332\u306E 1 step \u3092\u9032\u3081\u308B\uFF08Superbash \u306E server \u306E\u767B\u9332\u306E\u7D4C\u8DEF\u3060\u3051\u304C\u4F7F\u3046\uFF09\u3002stdin \u306E 1 \u884C\u306E JSON\uFF08\u767B\u9332\u306E\u8981\u6C42\uFF09\u3092\u53D7\u3051\u3001stdout \u306B 1 \u884C\u306E JSON\uFF08\u6B21\u306E step\uFF09\u3092\u8FD4\u3059\u3002token \u306E\u624B\u5165\u529B\u306F\u53D7\u3051\u306A\u3044\u3002\u4FDD\u5B58\u30FB\u914D\u7F6E\u306F\u3057\u306A\u3044\u3002" },
   args: args3,
   async run({ args: parsed }) {
     const values = valuesOf(args3, parsed);
-    await runLeaf("gitea", (ctx) => credentialRegister(values, ctx));
+    if (values.stdinJson !== true) throw new UsageError("--stdin-json \u304C\u8981\u308B\uFF08\u767B\u9332\u306E\u8981\u6C42\u306F stdin \u306E 1 \u884C\u306E JSON \u3067\u53D7\u3051\u308B\uFF09");
+    const raw = (await readStdinText()).replace(/\r?\n$/, "");
+    if (raw === "" || /[\r\n]/.test(raw)) throw new UsageError("stdin \u304C 1 \u884C\u306E JSON \u3067\u306A\u3044");
+    let req;
+    try {
+      req = JSON.parse(raw);
+    } catch {
+      throw new UsageError("stdin \u304C 1 \u884C\u306E JSON \u3067\u306A\u3044");
+    }
+    if (!isRegistrationRequest(req)) throw new UsageError("stdin \u304C\u767B\u9332\u306E\u8981\u6C42\u306E\u5F62\u3067\u306A\u3044");
+    const step = await handleRegistration(req, { addSecret });
+    process.stdout.write(JSON.stringify(step) + "\n");
+    process.exitCode = EXIT.OK;
   }
 });
 
