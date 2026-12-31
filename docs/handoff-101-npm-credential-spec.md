@@ -309,3 +309,42 @@
 1. 上の「未確認」の先頭 3 点を `.scratch/sb101-private/src/` の `v6pub/`、`p7/`、`c8/` と `../spec-106-direct-api/docs/specs/npm-credential-use.md` で読む。
 2. `docs/specs/npm-credential-registration.md` の 12 章の候補を、token 発行 API を優先する案へ改める（未承認の候補として）。
 3. Board へ続報を返す。push と PR は行わない。
+
+## 2026-12-31 追記 5: bb-x4ls8e の続報（公開設定の読取り、仕様 12.9 の追加。最新）
+
+この節が最新。追記 4 の「案」のうち「OTP を利用者に入力させて再送する」は、仕様 5.5（OTP の手入力の欄は作らない。`authUrl`・`doneUrl` の無い要求は `failed`）と衝突するので取り下げた。追記 2〜4 の事実の表は有効。
+
+### 実施内容
+
+- 公開 npm から `@verdaccio/middleware` 8.2.5 の tarball を取得して読んだ（`.scratch/sb101-private/src/m8/`）。対象 registry への接続、token 発行は 0 件。
+- `X-Powered-By`、`getUserAgent`、Web UI の公開設定（`ui-options.js`）、`webUIJWTmiddleware`、v7.0.0 の Web login route を読んだ。
+- 仕様 `docs/specs/npm-credential-registration.md` に 12.9（未承認の候補）を足した。1〜11 章と 12.1〜12.8 は変えていない。
+
+### 確認できた事実（source の読取りだけ。実動作は未確認）
+
+- 仕様 12.9.3 の表に書いた。要点: `X-Powered-By` は設定で任意の文字列・`hidden` になり、6.11.6 は `config.user_agent` が無い時 header を出さない。Web UI の公開設定は `version` を載せ、`Authorization` の無い要求でも止められない。API の認証の設定は、読んだ範囲の公開設定に載らない。v7.0.0 の Web login route の file に OTP の処理は見当たらない。
+
+### 未確認
+
+- 仕様 12.9.6 の「未確認」の通り（7.2.1、v7.0.0 の `flags` の行、static の path、匿名の POST、legacy token と password 変更、auth plugin、publish 時の OTP、実動作）。
+
+### 変更ファイル
+
+- `docs/specs/npm-credential-registration.md`（12.9 の追加だけ）
+- `docs/handoff-101-npm-credential-spec.md`（この追記）
+
+### 検証
+
+- 実施: 追加した節の読み戻し。
+- 未実施: 実の registry での動作確認。試験は無い（docs だけ）。
+
+### 残作業・阻害要因
+
+- Sam の決定待ち: 仕様 12.9.6 の Q-D〜Q-G。12.6 の Q-1〜Q-3、追記 2 の Q-B・Q-C も未回答。
+- 12.5 の表は古い案のまま残してある（12.9 の冒頭で置き換えを明記）。承認の後に整理する。
+- push と PR は行っていない。
+
+### 再開の手順
+
+1. Board 経由で Sam の返事を受ける。
+2. 決定に沿って 12 章を整理し、承認の後に 5〜7 章へ反映する。根拠の file は `.scratch/sb101-private/src/` の `v6pub/`、`m8/`、`a8/`、`c8/`、`p7/`。

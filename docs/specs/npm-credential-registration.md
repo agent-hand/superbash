@@ -451,3 +451,75 @@ Sam の決定が要る事:
 - 製品の code、試験の code、設定の変更。
 - 既存の token の手入力の追加。
 - push と PR。
+
+### 12.9 追補: token 発行 API を優先する候補（未承認。指示 `bb-9d26m7`・`bb-x4ls8e`）
+
+> 状態: 候補（2026-12-31）。Sam のレビューを受けていない。12.5 の「応答の `token` を登録の資格情報にする」案は、Sam の方針（Web の 1h token は保存しない）で採らない方向であり、この節の候補が置き換える。12.3（経路 A の不採用）は変えていない。根拠は公開 tarball の読取りだけで、実の registry への要求、token の発行は 1 件も行っていない。
+
+#### 12.9.1 Sam の方針（指示 `bb-x4ls8e`）
+
+- Web の 1h token は保存しない。`POST /-/npm/v1/tokens` で発行した token を登録する案を優先する。
+- 認証試行の fallback は禁止。認証方式は事前に判別するか、設定項目で指定する。
+- 2FA は回避せず、公式の要求に従う。
+- 保存するのは server 発行の token だけ。raw password と Web token は保持しない。
+- 自動失効の操作は勝手に追加しない。
+
+#### 12.9.2 読んだ版
+
+| 呼び名 | 読んだ物 |
+|---|---|
+| 6.x 公開版 | 公開 npm の `verdaccio` 6.11.6（dist-tag `latest-6`）の tarball、`@verdaccio/auth` 8.1.11、`@verdaccio/config` 8.4.3、`@verdaccio/middleware` 8.2.5 |
+| 7.x | v7.0.0 の `@verdaccio/*` の build。公開 npm の dist-tag `latest` は 7.2.1 で、7.2.1 は読んでいない |
+
+#### 12.9.3 読取りで確かめた事（実動作は未確認）
+
+| 項目 | 6.11.6 | v7.0.0 |
+|---|---|---|
+| token 発行 | `POST /-/npm/v1/tokens`。`req.remote_user.name` と body の `password` で `auth.authenticate`、`storage.saveToken`（`build/api/endpoint/api/v1/token.js` 53〜86 行）。route に `add_user` は無い | 同じ path。`remote_user.name` と body の `password`（`api/build/v1/token.js` 42〜53 行） |
+| Basic で token route を呼ぶ | `remote_user` が立つ（`@verdaccio/auth` 8.1.11。legacy は `auth.js` 359〜398 行、JWT 設定は 317〜341 行） | 401 になる（`auth.js` 371〜381、427〜435 行）。Basic の素通しは login の path だけ |
+| Web UI の token で token route を呼ぶ | 既定（legacy）では 403。`security.api.jwt` の設定の時は受ける | 既定でも JWT 設定でも Bearer で受ける |
+| token route の 2FA | route に OTP の処理は見当たらない | scope `auth` の `requireOtp` が掛かる（`api/build/index.js` 48〜52、76 行）。`flags.tfa` の既定は false |
+| Web login route の 2FA | 読んだ範囲に記述無し | `web/build/api/user.js` に OTP の処理は見当たらない |
+| `X-Powered-By` | `config.user_agent` が在る時だけ `getUserAgent` の値（`build/api/index.js` 42〜46 行）。無い時は header を出さない | `getUserAgent(config.user_agent)` の値（`middleware` の `user-agent.js` 6 行） |
+| Web UI の公開設定 | `ui-options.js` と HTML に `version`・`flags`・`login` を載せる（`middleware` 8.2.5 の `ui-options.js` 24、40〜42、65〜70 行、`render-web.js` 70〜84 行）。`web.enable` が false の時は配線されない（`build/api/index.js` 65 行） | `ui-options.js` と HTML に載せる（`render-web.js` 71〜85 行）。`version`（`ui-options.js` 39 行）と `login`（24 行）は読んだ。`flags` の行は読んでいない |
+| 公開設定を匿名で取れるか | `Authorization` が無い要求を `webUIJWTmiddleware` は止めない（`auth.js` 490 行） | 同じ。匿名の `remote_user` を立てて通す（`auth.js` 530〜533 行） |
+
+- `getUserAgent` は、設定が `true` か未指定の時 `name/version`、文字列の時その文字列、`false` の時 `hidden` を返す（`@verdaccio/config` の `agent.js`）。config の constructor は、`user_agent` が未定義の時 `getUserAgent(false)` を入れる（8.4.3 の `config.js` 79〜81 行、v7.0.0 の `config.js` 68〜70 行）。
+- v7.0.0 の `requireOtp`: `flags.tfa` が off、利用者が未設定、登録が pending の時は何も求めない。求める時は `npm-otp` header。無い・誤りの時は 401、`WWW-Authenticate: otp`、`npm-notice`（`require-otp.js` 37〜66 行）。
+
+#### 12.9.4 事前の判別についての帰結
+
+- `X-Powered-By` は設定で任意の文字列・`hidden` になるので、版の判別の根拠にしない。
+- Web UI の公開設定の `version` は、Web UI が有効な時だけ取れる。API の認証の設定（legacy か JWT か）は、読んだ範囲の公開設定に載らない。
+- 読んだ範囲では、token 発行の認証方式を確実に判別できる公開の endpoint は見つかっていない。
+
+#### 12.9.5 候補
+
+| 項目 | 候補 |
+|---|---|
+| 認証方式の指定 | registry の登録情報に「token 発行の認証方式」を 1 項目持つ。値は `basic` と `web-login`。指定した方式だけを 1 回試す。失敗しても他の方式を試さない |
+| `basic`（6.x） | `Authorization: Basic` を付けて `POST /-/npm/v1/tokens` へ `{password, readonly:false, cidr_whitelist:[]}` を 1 回送る |
+| `web-login`（7.x） | `POST /-/verdaccio/sec/login` → 返った Web token を Bearer に付けて `POST /-/npm/v1/tokens`。Web token は発行の後に捨てる |
+| 保存する物 | token route が返した token だけ。password と Web token は保存しない |
+| 使わない経路 | `PUT /-/user/...`（12.3）、signup の route |
+| 失効 | 登録コマンドは失効の要求（`DELETE`）を自動では送らない（5.6 の N-9 と同じ扱い） |
+| 2FA | 401 と `WWW-Authenticate: otp` を受けた時は、5.5 に合わせて `failed`（`otp_unsupported`）にする。OTP の手入力の欄は足さない。Sam の方針「公式の要求に従う」が `npm-otp` の入力を足す意味なら 5.5 を変える必要が在り、Sam の決定が要る（Q-G） |
+
+#### 12.9.6 未確認と、Sam の決定が要る事
+
+未確認:
+
+- 7.2.1 の挙動。
+- v7.0.0 の公開設定に `flags` が載るか。static の namespace の完全な path。
+- `remote_user` が匿名のまま token route へ POST した時の結果。
+- legacy の token が password の変更の後に使えるか。`security.api.jwt.sign` の期限の既定値。
+- auth plugin を差し替えた registry での挙動。
+- auth-and-writes の利用者の publish 時の OTP。利用の側（#106 3.9 の U-4）は「OTP の中継を足さない」と決めているので、2FA の要求が返る利用者の publish は失敗になると見るが、実の registry で確かめていない。
+- 実の registry での動作は、どれも確かめていない。
+
+Sam の決定が要る事:
+
+- Q-D: 認証方式を設定項目で指定する候補を採るか。Web UI の公開設定の `version` を補助に使うか。
+- Q-E: 6.x の legacy の token は name・password を AES で暗号化して含む（`@verdaccio/auth` 8.1.11 の `utils.js` 66〜84 行）。「raw password を保持しない」の方針に合うと扱うか。
+- Q-F: 登録の解除の時も失効の要求を送らない、で良いか。
+- Q-G: token 発行で OTP を求められた時、`failed` にするか、OTP の入力を足して 5.5 を変えるか。
