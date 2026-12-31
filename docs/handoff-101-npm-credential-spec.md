@@ -189,3 +189,65 @@
 1. Board 経由で Sam の返事を受ける。
 2. 決定に沿って `docs/specs/npm-credential-registration.md` の 12 章を改める。根拠の file は `.scratch/sb101-private/src/` の `p7/`、`a8/`、`c8/`、`6x__*`、`v6-*`。
 3. 承認の後に 5〜7 章へ反映する。
+
+## 2026-12-31 追記 3: bb-9d26m7（npm token 発行 API の確認。最新）
+
+この節が最新。「追記 2」の仕様案の候補（Web token をそのまま登録する案）は、Sam の指摘（既定 1h の token は恒久登録に合わない）で不採用の方向。事実の表は追記 2 のまま有効。仕様の 12 章の本文はまだ改めていない。
+
+### 実施内容
+
+- Board 指示 `bb-9d26m7`（Sam 由来）を受け、token 発行 API を読んだ。実接続、実 token 発行、npm CLI の使用は 0 件。
+- 対象: v7.0.0 の `p7/api/package/build/v1/token.js`、`p7/api/package/build/index.js`、`p7/auth/package/build/{auth,utils}.js`、`p7/middleware/package/build/middlewares/{api-urls,token-auth}.js`、6.x branch 54f38c6 の `src/api/endpoint/api/v1/token.ts`（新たに取得。`6x__src_api_endpoint_api_v1_token.ts`）、`a8/package/build/{auth,utils}.js`。
+- 6.x は branch の先頭を読んだ。公開済みの 6.x tarball そのものは読んでいない。
+- 結果の表と案を Board へ返信した。
+
+### 確認できた事実（source の読取りだけ。実動作は未確認）
+
+| 項目 | 6.x | v7.0.0 |
+| --- | --- | --- |
+| path | `POST /-/npm/v1/tokens`（`token.ts` 74〜77 行） | `POST /-/npm/v1/tokens`（`api-urls.js` 75 行、`v1/token.js` 42 行）。失効は `DELETE /-/npm/v1/tokens/token/:tokenKey` |
+| 認証前提 | `req.remote_user.name` と body の `password`（79、99 行） | 同じ（43〜44、53 行） |
+| password 検証 | `auth.authenticate(name, password)`。失敗は 401 | 同じ |
+| 副作用 | route 内に `add_user` 無し。`storage.saveToken` の記録 1 件。未実装の storage は 501 | 同じ |
+| Basic（ID / PW）で `remote_user` が立つか | 立つ。legacy は `utils.js` 29〜31 行と `auth.js` 359〜398 行、JWT 設定は `auth.js` 317〜341 行 | 立たない。`parseAESCredentials` は Bearer だけ（`utils.js` 22〜28 行）。Basic の素通しは PUT / GET の login path だけ（87〜93 行） |
+| Web UI token で発行できるか | 既定 legacy では不可（403）。`security.api.jwt` 設定時は可 | 可（既定でも JWT 設定でも Bearer で受ける） |
+| 2FA | route に OTP の引数無し | POST に scope `auth` の `requireOtp`（`api/index.js` 48〜52、76 行）。`flags.tfa` 既定 false |
+| token 型・期限 | legacy は name・password・tokenKey を AES で暗号化した token（`utils.js` 66〜84 行）。読んだ範囲に期限の項目無し。`security.api.jwt.sign` が在れば JWT | 同じ（`utils.js` 54〜72 行） |
+| publish | `readonly` 既定 false。`enforceGeneratedTokenMetadata` を配線（本体は 6.x では未読） | readonly の token の write、storage に無い tokenKey、CIDR 外を 403（`token-auth.js` 60〜96 行） |
+| body の `expires` 等 | 無視して警告だけ | 同じ |
+
+### 未確認（未対応として扱う）
+
+- `remote_user` が匿名のまま POST した時の `authenticate(undefined, password)` の結果。
+- `isAuthHeaderValid` の本体と、v7.0.0 で Basic を送った時の応答。
+- `flags.tfa` 有効時に `requireOtp` が求める物。
+- `security.api.jwt.sign` の期限の既定値。
+- legacy token が password 変更後に使えるか。
+- auth plugin が `apiJWTmiddleware` を差し替える構成。
+- 公開済み 6.x tarball と branch の差。
+
+### 案（候補。確定ではない）
+
+- A（v7.0.0）: `POST /-/verdaccio/sec/login` → 返った Web token を Bearer にして `POST /-/npm/v1/tokens` に `{password, readonly:false, cidr_whitelist:[]}` → `GET /-/whoami` で確認して登録。Web token は捨てる。
+- B（6.x 既定設定）: Basic で `POST /-/npm/v1/tokens` を直接呼ぶ。
+- 共通: `PUT /-/user` と signup は使わない。失敗時に他経路へ fallback しない。
+
+### 変更ファイル
+
+- `docs/handoff-101-npm-credential-spec.md`（この追記だけ）
+
+### 検証
+
+- 実施: 追記の読み戻し。
+- 未実施: 実の registry での動作確認。試験は無い（docs だけ）。
+
+### 残作業・阻害要因
+
+- Sam の決定待ち: Q-D（6.x と v7 で入口が違う点の扱い）、Q-E（legacy token が password を暗号化して含む点）、Q-F（登録解除時に DELETE で失効させるか）。追記 2 の Q-B、Q-C と、追記の Q-1〜Q-3 も未回答。Q-A は Sam の指摘で「Web token をそのまま登録しない」方向。
+- 仕様 12 章への反映は未着手。push と PR は行っていない。
+
+### 再開の手順
+
+1. Board 経由で Sam の返事を受ける。
+2. 決定に沿って `docs/specs/npm-credential-registration.md` の 12 章を改める。根拠の file は `.scratch/sb101-private/src/` の `p7/`、`a8/`、`c8/`、`6x__*`、`v6-*`。
+3. 承認の後に 5〜7 章へ反映する。
