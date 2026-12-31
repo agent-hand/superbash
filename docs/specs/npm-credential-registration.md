@@ -601,3 +601,13 @@ Sam の決定が要る事:
 - 公開版の6.11.6・7.0.0・7.2.1の合成fixtureを対象に、12.5.3のkind private-registry、opaque token、expiresAt:null（期限不明）、正規化registry、completed.targetは保存キーに不使用を技術候補として固定し、npmjs GATの期限必須を維持する。版不明・非標準の任意設定I/Fは未決で、今は別方式に切り替えず失敗とする。実対応範囲は実測後にのみ宣言。
 
 #104は新しい公開/内部I/Fではなく、この既存葉のbegin/resumeの実入口に対して独立試験を作る。#49は別担当で合成実装候補を作る。既存npmjs独立21条件を維持し、実provider認証は未実証。
+
+
+### 12.14 初期登録画面の選択欄の不足と最小接合（Sam技術候補）
+
+§12.13の「既存select型」は後続の `RegistrationStep.screen` の型に限る。正式 c11f098 の `toolconfig.schema.json:175`、`config.rs FieldType` の初期manifestでは text/password のみ。`mcp/apps.rs` の初期 `screen_html_with` / `validate_submit` と後続画面のレンダリング・検証は別。後続 `registration.rs FieldKind::Select` は既に options の value/label と単一文字列選択を扱う。本人が決定した npmjs / Private Registry 区分の実入力を成立させるため、既存の単一選択契約を初期定義でも扱えるようにする。新しい本人ADR決定としては扱わない。
+
+- #182 共通側、#183 別担当試験。初期 `register.screen.fields` の `type:"select"` に、既存後続画面と同じ `options:[{value,label}]` を宣言できる。空/不正な候補・重複値・候補外の入力は既存後続selectとの意味整合を確認した上で拒否。既存 text/password と初期 URI / submit I/F、CSP、文字列escape、秘密経路は変えない。初期multiselectや条件付き項目表示、独自Host専用手段、新MCP toolは追加しない。
+- #49 manifest の区分は `registryType`、選択肢は npmjs（既定の最初の選択肢）と private-registry（表示名 Private Registry）。`registry` は任意の text 欄として表示し、説明で Private Registry 時だけ必要と示す。既存フォーム送信を維持し、private のURL未入力を個別のbeginで拒否。npmjsを選ぶ場合にはprivate URLを使用しない、空inputの既存経路は必ず維持する。password/Tokenを初期欄へ載せない。
+- Hostが通常の単一select値を既存submit経路で渡せるかは実コード・合成受入で確認する。Host未検証を完了扱いしない。必要なHost作業が見つかった場合は既存Host契約との食い違いとして別途明記し、この候補で勝手に実装範囲を拡大しない。
+- 初期manifest→HTML→register_submit(values)→既存葉begin、選択肢の候補外拒否、既存フォーム回帰を#183が独立検証し、#182は承認済み試験で受入。#49は実manifestと葉の通常/Private Registry両経路を完成させる。実認証・外部CLI・ホスト認証利用なし。
