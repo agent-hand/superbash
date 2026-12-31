@@ -6,6 +6,7 @@
 - 第 2 版（`832f555`）からの差: U-1・U-2・U-5 を Sam の判断（`bb-qp91h8`）で確定にした（0.2）。GU-25 の期待を固定した。#96 の `0a170c1` が U-1 の期待を満たさない事を、契約との差として書いた（4.2）。他の節は変えていない。
 - `cef9506` からの差（Sam の最終レビュー。Board の指示 `bb-7hhrou`）: 5.6 の表に `publish.test.js:102` の 1 行を足し、表に行が無い既存の試験は回帰として維持する事を書いた。7 章の E3 の行を承認済みに直した。追加の仕様と詳細な棚卸しは足していない。
 - 第 4 版（Board の指示 `bb-lual6d`・`bb-wk5bn9`、送り主 sam-http）: [ADR 0001](../adr/0001-credential-connection-source-key.md) と [credential-key.md](./credential-key.md)（`origin/develop` の `0b8ae795`。4.6・4.7 節）を正本として補正した。撤回した物は 4 つである。保存キーの対象の軸（`targetKey`）、Server が `--url` を正規化して保存キーにする事（旧 U-1）、葉の宣言の `targetArg`、セッション単位の scope。補正の一覧は 0.3 に、#112・#110 への引継ぎは 9 章に書く。第 4 版（`f827b20`）は Sam がレビューで承認した（Board の指示 `bb-fbkf0n` で届いた要約）。その後に足したのは、このレビュー状態の記述の更新だけである（この行、7 章の E4 の行、9.3）。
+- 第 5 版の改訂案（Board の指示 `bb-apq0vn`、送り主 sam-http。未レビュー）: 直接起動の時の `git credential fill` を、外部 process なしにする案を 10 章に書いた。1〜9 章の本文は第 4 版のまま変えていない。10 章は Sam のレビューを受けていない【提案】である。
 - 対象: 既存の `gitea repo create`・`gitea release create` が、共通管理から渡された登録済み資格情報を使う接合だけを定める。登録の処理（#99・#45）は対象外である。
 - この文書は仕様だけである。製品コード・試験コードは変更していない。実装は #112、独立試験は #110、共通の保存と stdin の受渡しは #96 が担当する。
 
@@ -534,3 +535,124 @@ refresh の条件（#99 付録 A.2 の A-04・A-05・A-06・A-08・A-09）は、
 
 - 同じ接続元キーと `gitea` への 2 回目の登録の扱い（置換か拒否か）、異なる command 間の資格情報の共有（U-7。ADR 0001 D4）。
 - 第 4 版（`f827b20`）は Sam がレビューで承認した（Board の指示 `bb-fbkf0n`）。レビューの原文は読んでおらず、指示の本文だけが根拠である。固定 SHA は PR と引継ぎ文書（`docs/handoff-107-gitea-credential-use.md`）に書く。
+
+## 10. 第 5 版の改訂案: 直接起動から外部 process を除く（未レビュー）
+
+Board の指示 `bb-apq0vn`（送り主 sam-http）による。この章は全て【提案】で、Sam のレビューを受けていない。1〜9 章の本文は、第 4 版（Sam 承認済み）のまま変えていない。この章が採られた時に置き換わる所は 10.6 に書く。製品コード・試験コードは変えていない。
+
+### 10.1 決まっている事（指示の本文だけが根拠）
+
+- 【確定】本人の判断: 葉が内部でコマンドを実行する前提は禁止する。#112（PR #138、`683c3aa`）に残る、直接起動の時の `git credential fill`（`gitea.ts:30`・`:34`）を、外部 process なしにする。
+- 維持する物: 公開の `gitea repo create`・`gitea release create`、その引数と結果の形、MCP 経由の共通の stdin（4.3）、接続元キー（4.2）。
+- してはいけない事: 任意の credential helper の内部起動（`git`・`gh`・`tea`・`curl` など）。直接利用を勝手に廃止する事。MCP の側の host の認証への fallback を許す事。
+- 既存の明示の token・env・設定が在れば、それを優先する。
+- 登録（#45・#149）の設計は対象外である。
+
+### 10.2 事実（`683c3aa` の読取りと公式の資料。実行はしていない）
+
+実 source（`git show 683c3aa:<path>` と `git grep` の読取り）。
+
+| 所 | 内容 |
+|---|---|
+| `packages/commands/src/gitea/lib/gitea.ts:29-34` | `fetchToken`。`:30` が `which('git', ctx.env)` で PATH から `git` を探し、`:33` が env に `GIT_TERMINAL_PROMPT=0`・`GCM_INTERACTIVE=never` を足し、`:34` が `git credential fill` を子 process として起こす |
+| `gitea.ts:91`・`:95` | `:91` が env の `SUPERBASH_PROJECT_STATE` の有無を見る。`:95` が `fetchToken` を呼ぶ |
+| `packages/commands/src/lib/proc.ts:33-37` | `run` は `node:child_process` の `spawn` で子 process を起こす（shell は通さない） |
+| `packages/commands/src/gitea/lib/use.ts:64-105` | `stdinCredential`。stdin の 1 行の JSON を検査し、`{token, scopes}` を返す。子 process を起こさず、保存の根も読まない |
+| 明示の token の入力 | `GITEA_TOKEN` の名前は `gitea/lib/credential.ts:25`・`:76`・`:94` に在るが、provider の `resolve` が返す object の key で、葉が process の env から読む所ではない。`packages/commands/src`・`.manifest`・`docs/specs`・`README.md`・`packages/commands/README.md` を `GITEA_TOKEN`・`TOKEN_ENV`・`envToken` などで探した範囲に、直接起動の時に token を env・引数・設定 file から受ける所は見つからなかった |
+| `.manifest/toolconfig.json:499`・`:510`・`:565` | 説明の文が「直接起動の時だけ token を git credential fill で引く」と書く |
+| 同 `:552`・`:632` | 終了 code 4 の説明が「git が無い・git の credential から token が取れない」を挙げる |
+| API の呼出し | manifest の説明（`:510`・`:565`）は「node の fetch から呼ぶ（curl は使わない）」と書く。`gh`・`tea` を起こす所は、上の `git grep` の範囲に見つからなかった |
+
+公式の資料（Web で読んだ。版は固定していない）。
+
+| 資料 | 読んだ内容 |
+|---|---|
+| git-credential（<https://git-scm.com/docs/git-credential>） | `fill` は、設定 file・設定された credential helper・利用者への prompt を使って資格情報を得る |
+| gitcredentials（<https://git-scm.com/docs/gitcredentials>） | credential helper は、git の外の program である。`credential.helper` の設定で指定する |
+| git-credential-store（<https://git-scm.com/docs/git-credential-store>） | `store` の helper は、資格情報を平文の file に、1 行に 1 件の URL の形（合成の例: `https://user:pass@git.example.invalid`）で置く。既定の場所は `~/.git-credentials` と `$XDG_CONFIG_HOME/git/credentials` |
+| Gitea API Usage（<https://docs.gitea.com/development/api-usage>） | token は `Authorization: token <値>` か `Authorization: Bearer <値>` の header で渡す。client が token を読む env の名前・設定 file の規定は、この資料に無い |
+
+実物の資格情報の値、`~/.git-credentials`、keychain、`git config` の実際の値は読んでいない。上の形式は資料の記述と合成の例だけである。
+
+### 10.3 既存の動作と禁止の関係
+
+| 既存の動作 | 禁止との関係 | 扱い |
+|---|---|---|
+| Server 起動: stdin の資格情報だけを使う（4.3、4.4） | 衝突しない。子 process を起こさない | 変えない |
+| Server 起動: host の認証へ fallback しない（U-3 の前半） | 衝突しない | 変えない |
+| API を node の fetch で呼ぶ | 衝突しない | 変えない |
+| 公開の引数・結果の形・終了 code の番号 | 衝突しない | 変えない |
+| 直接起動: `git credential fill` で token を引く（U-3 の後半、GU-07） | 真に衝突する。`fill` は `git` と、設定された任意の helper を外部 process として起こす。helper が何であるかは host の設定で決まり、葉の内部の処理では代われない（`osxkeychain`・`manager` などは git の外の program である） | 10.4 の案で置き換える |
+| 直接起動で優先すべき既存の明示の token・env・設定 | 在れば衝突を避けられたが、読んだ範囲に無い（10.2） | 新しい入力を 1 つ決める必要がある（10.4） |
+
+真に衝突するのは、直接起動の token の出所の 1 点だけである。
+
+### 10.4 具体的な最小案
+
+直接起動（env に `SUPERBASH_PROJECT_STATE` が無い）の時の token の出所を、次のどれかにする。どの案でも、`gitea.ts` の `fetchToken`（`:29-`）から `which('git')` と `git credential fill` の起動を除き、gitea の 2 つの葉は子 process を 1 つも起こさない。Server 起動の規定（4.2〜4.8）は変えない。
+
+| 案 | 直接起動の token の出所 | 新しい公開の入力 | 既存の直接利用への影響 | 評価 |
+|---|---|---|---|---|
+| A（この文書の推奨） | Server 起動と同じ stdin の 1 行の JSON `{"credentialRef":"gitea","credentials":{…}}`。検査も同じ（4.4。`use.ts` の `stdinCredential` を再利用） | 無い（stdin の形は 4.3 の既存の物） | git の credential helper に置いた token は使われなくなる。直接起動の利用者は stdin で渡す必要がある。stdin が無い・不正なら終了 code 4（`invalid_input`）で、API を呼ばない | 足す I/F が無く、host の file も env も読まない。対象（`url`）・scope・期限の検査が直接起動にも掛かる。token は argv・env に出ない。代わりに、直接起動の利用者が `credentials` の全ての項目（4.3 の型）を用意する必要がある |
+| B | env の `GITEA_TOKEN`（直接起動の時だけ読む。Server 起動では読まない） | env が 1 つ増える | helper の token は使われなくなる。利用者は env で渡す | 利用者の手間は最も小さい。ただし新しい公開の入力である。対象・scope・期限の検査は掛からず、token はどの `--url` へも送られる。Server 起動で読まない事を、U-2 の印と GU-06・GU-10・GU-21 の罠で守る必要がある |
+| C | 葉が `git config` の file と `store` の file（10.2 の形式）を自分で読む | 無い | `store` の helper の利用者だけが今のまま動く。`osxkeychain`・`manager` など他の helper の利用者は動かない | 推奨しない。葉が host の平文の秘密の file を読む。git の設定の解決（`include`・`credential.<url>.*`・`useHttpPath`）を葉が作り直す事になり、互換は一部だけである |
+| D | 直接起動を廃止する | — | 直接利用が無くなる | 採らない。指示が、勝手な廃止を禁じている。Sam・本人の判断が要る |
+
+【提案】案 A。理由は、新しい公開の入力を足さず、既存の検査の部品をそのまま使え、host の認証（env・file・helper）をどの起動の形でも読まなくなる事である。案 A では、token の出所は起動の形に依らず stdin の 1 つになる。`SUPERBASH_PROJECT_STATE` の印（U-2）は残すが、token の出所の選択には使わなくなる。
+
+どの案でも、helper に置いた token で直接起動する今の使い方は、そのままでは通らなくなる。これは禁止からの帰結で、案の選択では避けられない（10.3）。
+
+共通の規定（案 A・B のどちらでも）。
+
+- 葉は `git`・`gh`・`tea`・`curl` を探さず、起こさない。PATH に `git` が無くても動く。
+- token が得られない時は、今と同じ終了 code 4 で、API を呼ばない。
+- manifest の説明（`toolconfig.json:499`・`:510`・`:565`）と終了 code 4 の説明（`:552`・`:632`）から、`git credential fill`・「git が無い」を除く（#112 の作業。この文書では直さない）。
+- 秘密の非露出（4.8）は変えない。
+
+### 10.5 #110 の独立試験の更新条件（対応表）
+
+`test/110-gitea-use-adr-0001`（`a3b51b2`）と `683c3aa` の読取りによる。実行はしていない。試験は直していない。行番号は、`gitea-use.test.js`・`exitcodes.test.js` は `a3b51b2`、`publish.test.js` は `683c3aa` の物である。
+
+| 試験 | 今の期待 | 案 A での期待 | 案 B での期待 | 更新 |
+|---|---|---|---|---|
+| GU-07（`gitea-use.test.js:242`） | 直接起動は、本物の `git` と偽の helper が返す token を使い、stdin を使わない。`cred.log` が 2 行（毎回 `fill`） | 直接起動で C0 を stdin に渡すと、`Authorization: token A` で成功。stdin が無いと終了 code 4（`invalid_input`）で要求は 0。`cred.log` は出来ない | env の `GITEA_TOKEN` の値で成功し、stdin を使わない。env が無いと終了 code 4 で要求は 0。`cred.log` は出来ない | 書き換え |
+| GU-28（新規） | — | 直接起動・Server 起動の全ての条件で、合成の `git`・`gh`・`tea`・`curl` の起動の記録が 0、helper の記録（`cred.log`）が無い | 同じ | 追加 |
+| GU-29（新規） | — | PATH に `git` が無い env で、GU-01・GU-03 と直接起動の成功の条件が通る | 同じ | 追加 |
+| GU-01〜GU-06、GU-08、GU-09、GU-11〜GU-16 | Server 起動で stdin の資格情報を使う。合成の `git` は起きない | 変えない | 変えない | 無し |
+| GU-10・GU-17（`:309`・`:368`） | Server 起動で stdin が無い・不正なら `invalid_input`。罠の H（env の `GITEA_TOKEN` など）は届かない | 変えない | 変えない。Server 起動で env の `GITEA_TOKEN` を読まない事を、この罠で確かめる | 無し |
+| GU-20〜GU-27（`gitea_use_server.rs`） | Server を通す条件。GU-21 の罠の env（`GITEA_TOKEN`・`GITEA_ACCESS_TOKEN`・`GIT_PASSWORD`） | 変えない | 変えない | 無し |
+| `publish.test.js:477` | 直接起動の repo の作成。`git credential fill` に `protocol`・`host` が渡る事を見る | token の出所を stdin にする。`fill` の入力の検査を除く | token の出所を env にする。`fill` の入力の検査を除く | 書き換え |
+| `:503`・`:537`・`:549`・`:584` | API の結果の形・redirect・release・asset（直接起動） | 期待は同じ。準備の token の出所だけを変える | 同じ | 準備だけ |
+| `:512` | helper が token を返さない時は終了 code 4 で、error が「token が取れない」に合い、API を呼ばない | 条件を「stdin が無い」に変える。終了 code 4 で API を呼ばない。error の文の照合は #112 の文に合わせる | 条件を「env が無い」に変える。他は同じ | 書き換え |
+| `:606` より後の「`git credential fill` を呼ばない」の検査 | Server 起動で helper の記録が無い | 変えない | 変えない | 無し |
+| `exitcodes.test.js:20-21`（表）と `:3`（注釈） | gitea の 2 つの葉が使う道具は `git` | `[]`（道具を使わない）。終了 code の説明に `git` が出れば落ちる | 同じ | 書き換え |
+| `publish.test.js:102` | 2 つの葉の終了 code 4 の説明が `gh` を含まず、`git` を含む | `gh` も `git` も道具として含まない。今の `/git/` は語の境界を見ないので、検査の式も直す | 同じ | 書き換え |
+
+上の表に無い既存の試験は、回帰として維持する（5.6 と同じ）。`spec.test.js` への影響は確かめていない。
+
+### 10.6 この案が採られた時に、第 4 版で置き換わる所
+
+| 所 | 第 4 版 | 第 5 版の案 |
+|---|---|---|
+| 0.1 の「既存の直接起動の CLI の経路だけを残す」、0.3 の「直接起動の CLI」の行 | `git credential fill` の経路を変えない | 直接起動は残す。token の出所を 10.4 の案に変える |
+| 4.3 の直接起動の 2 つの文、【確定】U-3、6 章の U-3 | 前半（MCP の側の host の fallback の禁止）と後半（直接起動は `git credential fill` だけを残す） | 前半は維持する。後半は `bb-apq0vn` の本人の判断で置き換える |
+| 4.9 の「`fetchToken` の直接起動の枝: 変えない」、9.1 の同じ文 | 変えない | `git` の起動を除き、10.4 の案に置き換える |
+| 5.1 の罠（合成の `git` が `credential fill` に H を返す） | Server 起動の fallback を見つける | 維持する。全ての起動の形で、合成の `git` が起きない事も見る（GU-28） |
+| 5.2 の GU-07、5.6 の `:477`〜`:584`・`exitcodes.test.js:43`・`publish.test.js:102` の行 | 直接起動は変えない | 10.5 の表 |
+| 3.4・3.5 | 現行の事実 | 変えない（`683c3aa` の事実として残す） |
+
+### 10.7 未合意の事（Sam へ確認する）
+
+| ID | 事 | この文書の案 |
+|---|---|---|
+| U-8 | 直接起動の token の出所（10.4 の A・B・C・D） | 案 A。新しい env を認めるなら案 B も成り立つ |
+| U-9 | helper に置いた token での直接起動が通らなくなる事を受け入れるか | 禁止からの帰結で、避ける案は見つからなかった。利用者への案内の文と時期は決めていない |
+| U-10 | 案 A の時、直接起動で `credentials` の全ての項目（`login`・`scopes`・`scopes_verified` など）を必須のままにするか | 必須のまま（検査を 1 つにする）。緩める形は決めていない |
+| U-11 | token が得られない時の error の文と、manifest の説明の文 | #112 で決める。終了 code 4 は変えない |
+| U-12 | `packages/commands` の他の葉（`github`・`npm`・`macbuild`）が道具を起こす事への、同じ禁止の適用 | この文書の対象外。読んでいない |
+
+### 10.8 確認の範囲（第 5 版の案）
+
+- 読んだ物: `683c3aa` の `gitea/lib/gitea.ts` の該当の行・`gitea/lib/use.ts`・`gitea/lib/credential.ts`・`lib/proc.ts`・`.manifest/toolconfig.json` の gitea の行、`a3b51b2` の `gitea-use.test.js`（`:40-100`・`:242-266` と試験の名前の一覧）・`exitcodes.test.js:1-60`・`gitea_use_server.rs` の該当の行、`683c3aa` の `publish.test.js:95-110`・`:477-500`・`:512-536`、10.2 の公式の資料 4 件。
+- していない事: build、試験の実行、製品・試験コードの変更、Actions の起動、実物の Gitea への接続、実物の秘密・認可・公開の操作、push、PR の作成。
+- 確かめていない事: 直接起動の利用者が実際に居るか・どの helper を使っているか。`publish.test.js` の `giteaSetup` の中身。`:606` より後の検査の全文。公式の資料の版ごとの差。`tea` の env の規約。
