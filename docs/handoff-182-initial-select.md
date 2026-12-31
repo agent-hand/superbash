@@ -4,7 +4,52 @@
 - 変更は全て未 commit・未 push。push / merge / close は指示で禁止されている。
 - 指示: bantou-board（`l5xjc8hf`）の instruction `bb-y5fru1`（発信者は sam-http と記載、2026-12-31T03:29:04Z 受信）。範囲は #101 PR172 `d30f09cc` §12.14 の技術候補に限定。T1（実コードを読み最小差分を特定）と、T2/T3（初期 manifest の select options、HTML、候補値の検証）だけ先行可。multiselect・条件分岐・他コマンドの追加は範囲外。Host の別 repository は変更禁止。終了条件は #183 別担当の独立試験。
 
-## 2026-12-31 第 5 版（最新の状態）
+## 2026-12-31 第 6 版（最新の状態）
+
+第 5 版の「空文字の value の option と同じ name の欄が validate を通るかは cargo で実行していない」「merge 後の base での fmt・test はしていない」は古い状態。base `ebb9e30` で実行した。所見への対応（製品の変更）は変わらず 0 件。この節の commit は文書だけで、枝 `feat/182-initial-select` にだけ在る。
+
+### 実施内容
+
+- `git worktree add --detach ../verify-182-base origin/integration/80-06-credential-manager`（`ebb9e30`）で使い捨ての worktree を作った。
+- その `packages/superbash/src/config.rs` の末尾へ一時の試験 mod `review_182_probe` を足し、5 つの形の config を `ToolConfig::validate` へ通して結果を出力した。一時の試験は commit していない。`git checkout --` で戻し、`git status --short` が空である事を見た。
+- 戻した後の素の base で `cargo fmt --all -- --check`、`cargo test --lib initial_select`、`cargo test --test register_initial_select_183` を実行した。
+- `git worktree remove ../verify-182-base`（force なし、exit 0）で消した。`CARGO_TARGET_DIR` は `impl-182-initial-select/target` を使った。
+- 製品の変更・merge・close・force・Actions の起動はしていない。
+
+### 確認できた事実（実測、base `ebb9e30`）
+
+- 一時の試験の出力（どれも `validate` が `Ok(())`）:
+  - 必須の select に空文字の value の option（`{"value":"","label":"none"}` と `a`）: `Ok(())`。所見 2 の前半（宣言できる）を再現。
+  - 同じ name `k` の text の欄と select の欄: `Ok(())`。所見 6 の前提（name の重複を拒まない）を再現。
+  - 同じ name `k` の text の欄 2 つ: `Ok(())`。
+  - name が空文字の欄: `Ok(())`（Rust の検査は通る。schema は `minLength: 1`）。
+  - 対照（正しい select 1 つ）: `Ok(())`。
+- 素の base の `cargo fmt --all -- --check` は exit 0。
+- `cargo test --lib initial_select`: 4 passed、0 failed（`config::initial_select_182_tests` の 2 件、`mcp::apps::initial_select_182_tests` の 2 件）。
+- `cargo test --test register_initial_select_183`（#183、PR #187 の試験）: 6 passed、0 failed。
+- 一時の試験が在る状態で `cargo test select`（名前に select を含む試験だけ）を実行し、出力の抜き出しに FAILED と error の行は出なかった。
+- 片付けの後: `../verify-182-base` は無い。`impl-182-initial-select` の `git status -sb` は origin と一致で変更なし。
+
+### 未実施・未検証
+
+- 所見 2 の後半（必須の select で空文字の候補を送ると `plan_submit` が拒む）と、所見 6 の `plan_submit` の挙動（同じ name の時に最初の欄だけで検査する）は実行していない。コードの読みのまま。
+- 所見 1・3・4 の browser の挙動は実行していない。
+- base `ebb9e30` での clippy と全体試験（filter なしの `cargo test`）はしていない。既存ベース Red（clippy `exec.rs:351`、全体試験 5 対象）は第 1 版の実測のまま。
+- 実物の Host での select の動作は未検証。
+- 所見への対応（製品の変更）は 1 件もしていない。
+
+### 残作業・阻害要因
+
+- 所見の扱い（別 Issue にするか、どの枝で直すか）は Board・Sam の判断待ち。この節の時点で `check_messages` は新着なし。#182 は閉じているので、指示なしに製品は変えない。
+- #80 項目 9 への合流は親担当（第 3 版の実測）。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. 対応の指示が出たら、`git fetch origin --prune` の後、`origin/integration/80-06-credential-manager` の先端から新しい枝を切る。`feat/182-initial-select` は merge 済みなので製品の commit を足さない。
+3. この節の 5 つの形を、拒む事を確かめる試験として先に書き（今は通るので Red になる）、その後に `check_field_options` と name の検査を直す。`plan_submit` 側の再現（所見 2 の後半・6）も同じ枝で試験にする。
+
+## 2026-12-31 第 5 版（古い状態。第 6 版で更新）
 
 第 4 版の「Sam のレビュー待ち」「subagent の結果は未着」「merge の時に #182 が閉じるかは未確認」は古い状態。PR #188 は merge 済み、#182 は閉じた。独立レビューの所見が出た。この節の commit は文書だけで、枝 `feat/182-initial-select` にだけ在る（base へは入っていない）。
 
