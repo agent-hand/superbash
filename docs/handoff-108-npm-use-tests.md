@@ -340,3 +340,48 @@
 - 保全: `origin/test/108-npm-use` は `6043a41`、`origin/feat/111-npm-use` は `c6797c4`、`origin/integration/80-12-3-npm-use` は `7849731`。PR #127 は OPEN、head `6043a41`。
 - 未実施・未確認は、第 6 版の「未実施・未確認」のままである（PR #162 との組合せ、変異の試験、`packages/commands` の全部の試験、Server 側）。merge・Close は行っていない。
 - 再開の時は、最初に `check_messages` で Board の返信を読み、その後に第 6 版の「次に再開する手順」へ進む。
+
+## 第 7 版（2026-12-31。Board の指示 `bb-njvghd`。最新の状態はこの節。上の節は古い状態）
+
+対象: worktree `repo/test-108-http`、枝 `test/108-npm-use-http`（基点 `ad5f675`。局所だけ。push していない）。PR #163（枝 `test/108-npm-use-adr-0001`、固定の試験 `2c0c962`）には触れていない。
+
+### 実施内容
+
+- npm の通常 publish の独立試験を、偽の npm・tar CLI の argv を見る形から、Node 組込みの HTTP の合成 loopback fixture が受けた要求を見る形へ改めた。
+- 委任 2 本（HTTP fixture／既決の負例）は、どちらも自分の sandbox に書いて実の worktree へ届かなかった。親が報告の内容を基に worktree へ書き、統合した。
+- 旧 file の 18 件を新しい file と照合し、対応の無かった期待（granular の期限・permission・対象の不一致、stdin の上限 K-08、MCP の起動の印 K-38）を拒否側へ足した。
+- K-08 は、葉が上限で読取りを止めると試験の側の stdin の書込みが EPIPE になる（旧 file でも同じ形で落ちていた）。拒否側の file の中に stdin の error を受ける起動 `runBigStdin` を置いた。helper `tests/helpers/publish.js` は変えていない。
+
+### 変更 file（`packages/commands/tests/`）
+
+- 新規 `helpers/npm-registry.js`（164 行。`startRegistry`・`startProxyRecorder`・`makeCliRecorders`・`readCliRecords`・`makeTarball`・`privateCred`・`stdinOf`・`TOKEN`）
+- 新規 `npm-registry-fixture.test.js`（fixture の自己試験）
+- 新規 `npm-credential-use-http.test.js`（通す側。15 件）
+- 新規 `npm-credential-use-refusals.test.js`（断る側・非露出。63 件）
+- 旧 `npm-credential-use.test.js`: この枝での扱いは、下の「旧 file」の行を見る。
+- `src/`・`tools/`・`.manifest`・既存の helper・`publish.test.js`・`build.test.js` は変えていない。#111 の製品の code と #165 にも触れていない。
+
+### 確認できた事実（この worktree。葉は旧実装＝npm CLI を起こす形のまま）
+
+- `node --test tests/npm-registry-fixture.test.js`: 5 件、成功 5、失敗 0。
+- `node --test tests/npm-credential-use-http.test.js`: 15 件、成功 0、失敗 15。失敗の code は 15 件とも `ERR_ASSERTION`。
+- `node --test tests/npm-credential-use-refusals.test.js`: 63 件、成功 5、失敗 58。失敗の code は 58 件とも `ERR_ASSERTION`（EPIPE・読込みの失敗・例外は 0）。成功の 5 件は、使い方の誤り（終了 code 2）の件。
+- 失敗の出力では、葉が `ok: true`・`registry: null`・stderr `-> npm の設定の registry` を返している（旧実装の動き）。
+- 直接 HTTP の製品の実装は、調べた worktree（`impl-111`・`impl-111-adr`・`impl-111-direct-api`）には無かった。
+- #106 の仕様は worktree `repo/spec-106-publish-http` の `afa8637` を使った。HEAD `a33a73b` との差分は `docs/handoff-106-npm-use-spec.md` の 1 file だけで、`docs/specs/npm-credential-use.md` と `docs/adr` に差分は無い。
+
+### 未実施・未確認
+
+- Green の確認: 直接 HTTP の実装が無いので、新しい 2 file が正しい実装で通る事は確かめていない。失敗が assert だけである事は、試験が正しい事の証明では無い。
+- 変異の試験、`packages/commands` の全部の試験、Server 側（#165）は行っていない。
+- 通す側の file は、PUT の body の `dist-tags`・`access`、scope 付きの name の path（`/@s%2fa`）、dir の添付の file の集合を見ている。これは #106 の `afa8637` の 14 章から採った。Board の指示の「wire/pack の精密な期待は #106 の固定 SHA の受領後」に対し、`afa8637` が固定 SHA であるかは Board の確認を待つ。違う時は、この期待を外すか直す。
+- `publish.test.js` には偽の npm CLI を使う件が残っている（この指示の範囲の外として触れていない）。
+- push・PR・merge・Close は行っていない。
+
+### 次に再開する手順
+
+1. `check_messages` で Board の返信（固定 SHA の確認、旧 file の扱い）を読む。
+2. `cd repo/test-108-http/packages/commands && node --test tests/npm-registry-fixture.test.js tests/npm-credential-use-http.test.js tests/npm-credential-use-refusals.test.js` で上の件数を再現する。
+3. #111 の直接 HTTP の実装が出たら、その code に新しい 2 file を当て、失敗を 1 件ずつ「製品」か「試験」かに分ける。
+4. push・PR は Board の指示が在ってから行う。
+- 旧 file: この枝では `git rm` した（偽の npm・tar CLI の argv を見る 18 件）。原本は `2c0c962` と枝 `test/108-npm-use-adr-0001` に残る。戻す時は `git checkout 2c0c962 -- packages/commands/tests/npm-credential-use.test.js`。
