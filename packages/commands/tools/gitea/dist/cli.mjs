@@ -1124,14 +1124,13 @@ async function readStdinText(stream = process.stdin, maxBytes = 64 * 1024) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-// src/gitea/lib/client-config.ts
-import fs7 from "node:fs";
-import path7 from "node:path";
-
 // src/gitea/lib/registration.ts
 import crypto3 from "node:crypto";
 var REQUEST_TIMEOUT_MS2 = 3e4;
 var MIN_VERSION = [1, 23, 0];
+var USERNAME_MAX = 255;
+var TOKEN_RE = /^[\x21-\x7e]+$/;
+var CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/;
 var FEATURES = {
   repo_user: {
     label: "\u81EA\u5206\u306E\u914D\u4E0B\u306B repository \u3092\u4F5C\u308B\uFF08\u5229\u7528\u8005\u306E\u8A2D\u5B9A\u306E\u5909\u66F4\u3082\u8A31\u3059\u6A29\u9650 write:user \u3092\u542B\u3080\uFF09",
@@ -1149,6 +1148,10 @@ var FEATURES = {
 var failed = (reason) => ({ kind: "failed", reason });
 var isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var isText = (v) => typeof v === "string" && v !== "";
+function hasExactKeys(obj, names) {
+  const keys = Object.keys(obj);
+  return keys.length === names.length && names.every((n) => Object.hasOwn(obj, n));
+}
 function normalizeInstanceUrl(value) {
   if (!isText(value)) return void 0;
   let u;
@@ -1162,6 +1165,11 @@ function normalizeInstanceUrl(value) {
   if (u.search !== "" || u.hash !== "" || value.includes("?") || value.includes("#")) return void 0;
   if (u.host === "") return void 0;
   return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`;
+}
+function isInsecureTransport(base) {
+  const u = new URL(base);
+  if (u.protocol !== "http:") return false;
+  return u.hostname !== "127.0.0.1" && u.hostname !== "[::1]";
 }
 function scopesFor(features) {
   const set = /* @__PURE__ */ new Set(["read:user"]);
@@ -1188,12 +1196,12 @@ function versionSupported(version) {
   }
   return true;
 }
-function base64url(buf) {
-  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function tokenName(deps = {}) {
+  const at = new Date((deps.now ?? Date.now)()).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  const rand = deps.randomHex ? deps.randomHex() : crypto3.randomBytes(4).toString("hex");
+  return `superbash-${at}-${rand}`;
 }
-function challengeOf(verifier) {
-  return base64url(crypto3.createHash("sha256").update(verifier).digest());
-}
+var asciiLower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 async function call(deps, url, init) {
   const f = deps.fetch ?? fetch;
   try {
@@ -1210,29 +1218,21 @@ async function call(deps, url, init) {
     return void 0;
   }
 }
-async function clientFor(deps, base, callbackUrl) {
-  if (!isText(callbackUrl)) return { reason: "client_config_missing" };
-  const config = await deps.resolveClientConfig(base);
-  if (!config || !isText(config.client_id)) return { reason: "client_config_missing" };
-  if (config.redirect_uri !== callbackUrl) return { reason: "callback_mismatch" };
-  return { config };
-}
 async function begin(req, deps) {
-  const { input, context } = req;
-  if (!isObject(input) || !isObject(context)) return failed("invalid_input");
-  const keys = Object.keys(input);
-  if (keys.length !== 1 || keys[0] !== "url" || typeof input.url !== "string") return failed("invalid_input");
+  const { input } = req;
+  if (!isObject(input) || !hasExactKeys(input, ["url"]) || typeof input.url !== "string") return failed("invalid_input");
   const base = normalizeInstanceUrl(input.url);
   if (base === void 0) return failed("invalid_url");
-  const client2 = await clientFor(deps, base, context.callbackUrl);
-  if ("reason" in client2) return failed(client2.reason);
+  if (isInsecureTransport(base)) return failed("insecure_transport");
   const res = await call(deps, `${base}/api/v1/version`, { method: "GET", headers: { Accept: "application/json" } });
   if (!res || res.status !== 200 || !isObject(res.data) || !versionSupported(res.data.version)) return failed("unsupported_version");
   return {
     kind: "input",
     screen: {
-      title: "Gitea \u3067\u8A31\u53EF\u3059\u308B\u64CD\u4F5C",
+      title: "Gitea \u3078\u306E\u30ED\u30B0\u30A4\u30F3\u3068\u3001\u8A31\u53EF\u3059\u308B\u64CD\u4F5C",
       fields: [
+        { name: "username", label: "\u30E6\u30FC\u30B6\u30FC\u540D", type: "text", required: true },
+        { name: "password", label: "\u30D1\u30B9\u30EF\u30FC\u30C9", type: "password", required: true },
         {
           name: "features",
           label: "\u5229\u7528\u3059\u308B\u64CD\u4F5C",
@@ -1246,147 +1246,61 @@ async function begin(req, deps) {
   };
 }
 function baseOf(context) {
-  if (!isObject(context) || context.v !== 1 || !isText(context.base)) return void 0;
+  if (!isObject(context) || !hasExactKeys(context, ["v", "base"])) return void 0;
+  if (context.v !== 1 || !isText(context.base)) return void 0;
   return normalizeInstanceUrl(context.base) === context.base ? context.base : void 0;
 }
 async function resumeInput(req, event, deps) {
   const base = baseOf(req.context);
   if (base === void 0) return failed("invalid_input");
-  const start = req.start;
-  if (!isObject(start)) return failed("invalid_input");
-  const features = isObject(event.values) ? event.values.features : void 0;
+  if (isInsecureTransport(base)) return failed("insecure_transport");
+  const values = event.values;
+  if (!isObject(values) || !hasExactKeys(values, ["username", "password", "features"])) return failed("invalid_input");
+  const { username, password, features } = values;
+  if (!isText(username) || username.length > USERNAME_MAX || /[:/]/.test(username) || CONTROL_RE.test(username)) return failed("invalid_input");
+  if (!isText(password)) return failed("invalid_input");
   if (!Array.isArray(features) || features.length === 0) return failed("invalid_scope_selection");
   if (!features.every((f) => typeof f === "string" && Object.hasOwn(FEATURES, f))) return failed("invalid_scope_selection");
   const scopes = scopesFor(features);
   if (scopes.length === 0) return failed("invalid_scope_selection");
-  const code_verifier = base64url(crypto3.randomBytes(48));
-  const client2 = await clientFor(deps, base, start.callbackUrl);
-  if ("reason" in client2) return failed(client2.reason);
-  if (!isText(start.state)) return failed("invalid_input");
-  const { client_id, redirect_uri } = client2.config;
-  const query = new URLSearchParams({
-    client_id,
-    redirect_uri,
-    response_type: "code",
-    scope: scopes.join(" "),
-    state: start.state,
-    code_challenge: challengeOf(code_verifier),
-    code_challenge_method: "S256"
-  });
-  return {
-    kind: "interaction",
-    url: `${base}/login/oauth/authorize?${query.toString()}`,
-    wait: { type: "callback" },
-    context: { v: 1, base, scopes, code_verifier, redirect_uri }
-  };
-}
-async function resumeCallback(req, event, deps) {
-  const context = req.context;
-  const base = baseOf(context);
-  if (base === void 0 || !isObject(context)) return failed("invalid_input");
-  const { scopes, code_verifier, redirect_uri } = context;
-  if (!Array.isArray(scopes) || scopes.length === 0 || !scopes.every(isText)) return failed("invalid_input");
-  if (!isText(code_verifier) || !isText(redirect_uri)) return failed("invalid_input");
-  const params = event.params;
-  if (!isObject(params)) return failed("callback_invalid");
-  if (params.error !== void 0) return failed("authorization_denied");
-  if (!isText(params.code)) return failed("callback_invalid");
-  const config = await deps.resolveClientConfig(base);
-  if (!config || !isText(config.client_id)) return failed("client_config_missing");
-  const body = {
-    grant_type: "authorization_code",
-    code: params.code,
-    redirect_uri,
-    client_id: config.client_id,
-    code_verifier
-  };
-  if (isText(config.client_secret)) body.client_secret = config.client_secret;
-  const ex = await call(deps, `${base}/login/oauth/access_token`, {
+  const basic = Buffer.from(`${username}:${password}`, "utf8").toString("base64");
+  deps.addSecret?.(password);
+  deps.addSecret?.(basic);
+  const issue = await call(deps, `${base}/api/v1/users/${encodeURIComponent(username)}/tokens`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify(body)
+    headers: { Authorization: `Basic ${basic}`, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ name: tokenName(deps), scopes })
   });
-  if (!ex || ex.status !== 200 || !isObject(ex.data) || !isText(ex.data.access_token)) return failed("exchange_failed");
-  const token = ex.data;
-  const access_token = token.access_token;
-  deps.addSecret?.(access_token);
-  if (isText(token.refresh_token)) deps.addSecret?.(token.refresh_token);
-  let scopes_verified = false;
-  if (token.scope !== void 0 && token.scope !== null && token.scope !== "") {
-    if (typeof token.scope !== "string") return failed("scope_mismatch");
-    const granted = token.scope.split(/\s+/).filter((s) => s !== "");
-    if (granted.length > 0) {
-      if (!scopesMatch(scopes, granted)) return failed("scope_mismatch");
-      scopes_verified = true;
-    }
-  }
+  if (issue && issue.status === 401) return failed("authentication_failed");
+  if (!issue || issue.status !== 201) return failed("issue_failed");
+  if (!isObject(issue.data)) return failed("issue_failed");
+  const sha1 = issue.data.sha1;
+  if (!isText(sha1) || !TOKEN_RE.test(sha1)) return failed("issue_failed");
+  deps.addSecret?.(sha1);
+  const granted = issue.data.scopes;
+  if (!Array.isArray(granted) || !granted.every((g) => typeof g === "string")) return failed("scope_mismatch");
+  if (!scopesMatch(scopes, granted)) return failed("scope_mismatch");
   const me = await call(deps, `${base}/api/v1/user`, {
     method: "GET",
-    headers: { Authorization: `Bearer ${access_token}`, Accept: "application/json" }
+    headers: { Authorization: `token ${sha1}`, Accept: "application/json" }
   });
-  if (!me || me.status !== 200 || !isObject(me.data) || !isText(me.data.login)) return failed("verification_failed");
-  const credentials = { version: 1, url: base, access_token };
-  if (isText(token.refresh_token)) credentials.refresh_token = token.refresh_token;
-  if (typeof token.expires_in === "number" && Number.isFinite(token.expires_in) && token.expires_in > 0) {
-    const at = (deps.now ?? Date.now)() + token.expires_in * 1e3;
-    credentials.expires_at = new Date(at).toISOString().replace(/\.\d{3}Z$/, "Z");
-  }
-  credentials.scopes = scopes;
-  credentials.scopes_verified = scopes_verified;
-  credentials.login = me.data.login;
-  return { kind: "completed", target: base, credentials };
+  if (!me || me.status !== 200 || !isObject(me.data) || typeof me.data.login !== "string") return failed("verification_failed");
+  if (asciiLower(me.data.login) !== asciiLower(username)) return failed("verification_failed");
+  return {
+    kind: "completed",
+    target: base,
+    credentials: { version: 1, url: base, access_token: sha1, scopes, scopes_verified: true, login: me.data.login }
+  };
 }
 function isRegistrationRequest(req) {
   return isObject(req) && (req.op === "begin" || req.op === "resume");
 }
-async function handleRegistration(req, deps) {
+async function handleRegistration(req, deps = {}) {
   if (req.op === "begin") return begin(req, deps);
   const event = req.event;
   if (!isObject(event)) return failed("invalid_input");
   if (event.type === "input") return resumeInput(req, event, deps);
-  if (event.type === "callback") return resumeCallback(req, event, deps);
   return failed("invalid_input");
-}
-
-// src/gitea/lib/client-config.ts
-var CLIENT_CONFIG_ENV = "SUPERBASH_GITEA_OAUTH_CLIENTS_FILE";
-var MAX_BYTES = 1024 * 1024;
-var isObject2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-var isText2 = (v) => typeof v === "string" && v !== "";
-function entryOf(v) {
-  if (!isObject2(v)) return void 0;
-  if (!isText2(v.instance) || normalizeInstanceUrl(v.instance) !== v.instance) return void 0;
-  if (!isText2(v.client_id) || !isText2(v.redirect_uri)) return void 0;
-  if (v.client_secret !== void 0 && !isText2(v.client_secret)) return void 0;
-  const out = { instance: v.instance, client_id: v.client_id, redirect_uri: v.redirect_uri };
-  if (isText2(v.client_secret)) out.client_secret = v.client_secret;
-  return out;
-}
-function readClients(env) {
-  const file = env[CLIENT_CONFIG_ENV];
-  if (!isText2(file) || !path7.isAbsolute(file)) return void 0;
-  let text;
-  try {
-    if (fs7.statSync(file).size > MAX_BYTES) return void 0;
-    text = fs7.readFileSync(file, "utf8");
-  } catch {
-    return void 0;
-  }
-  try {
-    const v = JSON.parse(text);
-    return Array.isArray(v) ? v : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function clientConfigResolver(env) {
-  return (instance) => {
-    const clients = readClients(env);
-    if (!clients) return void 0;
-    const hits = clients.filter((c) => isObject2(c) && c.instance === instance);
-    if (hits.length !== 1) return void 0;
-    return entryOf(hits[0]);
-  };
 }
 
 // src/gitea/command/credential/register.ts
@@ -1408,15 +1322,7 @@ var register = defineCommand({
       throw new UsageError("stdin \u304C 1 \u884C\u306E JSON \u3067\u306A\u3044");
     }
     if (!isRegistrationRequest(req)) throw new UsageError("stdin \u304C\u767B\u9332\u306E\u8981\u6C42\u306E\u5F62\u3067\u306A\u3044");
-    const resolve = clientConfigResolver(process.env);
-    const step = await handleRegistration(req, {
-      resolveClientConfig: async (instance) => {
-        const config = await resolve(instance);
-        if (config?.client_secret) addSecret(config.client_secret);
-        return config;
-      },
-      addSecret
-    });
+    const step = await handleRegistration(req, { addSecret });
     process.stdout.write(JSON.stringify(step) + "\n");
     process.exitCode = EXIT.OK;
   }
