@@ -510,3 +510,55 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
 - Board の判断を待っている事: (1) 旧 file の置換（`git rm` 済み。原本は `2c0c962`）を維持するか。包含していない 2 点は granular の成功側と HTTP の時間切れ。(2) `publish.test.js` の差分の提案（未適用）を適用するか。(3) 静的検査の案 `.scratch/sb108-static-111.patch`（未適用）を #111 の枝へ適用するか。(4) scope 付き name の path の `%2f` と dir の file 集合の 4 file の期待を維持するか、仕様へ値を書き足すか。
 - 未検証: Green は未評価（直接 HTTP の送信を備えた製品実装で新しい試験が通る事は確かめていない）。`packages/commands` の全試験と変異の試験は未実施。#111 の写し（`/tmp/sb108-chk.Sd2Xbi`）がどの commit から作られたかは読み直していない。
 - 再開の手順: `check_messages` で Board の返信を読む → 判断に沿って (1)〜(4) を適用する → `cd repo/test-108-http/packages/commands && node --test tests/static.test.js tests/npm-registry-fixture.test.js tests/npm-credential-use-http.test.js tests/npm-credential-use-refusals.test.js` で件数を取り直す → この文書へ追記する。
+
+## 第 9 版（2026-12-31。Board の指示 `bb-sufx5q` への対応。最新の状態はこの節。上の節は古い状態）
+
+対象: worktree `repo/test-108-http`、枝 `test/108-npm-use-http`（upstream 無し。push していない）。試験の SHA は `e32ea18`（それより前の試験の SHA は `a2bf065`）。
+
+### 実施内容
+
+- `bb-sufx5q` を受領し、Board へ `order: reply` で受領を 1 回返した。
+- 旧 1・2（granular の成功）と旧 17（時間切れ）の補完: 新規 `tests/npm-credential-use-npmjs.test.js`（8 件）と新規 `tests/helpers/npm-preload.js`。旧い CLI の期待は戻していない。npmjs の固定 URL は変えない。試験の子 process へ `NODE_OPTIONS=--require=<preload>` で preload を入れ、`node:https`・`node:http` の request・get と `dns.lookup` を process の中で包み、npmjs 宛てだけを loopback の合成 registry へ出し直す。他の宛先は記録して閉じた port へ向ける。時間切れは、応答を返さない合成 registry と、5 秒以上の timer を 300 ms 程度へ短くする preload で起こす（実長を待たない）。
+- `tests/static.test.js`: 成果物の `child_process` の検査を「語の有無」から「読込みの形」（import・require・getBuiltinModule）へ直し、自己試験 1 件と、起動 0 件の動きの試験（http・refusals・npmjs の 3 file が `makeCliRecorders` を使い、記録 0 件を assert する事）との結び付けの件 1 件を足した。4 件から 6 件。旧 AUTH_KEY の例外は入れていない。`lib/proc` の読込みの禁止は維持。
+- `tests/publish.test.js`: npm publish の節だけを固定仕様 14.1 の表に沿う HTTP の期待へ置き換えた（10 件）。未使用になった `spawnSync`・`http` の require を外した。他コマンドの件は変えていない。撤回した旧期待と理由は file の注記に書いた: 偽の npm の argv、「npm が PATH に無ければ終了 code 4」（葉が PATH の npm に依らなくなり、この失敗に届かなくなる。14.1 の表・12.11.5。`EXIT.ENV` の定義と manifest の宣言の試験は変えていない）、`pingSkipped` が true の件（13.6）、`publishConfig.registry` を npm に任せる件（ADR 0002 の D4）。
+- 根拠の注記: scope 付き name の path の `%2f` は npm-package-arg の `lib/npa.js` の `setName`（`name.replace('/', '%2f')`）、dir の 4 file は npm-packlist v8.0.2 の README（どちらも Board の指示に書かれた出所。この担当は原文を読み直していない）。A-12 の実測は #111。
+
+### 変更 file（`packages/commands/tests/`。commit `e32ea18`）
+
+- 新規 `helpers/npm-preload.js`、新規 `npm-credential-use-npmjs.test.js`、変更 `static.test.js`、変更 `publish.test.js`。
+- 製品（`src/`・`tools/`）・manifest・build・他コマンドの試験・#111 の枝は変えていない。
+- commit 外: `packages/commands/node_modules/citty` の symlink（先は `repo/test-108/packages/commands/node_modules/citty`。`.gitignore` で無視される）。`publish.test.js` が `src/npm/main.ts` 経由で `citty` を読む為に、この worktree に置いた。消すと `publish.test.js` は読込みで落ちる。
+
+### 確認できた事実（実行結果。node v24。葉は旧実装＝npm CLI を起こす形のまま）
+
+| file | 件数 | 成功 | 失敗 |
+|---|---|---|---|
+| `static.test.js` | 6 | 5 | 1 |
+| `npm-registry-fixture.test.js` | 5 | 5 | 0 |
+| `npm-credential-use-http.test.js` | 16 | 0 | 16 |
+| `npm-credential-use-refusals.test.js` | 63 | 5 | 58 |
+| `npm-credential-use-npmjs.test.js` | 8 | 1 | 7 |
+| `publish.test.js` | 29 | 20 | 9 |
+
+- static の失敗 1 件は `src/npm/lib/npm.ts` の `lib/proc` の読込みと、`tools/npm/dist/cli.mjs`・`main.mjs` の `child_process` の読込み（旧実装の為）。
+- npmjs の失敗 7 件と publish の失敗 9 件は assert の失敗で、中身は旧実装の動き（合成 registry への要求が 0 件、`pingSkipped` が true、PATH に npm が無いと終了 code 4 など）。読込みの失敗・例外は 0 件。npmjs の成功 1 件は preload の自己試験（製品を起こさない）。
+- preload を手で起こした結果: npmjs の ping は 200、PUT は 201、他の宛先は ECONNREFUSED、600 秒の timer は 311 ms で返った。
+- 製品の transport seam: この worktree の `src/npm/` には `node:https`・`node:http`・`fetch`・`process.env` の参照が無く、`src/npm/lib/npm.ts` は `lib/proc` を読むだけ。既存の正規の transport seam は見つからなかった。
+
+### 実装 I/F への前提（Board・#111 への確認事項）
+
+- npmjs の試験は、葉が `node:https`・`node:http` の request か get で送り、上限を `setTimeout`・`AbortSignal.timeout`・request か socket の `setTimeout` のどれかで持ち、子 process を分けるなら `NODE_OPTIONS` を消さない事を前提にする。`fetch`（undici）で送る実装では preload が要求を捕まえられず Red になる。
+
+### 未実施・未確認
+
+- Green は未評価（直接 HTTP の実装で新しい試験が通る事は確かめていない。固定 SHA の候補を待つ）。他担当の未 commit の写しでの試験はしていない。
+- `packages/commands` の全試験と変異の試験は未実施。
+- 5 秒以上の timer を短くする preload が、実装の他の timer（5 秒以上の正当な待ち）を壊さないかは、実装が無いので未確認。
+- PR は完成と扱っていない。push していない。
+
+### 次に再開する手順
+
+1. `check_messages` で Board の返信を読む。
+2. 固定 SHA の候補が出たら、その commit の製品 code で `cd repo/test-108-http/packages/commands && node --test tests/static.test.js tests/npm-registry-fixture.test.js tests/npm-credential-use-http.test.js tests/npm-credential-use-refusals.test.js tests/npm-credential-use-npmjs.test.js tests/publish.test.js` を実行し、Red の件を製品の差と試験の誤りに分ける。
+3. 実装が `fetch` で送る場合は、preload の手段を Board と決め直す。
+4. 結果をこの文書へ追記する。
