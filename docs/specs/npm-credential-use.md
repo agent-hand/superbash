@@ -1372,3 +1372,19 @@ ADR 0002 の 6 章と 12.12.5 の未決は、そのまま残る。この章で�
 #### 14.10.3 残る未確認
 
 - PUT の公式の server の契約と、失敗の status の対応（R-7・R-10）。B の組の版での R-1〜R-4・R-14〜R-16 の読み直し。全部の推移的な依存の監査。固定した版での、送らない事の試験（K-41・A-6・A-7）。
+
+#### 14.10.4 採用の候補の版の engines の読取り（2026-12-31）
+
+- 出所: 当枠が `https://registry.npmjs.org/<name>/<version>` を、認証の無い GET で読んだ値である（公開の metadata。秘密・`.npmrc` は使っていない）。package の宣言の値で、実行して確かめた物では無い。
+- 14.2 の「tar 6.2.1 と npm-packlist 8.0.2 の engines の値そのものは、この作業で読んでいない【未確認】」と、14.8 の同じ項目は、この節で古くなった。
+
+| package | 版 | `engines.node` | 直接の依存 |
+|---|---|---|---|
+| tar | 6.2.1 | `>=10` | chownr・mkdirp・yallist・minipass・minizlib・fs-minipass |
+| npm-packlist | 8.0.2 | `^14.17.0`、`^16.13.0`、`>=18.0.0` のどれか | ignore-walk |
+| libnpmpublish | 9.0.9 | `^16.14.0`、`>=18.0.0` のどれか | ssri・semver・ci-info・proc-log・sigstore・npm-package-arg・npm-registry-fetch・normalize-package-data |
+| tar | 7.5.22 | `>=18` | chownr・yallist・minipass・minizlib・@isaacs/fs-minipass |
+
+- 読める事: 組 B の候補の tar 6.2.1 と npm-packlist 8.0.2 の宣言は、どちらも Node 18 を含む。tar 7.5.22 も含む（R-18 と同じ値）。`node >=18` の契約（14.2、C-10）と、宣言の上では食い違わない。
+- 読めない事: 推移的な依存（ignore-walk、minipass など）の engines は読んでいない。Node 18 での実際の読込みと動作は、A-12 で確かめる（未実施）。
+- libnpmpublish 9.0.9 は F1 で採らない。値は 12.11.2 との照合の為に並べた。

@@ -958,3 +958,16 @@
 - 未実施・未検証、行っていない事、残作業は、上の節（05:03Z）のままである（Board への報告を除く）。14 章は全部が【提案】で、実装と試験は未実施である。Board・Sam の返信は、この節を書いた時点で未着である。
 
 再開の手順は、上の節（05:03Z）の 1〜4 と同じである。
+
+### 2026-12-31T05:04Z（UTC） 採用の候補の版の engines の読取りと、14.10.4 の追記（`bb-vgv11s`）
+
+最新の状態はこの節である。上の 2 つの節（05:03Z と、その次の Board への報告の節）の「tar 6.2.1 と npm-packlist 8.0.2 の engines は未確認」は古くなった。他の内容は上の節のままである。
+
+- 実施した事: registry の公開の metadata を、認証の無い GET で 4 件読んだ（`tar/6.2.1`、`npm-packlist/8.0.2`、`libnpmpublish/9.0.9`、`tar/7.5.22`）。結果を仕様書の 14.10.4 へ追記した。
+- 確認できた事実: `engines.node` は、tar 6.2.1 が `>=10`、npm-packlist 8.0.2 が `^14.17.0 || ^16.13.0 || >=18.0.0`、libnpmpublish 9.0.9 が `^16.14.0 || >=18.0.0`、tar 7.5.22 が `>=18`。package の宣言の値で、実行して確かめた物では無い。読取りの時点で、local の head は `117bd394777b9cfcca3658ccf03b4cbccbab1028`、upstream は無く、`check_messages` は「No new messages」だった。
+- 変更 file: `docs/specs/npm-credential-use.md`（14.10.4 の追記だけ。14.1〜14.10.3 と 1〜13 章は変えていない）、`docs/handoff-106-npm-use-spec.md`（この節）。
+- 未実施・未検証: 推移的な依存の engines、Node 18 での読込みと動作（A-12）。他は 05:03Z の節のままである。
+- Board への報告: 先の完了報告で伝えた head は `76f3b7e` である。この節の commit の後の head と 14.10.4 の追記は、この節を書いた時点で Board へ未送信である。commit の後に 1 通送る。その送信の結果は、この文書には書いていない（`check_messages` と Board の側の記録で読む）。
+- 行っていない事: push、PR の作成・更新、merge、close、Actions、実の publish、実の秘密・実の認可を使う操作。
+
+再開の手順は、05:03Z の節の 1〜4 と同じである。最初に `git -C repo/spec-106-publish-http rev-parse HEAD` で head を読み、Board へ伝わっているかを `check_messages` の返信で確かめる。
