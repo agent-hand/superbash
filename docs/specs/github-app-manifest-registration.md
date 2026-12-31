@@ -343,3 +343,24 @@ V-3〜V-7・V-16 は、実際に App を作らないと確かめられない。�
 
 - UI・log の行は、上に挙げた語の grep に一致が無い事と、型の欄を読んだ事だけである。`format!` で作る誤りの文、MCP の tool の結果の組立て、葉の stdout・stderr の扱いを経路ごとに追ってはいない。「`credentials` が HTML・model・log へ出ない」とは、この確認だけでは言えない。
 - 公式の文は写しの中の語の前後を読んだだけで、ページの全文は読んでいない。実際の要求で確かめた物は無い。
+
+### 第 4 版の経路の確認（2026-12-31。親が F6 `6896d2ea` を `git show`・`git grep` で読んだ）
+
+読み取りだけで行った。build・試験・実行は行っていない。上の「この確認の限界」の 1 つ目のうち、次の経路は読み終えた。
+
+| 経路 | 読んだ事 | 出典（F6 `6896d2ea` `packages/superbash/src/mcp/`） |
+|---|---|---|
+| 登録の 1 step の結果 | `run_step` は葉を `run_registration_bounded` で起こし、`parse_step` の結果を `registry.apply` へ渡す。返す物は `view_result(&view)` か `code_result(...)` だけ。注釈は「出力は返さない」 | `server.rs:300-330` |
+| MCP の結果の中身 | `view_result` の本文は `view.status.as_str()`、`structured_content` は `view.to_json()`（`step_id` が在る時は `screen` を外して `uri` を足す）。`code_result`・`rejected` の本文は code か `code: detail`、`structured_content` は `{code}` だけ | `server.rs:574-601` |
+| 保存の失敗 | `store` の誤りは `&'static str` の code（`REGISTRATION_FAILED`・`STORE_FAILED`・`e.code()`）。`credentials` を文に入れる箇所は無い。`registry.create` の誤りは `Err(_)` で捨てて `REGISTRATION_FAILED` | `server.rs:245-248`・`:333-362` |
+| 葉の stderr | `BoundedOutcome` の欄は `stdout`・`stderr_bytes`（長さ）・`stdout_exceeded`・`stderr_exceeded`・`exit_code`・`timed_out`。stderr の本文は欄に無い（`err.lock().unwrap().len()` だけを入れる） | `exec.rs:48-55`、`run_registration_bounded` の末尾 |
+| 葉の stdout | `parse_step` は時間切れ・上限・終了 code・1 行の JSON を検査し、誤りは `StepError` の列挙値で返す。読んだ範囲に stdout の本文を誤りの文へ入れる箇所は無い | `registration.rs:343-372` |
+| 登録の葉の起動 | `command_registration` は `CREDENTIAL_ROOT_ENV` を `env_remove` し、引数は `wrapper`・`name`・`args_json`。要求は stdin の pipe へ書く。sandbox が在る時は保存の根を deny に入れる | `exec.rs:313-345`・`run_registration_bounded` の先頭 |
+| 利用の時の誤り | `credential_error(e.code(), "資格情報を読めない")`。本文は固定の文と code、`structured_content` は `{code}` | `server.rs:468`・`:614-618` |
+
+この確認から言える事と言えない事:
+
+- 言える事: 上の経路では、`completed.credentials` と `Job` の要求（6.2 の `existing` を足した時はそれも入る）は、登録の tool の MCP の結果（本文・`structured_content`）と葉の stderr の経由では返らない。
+- 6.3 の懸念はこの確認では消えない: 利用の時、共通側は record の全体を `{credentialRef, credentials}` として葉の stdin へ渡す（`server.rs:457-466`）。record に `app.client_secret` を入れると、通常の利用の葉へもそれが渡る。通常の利用の葉の stdout・stderr は `outcome_result` が本文と `structured_content` に入れて返す（`server.rs:620-636`）。葉が出さない事は葉の実装に依る。共通側で `app` を外して渡す処理は F6 に無い。
+- 読んでいない物: `apps::plan_submit` が返す誤りの文の中身（`rejected(INVALID_INPUT, &message)` の `message`）、`input` の step の `screen` を HTML にする経路（`resources/read`）、`Events`・callback の route（`http.rs`）、`context` を記録に持つ箇所。`screen` は葉が作るので、葉が秘密を `screen` に入れない事は葉の実装に依る。
+- 実行して確かめた物は無い。

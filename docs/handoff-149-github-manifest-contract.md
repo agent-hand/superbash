@@ -159,3 +159,17 @@
 - まだ未検証: `credentials` が HTML・model・log へ出ない事の経路ごとの確認（`format!` の誤りの文、MCP の tool の結果の組立て、葉の stdout・stderr の扱い）。公式ページの全文。V-3〜V-9・V-12・V-16（実際の要求が要る）。
 - 未確定（提案）・残作業・阻害要因: 「第 4 版の訂正」の節と同じ（D-1、D-2、6.2・6.3 の採否、ADR 0001 D4。T3 は未着手）。Board・Sam の回答はこの追記の時点で受けていない。
 - 再開の手順: 「第 4 版の訂正」の手順 1〜3・5 はそのまま。手順 4 は、残った「経路ごとの確認」だけを F6 の `mcp/server.rs` の登録の tool の結果の組立て（`:196-380` の辺り）と `exec.rs` の登録用の起動（`:350-380` の辺り）で読む。
+
+## 第 4 版の経路の確認（2026-12-31。追加確認の後）
+
+以下が最新の状態である。上の「第 4 版の追加確認」の「まだ未検証」のうち、経路ごとの確認の一部をこの追記で読み終えた。
+
+- branch / worktree: `docs/149-github-manifest-contract-local` / `repo/spec-149-github-manifest`。local だけ。push していない。
+- 実施内容: F6 `6896d2ea` の `mcp/server.rs`（`submit`・`run_step`・`store`・`view_result`・`code_result`・`rejected`・`credential_error`）、`mcp/exec.rs`（`command_registration`・`run_registration_bounded`・`BoundedOutcome`）、`mcp/registration.rs`（`parse_step`）を `git show` で読み、仕様書の末尾に「第 4 版の経路の確認」の表を足した。
+- 確認できた事実: 登録の tool の MCP の結果は状態と code だけで、葉の出力を返さない。葉の stderr は長さだけを持つ。保存の誤りは固定の code。登録の葉へ保存の根は渡らない。
+- 消えていない懸念（6.3）: 利用の時は record の全体が通常の利用の葉の stdin へ渡る。`app.client_secret` を record に入れると通常の利用の葉へも渡る。共通側で外す処理は F6 に無い。採否は未確定（提案のまま）。
+- 変更ファイル: `docs/specs/github-app-manifest-registration.md`、この文書。製品コードは変えていない。
+- 検証: 読み取りだけ。build・試験・実行・GitHub への要求・実 App 作成・実認可・秘密の操作は未実施。
+- まだ未検証: `apps::plan_submit` の誤りの文、`screen` を HTML にする経路、`Events`・callback の route、`context` を持つ箇所。公式ページの全文。V-3〜V-9・V-12・V-16（実際の要求が要る）。
+- 未確定・残作業・阻害要因: 「第 4 版の訂正」の節と同じ（D-1、D-2、6.2・6.3 の採否、ADR 0001 D4。T3 は未着手）。Board・Sam の回答はこの追記の時点で受けていない。
+- 再開の手順: 1) `mcp__agent-messenger__check_messages` で Board の回答を読む。2) 回答が在ればその指示に沿って仕様書を直す。3) 無ければ上の「まだ未検証」の 4 つを F6 の `apps.rs`・`http.rs`・`registration.rs` で読む。push・実 App 作成・実認可は Board の指示が在ってから。
