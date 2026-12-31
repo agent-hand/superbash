@@ -200,3 +200,14 @@
 2. `gh pr view 174 --json state,isDraft,headRefOid,closingIssuesReferences` で PR の状態を確かめる。
 3. `check_messages` で Board・Sam の返信を読む。指摘が在れば仕様を直して版を上げ、同じ branch へ通常 push し、PR 本文の固定 SHA を直す。
 4. ADR 0003（PR #173）が `develop` に入ったら、仕様の冒頭の「`origin/develop` には無い」の文を現状に合わせる。
+
+## 2026-12-31 第 4 版のレビュー修正（Board `bb-uzc5ty`、送り主 sam-http）
+
+branch `docs/99-gitea-direct-pat-spec`、worktree `repo/spec-99-direct-pat`、PR #174（draft）。この節より前の記述は、この修正の前の状態である。
+
+- 実施: Sam の `2285aa3` へのレビューの 4 点を `docs/specs/gitea-credential-registration.md` へ反映した。(1) 冒頭の #145 の注記の対象と履歴。(2) 発行の応答の `scopes` が無い・型が違う時は `scope_mismatch`、`GET /user` 無し、`completed` 無し（5.3 の 7、6.2、8、G-48、G-58、10.2 の Q5、D-07）。(3) `sha1` を `^[\x21-\x7e]+$` で検査（5.3 の 6、7 章、GP-08、D-06）。(4) loopback でない `http` へは何も送らず `insecure_transport`、TLS の検証を維持、U-4 は未決のまま（5.1、5.3、5.4、5.6、8、9.1、GP-14、D-12、D-16）。
+- 確認できた事実: #112 の commit `2c4bb34` の `use.ts` の 17 行は `const TOKEN_RE = /^[\x21-\x7e]+$/;`、91 行で `access_token` に使う（`git show` で読んだ）。
+- 変更 file: 上の仕様とこの引継ぎだけ。製品・試験の code は変えていない。
+- 未実施: 指示が「反映可」とした 3.5 の確認済みの事実 3 点の追記はしていない。実機の確認、試験の実行はしていない。`insecure_transport` の語、loopback の範囲（`127.0.0.1`・`[::1]`）、`scopes` の欠落を断る事は作成者の技術の案で、Sam の承認と本人の合意は無い。
+- 残り: Sam の再レビューと承認、U-1〜U-10 の決定、#102・#45・#107 への引渡し（指示待ち）。merge・close はしていない。
+- 再開の手順: `git -C repo/spec-99-direct-pat log --oneline -3` で head を確かめ、PR #174 の head と一致する事を見てから、Board の次の指示に従う。
