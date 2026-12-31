@@ -189,3 +189,11 @@
   2. `mcp__agent-messenger__check_messages` で Board の回答を読む。
   3. PR を出す指示が在れば、この branch を push して docs だけの PR にする。#100 GQ-4 の本文の訂正を同じ PR に入れるかは Board に確かめる。
   4. 実装の指示が在れば、6.4 の T-1〜T-10（共通側）と T-11〜T-15（葉）を先に試験として書く。
+
+### 追記: 4.2 の記述の整合（2026-12-31。bb-ixidb7 の反映の後）
+
+- 実施内容: 仕様書 4.2 の 2 か所（App が消されている時の入り方、App を作り直したい時の入り方）に「未確定」「Sam のレビューで決める」が残っていたので、6.4 の「App の作り直し」を指す文に直した。8 章の「以下はこの回答の前の記述」より下は経緯として変えていない。
+- commit: `22ce0aa`（bb-ixidb7 の反映）、`88214c6`（4.2 の 1 か所目）、この追記を含む commit（4.2 の 2 か所目と引継ぎ）。全て local だけ。`git ls-remote --heads origin docs/149-github-manifest-contract-local` は空で、remote に branch は無い。
+- 検証: 置換は 1 件の一致を assert して行った。`git diff --check` は終了コード 0。build・試験・実行は未実施（docs だけ）。
+- Board への最終報告（bb-ixidb7。PR 提出可否・固定 SHA・残る未検証）は、この追記の時点では未送信。送信した時は下に追記する。
+- 再開の手順: 上の「bb-ixidb7 の反映」の節の手順と同じ。最終報告が未送信なら、`git rev-parse HEAD` の値を固定 SHA として送る。
