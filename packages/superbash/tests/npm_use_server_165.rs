@@ -80,22 +80,8 @@ const rec = {
   sandbox: process.env.SUPERBASH_SANDBOX !== undefined,
   stdin: { kind },
 };
-// 保存の根への書込の試み（sandbox の試験だけ）。直接 API では npm が起きないので、葉の側の process で観測する。
-if (cfg.env && cfg.env.FAKE_PROBE_DIR) {
-  rec.probe = { wrote: false, listed: false };
-  try {
-    fs.writeFileSync(path.join(cfg.env.FAKE_PROBE_DIR, 'probe-' + process.pid), 'x');
-    rec.probe.wrote = true;
-  } catch (e) {
-    rec.probe.writeError = (e && e.code) || 'error';
-  }
-  try {
-    fs.readdirSync(cfg.env.FAKE_PROBE_DIR);
-    rec.probe.listed = true;
-  } catch (e) {
-    rec.probe.listError = (e && e.code) || 'error';
-  }
-}
+// 保存の根への write・list の試みは、ここではしない。この script は sandbox の外で動く（sandbox の内側は、
+// wrapper が prefix を付けて起こした葉だけ）。試みは `LEAF_PROBE_MJS` が葉の process の中でする。
 function summarize(buf) {
   const text = buf.toString('utf8');
   const s = { kind, bytes: buf.length, newlines: text.split('\n').length - 1, endsWithNewline: text.endsWith('\n'), json: false };
@@ -145,6 +131,50 @@ if (kind === 'fifo' || kind === 'socket') {
 } else {
   launch(null);
 }
+"#;
+
+/// sandbox の内側の葉に被せる観測（K-26。Board bb-j4dnhx）。`start(.., sandboxed = true)` の時だけ、写しの
+/// `dispatch/run.mjs`（wrapper が sandbox の prefix を付けて起こす program）の位置に置く。製品の振り分けの
+/// file は写しの `dispatch/run-product.mjs` に在り、観測の後に同じ process の中で import する（argv・stdin・
+/// 終了 code は製品のまま）。中継の script（`SHIM_JS`）は sandbox の外なので、保存の根への write・list の
+/// 試みはここでする。製品の file は変えない。
+const LEAF_PROBE_MJS: &str = r#"import fs from 'node:fs';
+import path from 'node:path';
+const env = process.env;
+if (env.FAKE_PROBE_DIR && env.FAKE_RECORD) {
+  const root = env.FAKE_PROBE_DIR;
+  const rec = {
+    root,
+    tool: process.argv[2] === undefined ? null : process.argv[2],
+    probe: { wrote: false, listed: false },
+    control: { listedParent: false },
+  };
+  try {
+    fs.writeFileSync(path.join(root, 'probe-' + process.pid), 'x');
+    rec.probe.wrote = true;
+  } catch (e) {
+    rec.probe.writeError = (e && e.code) || 'error';
+  }
+  try {
+    fs.readdirSync(root);
+    rec.probe.listed = true;
+  } catch (e) {
+    rec.probe.listError = (e && e.code) || 'error';
+  }
+  // 対照: 保存の根の親は読める（list の失敗が、path の誤りでなく保存の根への拒否である事）
+  try {
+    fs.readdirSync(path.dirname(root));
+    rec.control.listedParent = true;
+  } catch (e) {
+    rec.control.listParentError = (e && e.code) || 'error';
+  }
+  try {
+    fs.writeFileSync(path.join(env.FAKE_RECORD, 'sandboxed-' + process.pid + '.json'), JSON.stringify(rec));
+  } catch {
+    // 記録できない時は、試験の側が「記録が無い」で落ちる
+  }
+}
+await import('./run-product.mjs');
 "#;
 
 /// 偽の npm（#108 の試験の STUB と同じ観測。Token の値は書かず hash だけを記録する）。
@@ -350,6 +380,16 @@ async fn start(name: &str, manifest: Manifest, sandboxed: bool) -> Fx {
         pkg.join("dispatch/run.mjs"),
     )
     .unwrap();
+    if sandboxed {
+        // sandbox の内側で動くのは、wrapper が prefix を付けて起こす `dispatch/run.mjs` だけ。
+        // 写しの中でだけ、その位置に観測を置き、製品の振り分けの file は隣へ移して import させる。
+        fs::rename(
+            pkg.join("dispatch/run.mjs"),
+            pkg.join("dispatch/run-product.mjs"),
+        )
+        .unwrap();
+        write_exec(&pkg.join("dispatch/run.mjs"), &node, LEAF_PROBE_MJS);
+    }
     if manifest == Manifest::Declared {
         let path = pkg.join(".manifest/toolconfig.json");
         let mut config: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -511,6 +551,11 @@ impl Fx {
     /// 偽の npm の起動の記録（全て）。
     fn npm_calls(&self) -> Vec<Value> {
         self.records("npm-", ".json")
+    }
+
+    /// sandbox の内側の葉の process（`LEAF_PROBE_MJS`）の記録。
+    fn sandboxed(&self) -> Vec<Value> {
+        self.records("sandboxed-", ".json")
     }
 
     fn clear_records(&self) {
@@ -1042,21 +1087,58 @@ async fn k26_sandbox_hides_the_root_and_allows_the_temporary_config() {
         json!(true),
         "K-26: sandbox の実行でない: {leaves:?}"
     );
-    // 保存の根へは書けない（葉の側の process = 中継の script が、sandbox の中から試みた記録）。
-    // 直接 API では npm が起きないので、観測を偽 npm から中継の script へ移した（Board bb-d623tk）。
-    let probe = &leaves[0]["probe"];
+    // 保存の根へは書けず、一覧も出来ない。試みるのは sandbox の内側の葉の process（wrapper が prefix を付けて
+    // 起こした `dispatch/run.mjs` = `LEAF_PROBE_MJS`）。bb-d623tk で中継の script へ移した観測は sandbox の
+    // 外だったので、実 sandbox の内側へ移した（Board bb-j4dnhx）。中継の script は、もう試みない。
+    assert!(
+        leaves[0]["probe"].is_null(),
+        "K-26: sandbox の外の中継の script が保存の根を試した: {leaves:?}"
+    );
+    let inner = fx.sandboxed();
     eprintln!(
-        "K-26: 実行（SKIP でない）。leaf.sandbox={} probe={probe}",
+        "K-26: 実行（SKIP でない）。leaf.sandbox={} inner={inner:?}",
         leaves[0]["sandbox"]
     );
+    assert_eq!(
+        inner.len(),
+        1,
+        "K-26: sandbox の内側の葉の記録が 1 件でない: {inner:?}"
+    );
+    let probe = &inner[0]["probe"];
     assert!(
         probe.is_object(),
-        "K-26: 保存の根への書込の試みの記録が無い: {leaves:?}"
+        "K-26: 保存の根への書込の試みの記録が無い: {inner:?}"
+    );
+    assert_eq!(
+        inner[0]["root"],
+        json!(fx.cred),
+        "K-26: 試した path が保存の根でない: {inner:?}"
     );
     assert_eq!(
         probe["wrote"],
         json!(false),
         "K-26: sandbox の中から保存の根へ書けた: {probe}"
+    );
+    assert_eq!(
+        probe["listed"],
+        json!(false),
+        "K-26: sandbox の中から保存の根を一覧できた: {probe}"
+    );
+    // 失敗の理由が拒否である事（path が無い等の別の失敗を、拒否と数えない）
+    let denied = |v: &Value| v.as_str().is_some_and(|c| c == "EPERM" || c == "EACCES");
+    assert!(
+        denied(&probe["writeError"]),
+        "K-26: 保存の根への書込の失敗が拒否でない: {probe}"
+    );
+    assert!(
+        denied(&probe["listError"]),
+        "K-26: 保存の根の一覧の失敗が拒否でない: {probe}"
+    );
+    // 対照: 保存の根の親は、同じ process から一覧できる
+    assert_eq!(
+        inner[0]["control"]["listedParent"],
+        json!(true),
+        "K-26: 対照（保存の根の親の一覧）が出来ない: {inner:?}"
     );
     let stray: Vec<_> = fs::read_dir(&fx.cred)
         .unwrap()
