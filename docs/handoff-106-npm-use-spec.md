@@ -586,3 +586,42 @@
 
 1. `mcp__agent-messenger__check_messages` で Board の返信を読む。新しい指示が無ければ、この作業は終了である。
 2. `gh pr view 158 --json state,headRefOid,mergeable,closingIssuesReferences` で PR の状態を読む。
+
+### 2026-12-31T01:08Z（UTC） 第 5 版の改訂案（子 process に依らない直接 API）の提出（`bb-xc8pmw`）
+
+最新の状態はこの節である。これより前の節（第 4 版の承認まで）は過去の経緯で、PR #158 の内容は変えていない。
+
+- 指示: Board `bb-xc8pmw`（送り主 sam-http）。session 名 `SB-106-npm-direct-api-spec`。#106 の仕様書の改訂案だけ。docs-only。push・PR は Sam のレビューの後。
+- worktree: `repo/spec-106-direct-api`、local branch `docs/106-npm-direct-api-spec`（基点 `3e2c43b`。`origin/docs/106-npm-use-t4-credential-key` の head と同じ commit から作った。`3e2c43b` は `origin/develop` に入っていない）。push していない。
+
+実施内容:
+
+- `docs/specs/npm-credential-use.md` の冒頭に第 5 版の案の 1 行を足し、末尾に 12 章（12.1〜12.10）を足した。1〜11 章の本文は変えていない。
+- 12 章の内容: 公式の source の照合、部品の採否、Node の版の比較（A: npm 10.9.4 の組、B: 互換の組）、具体の I/F（入力・設定と registry の選択・ping・publish・2FA・結果とエラー）、dir の pack と lifecycle script の案、#96 との境界、既存の条件との対応、未合意点 9 件。
+
+確認できた事実（2026-12-31 に `npm view` と `npm pack` で取得した tarball の source を読んだ。実行はしていない）:
+
+- libnpmpack 8.0.1 の `ignoreScripts` は `prepack`・`postpack` だけを省く。pacote 19.0.1 の `lib/dir.js` は `scripts.prepare` が在れば `runScript` を呼び、`ignoreScripts` を見ない。libnpmpack と pacote は子 process 無しの条件に合わない。
+- libnpmpublish 10.0.1 の `lib/*.js` と、npm-registry-fetch 18.0.2・tar 6.2.1（`lib`）・npm-packlist 9.0.0・make-fetch-happen 14.0.3・@npmcli/agent 3.0.0 の package に、`child_process` の語は 0 件。@npmcli/config 9.0.0 は `lib` の直下だけ 0 件。
+- engines: 10.9.4 の組は `^18.17.0` か `>=20.5.0`。libnpmpublish 9.0.9・npm-registry-fetch 17.1.0・pacote 18.0.6・libnpmpack 7.0.4 は `^16.14.0` か `>=18.0.0`。`packages/commands/package.json` の engines は `node >=18`。
+- #111 の現行の code（worktree `repo/impl-111-adr` の `npm.ts` 全 203 行・`credential.ts` 全 162 行）は npm CLI と tar CLI を子 process で起こす。読んだだけで変えていない。
+
+変更ファイル: `docs/specs/npm-credential-use.md`、`docs/handoff-106-npm-use-spec.md`（この節）。作業用の取得物は作業 dir の `.scratch/sb106-direct-api/`（repo の外。commit しない）。
+
+未実施・未検証:
+
+- 推移的な依存、互換の組（B）の source、`pickRegistry` の本体、retry・timeout の option の名前、`@npmcli/config` の下の dir、`@npmcli/arborist` の照合。
+- npm-packlist に最小の object を渡す案（P1）の成立、npm CLI の tarball との一致、esbuild で束ねられるか、sandbox の中の葉からの HTTP。
+- 実装、試験 code の変更、試験の実行、build、実の registry・秘密・認可、push、PR、Actions。
+- Board への提出の報告は、この commit の後に送る。この節を書いた時点では未送信で、送信の結果はこの文書に書いていない。
+
+残作業・阻害要因:
+
+- 12.8 の未合意点 9 件の判断（Sam・本人）。
+- Sam のレビューの後の push・PR。base の branch は指示に無いので決めていない。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信（`bb-xc8pmw` へのレビュー）を読む。
+2. `git -C repo/spec-106-direct-api log --oneline -2` と `git -C repo/spec-106-direct-api diff 3e2c43b --stat` で local の状態を読む。
+3. 判断が来たら 12 章へ反映し、承認の後に 12.9 の置換えを行う。push・PR は指示が出てから。
