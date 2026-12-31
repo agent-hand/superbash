@@ -636,3 +636,12 @@
 - PR #167 の head は、この後も handoff だけの commit で進む事がある。試験 file の固定は blob `a88d298c68de`（commit `769ca3b` の物）で見る。
 - 未実施のまま: 10 件の一度の実走（#111 の固定 commit 待ち）、足した 3 つの検査の実行での確認、現行の blob での 24 件の走らせ直し、レビュー。CI の check は 0 件。
 - 次に再開する手順は、第 11 版の「次に再開する手順」の 1〜3 のまま。
+
+### 第 11 版の追記 5（追記 4 の push と Board・Sam への報告。追記 4 より新しい状態。この指示での最後の追記）
+
+- 追記 4 の commit は `58c928c9941ccd12916bf91e1701cd693d787a43`。origin の `test/165-npm-use-server-test` へ通常 push した（force なし。`7fc2d2b..58c928c` の FF、push exit 0）。上の「その push・本文の書き換え・報告は未実施」はこの節で置き換える。
+- push の後の読み戻し: PR #167 は state=OPEN、draft=true、base=`2c309d0`、head=`58c928c`、changedFiles=2（handoff +638、試験 file +2051）、statusCheckRollup 0 件。mergeable は push の直後で UNKNOWN（1 つ前の head `7fc2d2b` の時点では MERGEABLE）。本文の head の行を `58c928c` に書き換え（`gh pr edit`、exit 0）、読み戻した本文は書いた物と一致した。
+- 2026-12-31、Board（`bb-61khtg` への reply）と Sam へ報告を送った。2 件とも成功の応答（`Message sent`、delivery: pull）を得た。内容: tree の一致、PR #167 の再利用（force なしの FF、`1169c7f` は祖先）、head `58c928c`・base `2c309d0`・差分 2 file・製品の差分 0 file、題と本文の書き換え、検証の区別（compile だけ成功。24 件の合格は旧 blob `6664b5de05c8` での実測で、現行の blob `a88d298c68de` での実走は 0 件。10 件と足した 3 つの検査は未実走）、阻害要因（#111 の固定の製品 commit が無い）。報告への返信は、この追記の時点では受けていない。
+- この追記 5 の commit は、同じ枝へ通常 push し（handoff だけ）、本文の head の行をその SHA に合わせる。この 2 つの結果はこの文書には書いていない（未確認として扱う）。確かめ方: `git ls-remote origin refs/heads/test/165-npm-use-server-test` の SHA と、`gh pr view 167 --json headRefOid,body` の head・本文の `- head:` の行が、`git log -1 --format=%H -- docs/handoff-165-npm-use-server-test.md`（worktree `repo/pr167-165-ff`）と同じである事。
+- 未実施のまま: 10 件の一度の実走（#111 の固定 commit 待ち。`feat/111-npm-use-direct-api` は `624e476`、`repo/impl-111-direct-api` の未 commit は写していない）、足した 3 つの検査の実行での確認、現行の blob での 24 件の走らせ直し、レビュー。CI の check は 0 件。
+- 次に再開する手順は、第 11 版の「次に再開する手順」の 1〜3 のまま。作業の場所は worktree `repo/pr167-165-ff`（枝 `pr167/165-ff-2c309d0`）。
