@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use axum::extract::{ConnectInfo, Request};
+use axum::extract::{ConnectInfo, Path, Request};
 use axum::http::{StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -21,9 +21,10 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use tokio::net::TcpListener;
 
 use super::registration_events::{
-    CALLBACK_HTML_OK, CALLBACK_HTML_REJECTED, CALLBACK_PATH, Delivered, Events,
+    CALLBACK_HTML_OK, CALLBACK_HTML_REJECTED, CALLBACK_PATH, Delivered, Events, FORM_PATH_PREFIX,
     parse_callback_query,
 };
+use super::relay_form::{self, FORM_CSP_REJECTED, FORM_HTML_REJECTED};
 use super::server::{ConnectionServer, SuperbashServer, repo_from_uri};
 
 pub const ENDPOINT: &str = "/mcp";
@@ -225,6 +226,52 @@ fn callback_response(events: &Events, query: Option<&str>, now: Instant) -> Resp
         .into_response()
 }
 
+/// id の形（空で無い・長さ 128 以下・ASCII の英数字だけ）。合わなければ記録を見ない。
+fn form_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// 中継 page（`GET /credential/form/<id>`。Issue #193）。
+/// 待ちが有効で、まだ消費しておらず、action が https の時だけ 200。他は全て同じ 400（受けた値は埋め込まない）。
+fn form_response(events: &Events, id: &str, now: Instant) -> Response {
+    let rejected = (
+        StatusCode::BAD_REQUEST,
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "no-referrer"),
+            (header::CONTENT_SECURITY_POLICY, FORM_CSP_REJECTED),
+        ],
+        FORM_HTML_REJECTED,
+    )
+        .into_response();
+    if !form_id_ok(id) {
+        return rejected;
+    }
+    let Some(form) = events.take_form(id, now) else {
+        return rejected;
+    };
+    let Some(page) = relay_form::render(&form) else {
+        return rejected;
+    };
+    let Ok(csp) = header::HeaderValue::from_str(&page.csp) else {
+        return rejected;
+    };
+    let mut resp = (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        page.html,
+    )
+        .into_response();
+    resp.headers_mut()
+        .insert(header::CONTENT_SECURITY_POLICY, csp);
+    resp
+}
+
 /// 待ち受けた socket（address を知ってから動かす。試験は空き port で使う）。
 pub struct Bound {
     listener: TcpListener,
@@ -286,8 +333,10 @@ impl Bound {
         );
         // 接続元の範囲は TCP の peer の address だけで決める（header は見ない）。範囲の外は 403。
         // 接続単位の時は、どの method でも先に URL を検査する（契約 1 章）。誤りは 400 と理由。
-        // callback は MCP のセッションも `repo` も持たない GET。接続元の範囲の確かめは同じに掛かる。
+        // callback と中継 page は MCP のセッションも `repo` も持たない GET。接続元の範囲の確かめは同じに掛かる。
         let events = self.events.clone();
+        let form_events = self.events.clone();
+        let form_path = format!("{FORM_PATH_PREFIX}{{id}}");
         let app = axum::Router::new()
             .route_service(ENDPOINT, service)
             .route(
@@ -296,13 +345,19 @@ impl Bound {
                     callback_response(&events, uri.query(), Instant::now())
                 }),
             )
+            .route(
+                &form_path,
+                axum::routing::get(move |Path(id): Path<String>| async move {
+                    form_response(&form_events, &id, Instant::now())
+                }),
+            )
             .layer(
             axum::middleware::from_fn(
                 move |ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request, next: Next| async move {
                     if !peer_allowed(allow, peer.ip()) {
                         return StatusCode::FORBIDDEN.into_response();
                     }
-                    if by_repo && req.uri().path() != CALLBACK_PATH && let Err(e) = repo_from_uri(req.uri()) {
+                    if by_repo && req.uri().path() != CALLBACK_PATH && !req.uri().path().starts_with(FORM_PATH_PREFIX) && let Err(e) = repo_from_uri(req.uri()) {
  return (StatusCode::BAD_REQUEST, e).into_response();
  }
                     // MCP セッションも project の header も無い道具の呼出しは、資格情報の scope が決まらない。
@@ -770,6 +825,105 @@ mod callback_tests {
         let ev = Events::new(None);
         let r = callback_response(&ev, Some("state=abc&code=x"), Instant::now());
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    }
+}
+
+#[cfg(test)]
+mod form_tests {
+    use super::super::registration_events::{PostForm, Wait};
+    use super::*;
+
+    fn waiting() -> (Events, Instant) {
+        let ev = Events::new(Some("http://127.0.0.1:1/credential/callback".to_string()));
+        let now = Instant::now();
+        let state = ev.prepare_state().unwrap().unwrap();
+        ev.open(
+            "reg-1",
+            "conn-a",
+            Wait::Callback {
+                state: state.clone(),
+            },
+            now,
+        )
+        .unwrap();
+        (ev, now)
+    }
+
+    fn sample() -> PostForm {
+        PostForm {
+            action: "https://example.test/continue?a=1&b=2".to_string(),
+            fields: vec![("token".to_string(), "a<b>&c".to_string())],
+        }
+    }
+
+    fn body(resp: Response) -> String {
+        let bytes = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(axum::body::to_bytes(resp.into_body(), 64 * 1024))
+            .unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    fn assert_rejected(r: Response) {
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            r.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(r.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(
+            r.headers()[header::CONTENT_SECURITY_POLICY],
+            FORM_CSP_REJECTED
+        );
+        assert_eq!(body(r), FORM_HTML_REJECTED);
+    }
+
+    #[test]
+    fn malformed_id_is_rejected_without_looking_up() {
+        let (ev, now) = waiting();
+        for id in ["", "ab/cd", "a.b", &"a".repeat(129)] {
+            assert_rejected(form_response(&ev, id, now));
+        }
+    }
+
+    #[test]
+    fn unknown_id_is_rejected_with_fixed_html() {
+        let (ev, now) = waiting();
+        assert_rejected(form_response(&ev, "unknownid", now));
+    }
+
+    #[test]
+    fn form_is_served_once_then_rejected() {
+        let (ev, now) = waiting();
+        let id = ev.attach_form("reg-1", "conn-a", sample(), now).unwrap();
+        let r = form_response(&ev, &id, now);
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(
+            r.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(r.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(
+            r.headers()[header::CONTENT_SECURITY_POLICY],
+            "default-src 'none'; form-action https://example.test"
+        );
+        let html = body(r);
+        assert!(html.contains("action=\"https://example.test/continue?a=1&amp;b=2\""));
+        assert!(html.contains("value=\"a&lt;b&gt;&amp;c\""));
+        assert!(!html.contains("<script"));
+        assert_rejected(form_response(&ev, &id, now));
+    }
+
+    #[test]
+    fn cancelled_registration_is_rejected() {
+        let (ev, now) = waiting();
+        let id = ev.attach_form("reg-1", "conn-a", sample(), now).unwrap();
+        ev.cancel("reg-1", "conn-a", now);
+        assert_rejected(form_response(&ev, &id, now));
     }
 }
 
