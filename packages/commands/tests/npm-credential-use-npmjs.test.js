@@ -6,10 +6,10 @@
 // 手段: granular の登録先は https://registry.npmjs.org/ に固定で、loopback で受けられない。製品の固定 URL は変えず、
 //       試験の子 process に tests/helpers/npm-preload.js を --require し、node:https の request を process の中で包む。
 //       npmjs 宛ての要求だけを loopback の合成 registry へ出し直し、葉が出そうとした元の URL を記録する。実の network は 0。
-//       時間切れは、応答を返さない合成 registry と、件ごとに指定した長さ（ping は 10 秒、PUT は 9 分）の timer だけを短くする preload で起こす（実長を待たない。他の timer は変えない）。
+//       時間切れは、応答を返さない合成 registry と、件ごとに指定した長さ（ping は既決の 10 秒、PUT は実製品が持つ有限の上限）の timer だけを短くする preload で起こす（実長を待たない。他の timer は変えない）。
 // 製品の実装 I/F への前提（合わなければ Red。製品は変えない）: 葉は node:https・node:http の request か get で送り、
 //       上限は setTimeout・AbortSignal.timeout・request か socket の setTimeout のどれかで持ち、NODE_OPTIONS を消さない。
-// 期待にしていない事: 上限の値そのもの（PUT の 9 分は仕様で【提案】）、error の文言の全文、PUT の body の細部
+// 期待にしていない事: PUT の上限の値そのもの（仕様 14.4.3 で【提案】。実製品の値を読み、短縮の対象の指定だけに使う。bb-w14fhn）、error の文言の全文、PUT の body の細部
 //       （npm-credential-use-http.test.js が見る）、時間切れの後に registry の側で処理が済んだか。
 // 根拠の注記: scope 付き name の path の %2f は npm-package-arg の lib/npa.js（setName の name.replace('/', '%2f')）による。
 
@@ -177,7 +177,7 @@ test('npm npmjs: preload の自己試験。npmjs 宛ては loopback へ出し直
       out.ping = await one('https://registry.npmjs.org/-/ping', { method: 'GET' });
       out.put = await one('https://registry.npmjs.org/x', { method: 'PUT', headers: { authorization: 'Bearer zz' }, body: '{}' });
       out.other = await one('https://example.invalid/y', { method: 'GET' });
-      const kept = setTimeout(() => {}, 540000);
+      const kept = setTimeout(() => {}, 123456);
       out.kept = kept._idleTimeout;
       clearTimeout(kept);
       await new Promise((res) => setTimeout(res, 600000));
@@ -198,8 +198,8 @@ test('npm npmjs: preload の自己試験。npmjs 宛ては loopback へ出し直
   const net = readNet(ctx.net);
   assert.deepEqual(net.filter((x) => x.kind === 'npmjs').map((x) => x.url), [`${NPMJS}-/ping`, `${NPMJS}x`]);
   assert.deepEqual(net.filter((x) => x.kind === 'blocked').map((x) => x.url), ['https://example.invalid/y']);
-  // 短くなるのは指定した 600 秒の timer だけ。指定に無い長さ（540 秒・Node の内部の timer）は変わらない。
-  assert.equal(out.kept, 540000, '指定に無い長さの timer が短くなった');
+  // 短くなるのは指定した 600 秒の timer だけ。指定に無い長さ（123.456 秒・Node の内部の timer）は変わらない。
+  assert.equal(out.kept, 123456, '指定に無い長さの timer が短くなった');
   assert.deepEqual(net.filter((x) => x.kind === 'timer').map((x) => x.ms), [600000]);
 });
 
@@ -242,7 +242,19 @@ test('npm npmjs: granular の dry-run は固定の登録先への ping の 1 件
 
 // 短くする timer の長さ（この値とちょうど同じ長さの timer だけ。他の timer は変えない。bb-tt6dea）。
 const PING_LIMIT_MS = 10_000; // 固定仕様 14.4.2「上限は 10 秒」
-const PUT_LIMIT_MS = 540_000; // 固定仕様 14.4.3「現行の子 process の上限（9 分）と同じにする【提案】」。実装の値が違えばこの件は Red になる
+// PUT の上限の値は期待にしない（仕様 14.4.3 で【提案】。bb-w14fhn）。実製品が持つ有限の上限（src/npm/lib/http.ts の export PUT_TIMEOUT_MS）を読み、
+// 短くする timer の指定だけに使う。値が幾つであるかは assert しない（有限の正の整数である事だけ）。製品は変えない。
+function productPutLimitMs() {
+  let mod;
+  try {
+    mod = require('../src/npm/lib/http.ts');
+  } catch (e) {
+    assert.fail(`実製品の PUT の上限を読めない（src/npm/lib/http.ts）: ${(e && (e.code || e.name)) || 'error'}`);
+  }
+  const ms = mod.PUT_TIMEOUT_MS;
+  assert.ok(Number.isSafeInteger(ms) && ms > 0, `実製品の PUT の上限が有限の正の整数でない: ${String(ms)}`);
+  return ms;
+}
 
 const CREDS = [
   ['private-registry', (ctx) => R.privateCred(ctx.N.url)],
@@ -251,7 +263,8 @@ const CREDS = [
 
 for (const [name, credOf] of CREDS) {
   test(`npm npmjs: PUT の応答が返らない時は、実長を待たずに失敗として返す。PUT は 1 件だけで再試行しない（${name}。14.4.3。旧 17）`, async (t) => {
-    const ctx = await setup(t, { fakeTimeout: [PUT_LIMIT_MS], handler: (rec) => (rec.method === 'PUT' ? HANG() : undefined) });
+    const putLimit = productPutLimitMs();
+    const ctx = await setup(t, { fakeTimeout: [putLimit], handler: (rec) => (rec.method === 'PUT' ? HANG() : undefined) });
     const tgz = makeTgz(ctx, { name: 'example-pkg', version: '1.2.3' });
     const at = Date.now();
     const r = await ctx.run([tgz], { input: R.stdinOf(credOf(ctx)) });
@@ -262,6 +275,7 @@ for (const [name, credOf] of CREDS) {
     assert.ok(typeof r.json.error === 'string' && r.json.error.startsWith('npm publish が失敗: '), `error の接頭辞: ${r.json.error}`);
     assert.equal(ctx.N.pings().length, 1, 'ping は 1 件');
     assert.equal(ctx.N.puts().length, 1, 'PUT は 1 件だけ（再試行なし）');
+    assert.ok(readNet(ctx.net).some((x) => x.kind === 'timer' && x.ms === putLimit), `実製品の PUT の上限の timer が掛かっていない（短くした timer: ${timersSeen}）`);
     quiet(ctx, r, `PUT の時間切れ・${name}`);
   });
 

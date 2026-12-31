@@ -10,7 +10,7 @@
 //   3. SB108_FAKE_TIMEOUT_MS が正で、SB108_FAKE_TIMEOUT_TARGETS_MS（ms の値を , で並べた物）が在る時だけ、
 //      長さがその値とちょうど同じ timer（setTimeout・AbortSignal.timeout・request と socket の setTimeout）を
 //      SB108_FAKE_TIMEOUT_MS へ縮め、元の長さを記録する（kind: timer）。時間切れの試験が実長を待たない為。
-//      対象の値は時間切れの件ごとに試験が渡す（ping の件は 10 秒、PUT の件は 9 分）。他の長さの timer は変えない（bb-tt6dea）。
+//      対象の値は時間切れの件ごとに試験が渡す（ping の件は既決の 10 秒、PUT の件は実製品が持つ有限の上限の値。bb-w14fhn）。他の長さの timer は変えない（bb-tt6dea）。
 // 前提（製品の実装 I/F への依存。合わない時は試験が Red になる）:
 //   - 葉は node:https・node:http の request か get で送る（default import でも名前付き import でも届くよう syncBuiltinESMExports を呼ぶ）。
 //   - 葉は NODE_OPTIONS を消さずに同じ process で送る。
