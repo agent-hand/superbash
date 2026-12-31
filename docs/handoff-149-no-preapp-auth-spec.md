@@ -129,7 +129,7 @@ Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方�
 
 追記 1 の手順と同じ。Board への固定 SHA の返信が済んだかは、`check_messages` と会話の記録で確かめる。
 
-## 2026-12-31 追記 3（最新。Board への返信の記録と `tokenRequiresScopes` の読取り）
+## 2026-12-31 追記 3（追記 4 より古い。Board への返信の記録と `tokenRequiresScopes` の読取り）
 
 ### 実施した内容
 
@@ -162,3 +162,43 @@ Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方�
 1. `repo/spec-149-no-preapp` で `git status`・`git log --oneline -5`。
 2. `check_messages` で Board・Sam の返事を読む。
 3. レビューと決定に合わせて ADR 0003 の 5 章・仕様の 3.3 を直し、同じ branch へ commit を積む。#99・#89 の仕様の更新は指示の後。
+
+## 2026-12-31 追記 4（最新。Board `bb-klo5jt`。#89 との最小の例外と draft PR）
+
+### 指示
+
+- Board `bb-klo5jt`（送り主 sam-http）: ADR 0003（`17f36dc`）の要約を承認。D1 と #89 の P-13・P-31 の食い違いは、Gitea の直接 PAT に必要な最小の例外として記録する。#89 の正本へは ADR 0003 優先の限定の注記だけ。docs だけの修正の後、PR #150 を保全し、`develop` 宛ての新しい draft の PR（Closes #149）を通常の push で作ってよい。受領を返信した（`Message sent`）。
+- 追記 3 の commit `533cbf5` は Board へ追報した（`Message sent`）。
+
+### 実施した内容
+
+- ADR 0003 に 4.1（最小の例外。Sam の技術判断で、本人決定には含めない）を足し、4 章・5.1 の「未決」の文を 4.1 への参照に直した。
+- `docs/specs/credential-interface.md` の冒頭に、Gitea に限り ADR 0003 を優先する注記を 1 つ足した。P-13・P-31 の本文と他の章は変えていない。
+- #99 の担当への引継ぎ（ADR 0003 の 5 章の I/F）と、#47・#48 の実装の差異を別に確かめる事を、ADR 0003 の 4.1 に書いた。
+
+### 確認できた事実
+
+- PR #150 は OPEN、draft ではない、head は `docs/149-oauth-client-config-spec`（`889d188`）、base は `develop`、#149 を閉じる対象に持つ（この追記の前の `gh pr view 150` の結果）。この作業では PR #150 とその branch を変えていない。
+- この branch の PR は、この追記の前には無かった。
+
+### 変更した file
+
+- `docs/adr/0003-gitea-direct-pat-registration.md`、`docs/specs/credential-interface.md`（冒頭の注記だけ）、この文書。製品・試験・設定・Actions、#99 の仕様は変えていない。
+
+### 検証
+
+- 実施: 置換が各 1 か所である事の確認、`git diff --cached --check`。
+- push と draft の PR の作成は、この追記の commit の後に行う。成否と PR の番号はこの文書に書いていない。`gh pr list --head docs/149-no-preapp-auth-spec --state all` で確かめる。
+- 未実施: build、試験、実際の Token の発行・実認可・実 instance への接続、`restrictNewAccessToken`・`SkipTwoFactorForPasswordSignIn` の定義の読取り、Gitea の docs（1.26.4）と source（`v29.0.0`）の版の差、PAT の scope が効く版の下限、失敗の時の HTTP の status、#47・#48 の実装の差異の確認、#99 の仕様の更新。
+
+### 残作業・阻害要因
+
+- Sam のレビュー待ち。merge・close・draft の解除は禁止（`bb-klo5jt`）。
+- 本人の決定が要る事: N-1（GitHub Manifest）、N-3、OTP・organization の制限・`http`・期限などの未決。
+- PR #150 と新しい PR の両方が #149 を閉じる対象に持つ。どちらを残すかは決まっていない。
+
+### 再開の手順
+
+1. `repo/spec-149-no-preapp` で `git status`・`git log --oneline -6`、`gh pr list --head docs/149-no-preapp-auth-spec --state all`。
+2. `check_messages` で Board・Sam の返事を読む。
+3. レビューの指摘は同じ branch へ commit を積み、通常の push で PR へ反映する。
