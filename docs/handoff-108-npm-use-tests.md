@@ -502,3 +502,11 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
 
 - 未確認: 上の 4 file の一覧が、同じ dir から npm CLI（npm-packlist 8.0.2）が作る tarball の file の集合と同じである事は、実行して確かめていない（1563 行の A-12 は #111 が行う実証）。`@s%2fa` が libnpmpublish 9.0.9 の系統の `escapedName` の実際の値と同じである事も、原文を読んで確かめていない。
 - Green は未評価のまま。
+
+### 第 8 版の追記 5（追報の送信と、再開の手順。上の節より新しい状態）
+
+- Board（`bantou-board`、`l5xjc8hf`）へ、指示 `bb-6s9cvg` の追報（追記 4 の照合の結果）を `order: reply` で 1 回送った。送信の結果は `Message sent to bantou-board (l5xjc8hf) (delivery: pull)`。
+- 現在の状態: 枝 `test/108-npm-use-http`（upstream 無し。push していない）。試験の SHA は `a2bf065`。それより後の commit は docs だけ。
+- Board の判断を待っている事: (1) 旧 file の置換（`git rm` 済み。原本は `2c0c962`）を維持するか。包含していない 2 点は granular の成功側と HTTP の時間切れ。(2) `publish.test.js` の差分の提案（未適用）を適用するか。(3) 静的検査の案 `.scratch/sb108-static-111.patch`（未適用）を #111 の枝へ適用するか。(4) scope 付き name の path の `%2f` と dir の file 集合の 4 file の期待を維持するか、仕様へ値を書き足すか。
+- 未検証: Green は未評価（直接 HTTP の送信を備えた製品実装で新しい試験が通る事は確かめていない）。`packages/commands` の全試験と変異の試験は未実施。#111 の写し（`/tmp/sb108-chk.Sd2Xbi`）がどの commit から作られたかは読み直していない。
+- 再開の手順: `check_messages` で Board の返信を読む → 判断に沿って (1)〜(4) を適用する → `cd repo/test-108-http/packages/commands && node --test tests/static.test.js tests/npm-registry-fixture.test.js tests/npm-credential-use-http.test.js tests/npm-credential-use-refusals.test.js` で件数を取り直す → この文書へ追記する。
