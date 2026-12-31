@@ -105,6 +105,21 @@ const NPM_USE_FORBIDDEN = [
   [/\bhomedir\s*\(/, 'host の home の参照'],
 ];
 
+// 名指しの除外（bb-w14fhn。実製品 46e445b との合成で出た過検出の修正）: 「.npmrc を指す文字列」の検査から、次の 2 種だけを外す。
+// (1) 束ねた npm-packlist の module の中の、除外 pattern だけの行（"**/.npmrc"・".npmrc"）。pack に入れない file の名前で、読み書きではない。
+// (2) 葉 publish の meta の説明文（「.npmrc は読まない」と書く文）。
+// 他の module・他の行・他の書き方（path を組む・読む・書く）は今まで通り落ちる。
+function stripNpmrcMentions(text) {
+  let inPacklist = false;
+  const out = [];
+  for (const line of text.split('\n')) {
+    if (/^\/\/ \S+\.[cm]?[jt]s$/.test(line)) inPacklist = line.startsWith('// node_modules/npm-packlist/');
+    if (inPacklist && /^"(\*\*\/)?\.npmrc",?$/.test(line.trim())) continue;
+    out.push(line);
+  }
+  return out.join('\n').replace(/(meta:\s*\{\s*name:\s*"publish",\s*description:\s*)"(?:[^"\\\n]|\\.)*"/, '$1""');
+}
+
 test('npm publish の資格情報の利用: npm の葉は、旧い .npmrc の書込み・host の設定と認証・外部 CLI に依らない（S1・V3・A-6・A-7）', () => {
   const src = walk(path.join(ROOT, 'src', 'npm')).filter((f) => f.endsWith('.ts'));
   const dist = walk(path.join(ROOT, 'tools', 'npm')).filter((f) => f.includes(`${path.sep}dist${path.sep}`) && f.endsWith('.mjs'));
@@ -112,7 +127,7 @@ test('npm publish の資格情報の利用: npm の葉は、旧い .npmrc の書
   const found = [];
   const rel = (f) => path.relative(ROOT, f).split(path.sep).join('/');
   for (const f of [...src, ...dist]) {
-    const text = fs.readFileSync(f, 'utf8');
+    const text = stripNpmrcMentions(fs.readFileSync(f, 'utf8'));
     for (const [re, what] of NPM_USE_FORBIDDEN) if (re.test(text)) found.push(`${rel(f)}: ${what}`);
   }
   // 外部 CLI: source は子 process の module も、子 process を起こす共通の部品（src/lib/proc.ts）も読み込まない。
@@ -126,6 +141,17 @@ test('npm publish の資格情報の利用: npm の葉は、旧い .npmrc の書
     if (CHILD_PROCESS_LOAD.test(fs.readFileSync(f, 'utf8'))) found.push(`${rel(f)}: child_process の読込み`);
   }
   assert.deepEqual(found, [], 'npm の葉に、旧い .npmrc・host・外部 CLI への依存が残っている');
+});
+
+test('npm publish の資格情報の利用: .npmrc の名指しの除外は、packlist の除外 pattern と葉の説明文だけを外す（自己試験）', () => {
+  const NPMRC = NPM_USE_FORBIDDEN.find(([, what]) => what.startsWith('.npmrc'))[0];
+  const hit = (s) => NPMRC.test(stripNpmrcMentions(s));
+  assert.equal(hit('// node_modules/npm-packlist/lib/index.js\n      "**/.npmrc",\n          ".npmrc",\n// src/npm/lib/x.ts\nvar a = 1;'), false, 'packlist の除外 pattern');
+  assert.equal(hit('meta: { name: "publish", description: "host の .npmrc は読まない" },'), false, '葉の説明文');
+  assert.equal(hit('// src/npm/lib/x.ts\nvar p = join(home, ".npmrc");'), true, '製品の module の path');
+  assert.equal(hit('// node_modules/npm-packlist/lib/index.js\nfs.readFileSync(".npmrc");'), true, 'packlist の中でも読込みは落ちる');
+  assert.equal(hit('// node_modules/other/index.js\n".npmrc",'), true, '他の module の同じ形の行');
+  assert.equal(hit('meta: { name: "publish", description: "x" }, args: { a: { description: "~/.npmrc" } }'), true, '説明文の外');
 });
 
 test('npm publish の資格情報の利用: 静的な検査の読込みの形は、語だけの現れを数えず、読込みは数える（自己試験）', () => {
