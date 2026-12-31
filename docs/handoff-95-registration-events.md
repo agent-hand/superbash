@@ -368,3 +368,63 @@ T-01〜T-12、T-24、T-30〜T-46、T-48〜T-50、T-53〜T-58。隣の担当: 登
 - Stage の Drop: task の abort、fd 2 の復帰、一時 dir の削除。移植元の st.server.stop() は無い。
 - doc comment: 移植元の「未確定（PR に明記する）: callback の method、server の callback 設定の渡し方、put の観測の方法」の行は新しい方に無い。
 - この読み比べは読み取りだけで、試験ファイルは変更していない（sha256 は 03:57 の節のまま）。試験の再実行もしていない。
+
+## 2026-12-31T01:00Z の追記（bb-571n5w・bb-umhq3x・bb-lozum0: fixture 補正の先行 PR #169 と mount の local 保全）
+
+この節が最新の状態。これより前の節は当時の記録としてそのまま残す。
+
+### 対象
+
+- PR 用 worktree: `.scratch/t95-fix-pr`、branch `test/95-oauth-test-fixture-fix`（起点 52df5f6 = `integration/80-05-oauth` の先端）。
+- 合成の検証用 worktree: `.scratch/t95-fix-join`（a3547e0b の detached。#47/#96 固定 + #95 の 4 ファイル + mount + fixture 補正。未 commit のまま保持）。
+- mount の local branch: `test/95-internal-mount-local`（108f994。push していない）。
+
+### 実施内容
+
+1. 不一致の特定: 内部 events・内部 expiry・外側 events の fixture は、`credentialRef` を宣言した登録画面が別の最上位の葉（`reg-cb`・`reg-cb2`・`reg-poll`・`probe-cb-reg`）へ submit していた。a3547e0b の `apps::plan_submit` は同一の最上位で無い送信先を拒否する。
+2. 最小補正: 登録葉を各最上位 command の `subcommands` へ移し、`submit.command` を「`<top> <葉>`」にした。葉の名前・記録ファイル名・JS・定数・assert・期待値は変えていない。
+3. Board の選択 B（bb-umhq3x）に従い、commit を 2 本に分けた。
+   - fixture 補正: d3f24e18777806d482bfe3828d217be091a2c5da（試験 3 ファイル、19 行追加・31 行削除）。push 済み。
+   - mount（`server.rs` の `#[cfg(test)] mod` 宣言 2 件、10 行追加）: 108f994baf5a9ae01a600156d5d1c9960cd23018。local だけ。
+4. draft PR #169 を `integration/80-05-oauth` 宛に作成した（https://github.com/agent-hand/superbash/pull/169）。本文は `Closes #95`（bb-lozum0 の訂正に従う）。
+5. Development の紐付け: GraphQL の `addCloseIssueReferences` を 1 回実行した（2026-12-31T00:58:06Z、issueId `I_kwDOV2rQLs8AAAABuG2btg`、pullRequestIds `PR_kwDOV2rQLs8AAAABbtK-4Q`、終了コード 0）。
+
+### 確認できた事実（実測・読み戻し）
+
+- 合成木（a3547e0b + #95 の 4 ファイル + mount + 補正）: `cargo test -p superbash --no-run` は exit 0・error 0 件。内部 9 件（events 6 + expiry 3）は 1 回の実行で 9 passed・0 failed・0 ignored。
+- 52df5f6 + 補正だけ（PR の試験の木）: `cargo test -p superbash --no-run` は exit 0・error 0 件（コンパイルだけ）。
+- 52df5f6 + 補正 + mount: `cargo test -p superbash --lib --no-run` は exit 101・error 11 件（`crate::credential`・`Caller`・`with_events`・`with_credentials`・`SuperbashServer::status` が無い、`submit` の引数の数が違う）。mount を PR に入れない理由。
+- 補正の前後で assert・panic の数は 4 ファイルとも同じ（85→85、16→16、81→81、18→18）。`#[ignore]` は 0 件。
+- PR #169 の読み戻し: draft・OPEN、base `integration/80-05-oauth`、`closingIssuesReferences` に #95。Issue #95 は OPEN。Issue 側の `closedByPullRequestsReferences` に #119（MERGED）と #169（draft・OPEN）。
+- remote に `test/95-internal-mount-local` は無い（`git ls-remote` が空）。
+- 「feature5」= `integration/80-05-oauth` は Board の bb-umhq3x で確認済み。
+
+### 証跡
+
+作業機の `.scratch/logs-95-fix/`（repo には入れていない）。sha256 は PR #169 の本文の E 表に在る。
+
+- `04-compile-fixed.log`、`05-internal9-run.log`（合成木のコンパイルと 9 件の実行）
+- `06-join-full-vs-a3547e0b.patch`、`07-fixture-only-vs-52df5f6.patch`、`08-mount-vs-a3547e0b.patch`
+- `09-8005-fixture-only-compile.log`、`10-mount-vs-52df5f6.patch`、`11-8005-with-mount-compile.log`、`12-pr-fixture-commit.patch`、`13-link-mutation.log`
+- PR 本文の原稿: `.scratch/pr-95-fixture-body.md`（T-22・T-25・T-26 の対照表を含む）
+
+### 未実施・未検証
+
+- 外側の試験（`tests/registration_events.rs` の 6 件、`tests/registration_expiry.rs` の 3 件）は今回実行していない。既存の Red のまま保持。
+- PR の木（52df5f6 + 補正）の上では、内部 9 件は mount が無いので実行されない。9 passed は合成木の上の結果で、正式の受入先の結果では無い。
+- T-22・T-25・T-26 の panic stub は除去していない（指示どおり）。対照表は親が読取りで作った物で、実行での等価の確認では無い。
+- 読取りレビューのサブエージェント（expiry の対照と mount 位置）は、推論セッションの切替で完了の結果を返していない。mount 位置の (a)〜(e) の独立の読取りレビューは未完了。合成木の `server.rs` の差分が mod 宣言 10 行だけである事は `08-mount-vs-a3547e0b.patch` で確認した。
+- GitHub の画面での Development 欄の表示、GitHub Actions、実 binary・実 Host・実認可は確かめていない。
+
+### 残作業・阻害要因
+
+- #47/#96 が合流した正規の受入枝がまだ無い。それまで mount は remote に出さず、PR #169 は draft のまま merge しない。Issue #95 は OPEN のまま。
+- PR #169 を merge すると `Closes #95` と Development の紐付けで #95 が自動で閉じる。mount 込みの 9 件を正式の受入先で確認する前に merge しない事。
+
+### 再開の手順
+
+1. 正規の受入枝が出来たら、その先端から branch を切り、`git cherry-pick 108f994`（または `.scratch/logs-95-fix/08-mount-vs-a3547e0b.patch` を適用）で mount を入れる。fixture 補正（d3f24e1）が受入枝に無ければ先に入れる。
+2. `cargo test -p superbash --lib -- registration_events_internal_tests registration_expiry_internal_tests` を実行し、9 件の結果を記録する。
+3. 9 件が通ったら、T-22・T-25・T-26 の panic stub の整理を Board・Sam に確認してから行う。
+4. 結果を PR と Issue #95 に記録し、Board・Sam へ報告する。merge と close は指示を受けてから。
+5. 不要になった worktree（`.scratch/t95-fix-join`・`.scratch/t95-fix-pr`・`.scratch/t95-join`・`.scratch/t95-join-f57`）の撤収は、証跡の保持の指示が解けてから行う。
