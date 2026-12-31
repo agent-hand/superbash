@@ -145,6 +145,18 @@ pub struct FieldDef {
     pub required: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// 選択の候補（#182）。`type` が `select` の欄だけが持つ。形は追加入力の画面の `options` と同じ。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<FieldOptionDef>,
+}
+
+/// 選択の候補 1 つ。`value` が送信される値、`label` が表示の文字。
+/// （葉の引数の `OptionDef` とは別の型。）
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FieldOptionDef {
+    pub value: String,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -153,6 +165,8 @@ pub enum FieldType {
     #[default]
     Text,
     Password,
+    /// 単一選択（#182）。複数選択は初期画面には無い。
+    Select,
 }
 
 impl Command {
@@ -437,6 +451,9 @@ fn validate_registration(cfg: &ToolConfig) -> Result<()> {
                 }
                 refs.push((cr, here.clone()));
             }
+            if let Some(r) = &c.register {
+                check_field_options(&here, &r.screen.fields)?;
+            }
             if let Some(tb) = &c.target_binding {
                 if c.is_group() {
                     bail!("command {here} は群なので targetBinding を持てない");
@@ -458,6 +475,35 @@ fn validate_registration(cfg: &ToolConfig) -> Result<()> {
     }
     let mut refs = Vec::new();
     walk(&cfg.commands, "", &mut refs)
+}
+
+/// 初期画面の欄の候補の検査（#182）。追加入力の画面（`mcp::registration` の `parse_screen`）と同じ意味:
+/// `select` の欄は候補が 1 つ以上要り、`value` は重複しない。`select` で無い欄は候補を持てない。
+fn check_field_options(here: &str, fields: &[FieldDef]) -> Result<()> {
+    for f in fields {
+        let choice = f.ty == FieldType::Select;
+        if choice && f.options.is_empty() {
+            bail!(
+                "command {here} の register.screen.fields の {} は select なので options が要る",
+                f.name
+            );
+        }
+        if !choice && !f.options.is_empty() {
+            bail!(
+                "command {here} の register.screen.fields の {} は select で無いので options を持てない",
+                f.name
+            );
+        }
+        for (i, o) in f.options.iter().enumerate() {
+            if f.options[..i].iter().any(|x| x.value == o.value) {
+                bail!(
+                    "command {here} の register.screen.fields の {} の options の value が重複",
+                    f.name
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// 資格情報の宣言（`register.credentialRef`・`targetBinding`）の形を確かめる。
@@ -660,5 +706,74 @@ mod tests {
         let help_child = r#"{"name":"t","tools":{"x":{"entry":"main.js"}},
           "commands":[{"name":"g","tool":"x","subcommands":[{"name":"help","spec":{}}]}]}"#;
         assert!(parse(help_child).is_err());
+    }
+}
+
+/// 初期画面の選択の欄（#182）の宣言の検査。
+#[cfg(test)]
+mod initial_select_182_tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn load(field: Value) -> std::result::Result<(), String> {
+        let v = json!({
+            "name": "x",
+            "tools": { "t": { "entry": "main.js" } },
+            "commands": [{
+                "name": "c",
+                "tool": "t",
+                "spec": { "usage": "t c" },
+                "register": {
+                    "available": false,
+                    "screen": { "title": "T", "fields": [field] }
+                }
+            }]
+        });
+        let cfg: ToolConfig = serde_json::from_value(v).map_err(|e| e.to_string())?;
+        cfg.validate().map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn select_needs_unique_options_and_others_cannot_have_them() {
+        let opts = json!([{ "value": "npmjs", "label": "npmjs" }, { "value": "private-registry", "label": "Private Registry" }]);
+        // 通る形
+        for ok in [
+            json!({ "name": "k", "label": "L", "type": "select", "options": opts }),
+            json!({ "name": "k", "label": "L", "type": "select", "required": true, "description": "d", "options": opts }),
+            json!({ "name": "k", "label": "L" }),
+            json!({ "name": "k", "label": "L", "type": "text" }),
+            json!({ "name": "k", "label": "L", "type": "password" }),
+        ] {
+            assert_eq!(load(ok.clone()), Ok(()), "{ok}");
+        }
+        // 拒む形
+        for bad in [
+            json!({ "name": "k", "label": "L", "type": "select" }),
+            json!({ "name": "k", "label": "L", "type": "select", "options": [] }),
+            json!({ "name": "k", "label": "L", "options": opts }),
+            json!({ "name": "k", "label": "L", "type": "password", "options": opts }),
+            json!({ "name": "k", "label": "L", "type": "select", "options": [{ "value": "a", "label": "A" }, { "value": "a", "label": "B" }] }),
+            json!({ "name": "k", "label": "L", "type": "multiselect", "options": opts }),
+            json!({ "name": "k", "label": "L", "type": "select", "options": [{ "value": "a" }] }),
+            json!({ "name": "k", "label": "L", "type": "select", "options": [{ "value": "a", "label": "A", "x": 1 }] }),
+            json!({ "name": "k", "label": "L", "type": "select", "options": [{ "value": 1, "label": "A" }] }),
+            json!({ "name": "k", "label": "L", "type": "select", "options": ["a"] }),
+            json!({ "name": "k", "label": "L", "type": "select", "options": "a" }),
+        ] {
+            assert!(load(bad.clone()).is_err(), "{bad}");
+        }
+    }
+
+    /// 既存の欄（text・password）の直列化に `options` は出ない。select は同じ形で戻る。
+    #[test]
+    fn field_serialization_is_unchanged_for_existing_types() {
+        for v in [
+            json!({ "name": "k", "label": "L", "type": "text" }),
+            json!({ "name": "k", "label": "L", "type": "password", "required": true }),
+            json!({ "name": "k", "label": "L", "type": "select", "options": [{ "value": "a", "label": "A" }] }),
+        ] {
+            let f: FieldDef = serde_json::from_value(v.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&f).unwrap(), v);
+        }
     }
 }

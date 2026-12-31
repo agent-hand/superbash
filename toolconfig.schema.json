@@ -172,7 +172,21 @@
                 "properties": {
                   "name": { "type": "string", "minLength": 1 },
                   "label": { "type": "string" },
-                  "type": { "enum": ["text", "password"], "default": "text" },
+                  "type": { "enum": ["text", "password", "select"], "default": "text" },
+                  "options": {
+                    "description": "type が select の欄だけが持つ（select では必須、value は重複不可。他の型では書けない）",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["value", "label"],
+                      "properties": {
+                        "value": { "type": "string" },
+                        "label": { "type": "string" }
+                      }
+                    }
+                  },
                   "required": { "type": "boolean", "default": false },
                   "description": { "type": "string" }
                 }
