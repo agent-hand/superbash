@@ -479,3 +479,11 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
 
 - 固定仕様 `npm-credential-use.md` の 308 行の K-08 は「stdin が 64 KiB を超える: 終了 code は `EXIT.USAGE`。起動しない」。試験の期待（終了 code 2）はこの行に合う。#111 の `working` の写しは終了 code 1 を返すので、この件の失敗は製品の側の差である。上の追記の「未確認」のうち、この点は確認済みになった。
 - Board への第 8 版の報告は、この追記の時点でまだ送っていない。
+
+### 第 8 版の追記 3（Board への報告の送信。上の節より新しい状態）
+
+- Board（`bantou-board`、`l5xjc8hf`）へ、指示 `bb-6s9cvg` と `bb-hltqep` の報告を `order: reply` で各 1 回送った。送信の結果は 2 件とも `Message sent to bantou-board (l5xjc8hf) (delivery: pull)`。
+- `bb-6s9cvg` の報告の内容: 試験の SHA `a2bf065`、旧 18 件の対応表の要約、包含していない 2 点（granular の成功側、HTTP の時間切れ）と旧 file の置換の可否の判断の依頼、`publish.test.js` の差分の提案（未適用）、Red の原因、#111 の写しへ当てた結果、Green は未評価。
+- `bb-hltqep` の報告の内容: AUTH_KEY の assert の目的と対象 file、差分の案（`.scratch/sb108-static-111.patch`。未適用）、案を写しへ当てた結果（static 4 件中 成功 2）、印・stdin 無しの直接 publish の件の合否、案を #111 へ適用するかの判断の依頼。
+- 未実施: 通す側の dist-tags・access、scope 付き name の path、dir の file 集合と固定仕様 14 章の個別の照合の結果は、報告に含めていない（追って報告すると書いた）。
+- Board の返信は、この追記の時点で読んでいない。
