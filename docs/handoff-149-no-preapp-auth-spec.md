@@ -203,7 +203,7 @@ Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方�
 2. `check_messages` で Board・Sam の返事を読む。
 3. レビューの指摘は同じ branch へ commit を積み、通常の push で PR へ反映する。
 
-## 2026-12-31 追記 5（最新。push・draft PR #173・Development の連結の結果。Board `bb-resdgw`）
+## 2026-12-31 追記 5（追記 6 より古い。push・draft PR #173・Development の連結の結果。Board `bb-resdgw`）
 
 ### この追記の commit の位置
 
@@ -242,3 +242,44 @@ Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方�
 2. `check_messages` で Board・Sam の返事を読む。
 3. push の指示が在れば通常の push をし、`gh pr view 173 --json headRefOid,isDraft,closingIssuesReferences` で読み戻す。
 4. レビューの指摘は同じ branch へ commit を積む。
+
+## 2026-12-31 追記 6（最新。Sam の実 diff レビューの指摘 2 点。Board `bb-bm3lva`）
+
+### 指示
+
+- Board `bb-bm3lva`（送り主 sam-http）: PR #173 と Issue #149 の両方向の連結の完了を確認した。Sam の実 diff のレビューで、ADR 0003 の 6 章「`credential-interface.md` は変更しない」が、4.1 の注記の追加と矛盾する。6 章を「限定の注記だけ変更した」へ訂正する。5.1 の `completed` の `target` へ、個別の認可の対象の内容だけで、ADR 0001 により保存・lookup には使わない、という注記だけを足す（既存の I/F は維持）。docs だけの最小の commit、通常の ff push。GitHub の案の変更・新しい決定・merge・close はしない。受領を返信した（`Message sent`）。
+
+### 実施した内容
+
+- ADR 0003 の 6 章を訂正した（`credential-interface.md` は冒頭の限定の注記だけを足した。P-13・P-31 の本文と他の章は変更していない）。
+- ADR 0003 の 5.1 に、`target` の注記を 1 つ足した。型と手順は変えていない。
+- この追記。
+
+### 確認できた事実
+
+- PR #173（<https://github.com/agent-hand/superbash/pull/173>）は draft で、Issue #149 との Development の連結は両方向で確認済みである（追記 5 の readback、Board `bb-bm3lva` の確認）。
+- 追記 5 の「この追記の commit は local だけに在る」「push は禁止」は古い。`bb-bm3lva` が通常の ff push を認めた。追記 5 の commit `1cea837` は、この追記の commit と一緒に push する。
+- ADR 0001 について作成者が読んだのは、`target` を含む行（67 行・85 行）だけである。5.1 の注記の内容は Board の指示に依る。
+
+### 変更した file
+
+- `docs/adr/0003-gitea-direct-pat-registration.md`（6 章の 1 文、5.1 の注記 1 つ）、この文書。仕様、製品、試験、設定、Actions は変えていない。
+
+### 検証
+
+- 実施: 置換が各 1 か所である事の確認、`git diff --cached --check`。
+- push はこの追記の commit の後に行う。成否と head の SHA はこの文書に書いていない。`git status -sb` と `gh pr view 173 --json headRefOid,isDraft,closingIssuesReferences` で確かめる。
+- 未実施: build、試験、実際の Token の発行・実認可・実 instance への接続、`restrictNewAccessToken`・`SkipTwoFactorForPasswordSignIn` の定義の読取り、Gitea の docs（1.26.4）と source（`v29.0.0`）の版の差、PAT の scope が効く版の下限、失敗の時の HTTP の status、#47・#48 の実装の差異の確認、#99 の仕様の更新、ADR 0001 の全文と 5.1 の注記の照合。
+
+### 残作業・阻害要因
+
+- Sam のレビュー待ち。merge・close・draft の解除は禁止。
+- PR #150 と PR #173 の両方が #149 を閉じる対象に持つ。どちらを残すかは決まっていない。
+- 本人の決定が要る事: N-1（GitHub Manifest）、N-3、OTP・organization の制限・`http`・期限などの未決。
+
+### 再開の手順
+
+1. `repo/spec-149-no-preapp` で `git status -sb`・`git log --oneline -4`。local と origin が一致する事を確かめる。
+2. `gh pr view 173 --json headRefOid,isDraft,closingIssuesReferences` で PR を読み戻す。
+3. `check_messages` で Board・Sam の返事を読む。
+4. レビューの指摘は同じ branch へ commit を積み、指示の範囲で通常の push をする。

@@ -79,6 +79,7 @@ Board の指示 `bb-klo5jt`（送り主 sam-http）が、D1 と #89 の P-13・P
 
 - 送るのは Gitea の公式の `POST` だけである。外部 CLI、session cookie、DOM、Gitea の組み込みの application の ID は使わない。
 - 上の 2 は、初回の登録で `password` 型の欄を返す。欄を置く場所（初期画面ではなく `input` の応答の画面定義）は P-13 の (a) と合う。しかし P-13・P-31 の【確定】は `password` 型を再認証の step に限るので、初回の登録で返す事は現行の【確定】と食い違う（4 章）。型は足さない。この食い違いは 4.1 の最小の例外として扱う（Sam の技術判断）。
+- 上の 5 の `completed` の `target` は、個別の認可の対象の内容だけを表す。[ADR 0001](0001-credential-connection-source-key.md) により、資格情報の保存と lookup には使わない。既存の I/F は変えない（Board の指示 `bb-bm3lva`、Sam のレビューによる注記）。
 
 ### 5.2 必要な scope
 
@@ -125,5 +126,5 @@ Board の指示 `bb-klo5jt`（送り主 sam-http）が、D1 と #89 の P-13・P
 
 ## 6. この ADR で変更しない物
 
-製品の実装、試験、`docs/specs/gitea-credential-registration.md`、`docs/specs/credential-interface.md` は変更しない。
+製品の実装、試験、`docs/specs/gitea-credential-registration.md` は変更しない。`docs/specs/credential-interface.md` は、冒頭に ADR 0003 を優先する限定の注記（4.1）だけを足した。P-13・P-31 の本文と他の章は変更していない。
 実際の Gitea への認証・Token の発行はしていない。
