@@ -4,7 +4,66 @@
 - 変更は全て未 commit・未 push。push / merge / close は指示で禁止されている。
 - 指示: bantou-board（`l5xjc8hf`）の instruction `bb-y5fru1`（発信者は sam-http と記載、2026-12-31T03:29:04Z 受信）。範囲は #101 PR172 `d30f09cc` §12.14 の技術候補に限定。T1（実コードを読み最小差分を特定）と、T2/T3（初期 manifest の select options、HTML、候補値の検証）だけ先行可。multiselect・条件分岐・他コマンドの追加は範囲外。Host の別 repository は変更禁止。終了条件は #183 別担当の独立試験。
 
-## 2026-12-31 第 4 版（最新の状態）
+## 2026-12-31 第 5 版（最新の状態）
+
+第 4 版の「Sam のレビュー待ち」「subagent の結果は未着」「merge の時に #182 が閉じるかは未確認」は古い状態。PR #188 は merge 済み、#182 は閉じた。独立レビューの所見が出た。この節の commit は文書だけで、枝 `feat/182-initial-select` にだけ在る（base へは入っていない）。
+
+### 実施内容
+
+- 独立レビューの委任を 3 回行った。run 15043 と run 15197 は道具ブロックを出しただけで終わり、所見は 0 件。3 回目（run 15289）は差分と周辺コードを依頼文へ埋め込み、道具なしで報告させ、所見 12 件を得た。
+- レビューが「確認できず」とした点を read-only で実測した（下記）。
+- PR #188 と #182 の状態、base の先端を読み取りで確かめた。
+- 製品の変更・merge・close・force・Actions の起動はしていない。
+
+### 確認できた事実（実測）
+
+- PR #188: MERGED、mergedBy `tamamushi`、mergedAt 2026-12-31T04:28:11Z、merge commit `4eec24755ff4a22590e6234e999bf48c9d6cf68e`、head `a130adc`、base `integration/80-06-credential-manager`。この作業では merge していない。
+- Issue #182: CLOSED、stateReason COMPLETED、closedAt 2026-12-31T04:29:01Z。
+- `git fetch origin --prune` の後、`origin/integration/80-06-credential-manager` は `ebb9e30`（PR #187 `test/183-initial-select-test` の merge。その 1 つ前が `4eec247`）。`e5df361` と `a130adc` は base の祖先（`git merge-base --is-ancestor` が 0）。
+- remote の枝 `feat/182-initial-select` は残っている。
+- `register.js`（e5df361）に `innerHTML`・`outerHTML`・`insertAdjacentHTML`・`document.write`・`setAttribute`・`eval(`・`Function(` の行は無い（grep の出力が空）。
+- `config.rs`（e5df361）の `validate_registration` の walk が `register.screen.fields` に行う検査は `check_field_options` だけ。`screen.fields`・`f.name`・`field.name` の grep に、欄の name の重複・空を拒む行は出ない。追加入力の画面の `parse_screen`（registration.rs 154 行）は name の空と重複を拒む。
+- `validate_values`（registration.rs 243 行）は検査を通った欄を `out` へ入れる。必須で無い select の空は `continue` で `out` へ入らない。初期画面の `plan_submit` は values をそのまま stdin と input へ入れる。
+- `step_html`（apps.rs 447-466 行）の select の出力は `<select id name{multiple}{required}>` と `<option value>` で、初期画面と同じ形。
+- `screen_html`・`screen_html_with` の呼出しは apps.rs の 512・514・580 行だけ。
+
+### 独立レビュー（run 15289）の所見（未対応。重大度はレビューの付けた物）
+
+レビューは貼った資料だけを読んだ物で、cargo も browser も実行していない。browser の挙動に関する部分はレビュー側の推論。
+
+1. 重大: 必須で無い select に「選ばない」を送る手段が UI に無い（宣言した option だけを出し、空の option を足さない）。
+2. 重大: 空文字の value の option を宣言できる（`check_field_options` も schema も拒まない）。必須の select では、その候補を選んでも `plan_submit` と register.js が「必須の欄が空」で拒む。
+3. 中: 必須の select は、利用者が選ばなくても最初の候補が送られる。
+4. 中: 送信成功の後、select へ `field.value = ""` をしてから `selectedIndex` を戻す経路は、空文字の value の option の有無で結果が変わる。
+5. 中: schema と Rust の検査のずれ。schema だけ通る形: select で options なし、select で無い欄の options、value の重複、value の空文字。
+6. 中: 同じ name の欄が複数ある時、`plan_submit` は最初の欄だけで検査する。上の実測の通り、config.rs の grep に name の重複を拒む行は出ない。
+7. 軽微: 必須で無い select の空文字が stdin と input に残る（追加入力の画面では落ちる）。
+8. 軽微: 画面 HTML の `<style>` の selector に select が無い（App 経由の表示は register.html の CSS が担う）。
+9. 情報: escape と CSP は資料の範囲で足りる。`&` を含む value の往復は試験に無い。
+10. 情報: text・password の出力と、select の無い画面の register.js は基点と同じに読める。
+11. 情報: 1 つの `.field` に select と input の両方がある時、register.js は select を採る（製品の HTML では起きない）。
+12. 情報: 試験が確かめていない物: register.js の全体、必須の select の既定の選択、成功後の selectedIndex、空文字の option、同名の欄、schema の条件、追加入力の画面との stdin の差。
+
+### 未実施・未検証
+
+- 上の所見への対応（製品の変更）は 1 件もしていない。所見は merge 済みの `e5df361` に対する物。
+- 所見 1・3・4 の browser の挙動は実行して確かめていない。
+- 同じ name の欄 2 つの config が実際に validate を通るか、空文字の value の option が通るかは、cargo で実行していない（コードの読みと grep だけ）。
+- 既存ベース Red（clippy `exec.rs:351`、全体試験 5 対象）の再実行、merge 後の base（`ebb9e30`）での fmt・clippy・test はしていない。#183 の試験（PR #187）と合わせた結果も未確認。
+- 実物の Host での select の動作は未検証。
+
+### 残作業・阻害要因
+
+- 所見の扱い（別 Issue にするか、どの枝で直すか）は Board・Sam の判断待ち。#182 は閉じているので、指示なしに製品は変えない。
+- #80 項目 9（`integration/80-09-npm-registration`）への合流は親担当（第 3 版の実測: 3 file が競合）。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam の返信を読む。
+2. 対応の指示が出たら、`git fetch origin --prune` の後、`origin/integration/80-06-credential-manager` の先端（この節の時点で `ebb9e30`）から新しい枝を切る。`feat/182-initial-select` は merge 済みなので製品の commit を足さない。
+3. 先に所見 2・6 を cargo の試験で再現してから直す（空文字の value の option、同じ name の欄）。
+
+## 2026-12-31 第 4 版（古い状態。第 5 版で更新）
 
 第 3 版の「push・PR は未実施」は古い状態。push、draft PR、Development の連結まで済んだ。この節の commit は文書だけの変更で、製品は `e5df361` のまま。
 
