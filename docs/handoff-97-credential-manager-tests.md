@@ -470,7 +470,7 @@
 3. PR が無い時は作成する（base `integration/80-06-credential-manager`、本文に `Closes #97`）。Development の連結は `closingIssuesReferences` の読み戻しで確かめ、無い時は 15.1 と同じ方法で 1 回だけ連結する。
 4. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
 
-### 17. 最新状態（2026-12-31 JST。指示 `bb-vhlsbh`。PR #168 の作成・Development の連結・撤収の後。この節が最新）
+### 17. PR #168 の作成・Development の連結・撤収の後の状態（2026-12-31 JST。指示 `bb-vhlsbh`。17.3 の後ろ 2 項と 17.4 の最新は 18 節）
 
 対象: worktree `repo/test-97-fixture`、branch `test/97-validated-manifest-fixture`。試験の code と 16.4 の検証の結果は 16 節のままで、変えていない。
 
@@ -502,4 +502,28 @@
 1. agent-messenger の未読を読む。Board・Sam からの追加の指示が無ければ、この担当の作業は無い。
 2. `gh pr view 168 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences` と `git -C repo/test-97-fixture status -sb` で状態を確かめる。
 3. 別の製品の候補の上での実行を指示された時は、その候補の tree を新しい隔離の worktree に作り、`packages/superbash/tests/credential_manager.rs`（PR #168 の head のもの）だけを置いて `cargo test -p superbash --test credential_manager` を実行する。終わったら worktree と `target` を撤収する。
+4. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
+
+### 18. 最新状態（2026-12-31 JST。指示 `bb-vhlsbh`。Board への終了報告の後。この節が最新）
+
+対象: worktree `repo/test-97-fixture`、branch `test/97-validated-manifest-fixture`。試験の code（commit `4ac9e69`、blob `9b81a8adac243cff32a38c6d1df2b5c7b100b976`）と 16.4 の検証の結果は変えていない。この節は docs だけの追記である。
+
+#### 18.1 17 節の push の後に確認できた事実
+
+- 17 節の commit は `93cc729388c7909d480aabacf72dc93182cb09cb`。push の後の読み戻しで、PR #168 の head は `93cc729`、OPEN、draft では無い、base `integration/80-06-credential-manager`、`closingIssuesReferences` に #97、変更の file は 2 つ（`docs/handoff-97-credential-manager-tests.md`、`packages/superbash/tests/credential_manager.rs`）。push の直後の 1 回目の読み戻しは head `8449493` を返し、5 秒後の読み直しで `93cc729` になった。
+- 統合枝 `integration/80-06-credential-manager` の head は `07163a33` のまま。Issue #97 は OPEN。
+- `repo/test-97-fixture` の作業 tree は clean で、origin と同じ head。隔離の worktree `.scratch/t97-fixture-synth` は dir も `git worktree list` の行も無い。
+- Board（`l5xjc8hf`）へ `bb-vhlsbh` の終了報告（固定 SHA・合否・照合・Development・未検証・撤収）を agent-messenger で送った。道具の応答は `Message sent to bantou-board (l5xjc8hf) (delivery: pull)`。報告に書いた PR の head は `93cc729`。Board の側で読まれたかは確かめていない。
+
+#### 18.2 未検証・未実施（完了として扱わない）
+
+- 16.5 のとおり（`07163a33` の製品 code の上・`193380b` の tree・Linux（bwrap）では未実行、実行は 1 回だけ）。
+- PR #168 の merge・Issue #97 の Close・E2〜E4 のチェックはしていない。GitHub Actions の結果は見ていない。
+- この 18 節の commit で PR #168 の head は `93cc729` から進む（docs だけ）。新しい head と、それを Board へ伝えたかは、この文書には書けていない。`gh pr view 168 --repo agent-hand/superbash --json headRefOid` と会話の履歴で確かめる。
+
+#### 18.3 次に再開する手順
+
+1. agent-messenger の未読を読む。Board・Sam からの追加の指示が無ければ、この担当の作業は無い。
+2. `gh pr view 168 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences` と `git -C repo/test-97-fixture status -sb` で状態を確かめる。`git diff 4ac9e69 HEAD -- packages` が空である事（試験の code が 16 節のままである事）も確かめる。
+3. 別の製品の候補の上での実行を指示された時は、17.4 の手順 3 のとおりにする。
 4. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
