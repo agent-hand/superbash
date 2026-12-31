@@ -4,7 +4,36 @@
 - 枝: `feat/214-github-registration-product`（基点 `3fd55873fdcc24fa4db3748d8a73b7ef449422c3`）。worktree: `repo/sb-214-github-registration-product`。
 - この文書は未 commit（作成時点）。
 
-## 2026-12-31 19:16 JST 残 T1 の共通境界（最新）
+## 2026-12-31 19:18 JST T3 待ち（最新）
+
+Board 指示 bb-dex20h（Sam 由来）を受領した。
+
+### Board の判断
+
+- 機能枝の分離は合意済みの構造。80-02・80-07・80-12-1 を全て持つ remote 枝が無い事は、製品不具合ではない。
+- T1/T2 の証拠はこの文書（`6758d18`、追記 `9410013`）で固定。別の merge 試算や読取りは繰り返さない。
+- いまは実装変更なし。元 worktree は保全。重い試験は実行しない。
+- H への具体的な条件は Sam が渡す。
+
+### 状態
+
+- T1: 完了（製品葉に具体修正が要る箇所は見つかっていない）。T2: 製品の書換なし。
+- T3: 未実施。H の最終候補の固定 SHA が未着（Board へ SHA の連絡を依頼済み）。
+- T4（実 Host）・共通側 T-1〜T-10: 未実施。
+- 製品・試験の file は未変更。基点 `3fd55873` からの差分はこの文書だけ。
+
+### 再開の手順
+
+1. `check_messages` で H の最終候補の固定 SHA を受け取る。
+2. その SHA の上で次の 4 点を確かめる（重い Mac 全件は実行しない）。
+   - `existing.registration` が `op: begin` の request にだけ入る（`registration.rs`）。
+   - 通常利用の stdin が `without_registration(credentials)` を通る（`server.rs`）。
+   - POST form の中継（`http.rs` の `relay_form`）。
+   - GitHub 葉と #52 の接合（`github.ts` の `readCredentials`）。
+3. `github196-initial`・`github196-reauth` と H の現行試験をその SHA で実行する（先に `node_modules` の用意が要る）。
+4. 結果を Board へ返信し、この文書へ追記する。
+
+## 2026-12-31 19:16 JST 残 T1 の共通境界（古い状態。上の節が最新）
 
 Board 指示 bb-flsm6s・bb-iu4ajy（Sam 由来）を受けた読取りだけの照合。製品・試験の file は変更していない。
 
