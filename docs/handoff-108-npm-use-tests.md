@@ -487,3 +487,18 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
 - `bb-hltqep` の報告の内容: AUTH_KEY の assert の目的と対象 file、差分の案（`.scratch/sb108-static-111.patch`。未適用）、案を写しへ当てた結果（static 4 件中 成功 2）、印・stdin 無しの直接 publish の件の合否、案を #111 へ適用するかの判断の依頼。
 - 未実施: 通す側の dist-tags・access、scope 付き name の path、dir の file 集合と固定仕様 14 章の個別の照合の結果は、報告に含めていない（追って報告すると書いた）。
 - Board の返信は、この追記の時点で読んでいない。
+
+### 第 8 版の追記 4（通す側の期待と固定仕様 14 章の個別の照合。上の節より新しい状態）
+
+照合の相手は worktree `spec-106-publish-http` の `a33a73b` の `docs/specs/npm-credential-use.md`。試験は `a2bf065` の `npm-credential-use-http.test.js`。試験 file は変えていない。
+
+| 対象 | 試験の期待（行） | 仕様の行 | 結果 |
+|---|---|---|---|
+| dist-tags | 既定は `{latest: <version>}`（187）、`--tag next` は `{next: <version>}`（197）、`publishConfig.tag` は引数が無い時に採る（348）、引数が優先（356） | 1255 行（tag は `--tag` の値、無ければ `latest`）、1524 行の S2、1564 行の A-14 | 合う |
+| access | 既定は null（188 は `body.access == null`）、`--access restricted`（198）、`publishConfig.access`（349）、引数が優先（357）。結果の `tag`・`access` は引数の値か null（186・351・359） | 1255 行（無ければ null）、1524 行の S2、1183 行 | 合う |
+| body の `_id`・`name` | manifest の name と同じ（145・146） | 1343 行の R-1、1368 行の C-1 | 合う |
+| scope 付き name の path | `/@s%2fa`、prefix 付きは `/a/b/@s%2fa`（196・307。大文字・小文字は区別しない） | 1254 行は「`<escape した name>`（12.4.5 の `<escapedName>`）」、1343 行の R-1 は `spec.escapedName` と書くだけ | 仕様の本文に `%2f` の形は無い（検索で 0 件）。試験の `%2f` は試験の側の具体化で、仕様の原文では確かめられない |
+| dir の file 集合 | `package/README.md`・`package/index.js`・`package/lib/a.js`・`package/package.json`（176。`files: ['index.js', 'lib']`、`notes/private.txt` と `.npmrc` は入らない） | 1561 行の A-3 は「fixture の固定の一覧と合う」、1313 行は「期待の集合は、試験の fixture に固定の一覧で書き、試験の実行の時に npm CLI を起こさない」 | 一覧を fixture に固定で書く形は仕様に合う。一覧の中身は仕様に無く、試験の fixture が決めた値である |
+
+- 未確認: 上の 4 file の一覧が、同じ dir から npm CLI（npm-packlist 8.0.2）が作る tarball の file の集合と同じである事は、実行して確かめていない（1563 行の A-12 は #111 が行う実証）。`@s%2fa` が libnpmpublish 9.0.9 の系統の `escapedName` の実際の値と同じである事も、原文を読んで確かめていない。
+- Green は未評価のまま。
