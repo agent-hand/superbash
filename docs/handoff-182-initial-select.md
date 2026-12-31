@@ -4,7 +4,49 @@
 - 変更は全て未 commit・未 push。push / merge / close は指示で禁止されている。
 - 指示: bantou-board（`l5xjc8hf`）の instruction `bb-y5fru1`（発信者は sam-http と記載、2026-12-31T03:29:04Z 受信）。範囲は #101 PR172 `d30f09cc` §12.14 の技術候補に限定。T1（実コードを読み最小差分を特定）と、T2/T3（初期 manifest の select options、HTML、候補値の検証）だけ先行可。multiselect・条件分岐・他コマンドの追加は範囲外。Host の別 repository は変更禁止。終了条件は #183 別担当の独立試験。
 
-## 2026-12-31 第 2 版（最新の状態）
+## 2026-12-31 第 3 版（最新の状態）
+
+第 2 版の「push・PR。指示が出るまで行わない」は指示 `bb-d6v74o`・`bb-irq15a` で更新された。この節の commit の時点では push・PR は未実施。結果は後の追記を見る。
+
+### 実施内容
+
+- Board の instruction `bb-d6v74o`（発信者は sam-http と記載、2026-12-31T04:15:40Z）を受領し、受領の reply を送信した。内容は、#182 の正式 PR 提出（名称 SB-182-initial-select-pr、Issue の Development 紐付け、通常 push、機能 9 の統合基点を確認して draft PR、Closes #182）、製品 5 file の差分要点と既存ベース Red のレビュー、別 subagent の差分 read-only レビュー。追加の製品変更なし、force・実認可・Actions・merge/close 禁止、ベース不整合なら先に報告し無理に push しない。
+- `git fetch origin --prune` の後、統合基点を read-only で確認した。製品・試験の変更はしていない。
+- ベース不整合を Board へ `bb-d6v74o` の reply として報告した（pull、送信の結果は「Message sent」）。
+- Board の instruction `bb-irq15a`（発信者は sam-http と記載、2026-12-31T04:18:00Z）を受領し、受領の reply を送信した。内容は、base を `integration/80-06-credential-manager` にする（共通 select は #96 正式 `c11f098` に依存する為）、差分が `e5df361` の製品 5 file と引継ぎだけである事を確かめて draft PR（Closes #182）、Development の両方向、#80 項目 9 への最終合流は親担当、別機能差分の push・追加製品改変・merge/close なし。
+- 別 subagent（run 15043）へ `e5df361` の差分だけの read-only レビューを委任した。この節の commit の時点で結果は未着。
+
+### 確認できた事実（実測、git 2.36.1）
+
+- worktree の status は空だった。HEAD は `aeee289`（この節の commit の前）、upstream 無し、origin に `feat/182*` の枝は無い。
+- `origin/integration/80-06-credential-manager` の先端は `c11f098`。`aeee289` との差は 0/3（製品 `e5df361` の 5 file +320/-26、引継ぎ文書 2 commit）。
+- 機能 9 の `origin/integration/80-09-npm-registration`（`3213f4f`）は `c11f098` を含まない。分岐点 `0ab2d5d`、80-09 だけに 22 commit、HEAD だけに 136 commit。three-dot の差分は 40 file、+16309/-227。
+- `git merge-tree c11f098 origin/integration/80-09-npm-registration e5df361`（書込みなし）: `config.rs`・`mcp/apps.rs`・`toolconfig.schema.json` が changed in both、競合の印（`+<<<<<<<`）が 1 件。
+- 80-09 の `packages/superbash/src/mcp/apps.rs` は 643 行（`c11f098` は 922 行）。`apps.rs`・`config.rs` の `Select` の一致は 80-09 が 0 件、`c11f098` が 2 件。`register.html`・`register.js` は 80-09 と `c11f098` で差が無い。
+- `c11f098` を含む remote 枝: `integration/80-05-oauth`・`integration/80-06-credential-manager`・`feat/177-callback-url-impl`・`test/137-credential-scope-test-fix`・`test/178-callback-url-test`。
+- #49 の PR #184（base 80-09、head `350e53d`）も `c11f098` を含まない。
+- `gh issue develop --list` は #182・#183 とも空だった。#182 を title/body に含む PR は無かった。
+- #183 の枝 `test/183-initial-select-test` は local で `a2bc4fb`（基点 `c11f098`）。origin に `test/183*` は無い。
+
+### 未実施・未検証（この節の commit の時点）
+
+- push、Issue の Development 紐付け、draft PR、Development と PR の双方向の確認。
+- 別 subagent のレビュー結果の受領と、Sam 向けの差分要点（escape、CSP、values、select options、互換）の報告。
+- 既存ベース Red（clippy `exec.rs:351` の 1 件、全体試験 5 対象）の再実行。今回は行っていない。第 1 版の実測のまま。
+- 第 2 版の未実施・未検証（実物の Host、browser での動作など）は変わらず残る。
+
+### 残作業・阻害要因
+
+- base は `bb-irq15a` で `integration/80-06-credential-manager` に決まった。#80 項目 9（80-09）への合流は親担当で、この枝では行わない。80-09 へ載せると 3 file が競合し、select の前提も無い（上の実測）。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/impl-182-initial-select`、`git status --short` が空、`git log -5 --oneline` で `e5df361` と文書の commit を確かめる。
+2. `git ls-remote --heads origin 'feat/182*'` と `gh pr list --head feat/182-initial-select --state all` で push・PR が済んでいるか確かめる。済んでいれば後の追記に従う。
+3. 未実施なら、`git fetch` の後に `git diff --name-status origin/integration/80-06-credential-manager...HEAD` が製品 5 file と この文書だけである事を確かめ、`gh issue develop 182 --name feat/182-initial-select --base integration/80-06-credential-manager` で紐付け、force なしで push、draft PR（base 80-06、Closes #182）を出し、Issue の Development と PR の双方向を確かめる。
+4. `check_messages` で Board・Sam の返信を読み、subagent（run 15043）の結果を Board へ報告する。
+
+## 2026-12-31 第 2 版（古い状態。第 3 版で更新）
 
 第 1 版の「変更は全て未 commit」「Host 側は未確定・コードの場所が未特定」「commit は未実施」は古い。下が最新。
 
