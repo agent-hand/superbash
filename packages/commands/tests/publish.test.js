@@ -99,11 +99,14 @@ test('usage と終了 code は葉の spec と同じ（引数の定義の照合�
   }
 });
 
-test('終了 code 4 の説明は、その葉が実際に要る物だけを挙げる（gitea は gh を使わない・git の credential で動く）', () => {
+test('終了 code 4 の説明は、その葉が実際に要る物だけを挙げる（gitea は gh も git も道具として使わない）', () => {
+  // 語の境界で見る（gitea・github の中の git は道具の名前でない）。
+  const namesTool = (w, text) => new RegExp(`(?<![\\w-])${w}(?![\\w-])`).test(text);
+  assert.ok(namesTool('git', 'git が無い') && !namesTool('git', 'gitea の資格情報'), '照合の目');
   for (const name of ['gitea repo create', 'gitea release create']) {
     const four = leaf(name).node.spec.out.exitCodes['4'];
-    assert.ok(!/\bgh\b/.test(four), `${name}: gh を挙げない: ${four}`);
-    assert.ok(/git/.test(four), `${name}: git を挙げる: ${four}`);
+    assert.ok(!namesTool('gh', four), `${name}: gh を挙げない: ${four}`);
+    assert.ok(!namesTool('git', four), `${name}: git を挙げない: ${four}`);
   }
   for (const name of ['github repo create', 'github release create']) {
     assert.ok(/gh/.test(leaf(name).node.spec.out.exitCodes['4']), `${name}: gh を挙げる`);
@@ -459,23 +462,38 @@ test('github release create: gh release create の argv（asset・notes・target
   }
 });
 
-// ---- Gitea（127.0.0.1 の偽の API server と、偽の HOME の git credential） ----
+// ---- Gitea（127.0.0.1 の偽の API server。token の出所は stdin の資格情報。偽の HOME の git credential は罠） ----
+
+// 葉の stdin に渡す資格情報（1 行の JSON。値は合成）。#107 第 5 版 10.4: 直接起動も Server 起動と同じ形を stdin で受ける。
+const GITEA_DIRECT_SCOPES = ['read:user', 'write:user', 'write:organization', 'write:repository'];
+const giteaDirectCred = (url, more = {}, ref = 'gitea') =>
+  JSON.stringify({
+    credentialRef: ref,
+    credentials: { version: 1, url, login: H.FAKE.giteaUser, scopes: GITEA_DIRECT_SCOPES, scopes_verified: true, access_token: H.FAKE.giteaToken, ...more },
+  }) + '\n';
+// host の認証の罠（合成）。偽の credential helper が返す値。偽の Gitea はこの値を 401 にする。
+const GITEA_HOST_TRAP = 'fixture-host-trap-CCCCCCCCCCCC';
 
 async function giteaSetup(t, serverOpts = {}) {
   const ctx = setup(t);
   const server = await H.startFakeGitea({ token: H.FAKE.giteaToken, ...serverOpts });
   t.after(() => server.close());
   const credRecord = path.join(ctx.work, 'cred.log');
-  const extra = { FAKE_CRED_VALUE: H.FAKE.giteaToken, FAKE_CRED_RECORD: credRecord };
+  // helper が起きれば cred.log に残り、返す値は罠（正しい token ではない）。
+  const extra = { FAKE_CRED_VALUE: GITEA_HOST_TRAP, FAKE_CRED_RECORD: credRecord };
   // cmd（['gitea', 'repo', 'create']）の直後に --url（呼ぶ時の引数）を足して呼ぶ。
-  // opts.input を渡すと、その文字列を葉の stdin に流す（server が渡す資格情報の代わり）。
-  const grun = (cmd, args, more = {}, opts = {}) => ctx.run([...cmd, '--url', server.url, ...args], { ...extra, ...more }, opts);
+  // 直接起動（more に SUPERBASH_PROJECT_STATE が無い）の時は、既定で資格情報を stdin に流す。
+  // opts.input で替えられる（undefined を明示すれば stdin 無し）。Server 起動の条件の既存の試験は今まで通り stdin 無し。
+  const grun = (cmd, args, more = {}, opts = {}) => {
+    const direct = !('SUPERBASH_PROJECT_STATE' in more);
+    return ctx.run([...cmd, '--url', server.url, ...args], { ...extra, ...more }, { ...(direct ? { input: giteaDirectCred(server.url) } : {}), ...opts });
+  };
   return { ...ctx, server, credRecord, grun };
 }
 const REPO = ['gitea', 'repo', 'create'];
 const REL = ['gitea', 'release', 'create'];
 
-test('gitea repo create: user の repo（owner が token の持ち主）と organization の repo。token は git credential fill から', async (t) => {
+test('gitea repo create: user の repo（owner が token の持ち主）と organization の repo。token は stdin の資格情報から（git credential fill を起こさない）', async (t) => {
   const { server, credRecord, grun } = await giteaSetup(t);
   const r = await grun(REPO, ['--visibility', 'public', '--description', 'desc', `${H.FAKE.giteaUser}/mine`]);
   assert.equal(r.status, 0, r.stderr);
@@ -494,11 +512,10 @@ test('gitea repo create: user の repo（owner が token の持ち主）と orga
   assert.equal(server.requests[3].url, '/api/v1/orgs/example-org/repos');
   assert.equal(JSON.parse(server.requests[3].body.toString()).private, true, '既定は private');
 
-  // git credential fill には protocol・host（port 付き）が渡る（username は渡さない）。
-  const input = JSON.parse(fs.readFileSync(credRecord, 'utf8').split('\n')[0]);
-  assert.match(input, /protocol=http\n/);
-  assert.ok(input.includes(`host=${server.host}\n`), input);
-  assert.ok(!/username=/.test(input), input);
+  // 第 5 版 10.5: fill の入力の検査は除く。helper は 1 回も起きず、罠の値は Gitea に届かない。
+  for (const q of server.requests) assert.equal(q.headers.authorization, `token ${H.FAKE.giteaToken}`);
+  assert.ok(!fs.existsSync(credRecord), 'git credential fill を呼ばない');
+  noLeak(org, H.FAKE.giteaToken, GITEA_HOST_TRAP);
 });
 
 test('gitea repo create: API が url を返さなければ自分で組まず null', async (t) => {
@@ -510,7 +527,7 @@ test('gitea repo create: API が url を返さなければ自分で組まず nul
   assert.equal(r.json.url, null);
 });
 
-test('gitea repo create: 失敗（API の message に token が混ざっても伏せる）・--url が無いのは使い方の誤り・token の不足は終了 code 4', async (t) => {
+test('gitea repo create: 失敗（API の message に token が混ざっても伏せる）・--url が無いのは使い方の誤り・stdin の資格情報が無ければ終了 code 4', async (t) => {
   const { server, grun, env, work } = await giteaSetup(t, {
     handler: (req) => (req.url.endsWith('/user/repos') ? { status: 409, body: { message: `repo exists (${H.FAKE.giteaToken})` } } : null),
   });
@@ -529,10 +546,14 @@ test('gitea repo create: 失敗（API の message に token が混ざっても�
   }
   assert.equal(server.requests.length, 2, 'ここまでの API の要求は、最初の呼び出しの 2 回（user と repos）だけ');
 
-  const noToken = await grun(REPO, ['a/b'], { FAKE_CRED_NONE: '1' });
-  assert.equal(noToken.status, EXIT.ENV);
-  assert.match(noToken.json.error, /token が取れない/);
-  assert.equal(server.requests.length, 2, 'token が無ければ API を呼ばない');
+  // 第 5 版 10.5: 条件は「stdin が無い」。helper が罠の値を返せる状態でも、そこへ進まない。
+  const noToken = await grun(REPO, ['a/b'], {}, { input: undefined });
+  assert.equal(noToken.status, EXIT.ENV, noToken.stderr);
+  assert.equal(noToken.json.ok, false);
+  assert.ok(noToken.json.error.includes('（invalid_input）'), noToken.json.error);
+  assert.equal(server.requests.length, 2, 'stdin の資格情報が無ければ API を呼ばない');
+  assert.ok(!fs.existsSync(path.join(work, 'cred.log')), 'git credential fill を呼ばない');
+  noLeak(noToken, GITEA_HOST_TRAP);
 });
 
 test('gitea repo create: redirect は追わない（別の host に token を持ち出さない）', async (t) => {
@@ -684,12 +705,15 @@ test('gitea: server からの起動（SUPERBASH_PROJECT_STATE がある時）は
   noLeak(rel, H.FAKE.giteaToken);
   assert.ok(!fs.existsSync(credRecord), 'server からの起動では git credential fill を呼ばない');
 
-  // 直接起動（印が無い）は今まで通り git credential fill。stdin は読まない。
+  // 第 5 版 10.5（旧: 直接起動は stdin を読まず helper の token で成功）: 期待が逆になる。
+  // 直接起動（印が無い）も stdin を読む。credentials.url が --url と違うので target_not_allowed（終了 code 4）。要求は増えず、helper は起きない。
   n = server.requests.length;
   const direct = await grun(REPO, [H.FAKE.giteaUser + '/direct'], {}, { input: giteaCred('http://127.0.0.1:1', { access_token: HOST_TOKEN }) });
-  assert.equal(direct.status, 0, direct.stderr);
-  assert.equal(server.requests.at(-1).headers.authorization, 'token ' + H.FAKE.giteaToken);
-  assert.ok(fs.existsSync(credRecord), '直接起動は git credential fill を呼ぶ');
+  assert.equal(direct.status, EXIT.ENV, direct.stderr);
+  assert.equal(direct.json.ok, false);
+  assert.ok(direct.json.error.includes('（target_not_allowed）'), direct.json.error);
+  assert.equal(server.requests.length, n, '対象の違う資格情報では Gitea へ何も送らない');
+  assert.ok(!fs.existsSync(credRecord), '直接起動でも git credential fill を呼ばない');
   noLeak(direct, H.FAKE.giteaToken, HOST_TOKEN);
 });
 
