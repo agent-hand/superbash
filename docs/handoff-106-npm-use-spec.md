@@ -871,3 +871,15 @@
 2. `gh pr view 175 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences,reviewDecision,statusCheckRollup` で PR の状態を読む。
 3. `git -C repo/spec-106-npm-private-use status -sb` と `git -C repo/spec-106-npm-private-use log --oneline -3` で local の状態を確かめ、`origin` の head と合うかを見る。
 4. 指摘が来たら 13 章へ反映し、同じ branch へ push する（force push はしない）。
+
+### 2026-12-31T02:44Z（UTC） Board への完了報告の記録と、終了の状態（`bb-qhv1r5`）
+
+最新の状態はこの節である。内容の正本は、上の節（02:43Z）である。上の節の「その報告は未送信」は古くなった。
+
+- 実施した事: Board（bantou-board）へ、指示 `bb-qhv1r5` への reply として完了報告を 1 通送った（protocol `bantou-board`、delivery pull。道具の結果は「Message sent」）。報告の内容は、draft PR #175、仕様書の内容の固定 SHA `cd76f88f69fd3f1c656bb0815249306370a64c77`、PR の head `e40e2e9f06e791461e6de4588d846687ea803c43`（この節の commit でもう 1 つ進む事を含む）、12.4.1 との照合（13.13）、PR #170 の保全、通常 push、Development の紐付けと両側の読み戻し、具体の未決、検証の実施と未実施、行っていない事である。
+- 確認できた事実（報告の送信の後の読取り、02:43Z）: PR #175 は OPEN、draft、head `e40e2e9`、`mergeable` は MERGEABLE、`mergeStateStatus` は CLEAN、`closingIssuesReferences` に #106。local は clean で、upstream と一致していた。`check_messages` の結果は「No new messages」だった。
+- 変更 file: `docs/handoff-106-npm-use-spec.md` だけ（この節）。仕様書と ADR 0002 は `cd76f88` から変えていない。
+- この節の commit の push で、PR #175 の head は `e40e2e9` から進む。push の後の head は、この文書には書いていない（`git ls-remote` か `gh pr view 175` で読む）。
+- 未実施・未検証、行っていない事、残作業は、上の節（02:43Z）のままである。Board・Sam の返信は、この節を書いた時点で未着である。
+
+再開の手順は、上の節（02:43Z）の 1〜4 と同じである。
