@@ -645,3 +645,12 @@
 1. `mcp__agent-messenger__check_messages` で Board の返信（`bb-8ho51s` へのレビュー）を読む。
 2. `git -C repo/spec-106-direct-api log --oneline -3` と `git -C repo/spec-106-direct-api diff 2e5e9be --stat` で local の状態を確かめる。
 3. 判断が来たら 12.11 へ反映する。push・PR は指示が出てから。
+
+### 2026-12-31T01:15Z（UTC） 12.11.6 の表の列の修正
+
+この節が最新である。
+
+- 実施: commit `1e2f595` の後の読み戻しで、仕様書 720 行（12.11.6 の表の 2 行目）の列が崩れていると分かった。code の中の `||` が列の区切りになり、区切りが 6 個（他の行は 4 個）だった。「`opts.httpsProxy`（無い時は `opts.proxy`）」へ語を変えた。意味は変えていない。
+- 確認: 修正の後、656 行より後の表の行の区切りの数を数え直す（結果は commit の時の出力で確かめる。この文書には書いていない）。
+- 変更 file: `docs/specs/npm-credential-use.md`（1 行）、この文書。
+- 未実施・未検証、残作業、再開の手順は、上の節（`bb-8ho51s` の修正）のままである。Board への報告は、この commit の後に送る。この節を書いた時点では未送信である。

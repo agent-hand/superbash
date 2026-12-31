@@ -717,7 +717,7 @@ file の選択と archive:
 | 出所 | 既存（登録済みの経路） | 直接 API（B の組） |
 |---|---|---|
 | env の `HTTPS_PROXY`・`HTTP_PROXY`・`NO_PROXY` | 除かない（`credential.ts` 69〜87 行の `isolatedEnv` が除くのは `npm_token`・`node_auth_token` と、認証・設定 file・registry を指す `npm_config_*`） | `@npmcli/agent` 2.2.2 の `lib/proxy.js` 13〜15・69〜74 行が env の `https_proxy`・`http_proxy`・`proxy`・`no_proxy` を自分で読む |
-| env の `npm_config_proxy`・`npm_config_https_proxy`・`npm_config_noproxy` | 除かない（`isAuthConfigKey` の語に当たらない）。npm が読む | library は読まない。npm-registry-fetch 17.1.0 の `index.js` 123〜124 行は `opts.noProxy` と `opts.httpsProxy || opts.proxy` を使う |
+| env の `npm_config_proxy`・`npm_config_https_proxy`・`npm_config_noproxy` | 除かない（`isAuthConfigKey` の語に当たらない）。npm が読む | library は読まない。npm-registry-fetch 17.1.0 の `index.js` 123〜124 行は `opts.noProxy` と `opts.httpsProxy`（無い時は `opts.proxy`）を使う |
 | host の `.npmrc` の proxy の項目 | 読まない（`--userconfig`・`--globalconfig`・`--prefix` を一時の dir へ向ける。`credential.ts` 135〜136 行） | 読まない |
 
 - 合う所: env の `HTTPS_PROXY` などは、何も足さずに既存と同じに効く。host の `.npmrc` の proxy は、既存も読んでいないので、読まない。12.8 の 4 の「host の `.npmrc` の proxy の項目だけ読む」案は取り下げる。
