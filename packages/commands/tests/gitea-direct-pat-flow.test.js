@@ -225,7 +225,7 @@ test('GP-10（completed 側）: GET /api/v1/user の login が Alice（大文字
 // (a) loopback で実際に流せる形（末尾の /、scheme の大文字、sub path、`//` の連続、port の違い）は、begin の context.base で見る。
 // (b) https・既定の port の明示は、合成の Gitea（loopback の http）では begin を通せない（版の確認の通信が要る）。
 //     そこで、通信の要らない段（5.3 の 1: context.base が正規化を通した値と違えば invalid_input、要求は 0）で、
-//     「その形は正規化した値で無い」事だけを見る。正規化の結果の値そのもの（https://H）は、この試験では観測していない。
+//     「その形は正規化した値で無い」事だけを見る。正規化の結果の値そのもの（https://H）は、gitea-direct-pat-guarded.test.js（通信を遮断する preload）で直接観測する。
 
 const HOST = 'git.example.invalid';
 
