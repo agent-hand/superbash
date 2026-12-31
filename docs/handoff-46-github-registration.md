@@ -347,3 +347,12 @@ push と PR128 の本文の更新は、この追記の commit の後に行う。
 1. `cd repo/impl-46 && git log --oneline -3 && git status --short`（製品 commit `d244ac2` と、この追記の commit が在り、変更 0 件である事）。
 2. push が未実施なら、force 無しで `git push origin feat/46-github-registration`（fast-forward だけ）。その後 `git ls-remote` で head を確かめ、Board へ `bb-tq9px1` の返信で SHA を報告する。
 3. 合成確認をやり直す時: `node ../../.jai-tmp/sb46-confirm-check.cjs`（`repo/impl-46` で）。
+
+### bb-tq9px1 の結果: push（2026-12-31。この節が最新）
+
+- push: 実施済み。force 無しの fast-forward で `feat/46-github-registration` を `463b307` から `45de72d1321e1bd1e9cc4e7f4fb215c39302855e` へ更新した（push の直前に fetch して `463b307` が祖先である事を確かめ、直後の `git ls-remote` で `45de72d` を確認）。
+- 製品 code の先頭は `d244ac22c5c4af38cd8589962857327486e2b649`。`45de72d` とこの節の commit は引継ぎ文書だけの変更で、この節の commit も同じ枝へ fast-forward で push する。
+- していない事: PR128 の本文の更新、merge、close、draft の解除、force push、push の後の再試験、`gh pr view` での照会。
+- 読取りだけの独立レビュー（サブエージェント）: この節の時点で結果は未着。指摘の有無は未確認。
+- 残り: Board へ `bb-tq9px1` の返信で固定候補の SHA を報告する。レビューの結果が届いたら Board へ伝える。#196 の独立試験の全件は別担当。
+- 再開の手順: `git ls-remote origin refs/heads/feat/46-github-registration` が `repo/impl-46` の `git rev-parse HEAD` と一致する事を確かめ、Board の未読を `check_messages` で読む。
