@@ -388,10 +388,26 @@ pub async fn serve(server: SuperbashServer, host: &str, port: u16) -> Result<()>
     until_signal(bound.run_fixed(server)).await
 }
 
+/// 追加の設定が無い直接の loopback 起動で使う callback URL（Issue #177）。
+/// 根拠は、本体が自分で bind した address と port、固定の route だけ。要求の Host・Origin・Forwarded・X-Forwarded-* は見ない。
+/// 待ち受けが loopback で無い時と、`--host` が CIDR の時は None（外からどの名前で届くかを本体は知らない。推測で埋めない）。
+fn loopback_callback_url(addr: SocketAddr, allow: Option<Cidr>) -> Option<String> {
+    (allow.is_none() && addr.ip().is_loopback()).then(|| format!("http://{addr}{CALLBACK_PATH}"))
+}
+
 /// `serve` の接続単位の版（toolset は接続 URL の `repo` で選ぶ）。
 pub async fn serve_connections(server: ConnectionServer, host: &str, port: u16) -> Result<()> {
+    let bound = bind(host, port).await?;
+    // 明示の callback URL が無く、直接の loopback 起動の時だけ、bind した address から作る（Issue #177）。
+    let server = match (
+        server.events().callback_url(),
+        loopback_callback_url(bound.addr, bound.allow),
+    ) {
+        (None, Some(url)) => server.with_events(Events::new(Some(url))),
+        _ => server,
+    };
     // callback の route と登録の記録は、同じ `Events` を見る（Issue #50。別々だと callback が登録へ届かない）。
-    let bound = bind(host, port).await?.with_events(server.events().clone());
+    let bound = bound.with_events(server.events().clone());
     println!("superbash: listening on http://{}{ENDPOINT}", bound.addr);
     until_signal(bound.run_connections(server)).await
 }
@@ -411,6 +427,28 @@ mod tests {
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn loopback_callback_url_uses_only_the_bound_loopback_address() {
+        let at = |s: &str| s.parse::<SocketAddr>().unwrap();
+        assert_eq!(
+            loopback_callback_url(at("127.0.0.1:7391"), None).as_deref(),
+            Some("http://127.0.0.1:7391/credential/callback")
+        );
+        assert_eq!(
+            loopback_callback_url(at("[::1]:8080"), None).as_deref(),
+            Some("http://[::1]:8080/credential/callback")
+        );
+        assert_eq!(loopback_callback_url(at("192.0.2.10:7391"), None), None);
+        assert_eq!(loopback_callback_url(at("0.0.0.0:7391"), None), None);
+        assert_eq!(
+            loopback_callback_url(
+                at("127.0.0.1:7391"),
+                Some(Cidr::parse("127.0.0.1/32").unwrap())
+            ),
+            None
+        );
     }
 
     #[test]
