@@ -7,6 +7,11 @@
 //!   node の上の最小の DOM で動かし、状態別の表示と、一覧 0 件・取得の誤りの区別を確かめる。
 //! - E4: 項目の選択が既存の `register_tool({command})` へ繋がる。`register_tool` の直接の呼出しも変わらず動く。
 //!
+//! - Issue #224: 画面は最上位の command だけを、コマンド名・登録状態・操作の 3 列の表で出す。
+//!   下の要素（実行用のサブコマンド）・概要・利用できない理由の文は出さない。
+//!   最上位の識別の根拠: manifest の検証（`src/config.rs`）が command の `name` の空白を禁じ、
+//!   一覧の下の要素の `name` は親から子までを空白 1 つでつないだ並びである。
+//!
 //! 実際の superbash（HTTP）と MCP client で確かめる。toolset は test の中で合成し、値は全て合成である。
 //! 合成の葉は、起きる度に記録の dir へ 1 行を足す。葉が起きたかは、その file の有無で見る。
 //! 読取の失敗（`StoreFailed`）による `unknown` は、この file では作っていない（接続元キー無しの `unknown` だけを見る）。
@@ -113,6 +118,7 @@ const byId = (id) => (ids[id] ??= new El('div'));
 // settings.html の初めの状態
 byId('register-view').hidden = true;
 byId('cancel').hidden = true;
+byId('settings-table').hidden = true;
 byId('settings').dataset.state = 'waiting';
 const document = { getElementById: byId, createElement: (tag) => new El(tag) };
 const calls = [];
@@ -142,13 +148,18 @@ const deliver = (r) => {
   for (const fn of hostHandlers) fn(r);
 };
 const tick = () => new Promise((r) => setTimeout(r, 0));
+const allText = (e) => [e.textContent, ...e.children.flatMap(allText)].filter((s) => s);
 const snap = () => ({
+  tableHidden: byId('settings-table').hidden,
+  texts: [byId('settings-status').textContent, ...allText(byId('settings-items'))].filter((s) => s),
   state: byId('settings').dataset.state,
   settingsHidden: byId('settings').hidden,
   registerHidden: byId('register-view').hidden,
   status: byId('settings-status').textContent,
   statusHidden: byId('settings-status').hidden,
   items: byId('settings-items').children.map((li) => ({
+    tag: li.tag,
+    unavailable: li.querySelectorAll('span').map((s) => s.textContent),
     command: li.dataset.command,
     credentialStatus: li.dataset.credentialStatus,
     lines: li.children.map((c) => ({ cls: c.className, text: c.textContent })),
@@ -157,13 +168,20 @@ const snap = () => ({
 });
 (async () => {
   const out = { hostHandlerCount: hostHandlers.length, initial: snap() };
+  // 引数 2（任意）= open_settings の tools の JSON の file。そのまま渡して表示を見る
+  if (process.argv[3]) {
+    deliver({ content: [], structuredContent: { tools: JSON.parse(fs.readFileSync(process.argv[3], 'utf8')) } });
+    out.real = snap();
+  }
   const list = {
     content: [],
     structuredContent: {
       tools: [
         { name: 'reg', description: '登録済みの物', available: true, unavailable_reason: null, credentialStatus: 'registered' },
         { name: 'unreg', description: null, available: false, unavailable_reason: '準備中', credentialStatus: 'unregistered' },
+        { name: 'plain', description: null, available: null, unavailable_reason: null, credentialStatus: 'not_required' },
         { name: 'plain sub', description: null, available: null, unavailable_reason: null, credentialStatus: 'not_required' },
+        { name: 'reg run', description: '実行用の手順 --flag', available: true, unavailable_reason: null, credentialStatus: 'not_required' },
         { name: 'unk', description: null, available: true, unavailable_reason: null, credentialStatus: 'unknown' },
         { name: 'odd', description: null, available: true, unavailable_reason: null, credentialStatus: 'something-else' },
         { name: 'missing', description: null, available: true, unavailable_reason: null },
@@ -178,6 +196,11 @@ const snap = () => ({
   out.error = snap();
   deliver({ content: [], structuredContent: {} });
   out.noTools = snap();
+  deliver({
+    content: [],
+    structuredContent: { tools: [{ name: 'a b', description: null, available: true, unavailable_reason: null, credentialStatus: 'not_required' }] },
+  });
+  out.onlySubs = snap();
 
   deliver(list);
   out.passedBeforeClick = passed.length;
@@ -595,7 +618,10 @@ async fn e3_settings_resource_returns_app_html() {
     assert_eq!(html.matches("</script").count(), 1);
     for want in [
         "<div id=\"settings\" data-state=\"waiting\">",
-        "<ul id=\"settings-items\"></ul>",
+        "<h1 id=\"settings-title\">Superbash 設定</h1>",
+        "<table id=\"settings-table\" hidden>",
+        "<thead><tr><th scope=\"col\">コマンド名</th><th scope=\"col\">登録状態</th><th scope=\"col\">操作</th></tr></thead>",
+        "<tbody id=\"settings-items\"></tbody>",
         "<div id=\"register-view\" hidden>",
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\">",
     ] {
@@ -667,6 +693,32 @@ fn e3_e4_settings_js_renders_states_and_routes_selection_to_register_tool() {
     assert_eq!(list["statusHidden"], json!(true));
     let items = list["items"].as_array().unwrap();
     assert_eq!(items.len(), 6, "{items:?}");
+    assert_eq!(list["tableHidden"], json!(false), "{list}");
+    // #224: 行は最上位だけで、欄は コマンド名・登録状態・操作 の 3 つ。下の要素・概要・利用できない理由の文は出さない
+    for item in items {
+        assert_eq!(item["tag"], json!("tr"), "{item}");
+        let cls: Vec<&str> = item["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["cls"].as_str().unwrap())
+            .collect();
+        assert_eq!(cls, ["name", "credential", "action"], "{item}");
+        assert!(!item["command"].as_str().unwrap().contains(' '), "{item}");
+    }
+    let shown = list["texts"].to_string();
+    for hidden in [
+        "reg run",
+        "plain sub",
+        "登録済みの物",
+        "実行用の手順",
+        "準備中",
+    ] {
+        assert!(
+            !shown.contains(hidden),
+            "画面に {hidden} が出ている: {shown}"
+        );
+    }
     let credential = |item: &Value| -> Option<String> {
         item["lines"]
             .as_array()
@@ -689,7 +741,7 @@ fn e3_e4_settings_js_renders_states_and_routes_selection_to_register_tool() {
     assert_eq!(items[0]["buttons"], json!(["再登録"]));
     assert!(has_line(&items[0], "name", "reg"), "{}", items[0]);
     assert!(
-        has_line(&items[0], "description", "登録済みの物"),
+        !has_line(&items[0], "description", "登録済みの物"),
         "{}",
         items[0]
     );
@@ -698,20 +750,22 @@ fn e3_e4_settings_js_renders_states_and_routes_selection_to_register_tool() {
     assert_eq!(credential(&items[1]).as_deref(), Some("未登録"));
     assert_eq!(items[1]["buttons"], json!(["登録"]));
     assert!(
-        has_line(&items[1], "unavailable", "利用できない: 準備中"),
+        items[1]["unavailable"] == json!(["利用不可"]),
         "{}",
         items[1]
     );
     // not_required: 資格情報の表示も button も無い
     assert_eq!(items[2]["credentialStatus"], json!("not_required"));
-    assert_eq!(credential(&items[2]), None);
+    assert_eq!(items[2]["command"], json!("plain"));
+    assert_eq!(credential(&items[2]).as_deref(), Some("資格不要"));
+    assert_eq!(items[2]["unavailable"], json!([]));
     assert_eq!(items[2]["buttons"], json!([]));
     // unknown・知らない値・値無し: 確認できないと出し、button は無い（未登録として扱わない）
     for (i, status) in [(3, "unknown"), (4, "something-else"), (5, "unknown")] {
         assert_eq!(items[i]["credentialStatus"], json!(status), "{}", items[i]);
         assert_eq!(
             credential(&items[i]).as_deref(),
-            Some("資格情報の登録状態を確認できない"),
+            Some("確認不能"),
             "{}",
             items[i]
         );
@@ -724,6 +778,12 @@ fn e3_e4_settings_js_renders_states_and_routes_selection_to_register_tool() {
     assert_eq!(empty["status"], json!("コマンドが無い"));
     assert_eq!(empty["statusHidden"], json!(false));
     assert_eq!(empty["items"], json!([]));
+    assert_eq!(empty["tableHidden"], json!(true));
+    // 下の要素だけの一覧も、行が無いので 0 件の表示
+    let only_subs = &v["onlySubs"];
+    assert_eq!(only_subs["state"], json!("empty"), "{only_subs}");
+    assert_eq!(only_subs["items"], json!([]));
+    assert_eq!(only_subs["tableHidden"], json!(true));
     let error = &v["error"];
     assert_eq!(error["state"], json!("error"), "{error}");
     assert!(
@@ -732,6 +792,7 @@ fn e3_e4_settings_js_renders_states_and_routes_selection_to_register_tool() {
     );
     assert_eq!(error["statusHidden"], json!(false));
     assert_eq!(error["items"], json!([]));
+    assert_eq!(error["tableHidden"], json!(true));
     assert_eq!(v["noTools"]["state"], json!("error"), "{}", v["noTools"]);
 
     // 選択: 既存の register_tool({command}) を 1 度呼び、その結果をそのまま共通 App の処理へ渡す
@@ -762,6 +823,118 @@ fn e3_e4_settings_js_renders_states_and_routes_selection_to_register_tool() {
     assert_eq!(back["snap"]["settingsHidden"], json!(false));
     assert_eq!(back["snap"]["registerHidden"], json!(true));
     assert_eq!(back["snap"]["items"].as_array().unwrap().len(), 1);
+}
+
+/// Issue #224 の E3: 実際の manifest（`packages/commands/.manifest/toolconfig.json`）の全項目を `open_settings` の形で
+/// 画面へ渡し、最上位の command だけが行になる事を確かめる。登録状態は合成である（実際の資格情報は読まない）。
+#[test]
+fn issue224_real_manifest_shows_top_level_rows_only() {
+    fn walk(c: &Value, parent: &str, status: &str, out: &mut Vec<Value>) {
+        let name = c["name"].as_str().unwrap();
+        // 最上位の識別の根拠: command の name は空白を含まない（src/config.rs の検証）
+        assert!(!name.contains(char::is_whitespace), "name に空白: {name:?}");
+        let full = if parent.is_empty() {
+            name.to_string()
+        } else {
+            format!("{parent} {name}")
+        };
+        out.push(json!({
+            "name": full,
+            "description": c["description"],
+            "available": Value::Null,
+            "unavailable_reason": Value::Null,
+            "credentialStatus": status
+        }));
+        for s in c["subcommands"].as_array().into_iter().flatten() {
+            walk(s, &full, "not_required", out);
+        }
+    }
+
+    let manifest =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../commands/.manifest/toolconfig.json");
+    let config: Value =
+        serde_json::from_str(&fs::read_to_string(&manifest).expect("manifest を読めない")).unwrap();
+    // credentialRef を宣言した最上位へ、合成の状態を順に割り当てる。宣言の無い物は not_required
+    let cycle = ["registered", "unregistered", "unknown"];
+    let mut declared = 0usize;
+    let mut tools = Vec::new();
+    let mut tops: Vec<(String, &str)> = Vec::new();
+    for c in config["commands"].as_array().unwrap() {
+        let status = if c["register"]["credentialRef"].is_string() {
+            declared += 1;
+            cycle[(declared - 1) % cycle.len()]
+        } else {
+            "not_required"
+        };
+        tops.push((c["name"].as_str().unwrap().to_string(), status));
+        walk(c, "", status, &mut tools);
+    }
+    // Issue #224 の時点の実際の一覧: 全 24 項目、最上位 4 件
+    assert_eq!(tools.len(), 24, "manifest の項目数が変わった");
+    assert_eq!(tops.len(), 4, "manifest の最上位の数が変わった");
+
+    let sb = Sandbox::new("os224_real");
+    let dir = sb.dir("harness");
+    let harness = dir.join("harness.js");
+    let input = dir.join("tools.json");
+    fs::write(&harness, HARNESS_JS).unwrap();
+    fs::write(&input, serde_json::to_string(&tools).unwrap()).unwrap();
+    let js = Path::new(env!("CARGO_MANIFEST_DIR")).join("mcp-app/settings.js");
+    let out = std::process::Command::new("node")
+        .arg(&harness)
+        .arg(&js)
+        .arg(&input)
+        .output()
+        .expect("node を起動できない");
+    assert!(
+        out.status.success(),
+        "harness が失敗した: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).expect("harness の出力が JSON でない");
+    let real = &v["real"];
+    assert_eq!(real["state"], json!("list"), "{real}");
+    assert_eq!(real["tableHidden"], json!(false));
+    let items = real["items"].as_array().unwrap();
+    assert_eq!(items.len(), tops.len(), "{items:?}");
+    for (item, (name, status)) in items.iter().zip(&tops) {
+        let (label, buttons) = match *status {
+            "registered" => ("登録済み", json!(["再登録"])),
+            "unregistered" => ("未登録", json!(["登録"])),
+            "unknown" => ("確認不能", json!([])),
+            _ => ("資格不要", json!([])),
+        };
+        assert_eq!(item["command"], json!(name), "{item}");
+        assert_eq!(item["credentialStatus"], json!(status), "{item}");
+        assert_eq!(
+            item["lines"],
+            json!([
+                { "cls": "name", "text": name },
+                { "cls": "credential", "text": label },
+                { "cls": "action", "text": "" }
+            ]),
+            "{item}"
+        );
+        assert_eq!(item["buttons"], buttons, "{item}");
+        assert_eq!(item["unavailable"], json!([]), "{item}");
+    }
+    // 下の要素の名前と、概要の文は、画面のどこにも出ない
+    let texts: Vec<&str> = real["texts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap())
+        .collect();
+    let joined = texts.join("\n");
+    for t in &tools {
+        let name = t["name"].as_str().unwrap();
+        if name.contains(' ') {
+            assert!(!texts.contains(&name), "下の要素 {name} が画面に出ている");
+        }
+        if let Some(d) = t["description"].as_str().filter(|d| !d.is_empty()) {
+            assert!(!joined.contains(d), "概要が画面に出ている: {d}");
+        }
+    }
 }
 
 /// E4（server の側）: 一覧の名前をそのまま既存の `register_tool` へ渡すと、個別の画面の URI が返り、その URI を読める。

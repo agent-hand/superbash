@@ -4,17 +4,20 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>superbash settings</title>
+<title>Superbash 設定</title>
 <style>
   html, body { margin: 0; padding: 0; font-family: system-ui, sans-serif; font-size: 14px; }
   #settings { margin: 12px; }
+  #settings-title { font-size: 18px; margin: 0 0 12px; padding: 0 0 8px; border-bottom: 2px solid #333; }
   #settings-status { margin: 0 0 8px; white-space: pre-wrap; }
-  #settings-items { list-style: none; margin: 0; padding: 0; }
-  #settings-items li { padding: 10px 0; border-top: 1px solid #ddd; }
-  #settings-items .name { font-weight: 600; }
-  #settings-items .description, #settings-items .unavailable { margin: 4px 0 0; color: #555; font-size: 12px; }
-  #settings-items .credential { margin: 6px 0 0; }
-  #settings-items button { margin-left: 8px; font-size: 14px; }
+  #settings-table { width: 100%; border-collapse: collapse; border: 1px solid #999; }
+  #settings-table th, #settings-table td { padding: 8px 10px; border: 1px solid #999; text-align: left; vertical-align: middle; }
+  #settings-table thead th { background: #e8e8e8; color: #111; font-weight: 600; white-space: nowrap; }
+  #settings-table tbody tr:nth-child(even) { background: #f6f6f6; }
+  #settings-items .name { font-weight: 600; white-space: nowrap; }
+  #settings-items .credential, #settings-items .action { white-space: nowrap; }
+  #settings-items .unavailable { display: block; margin: 4px 0 0; color: #555; font-size: 12px; white-space: normal; }
+  #settings-items button { font-size: 14px; }
   #back { margin: 12px 0 0 12px; font-size: 14px; }
   #status { margin: 12px; white-space: pre-wrap; }
   #screen { margin: 12px; }
@@ -29,8 +32,12 @@
 </head>
 <body>
 <div id="settings" data-state="waiting">
+<h1 id="settings-title">Superbash 設定</h1>
 <p id="settings-status">コマンド一覧を待っている</p>
-<ul id="settings-items"></ul>
+<table id="settings-table" hidden>
+<thead><tr><th scope="col">コマンド名</th><th scope="col">登録状態</th><th scope="col">操作</th></tr></thead>
+<tbody id="settings-items"></tbody>
+</table>
 </div>
 <div id="register-view" hidden>
 <button id="back" type="button">一覧へ戻る</button>
