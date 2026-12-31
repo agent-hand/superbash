@@ -1,11 +1,10 @@
 // github の登録の対象（個人・所属 Organization）の一覧の取得（#230。docs/adr/0006-github-account-lookup-credential.md）。
-// - 公式 OAuth App の device flow で認可を受け、一覧を 1 度だけ読む。client secret は使わない・受けない。
-// - 要求する scope は read:org だけ。返った scope が違えば使わない。
+// - 製品の GitHub App（agent-hand の所有・権限なし）の device flow で認可を受け、一覧を 1 度だけ読む。client secret は使わない・受けない。
+// - scope は送らない（GitHub App の権限は App の登録で決まる）。scope の付いた token（OAuth App の物）が返ったら使わない。
 // - 得た token は一覧を読み終えたら捨てる。結果に入れない（呼び手も context・credentials へ入れない）。
 // - 宛先は外から受けた基点 web・api の後ろへ path を足すだけ。この file に URL の定数を置かない。
 // - 誤りは固定の語だけ。応答の文・値を入れない。出力しない。throw しない。
 
-export const LOOKUP_SCOPE = 'read:org';
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 /** 共通側の poll の間隔の範囲（docs/specs/credential-interface.md。1〜30 秒）。 */
 const INTERVAL_MIN_MS = 1_000;
@@ -70,7 +69,7 @@ function form(io: LookupIo, path: string, fields: Record<string, string>) {
 
 /** device code を求める。 */
 export async function startDevice(io: LookupIo): Promise<Device | { reason: LookupReason }> {
-  const res = await form(io, '/login/device/code', { client_id: io.clientId, scope: LOOKUP_SCOPE });
+  const res = await form(io, '/login/device/code', { client_id: io.clientId });
   if (!res || !isObject(res.data)) return { reason: 'exchange_failed' };
   const d = res.data;
   if (isText(d.device_code)) io.addSecret?.(d.device_code);
@@ -118,8 +117,8 @@ export async function pollDevice(io: LookupIo, device: Device): Promise<Polled> 
   }
   if (t.error !== undefined) return { kind: 'failed', reason: isText(t.error) ? errorOf(t.error) : 'exchange_failed' };
   if (res.status !== 200 || !isText(t.access_token)) return { kind: 'failed', reason: 'exchange_failed' };
-  const scopes = typeof t.scope === 'string' ? t.scope.split(/[\s,]+/).filter((s) => s !== '') : [];
-  if (scopes.length !== 1 || scopes[0] !== LOOKUP_SCOPE) return { kind: 'failed', reason: 'permission_missing' };
+  // GitHub App の user token の scope は常に空文字列（公式）。
+  if (t.scope !== undefined && t.scope !== '') return { kind: 'failed', reason: 'permission_missing' };
   const owners = await readOwners(io, t.access_token);
   return owners ? { kind: 'owners', owners } : { kind: 'failed', reason: 'verification_failed' };
 }

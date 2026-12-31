@@ -974,7 +974,6 @@ function holds(value, secret) {
 }
 
 // src/github/lib/lookup.ts
-var LOOKUP_SCOPE = "read:org";
 var DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 var INTERVAL_MIN_MS = 1e3;
 var INTERVAL_MAX_MS = 3e4;
@@ -997,7 +996,7 @@ function form(io, path4, fields) {
   });
 }
 async function startDevice(io) {
-  const res = await form(io, "/login/device/code", { client_id: io.clientId, scope: LOOKUP_SCOPE });
+  const res = await form(io, "/login/device/code", { client_id: io.clientId });
   if (!res || !isObject2(res.data)) return { reason: "exchange_failed" };
   const d = res.data;
   if (isText(d.device_code)) io.addSecret?.(d.device_code);
@@ -1037,8 +1036,7 @@ async function pollDevice(io, device) {
   }
   if (t.error !== void 0) return { kind: "failed", reason: isText(t.error) ? errorOf(t.error) : "exchange_failed" };
   if (res.status !== 200 || !isText(t.access_token)) return { kind: "failed", reason: "exchange_failed" };
-  const scopes = typeof t.scope === "string" ? t.scope.split(/[\s,]+/).filter((s) => s !== "") : [];
-  if (scopes.length !== 1 || scopes[0] !== LOOKUP_SCOPE) return { kind: "failed", reason: "permission_missing" };
+  if (t.scope !== void 0 && t.scope !== "") return { kind: "failed", reason: "permission_missing" };
   const owners = await readOwners(io, t.access_token);
   return owners ? { kind: "owners", owners } : { kind: "failed", reason: "verification_failed" };
 }

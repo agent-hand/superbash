@@ -21,7 +21,8 @@ export const GITHUB_ENDPOINTS: Endpoints = { web: 'https://github.com', api: 'ht
 export const MANIFEST_HOME = 'https://github.com/agent-hand/superbash';
 
 /**
- * 対象の一覧の取得に使う公式 OAuth App の client_id（公開の値。ADR 0006）。
+ * 対象の一覧の取得に使う製品の GitHub App の client_id（公開の値。App は Organization agent-hand の所有。ADR 0006）。
+ * client secret・private key は作らず、ここにも他の所にも置かない。
  * App をまだ作っていないので値が無い。無い間は一覧を出さず、従来の入力（機能と所有者の名前）で始める。
  */
 export const LOOKUP_CLIENT_ID: string | undefined = undefined;

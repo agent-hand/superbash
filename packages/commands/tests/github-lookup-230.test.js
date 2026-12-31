@@ -18,7 +18,7 @@ const NOW = 1_800_000_000_000;
 
 const org = (n, over = {}) => ({ state: 'active', role: 'member', organization: { login: `example-org-${n}`, id: 100 + n }, ...over });
 const start = (n) => ({ registrationId: 'r1', state: `state-${n}`, callbackUrl: CB });
-const granted = (over = {}) => ({ access_token: TOKEN, refresh_token: REFRESH, expires_in: 28800, refresh_token_expires_in: 15897600, token_type: 'bearer', scope: 'read:org', ...over });
+const granted = (over = {}) => ({ access_token: TOKEN, refresh_token: REFRESH, expires_in: 28800, refresh_token_expires_in: 15897600, token_type: 'bearer', scope: '', ...over });
 
 function world({ grant = [granted()], orgs = [org(2), org(1)], device = {}, table = {}, account = { login: 'example-org-2', id: 102, type: 'Organization' }, lookupClientId = CLIENT } = {}) {
   const w = { calls: [], secrets: [], steps: [], time: NOW };
@@ -55,12 +55,12 @@ const failed = (reason) => ({ kind: 'failed', reason });
 /** 画面・結果へ出る所。context は共通側が画面へ出さない。 */
 const shown = ({ context, credentials, ...rest }) => JSON.stringify(rest);
 
-test('L-5: 初回は device code を求め、client_id と read:org だけを送る。device code は画面へ出さない', async () => {
+test('L-5: 初回は device code を求め、client_id だけを送る（scope・secret は送らない）。device code は画面へ出さない', async () => {
   const w = world();
   const s = await w.begin();
   assert.deepEqual({ kind: s.kind, url: s.url, userCode: s.userCode, wait: s.wait }, { kind: 'interaction', url: `${WEB}/login/device`, userCode: CODE, wait: { type: 'poll', retryAfterMs: 5000 } }, '応答の verification_uri は使わない');
   assert.deepEqual(w.calls.map((c) => c.key), ['POST /web/login/device/code']);
-  assert.deepEqual(Object.fromEntries(w.calls[0].body), { client_id: CLIENT, scope: 'read:org' });
+  assert.deepEqual(Object.fromEntries(w.calls[0].body), { client_id: CLIENT });
   assert.equal(shown(s).includes(DEVICE), false);
   assert.ok(w.secrets.includes(DEVICE));
   await w.resume('poll', {}, s);
@@ -107,8 +107,8 @@ test('L-6: 拒否・期限・設定の誤り・通信の失敗は固定の理由
   }
 });
 
-test('返った scope が read:org だけで無い token は使わない', async () => {
-  for (const scope of ['', undefined, 'repo', 'read:org,repo', 'admin:org']) {
+test('scope の付いた token（GitHub App の物で無い）は使わない', async () => {
+  for (const scope of ['repo', 'read:org', 'admin:org', ' ', null, 1]) {
     const w = world({ grant: [granted({ scope })] });
     assert.deepEqual(await w.owners(), failed('permission_missing'), String(scope));
     assert.equal(w.calls.some((c) => c.key.startsWith('GET ')), false);

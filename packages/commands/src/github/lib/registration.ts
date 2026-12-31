@@ -9,7 +9,7 @@
 // - failed の reason は固定の語だけ。URL・入力の値・GitHub の応答の文を入れない。
 // - pem・webhook_secret は保持しない。client_secret は context と completed.credentials.registration.app にだけ入れる。
 // - host の gh・git の認証を使わない。PAT・token の入力欄を作らない。
-// - 一覧用の OAuth App の client_id（deps.lookupClientId）が在る時だけ、初回を「認可 → 対象 → 操作」の順で始める（#230、ADR 0006）。
+// - 製品の GitHub App の client_id（deps.lookupClientId）が在る時だけ、初回を「認可 → 対象 → 操作」の順で始める（#230、ADR 0006）。
 //   無い時は従来の入力（機能と所有者の名前）のまま。一覧用の token は lookup.ts の中で捨て、ここへ来ない。
 
 import crypto from 'node:crypto';
@@ -69,7 +69,7 @@ export interface Deps {
   random?: () => Buffer;
   /** 得た秘密（token・client_secret など）を伏せる対象へ入れる。 */
   addSecret?: (v: unknown) => void;
-  /** 一覧用の公式 OAuth App の client_id（公開の値。ADR 0006）。無い時は一覧を出さない。 */
+  /** 一覧用の製品の GitHub App の client_id（公開の値。ADR 0006）。無い時は一覧を出さない。 */
   lookupClientId?: string;
 }
 

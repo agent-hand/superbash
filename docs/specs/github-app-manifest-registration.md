@@ -193,7 +193,7 @@ sequenceDiagram
 | install 先の account | GitHub の install の画面。`public:false` なので所有者の account だけが選べる | 【公式】（V-13） |
 | 対象の repository | GitHub の install の画面（All repositories / Only select repositories）。その後、#100 5.3 の対象の確認（順 5→6）を通る | 【公式】（Installing a GitHub App。run 16283 の報告）、#100 |
 
-- 【#230】公式 OAuth App の `client_id` が設定された時は、初回の順 1 を「一覧用の認可 → 対象を 1 つ選ぶ → 操作を選ぶ」に替える（ADR 0006）。所有者は名前の入力ではなく一覧から決まり、install 先は account の id でも照合する。`client_id` が無い間は、この章と 4 章の順 1 のまま。
+- 【#230】製品の GitHub App の `client_id` が設定された時は、初回の順 1 を「一覧用の認可 → 対象を 1 つ選ぶ → 操作を選ぶ」に替える（ADR 0006）。所有者は名前の入力ではなく一覧から決まり、install 先は account の id でも照合する。`client_id` が無い間は、この章と 4 章の順 1 のまま。
 - 対象の組織・repo の選択は削らない。組織の repo を対象にする時は、その組織を所有者にして App を作る（private な App は所有者の account にしか install できないため）。
 - 組織への install には、登録の権限とは別に install の権限が要る（【公式】。App manager の役割は install の権限を含まない）。権限が無い時、GitHub は承認の依頼にする場合がある。その時の戻りは【未実証】（V-16）。
 - App の所有者・installation の id・許可された repository は record の内容であり、保存キーではない（C-23）。接続元キーと `github` の組に record は 1 件なので、その接続元で使える App は 1 つ、install 先は（`public:false` なので）その所有者の account 1 つである。別の所有者に替える時は登録し直しで、record は置き換わる（C-21）。古い App は GitHub に残り、利用者が消す。第 3 版の「対象キーが所有者の login と同じなので App と record が 1 対 1」という説明は撤回した。

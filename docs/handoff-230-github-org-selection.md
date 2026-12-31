@@ -11,11 +11,11 @@
 
 ## 状態
 
-- **本番では一覧はまだ出ない。** 公式 OAuth App が無く `LOOKUP_CLIENT_ID` が空なので、従来の入力（機能と所有者の名前）で始まる。
+- **本番では一覧はまだ出ない。** 製品の GitHub App が無く `LOOKUP_CLIENT_ID` が空なので、従来の入力（機能と所有者の名前）で始まる。
 - 試験の GitHub の応答は全て合成。実際の認可・API・Bantou の中での表示は確かめていない。
 
 ## 次にする事
 
-1. ADR 0006 の 6 章の設定を承認し、公式 OAuth App を作る。
+1. ADR 0006 の 6 章の設定を承認し、製品の GitHub App を Organization `agent-hand` に作る。
 2. `client_id` を `LOOKUP_CLIENT_ID` に入れて `npm run build` し、試験の「本番の入口はまだ値を持たない」の期待を改める。
 3. 個人と Organization のそれぞれで、実際の認可から登録の完了までを確かめる。
