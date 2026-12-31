@@ -75,10 +75,22 @@ const ENDPOINTS_LINE = "export const GITHUB_ENDPOINTS: Endpoints = { web: 'https
 const ENDPOINTS_DIST_LINE = 'var GITHUB_ENDPOINTS = { web: "https://github.com", api: "https://api.github.com" };';
 const MANIFEST_HOME_DIST_LINE = 'var MANIFEST_HOME = "https://github.com/agent-hand/superbash";';
 const DIST_RELS = ['tools/github/dist/cli.mjs', 'tools/github/dist/main.mjs'];
+// #52 の REST 方式（docs/specs/github-credential-use.md）の葉 src/github/lib/github.ts の 2 行と、dist に写った各 2 行（指示 bb-g0hjed の案 A）。
+// host は同じ file の定数 API_HOST・UPLOAD_HOST（公式 GitHub）で、行の中に host の文字列は無い。完全一致・file ごと各 1 回。パターンでは広げない。
+const REST_REL = 'src/github/lib/github.ts';
+const REST_SRC_LINES = [
+  "const API_ORIGIN = `https://${API_HOST}`;",
+  "  if (!upload) return fail(EXIT.FAIL, `asset の添付先（upload_url）が https://${UPLOAD_HOST} で無い（送らない）。${await cleanup()}`);",
+];
+const REST_DIST_LINES = [
+  "var API_ORIGIN = `https://${API_HOST}`;",
+  "  if (!upload) return fail(EXIT.FAIL, `asset \\u306E\\u6DFB\\u4ED8\\u5148\\uFF08upload_url\\uFF09\\u304C https://${UPLOAD_HOST} \\u3067\\u7121\\u3044\\uFF08\\u9001\\u3089\\u306A\\u3044\\uFF09\\u3002${await cleanup()}`);",
+];
 const ALLOWED = {
   [MANIFEST_HOME_REL]: [ENDPOINTS_LINE, MANIFEST_HOME_LINE],
-  [DIST_RELS[0]]: [ENDPOINTS_DIST_LINE, MANIFEST_HOME_DIST_LINE],
-  [DIST_RELS[1]]: [ENDPOINTS_DIST_LINE, MANIFEST_HOME_DIST_LINE],
+  [REST_REL]: [...REST_SRC_LINES],
+  [DIST_RELS[0]]: [ENDPOINTS_DIST_LINE, MANIFEST_HOME_DIST_LINE, ...REST_DIST_LINES],
+  [DIST_RELS[1]]: [ENDPOINTS_DIST_LINE, MANIFEST_HOME_DIST_LINE, ...REST_DIST_LINES],
 };
 const urlsOf = (line) => line.match(/https?:\/\/[^'"`\s]+/g) ?? [];
 /** text の中で re に合う行がちょうど 1 行であることを確かめ、その行を返す。 */
@@ -300,7 +312,7 @@ test('4.2・6.4 T-14: 再認可でも state・PKCE・権限・owner・installati
   for (const s of [r1, r2, n2]) assertHidden(s);
 });
 
-test('T-15: registration の無い env で repoCreate と releaseCreate を合成の gh で呼ぶ', async () => {
+test('T-15: registration の無い env で repoCreate と releaseCreate を合成の REST（stdin の資格情報と fetch の差し替え）で呼ぶ', async () => {
   const root = path.join(__dirname, '..');
   const usage = [
     'src/github/lib/github.ts',
@@ -314,45 +326,65 @@ test('T-15: registration の無い env で repoCreate と releaseCreate を合�
     assert.equal(/registration|existing|clientSecret|client_secret|AppFromManifest/.test(text), false, rel);
     assert.equal(/from\s+['"][^'"]*\/(app|manifest|register|registration)\.ts['"]/.test(text), false, rel);
   }
-  // 葉は credentials の引数を持たない（github.ts の repoCreate / releaseCreate は values と ctx だけ）。env に registration・credentials・token を入れない事が、registration の無い credentials の条件。
+  // #52 の REST 方式（docs/specs/github-credential-use.md 5 章）: 葉は gh を起動せず、stdin の 1 行の JSON {credentialRef, credentials} と fetch を使う。
+  // 試験の差し替えは第 3 引数 deps（fetch・readStdin・now）だけ。stdin の credentials と env に registration・client_secret を入れない事が、registration の無い credentials の条件。
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb196-t15-'));
   try {
-    const bin = path.join(dir, 'bin');
-    fs.mkdirSync(bin);
-    const rec = path.join(dir, 'gh.jsonl');
-    const script = [
-      '#!/usr/bin/env node',
-      "'use strict';",
-      "const fs = require('node:fs');",
-      'fs.appendFileSync(process.env.SB196_REC, JSON.stringify({ argv: process.argv.slice(2), env: process.env }) + "\\n");',
-      "console.log('https://release.example.invalid/from-gh');",
-      'process.exit(0);',
-      '',
-    ].join('\n');
-    fs.writeFileSync(path.join(bin, 'gh'), script, { mode: 0o755 });
+    const now = Date.parse('2026-01-01T00:00:00Z');
+    const credentials = {
+      kind: 'github-app-user-token',
+      accessToken: ACCESS,
+      refreshToken: REFRESH,
+      accessTokenExpiresAt: new Date(now + 3600 * 1000).toISOString(),
+      installationId: 1,
+      account: { id: 1, login: 'Synth-Org', type: 'Organization' },
+      repositorySelection: 'all',
+      repositories: [],
+      features: ['repo.create', 'release.create'],
+    };
+    const stdin = JSON.stringify({ credentialRef: 'github', credentials }) + '\n';
+    const env = { PATH: path.dirname(process.execPath) };
+    const replies = [
+      { visibility: 'private', html_url: 'https://release.example.invalid/repo-from-api' },
+      { id: 1, html_url: 'https://release.example.invalid/from-api' },
+    ];
+    const lines = [];
+    const deps = {
+      now: () => now,
+      readStdin: async () => stdin,
+      fetch: async (url, init) => {
+        lines.push({ method: init.method, url: String(url), headers: init.headers, body: init.body === undefined ? null : JSON.parse(init.body), env });
+        return { status: 201, text: async () => JSON.stringify(replies[lines.length - 1]) };
+      },
+    };
     const ctx = {
-      env: { PATH: [bin, path.dirname(process.execPath)].join(path.delimiter), SB196_REC: rec },
+      env,
       cwd: dir,
       stderr: { write() {} },
       redact: (s) => String(s),
       addSecret() {},
     };
-    const repo = await repoCreate({ repo: 'Synth-Org/demo', visibility: 'private' }, ctx);
+    const repo = await repoCreate({ repo: 'Synth-Org/demo', visibility: 'private' }, ctx, deps);
     assert.equal(repo.exitCode, 0);
     assert.equal(repo.result.ok, true);
     assert.equal(repo.result.repo, 'Synth-Org/demo');
     assert.equal(repo.result.visibility, 'private');
-    const rel = await releaseCreate({ repo: 'Synth-Org/demo', tag: 'v1.0.0' }, ctx);
+    const rel = await releaseCreate({ repo: 'Synth-Org/demo', tag: 'v1.0.0' }, ctx, deps);
     assert.equal(rel.exitCode, 0);
     assert.equal(rel.result.ok, true);
     assert.equal(rel.result.repo, 'Synth-Org/demo');
     assert.equal(rel.result.tag, 'v1.0.0');
-    const lines = fs.readFileSync(rec, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    assert.deepEqual(lines[0].argv, ['repo', 'create', 'Synth-Org/demo', '--private']);
-    assert.deepEqual(lines[1].argv, ['release', 'create', 'v1.0.0', '--repo=Synth-Org/demo', '--title=v1.0.0', '--notes=']);
+    // 旧の gh の argv（repo create <repo> --private / release create <tag> --repo --title --notes=）に当たる REST の request。
+    assert.equal(lines.length, 2);
+    assert.deepEqual([lines[0].method, lines[0].url, lines[0].body], ['POST', 'https://api.github.com/orgs/Synth-Org/repos', { name: 'demo', visibility: 'private' }]);
+    assert.deepEqual(
+      [lines[1].method, lines[1].url, lines[1].body],
+      ['POST', 'https://api.github.com/repos/Synth-Org/demo/releases', { tag_name: 'v1.0.0', name: 'v1.0.0', body: '', draft: false, prerelease: false }],
+    );
+    for (const row of lines) assert.equal(row.headers.Authorization, `Bearer ${ACCESS}`);
     const banned = ['registration', 'client_secret', 'clientSecret'];
     for (const row of lines) {
-      const blob = JSON.stringify({ argv: row.argv, env: row.env });
+      const blob = JSON.stringify({ request: row, stdin });
       for (const mark of banned) assert.equal(blob.includes(mark), false, mark);
     }
   } finally {
@@ -360,14 +392,16 @@ test('T-15: registration の無い env で repoCreate と releaseCreate を合�
   }
 });
 
-test('静的: GitHub 葉と、そこから import される共通依存、tools/github/dist が対象（根拠 bb-0kk2im）。GITHUB_ENDPOINTS と MANIFEST_HOME の完全一致 6 行（file ごと各 1 回）だけを URL 定数の例外にし、dist の値は source と行単位で一致、それ以外の URL リテラルは禁止', () => {
+test('静的: GitHub 葉と、そこから import される共通依存、tools/github/dist が対象（根拠 bb-0kk2im）。GITHUB_ENDPOINTS と MANIFEST_HOME の完全一致 6 行と、#52 の REST の葉 github.ts の完全一致 2 行・dist の各 2 行（bb-g0hjed。file ごと各 1 回）だけを URL の例外にし、dist の値は source と行単位で一致、それ以外の URL リテラルは禁止', () => {
   const srcOk = ['// a', ENDPOINTS_LINE, MANIFEST_HOME_LINE, '// b'];
-  const distOk = ['// a', ENDPOINTS_DIST_LINE, MANIFEST_HOME_DIST_LINE, '// b'];
+  const distOk = ['// a', ENDPOINTS_DIST_LINE, MANIFEST_HOME_DIST_LINE, ...REST_DIST_LINES, '// b'];
+  const restOk = ['// a', ...REST_SRC_LINES, '// b'];
+  assert.deepEqual(urlHits(REST_REL, restOk.join(NL)), []);
   const flagged = (rel, lines, line) => urlHits(rel, lines.join(NL)).some((h) => h.endsWith(`:${line}`));
   assert.deepEqual(urlHits(MANIFEST_HOME_REL, srcOk.join(NL)), []);
   for (const rel of DIST_RELS) assert.deepEqual(urlHits(rel, distOk.join(NL)), []);
   // 許された行でも別 file では検出される。
-  for (const line of [ENDPOINTS_LINE, MANIFEST_HOME_LINE, ENDPOINTS_DIST_LINE, MANIFEST_HOME_DIST_LINE]) {
+  for (const line of [ENDPOINTS_LINE, MANIFEST_HOME_LINE, ENDPOINTS_DIST_LINE, MANIFEST_HOME_DIST_LINE, ...REST_SRC_LINES, ...REST_DIST_LINES]) {
     assert.ok(flagged('src/github/lib/registration.ts', [line], line), line);
     assert.ok(flagged('tools/gitea/dist/cli.mjs', [line], line), line);
   }
@@ -376,12 +410,19 @@ test('静的: GitHub 葉と、そこから import される共通依存、tools/
     for (const line of [ENDPOINTS_LINE, MANIFEST_HOME_LINE]) assert.ok(flagged(rel, [...distOk, line], line), `${rel} ${line}`);
   }
   for (const line of [ENDPOINTS_DIST_LINE, MANIFEST_HOME_DIST_LINE]) assert.ok(flagged(MANIFEST_HOME_REL, [...srcOk, line], line), line);
+  // REST の行は register.ts では、register.ts の行は github.ts では検出される。REST の source の行は dist で、dist の行は source で検出される。
+  for (const line of REST_SRC_LINES) assert.ok(flagged(MANIFEST_HOME_REL, [...srcOk, line], line), line);
+  for (const line of [ENDPOINTS_LINE, MANIFEST_HOME_LINE, ...REST_DIST_LINES]) assert.ok(flagged(REST_REL, [...restOk, line], line), line);
+  for (const rel of DIST_RELS) {
+    for (const line of REST_SRC_LINES.filter((l) => !REST_DIST_LINES.includes(l))) assert.ok(flagged(rel, [...distOk, line], line), `${rel} ${line}`);
+  }
   // 形の違う行（別 host、path の追加、字下げ、行末への追記）は検出される。
-  for (const [rel, ok] of [[MANIFEST_HOME_REL, srcOk], [DIST_RELS[0], distOk], [DIST_RELS[1], distOk]]) {
+  for (const [rel, ok] of [[MANIFEST_HOME_REL, srcOk], [REST_REL, restOk], [DIST_RELS[0], distOk], [DIST_RELS[1], distOk]]) {
     for (const base of ALLOWED[rel]) {
       const variants = [
-        base.replace('https://github.com', 'https://github.example.invalid'),
-        base.replace('https://github.com', 'https://github.com/extra'),
+        // REST の行は host を定数で持つので、scheme の違いと、直書きの host への置き換えで形を変える。
+        base.includes('https://github.com') ? base.replace('https://github.com', 'https://github.example.invalid') : base.replace('https://', 'http://'),
+        base.includes('https://github.com') ? base.replace('https://github.com', 'https://github.com/extra') : base.replace(/https:\/\/\$\{[A-Z_]+\}/, 'https://github.example.invalid'),
         `  ${base}`,
         `${base} // x`,
       ];

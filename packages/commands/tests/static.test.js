@@ -41,6 +41,15 @@ const OFFICIAL_GITHUB = Object.freeze({
   'tools/github/dist/main.mjs': OFFICIAL_GITHUB_DIST_LINE,
 });
 
+// 同じ葉の MANIFEST_HOME（manifest の url に入れる公式 GitHub の固定 URL。#46 の register.ts）の狭い例外（指示 bb-g0hjed の案 A）。
+// 許すのは、上と同じ 3 つの file の、下の文字列と完全に同じ 1 行だけ（file ごとに 1 回まで）。他の file・形の違う行は今までどおり掛かる。
+const OFFICIAL_GITHUB_HOME_DIST_LINE = 'var MANIFEST_HOME = "https://github.com/agent-hand/superbash";';
+const OFFICIAL_GITHUB_HOME = Object.freeze({
+  [OFFICIAL_GITHUB_SRC]: "export const MANIFEST_HOME = 'https://github.com/agent-hand/superbash';",
+  'tools/github/dist/cli.mjs': OFFICIAL_GITHUB_HOME_DIST_LINE,
+  'tools/github/dist/main.mjs': OFFICIAL_GITHUB_HOME_DIST_LINE,
+});
+
 const relOf = (f) => path.relative(ROOT, f).split(path.sep).join('/');
 
 /** rel の file で許された行が何回あるか（許しの無い file は 0）。 */
@@ -56,9 +65,12 @@ function withoutOfficialGithub(rel, text) {
   if (allowed === undefined) return text;
   const hits = officialGithubHits(rel, text);
   assert.ok(hits <= 1, `${rel}: 公式の GitHub の固定 URL の行は 1 回まで（${hits} 回ある）`);
+  const home = OFFICIAL_GITHUB_HOME[rel];
+  const homeHits = text.split(NL).filter((l) => l === home).length;
+  assert.ok(homeHits <= 1, `${rel}: MANIFEST_HOME の行は 1 回まで（${homeHits} 回ある）`);
   return text
     .split(NL)
-    .filter((l) => l !== allowed)
+    .filter((l) => l !== allowed && l !== home)
     .join(NL);
 }
 
@@ -213,6 +225,31 @@ test('照合の目: 公式の GitHub の固定 URL の例外は、3 つの file 
   // 例外は URL の規則以外を緩めない。
   assert.equal(urlRule(OFFICIAL_GITHUB_SRC, [srcLine, 'const r = process.env.PUBLISH_TARGET;'].join(NL)), true);
   assert.equal(urlRule(OFFICIAL_GITHUB_SRC, 'const ok = 1;'), false);
+
+  // MANIFEST_HOME の行（bb-g0hjed の案 A）も同じ狭さ: 許された file の、完全に同じ 1 行だけ。
+  const homeSrc = OFFICIAL_GITHUB_HOME[OFFICIAL_GITHUB_SRC];
+  assert.equal(urlRule(OFFICIAL_GITHUB_SRC, [srcLine, homeSrc].join(NL)), false);
+  for (const rel of DIST) assert.equal(urlRule(rel, [OFFICIAL_GITHUB_DIST_LINE, OFFICIAL_GITHUB_HOME_DIST_LINE].join(NL)), false);
+  for (const rel of ['src/github/lib/registration.ts', 'src/github/lib/github.ts', 'src/gitea/lib/register.ts', 'tools/gitea/dist/cli.mjs', 'tools/npm/dist/main.mjs', '.manifest/toolconfig.json']) {
+    assert.equal(urlRule(rel, homeSrc), true, `${rel}: MANIFEST_HOME の source の行`);
+    assert.equal(urlRule(rel, OFFICIAL_GITHUB_HOME_DIST_LINE), true, `${rel}: MANIFEST_HOME の dist の行`);
+  }
+  assert.equal(urlRule(OFFICIAL_GITHUB_SRC, OFFICIAL_GITHUB_HOME_DIST_LINE), true);
+  for (const rel of DIST) assert.equal(urlRule(rel, homeSrc), true);
+  for (const line of [
+    homeSrc.replace('agent-hand/superbash', 'other/repo'),
+    homeSrc.replace('https://github.com', 'https://github.example.invalid'),
+    homeSrc.replace('https://', 'http://'),
+    homeSrc.replace('MANIFEST_HOME', 'OTHER_HOME'),
+    `  ${homeSrc}`,
+    `${homeSrc} // more`,
+  ]) {
+    assert.notEqual(line, homeSrc);
+    assert.equal(urlRule(OFFICIAL_GITHUB_SRC, line), true, line);
+    assert.equal(urlRule(OFFICIAL_GITHUB_SRC, [homeSrc, line].join(NL)), true, `許された行の隣: ${line}`);
+  }
+  assert.throws(() => destinationHits(OFFICIAL_GITHUB_SRC, [homeSrc, homeSrc].join(NL)), /1 回まで/);
+  for (const rel of DIST) assert.throws(() => destinationHits(rel, [OFFICIAL_GITHUB_HOME_DIST_LINE, '', OFFICIAL_GITHUB_HOME_DIST_LINE].join(NL)), /1 回まで/);
 });
 
 test('repo の file に手元の home の path を入れない', () => {
