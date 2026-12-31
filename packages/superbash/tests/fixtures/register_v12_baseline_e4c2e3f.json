@@ -1,0 +1,141 @@
+{
+  "baseline": "e4c2e3f",
+  "tools": [
+    {
+      "name": "superbash-command",
+      "description": "superbash-command は command の実行と background job の出力取得を行う単一の MCP ツール。read_background は別ツールではなく、このツールの action に指定する。\n\n実行: action は省略時 execute。name に下記の葉の名前（サブコマンドは空白区切り）、args にその葉の in に従う JSON object を渡す。\nbackground 起動例（<葉の名前> と args は下記の定義に置き換える）: {\"action\":\"execute\",\"name\":\"<葉の名前>\",\"args\":{},\"run_in_background\":true}\n起動応答の structuredContent.id（text にも id として表示）を job_id に使う。起動成功は command の完了・成功を意味しない。\n出力取得例（同じ接続先の superbash-command を呼ぶ）: {\"action\":\"read_background\",\"job_id\":\"<起動応答の id>\",\"offset\":0,\"max_bytes\":16384}\nread_background では action・job_id・offset・max_bytes だけを渡す。name・args・run_in_background・timeout・path は渡さない。output_path/status_path を resources/read や任意ファイル読み取りで開く必要はない。\n読み取り応答: output は stdout/stderr 混合。state・exit_code は job の状態。offset・next_offset・available_bytes は byte 単位。次回は返った next_offset を offset に渡す（文字数から計算しない）。\nhas_more=true なら未読分を続けて読む。has_more=false は現時点の未読分が無いだけで、state=running なら完了ではない。必要な途中出力がまだ無ければ、短い間隔を空けて同じ job_id と next_offset で再取得する。分割された行は結合して読む。\n終了確認は state が running でなくなり、未読出力も読み切ってから exit_code を確認する。read_background 自体の成功は command の成功を意味しない。\n入力待ち・受信待ちの command は、必要な途中出力を取得して相手側の送信などへ進む。command の終了や終了時 JSON を先に待つと進めなくなる場合がある。\njob は発行元の同じ稼働中 server だけで読める。別接続先・再起動前の job は対象外。入力定義に action=read_background が無い旧 server では利用できないため、定義を再取得し、対応する接続先を確認する。\n出力には token・一時認証 URL などの秘密が含まれうる。必要な操作にだけ使い、利用者向けの報告や別のログに転載しない。\n\n実行できる command（木の形。呼べるのは葉だけ）:\n\n- name: probe-direct\n  description: 登録を宣言する合成の command（probe-direct）。\n\n    - name: probe-direct-reg（呼ぶ name: \"probe-direct probe-direct-reg\"）\n      description: 合成の登録コマンド（probe-direct-reg）。\n      usage: reg-cli probe-direct-reg\n      in: 引数無し（args は {}）\n\n- name: probe-cb\n  description: 登録を宣言する合成の command（probe-cb）。\n\n    - name: probe-cb-reg（呼ぶ name: \"probe-cb probe-cb-reg\"）\n      description: 合成の登録コマンド（probe-cb-reg）。\n      usage: reg-cli probe-cb-reg\n      in: 引数無し（args は {}）\n\n- name: plain\n  description: 合成の葉（plain）。\n  usage: reg-cli plain\n  in: 引数無し（args は {}）\n",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "execute",
+              "read_background"
+            ],
+            "description": "省略時 execute。read_background はこの server が発行した job の出力と状態だけを読む。任意の path は受け取らない"
+          },
+          "job_id": {
+            "type": "string",
+            "description": "background 起動時に返った id。read_background の時に必須"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "出力の byte offset。省略時 0。次は next_offset を渡す"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65536,
+            "description": "読む byte 数の上限。省略時 16384"
+          },
+          "name": {
+            "type": "string",
+            "description": "実行する command の名前。サブコマンドは空白で区切った並び（例: \"a b c\"）。呼べるのは葉だけ"
+          },
+          "args": {
+            "type": "object",
+            "description": "command への引数（JSON の object）。command ごとの in の定義に従う。省略時は {}",
+            "additionalProperties": true
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "foreground の実行の時間の上限（ミリ秒）。省略時は 600000（10 分）。run_in_background の時は使わない（background に上限は無い）"
+          },
+          "run_in_background": {
+            "type": "boolean",
+            "description": "true なら background で実行する。返された id を action=read_background の job_id に渡して出力と状態を読む"
+          }
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "action": {
+                "const": "execute"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "const": "read_background"
+              }
+            },
+            "required": [
+              "action",
+              "job_id"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "tools_list",
+      "description": "登録画面を持つ command の一覧を返す。各要素は name（command の名前）・description（概要）・available（利用できるか）・unavailable_reason（利用できない理由。利用できる時は null）。値は toolset の宣言どおりで、実行も認証の判定もしない。name を register_tool の command に渡す。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "register_tool",
+      "description": "command の登録画面を取る URI を返す。command には tools_list の name を渡す。結果は structuredContent.uri（text にも同じ値）だけで、その URI を resources/read に渡すと画面の HTML が返る。登録・認証・保存はしない。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "tools_list が返した command の名前"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://superbash/register"
+        },
+        "ui/resourceUri": "ui://superbash/register"
+      }
+    },
+    {
+      "name": "register_submit",
+      "description": "登録画面（共通 App）からの送信を受ける。uri には register_tool が返した URI、values には画面の欄の値を渡す。値は宣言された command の stdin だけへ渡し、結果には成否だけを返す。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "uri": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "uri",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://superbash/register",
+          "visibility": [
+            "app"
+          ]
+        }
+      }
+    }
+  ]
+}
