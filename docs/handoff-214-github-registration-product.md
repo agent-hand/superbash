@@ -25,6 +25,17 @@ Board 指示 bb-flsm6s・bb-iu4ajy（Sam 由来）を受けた読取りだけの
 - この枝の `server.rs` は 823 行で、`existing`・`without_registration` の一致が無い。`registration.rs` は無い。
 - `without_registration` を持つ remote 枝は `integration/80-02-registration` と `feat/194-registration-metadata` だけ。`80-12-1-github-use`（`91498f8`）・`80-04-mcp-app`（`844f0e7`）・`80-06`・`develop` には無い。
 
+### 19:18 の追記: #52 の接合と merge の試算（読取りだけ）
+
+- `origin/integration/80-12-1-github-use`（`91498f8`）は 80-02 も 80-07 も祖先に持たない。
+- この枝の `packages/superbash/src/mcp/server.rs` 460〜461 行は、stdin の bytes に `credentials` を除外なしで入れる（80-02 の 499 行は `without_registration` を通す）。
+- 葉 `packages/commands/src/github/lib/github.ts` の `readCredentials`（44〜88 行）は `registration` の欄を参照せず、宣言外の key を拒否する検査も無い。秘密として伏せる登録は 67〜68 行の `accessToken` と `refreshToken` だけ。通常利用での `registration` の非露出は、共通側の `without_registration` だけが担う。
+- `git merge-tree` の試算（git 2.36.1 の旧形式）:
+  - 80-02（`8362c09`）× `3fd55873`: merge-base `0ab2d5d9`、衝突の印 4 か所。`packages/superbash/src/config.rs` に 3 か所、`toolconfig.schema.json` に 1 か所（file の割当ては awk の集計）。
+  - 80-02 × 80-12-1: merge-base `6896d2ea`、衝突の印 0。
+- 統合の側で要る事: 上の 2 file の衝突の解消と、統合後の `server.rs` に `without_registration(credentials)` が残る事の確認。
+- Board へは bb-iu4ajy への返信で報告済み。handoff の最初の commit は `6758d18`（push 済み）。
+
 ### 不足（製品葉の欠陥ではない）
 
 - 製品葉（80-07）と共通側（80-02）を 1 つの commit で持つ枝は remote に見つからない。再認可と POST form の実経路は、H の統合まで成立しない。
@@ -32,8 +43,7 @@ Board 指示 bb-flsm6s・bb-iu4ajy（Sam 由来）を受けた読取りだけの
 
 ### 未確認・未実施
 
-- #52 の葉側が stdin の `credentials` をどう読むか（`80-12-1` の実コード）。
-- 80-02 と 80-07 の merge が衝突なく通るか（merge は実行していない）。
+- 実 merge での衝突の解消と、その後の build・試験（下の試算は `git merge-tree` だけで、merge は実行していない）。
 - 共通側 T-1〜T-10 の試験の実行。T2〜T4。
 - 下の 19:13 の節の「未確認」のうち、toolconfig と仕様 3 本の条項ごとの照合、全体の試験の完走。
 
