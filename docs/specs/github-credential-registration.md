@@ -1,5 +1,7 @@
 # GitHub App 個別登録 詳細仕様書
 
+> **優先（2026-12-31、#145）**: 資格情報の管理キーは、[ADR 0001](../adr/0001-credential-connection-source-key.md) と [credential-key.md](./credential-key.md) を優先する。この文書に次の記述が在る場合、それは決定の前の履歴であり、現行の契約ではない。(1) 保存キーに対象の軸を足す記述（`targetKey`、`targetBinding` の `targetArg` による保存先の選択、`(scopeId, credentialRef, targetKey)` の 3 軸）。(2) header が無い時に MCP セッション単位の scope（`session:<MCP セッション ID>`）へ fallback する記述。該当する行は credential-key.md の 4.1 節の一覧に在る。この注記の他に、この文書の本文は変えていない。
+
 - 状態: 第 2 版。Sam が `ac4ad56` の本文をレビューし、登録の step の列（5.3）と credential の型（6 章）を先行して承認した（Board の指示 `bb-4zosue`、from `sam-http`、2026-12-30T16:12:47Z）。GQ-1〜GQ-19 の決定は 10.1 に書いた。決定と未実証は 10.1 で分けてあり、未実証の点は実証されていない。
 - `develop` は `585d29a` で #88・#89 を統合済みである（`bb-4zosue` による。`585d29a` が `origin/develop` の先頭である事は 2026-12-30 に確かめた）。この branch は `585d29a` を取り込んでいない。
 - Issue: [#100](https://github.com/agent-hand/superbash/issues/100)（一覧 #80 の項目 7）

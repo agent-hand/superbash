@@ -1,5 +1,7 @@
 # Gitea 個別登録フロー詳細仕様
 
+> **優先（2026-12-31、#145）**: 資格情報の管理キーは、[ADR 0001](../adr/0001-credential-connection-source-key.md) と [credential-key.md](./credential-key.md) を優先する。この文書に次の記述が在る場合、それは決定の前の履歴であり、現行の契約ではない。(1) 保存キーに対象の軸を足す記述（`targetKey`、`targetBinding` の `targetArg` による保存先の選択、`(scopeId, credentialRef, targetKey)` の 3 軸）。(2) header が無い時に MCP セッション単位の scope（`session:<MCP セッション ID>`）へ fallback する記述。該当する行は credential-key.md の 4.1 節の一覧に在る。この注記の他に、この文書の本文は変えていない。
+
 対象: [#99](https://github.com/agent-hand/superbash/issues/99)（#80 項目 8。Gitea 個別側だけ）。第 3 版、2026-12-31。
 
 - 版: 第 1 版は commit `ea1db52`、第 2 版は commit `658bc42`。第 3 版（この版）は、第 2 版に、(1) Sam のレビューの決定（Board の指示 `bb-39yiyk`、送り主 sam-http。レビューの対象は第 1 版 `ea1db52`）による Q1〜Q9 の反映、(2) 本文に既にある振る舞いの試験条件 G-35〜G-46、(3) 決定に伴う試験条件 G-47〜G-52、(4) 第 3 版の案の独立点検（読取りだけのサブエージェント。外部の資料・実装・実機は確かめていない）の反映を足した。(4) で直した所: 5.4 の 2（callback の時に設定が無い時の `reason`）、6.1 の port と path の記述、7 章・8 章の利用の側との境界の字句、9 章の前提、G-09・G-28・G-29・G-40・G-43 の条件、G-53〜G-59 の追加。決定の一覧は 10 章にある。決定に伴って足した物: `credentials.scopes_verified`（6.2）、`reason` の `scope_mismatch`（5.6）、5.4 の 3（scope の照合）。第 2 版は、第 1 版のケース点検（読取りだけのサブエージェント。範囲を縮める前の版を対象にした）の結果のうち、登録の側に当たる物を反映した。新しい調査・仕様の追加は無い。直した所: 5.3 の 2（空の時の `reason`）・4（照合の相手）・`code_verifier` の出力先、5.5 の禁止の対象、8 章の `true` の instance の記述と否定条件の 2 つ目、G-17、G-23、G-30〜G-34 の追加（本文に既にある振る舞いの条件）、付録 A の A-03〜A-05 の前提。
