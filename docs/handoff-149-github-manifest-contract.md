@@ -81,3 +81,14 @@
 1. `cd repo/spec-149-github-manifest && git log --oneline -3` で固定 SHA を確かめる。
 2. subagent の結果が届いたら、仕様の 2 章・7 章と突き合わせ、食い違いだけを直して commit する。
 3. Board の指示を待つ。push・PR は指示が在ってから。
+
+## 2026-12-31 追記: 独立確認の統合（最新の状態。これより前の節は古い状態）
+
+- branch・worktree: `docs/149-github-manifest-contract-local`（`repo/spec-149-github-manifest`）。local だけ。push していない。
+- 固定 docs SHA: `e43455419bf6ab44914981f5314db72ae359e784`（`docs/specs/github-app-manifest-registration.md`）。
+- 実施内容: 独立確認の subagent（run 15454）の公式資料の報告を 5 章・7 章（V-2・V-6・V-9〜V-12）と 10 章へ統合。現行の事実 C-13（登録の期限の既定 10 分）・C-14（`register.html` の CSP `form-action 'none'`）・C-15（`ui/open-link` は文書の上の手段）・C-16（利用の時の stdin）を 2 章へ追加。3.2 に中継 page の CSP、4 章の期限の行を 10 分に合わせて直した。
+- 確認できた事実: 上の C-13〜C-16 は `git show`・`git grep` の出力で確認。公式資料は subagent の報告で、親は原文を読み直していない（A・B の写しを除く）。subagent の現行 I/F の検索は作業ディレクトリを読めず結果が無い。
+- 変更ファイル: `docs/specs/github-app-manifest-registration.md`、この文書。
+- 検証: 置換は 1 行ずつ一致 1 件を確かめて行った。build・試験・GitHub への要求・実 App 作成・実認可は未実施。
+- 残作業・阻害要因: 本人の決定 D-1（App を登録ごとに作るか保存して使い回すか）・D-2（所有者を個人に限るか）。V-3〜V-9・V-12 の実証（実 App 作成を伴うので本人の許可が要る）。10 分の期限に 3 つの画面が収まるか未測定。
+- 再開の手順: D-1・D-2 の回答を受けて 4〜6 章を確定する。B 案なら保存 I/F の版を別に書く。その後、実証タスクの計画を起こす。
