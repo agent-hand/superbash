@@ -543,3 +543,13 @@
 1. `cd repo/sb-101-npm-registration-spec && git fetch origin && git status --short --branch && git log --oneline -3`。
 2. `git rev-parse HEAD origin/docs/101-npm-private-registry-spec` が違う時は、remote の head が `d30f09cc` のままである事を確かめてから `git push origin HEAD:docs/101-npm-private-registry-spec`（force は使わない）。remote が進んでいる時は止めて、Board へ報告する。
 3. 未合意の点が決まったら、12.0.3 から 12.0.1 か 12.0.2 へ移し、該当の節の本文を直す。
+
+## 2026-12-31 追記: 指示 bb-8z6xq0 の push と報告（上のどの節よりも新しい状態）
+
+- 上の節の「残作業: push を出す」は古い状態である。commit `917824a1ba8f95a52e25a5781f295e7b75100e30`（親は `d30f09cc6feeee2081ee3d6d66cd6e237f092918`）を、PR #172 の枝 `docs/101-npm-private-registry-spec` へ force 無しで push した（`d30f09c..917824a`）。push の後、local の HEAD と remote の枝が同じ SHA である事を確かめた。
+- push の後の PR #172: OPEN、draft、base `integration/80-09-npm-registration`、Development は #101 の 1 件、reviewDecision は空、mergeable は UNKNOWN（push の直後の値。再確認していない）、files 10。
+- Board へ `bb-8z6xq0` の結果を返信した（固定 SHA、diff、Development、残る判断 2 点）。
+- この追記は `917824a` の後の commit で、docs のこの file だけを変える。この commit の push の成否は、`git rev-parse HEAD origin/docs/101-npm-private-registry-spec` の一致で確かめる。
+- 未実施: build・test、実の registry への要求、製品・試験・ADR の変更、merge。Issue #80・#104・#106 のコメントの本文は読んでいない。
+- 残る判断（Board へ報告済み。回答はまだ無い）: (1) 同じ接続元で区分 npmjs と区分 Private Registry の両方を登録すると、保存のキーが同じ `(scope, npm)` になる事の扱い（文書の読みで、試験では確かめていない）。(2) 6.x の legacy の token を opaque として保存して良いかの本人の確認。
+- 再開の手順: `git fetch origin && git status --short --branch && git log --oneline -3` で状態を確かめ、Board の回答を受けて、仕様の 12.0.3 の該当の項目を 12.0.1 か 12.0.2 へ移す。
