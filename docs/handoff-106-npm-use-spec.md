@@ -1049,13 +1049,32 @@
 最新の状態はこの節である。上の節の「push は未実施」は古くなった。内容の正本は、上の節（14.12 節の追記の節）と仕様書の 14.12 である。
 
 - 実施した事: local の `2f3722fd152762ea8ea1f088b4d09f30007e65ea` を、PR #175 の head の branch `docs/106-npm-private-use-spec` へ通常の push（force 無し）で載せた。push の前に、remote の head が `13a88f311f0505c5291b9fd0cd1252769534b163` のままである事、FF である事、差分が `docs/` だけである事（`docs/` の外は 0 file）、worktree が clean である事を確かめた。
-- 確認できた事実: push の出力は `13a88f3..2f3722f`、終了 code 0。直後の `git ls-remote` と `gh pr view 175` の `headRefOid` は、どちらも `2f3722f` だった。PR #175 は OPEN、draft、base は `integration/80-12-3-npm-use`、Development（closingIssuesReferences）は #106、PR の file は `docs/` の 3 つ。`gh pr checks 175` は「no checks reported」だった。この節を書く直前の読取り（mergeable、mergeStateStatus、head の順）は「��だった。
+- 確認できた事実: push の出力は `13a88f3..2f3722f`、終了 code 0。直後の `git ls-remote` と `gh pr view 175` の `headRefOid` は、どちらも `2f3722f` だった。PR #175 は OPEN、draft、base は `integration/80-12-3-npm-use`、Development（closingIssuesReferences）は #106、PR の file は `docs/` の 3 つ。`gh pr checks 175` は「no checks reported」だった。この節を書く直前の読取り（mergeable、mergeStateStatus、head の順）は「MERGEABLE CLEAN 2f3722fd152762ea8ea1f088b4d09f30007e65ea」だった。
 - 14.12 の commit の前の確かめの結果: `git diff --check` は通過、`git diff --numstat` は仕様書 +110 / -0、引継ぎ +20 / -0。14.12 の表の行は、区切りの数が 4 の行が 31、6 の行が 12 で、表ごとの列数に崩れは無かった。
 - 変更 file: `docs/handoff-106-npm-use-spec.md` だけ（この節）。仕様書は `2f3722f` から変えていない。
 - この節の commit も同じ branch へ通常の push で載せる。その後の head・mergeable と、Board への完了の報告の結果は、この文書には書いていない（下の手順の 1・2 で読む）。
 - 未実施・未検証: 実装、試験 code、試験の実行、build、npm-packlist 8.0.2 の実行（A-12）、指示の文が引く npm の公式の頁の取り直し、markdown の描画の目視。Sam・Board の、14.12 への返信は未着である。
 - 残る実証: 製品の側の A-12（#111）だけである。14.12.2 の「当枠の具体化」の 3 点は、Sam のレビューで違えば改める。
 - 行っていない事: force push、draft の解除、merge、close、Actions、依存の install、実の publish、実の秘密・実の認可を使う操作、実装・test の変更。
+
+再開の手順:
+
+1. `git -C repo/spec-106-publish-http rev-parse HEAD` と `gh pr view 175 --json headRefOid,mergeable,mergeStateStatus,closingIssuesReferences` を読み、local の head と PR の head が同じかを確かめる。
+2. `mcp__agent-messenger__check_messages` で Board・Sam の返信を読む。
+3. 残る実証は A-12（#111 の側）だけである。成り立たない時は、14.12.2 の S5 のとおり最小の見直しを行う。
+
+### 2026-12-31T05:32Z（UTC） 上の節の不正な byte の修正と、終了の状態（`bb-fh93au`）
+
+最新の状態はこの節である。内容の正本は、仕様書の 14.12 と、上の 2 つの節である。
+
+- 起きた事: commit `afa8637e30ac6c18f2c2e19b1a6de67c6eb2cdd7` の、この文書の 1052 行に、UTF-8 として不正な byte が 2 つ在った（`80 8d`）。原因は、引用符の無い heredoc の中で、変数の直後に全角の閉じ括弧を続けて書いた事である。shell が変数の名前を誤って切り、値と括弧の先頭の byte が落ちた。`afa8637` は push 済みで、PR #175 の head だった。
+- 見つけた経緯: push の後の読み戻し（python の UTF-8 の読取り）が失敗した。`13a88f3`・`36cfdea`・`2f3722f` の版のこの文書と、仕様書は、UTF-8 として正常だった。
+- 実施した事: 該当の 1 か所を、その時の command の出力に在った値（`MERGEABLE CLEAN 2f3722fd152762ea8ea1f088b4d09f30007e65ea`）で直した。他の行は変えていない。この節を追記した。
+- 確認できた事実: 直す前の時点で、PR #175 の head は `afa8637`、mergeable は `MERGEABLE`、mergeStateStatus は `CLEAN`、OPEN、draft、Development は #106 だった。Board への完了の報告（`bb-fh93au`）は送信済みで（結果は「Message sent」）、伝えた固定の head は `afa8637` である。返信は未着だった。
+- 変更 file: `docs/handoff-106-npm-use-spec.md` だけ。仕様書は `2f3722f` から変えていない。
+- この節の commit も同じ branch へ通常の push（force 無し）で載せる。その後の head・mergeable と、Board への head の訂正の送信の結果は、この文書には書いていない（下の手順の 1・2 で読む）。
+- 未実施・未検証、残る実証（A-12）、行っていない事は、上の節のままである。
+- 次に同じ事を起こさない為に: 文書へ追記する heredoc は引用符付きにし、変数の値は別に埋める。commit の前に、file 全体が UTF-8 として読める事を確かめる。
 
 再開の手順:
 
