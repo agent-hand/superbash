@@ -1,0 +1,59 @@
+# 引継ぎ: #149 事前 App 登録なしの認証方式（仕様の提案）
+
+- Issue: [#149](https://github.com/agent-hand/superbash/issues/149)
+- branch: `docs/149-no-preapp-auth-spec`（基点 `origin/develop` `0b8ae79`。push していない）
+- worktree: `repo/spec-149-no-preapp`
+- session 名: `SB-149-no-preapp-auth-spec`
+- 旧 PR #150（branch `docs/149-oauth-client-config-spec`、worktree `repo/spec-149`、引継ぎ `docs/handoff-149-oauth-client-config-spec.md`）は別の成果で、触っていない。
+
+## 2026-12-31 の状態（最新。初版の提案を Board へ返す時点）
+
+### 指示
+
+Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方針に限り、GitHub App Manifest と Gitea の認証前提を公開 source・docs で照合し、確定できる点と未合意を分けた docs/specs の提案を作る。App の作成・実接続・実認可・秘密の読取り・設定・製品・Actions・push・merge・close はしない。#144 は範囲外。
+
+### 実施した内容
+
+1. 受領を Board へ返し、session 名と summary を設定した。
+2. worktree と branch を新しく作った（`git worktree add -b docs/149-no-preapp-auth-spec ../spec-149-no-preapp origin/develop`）。
+3. `docs/specs/no-preapp-auth.md` を新しく書いた。
+4. GitHub の公式資料 4 件（仕様の出典 A〜D）を取得して読んだ。REST の page（B）は途中までしか取得できていない。
+5. Gitea は独立の subagent（読取りだけ）が `go-gitea/gitea` の tag `v29.0.0` と docs の `/next/` を照合した。
+
+### 確認できた事実（詳細は仕様）
+
+- GitHub: App Manifest flow は、manifest の `POST` → `redirect_url` へ `code` → `POST /app-manifests/{code}/conversions`（1 時間以内）で、応答に `client_id`・`client_secret`・`pem` 等が在る。install の対象の選択は設定画面の Install App から行う。
+- Gitea（subagent の報告。作成者は行を読み直していない）: PAT の発行 API は Basic か API 用 reverse proxy 認証が必須。API の認証に session は入っていない。OAuth2 application の作成 API は token が要る。Manifest 相当は無い。組み込みの application は在るが、流用は本人方針で禁止。WebAuthn の利用者は Basic の password 認証が拒否される。
+
+### 提案の結論（全て未合意）
+
+- GitHub: App Manifest flow を候補とする（GM-1〜GM-5）。
+- Gitea: 本人方針を全て満たす自動の方式は無い。最小の代替は TA-1（利用者が公式の設定画面で自分の public client を作り、`client_id` だけを渡す）の 1 つ。
+- 本人の決定が要る事: 仕様 4.3 の N-1〜N-3。
+
+### 変更した file
+
+- `docs/specs/no-preapp-auth.md`（新規）
+- `docs/handoff-149-no-preapp-auth-spec.md`（新規。この文書）
+
+### 検証
+
+- 実施: `git diff --check`、見出しの読み戻し。結果は下の「commit と検証の記録」に書く。
+- 未実施: build、試験、実際の App の作成・認可、Gitea の source の作成者による再照合、GitHub の REST の page の後半の読取り、Gitea の公式の設定画面で public client を作れる事の確認、PR の作成、push。
+
+### 残作業・阻害要因
+
+- 本人の決定（N-1〜N-3）と Sam のレビューを待つ。
+- 未確定は仕様 4.4（GU-5〜GU-9、3.3 の未確定など）。
+- PR は作っていない。push の指示が無い。
+
+### 再開の手順
+
+1. `repo/spec-149-no-preapp` で `git status`・`git log --oneline -3` を見る。
+2. Board・Sam の返事を `check_messages` で読む。
+3. 決定が来たら、仕様の 4.3 と該当の章を直し、同じ branch へ commit を積む。push・PR は指示を受けてから行う。
+4. 旧 PR #150 は変えない。
+
+### commit と検証の記録
+
+（下に追記する。）
