@@ -1,6 +1,33 @@
 # 引継ぎ: #193 共通 POST 中継の製品実装
 
-最終更新: 2026-12-31（Sam レビュー待ち。push なし）
+最終更新: 2026-12-31（push 済み、draft PR #202 作成済み。Development の link は未成立。merge・Close はしていない）
+
+## 最新の状態（2026-12-31、Board instruction `bb-uzppo9` の後）
+
+この節が最新。下の「対象」以降は push 前の記録で、「local のみ」「push なし」「レビュー待ち」の記述は古い。
+
+- Sam の判断（`bb-uzppo9`、Sam 由来）: `relay_form.rs` の module doc の根拠文書への参照行は残す。文書が基点に無い事は PR 本文に書く。docs の取込みはしない。既存 5 file と handoff だけを通常 push し、`Closes #193` の draft PR を作る。merge・Close は禁止。同じ tree の再試験は不要。
+- push: `git push -u origin feat/193-credential-post-relay`（通常 push、exit 0）。PR 作成の時点の remote head は `52d4ef819368cc1019199bb1777acea9ec336543`。この節を足した commit がその上に 1 つ以上乗る（最新の head は `git ls-remote --heads origin feat/193-credential-post-relay` で読む）。
+- draft PR: https://github.com/agent-hand/superbash/pull/202 （base `integration/80-02-registration`、draft、OPEN）。file は 5 file と この handoff の 6 件だけ。本文は作業ディレクトリの `.scratch/logs-193/07-pr-body.md`。
+- base を `integration/80-02-registration` にした理由: head が基点 `9c3ed66` と一致し、#195 の PR #201 も同じ base。
+- Development の link: **未成立**。PR #202 の `closingIssuesReferences` は空、Issue #193 の `closedByPullRequestsReferences` も空（作成直後に GraphQL で読んだ）。PR #201 の `closingIssuesReferences` も空。原因は確かめていない（推測: base が default branch でないので `Closes` の語が効かない）。
+- Issue #193 は OPEN のまま。
+
+### 未達（最新）
+
+- Development の正式な双方向 link（上のとおり未成立。付け方は Sam・Board の判断待ち）。
+- #195 の固定独立試験の全件（PR #201、別担当。未実行）。
+- 実 browser・実 Host での動作、`action.url` が Host からモデルへ渡らない事（未検証）。
+- #194 の固定 PR #200 との合成（#195 独立試験の Sam レビューの後）。
+- 基点と同じ 3 Red（下の「検証の結果」の 3 件。直していない、原因未調査）。
+- push 後・commit 後の再試験はしていない（指示により不要）。
+
+### 次に再開する手順（最新）
+
+1. agent-messenger の `check_messages` で、Development の link の付け方についての Sam・Board の返事を読む。
+2. 指示された方法で link を付け、PR 側（`closingIssuesReferences`）と Issue 側（`closedByPullRequestsReferences`）の両方から読んで確かめる。
+3. #195 の独立試験の Sam レビューの後、指示が在れば #194 の PR #200 との合成を行う。
+4. merge・Close は指示が在るまでしない。
 
 ## 対象
 
@@ -63,7 +90,7 @@
 - `relay_form.rs` の module doc に、根拠の文書名 `docs/specs/github-app-manifest-registration.md` が 1 行在る（文書名の参照だけ。provider の処理は無い）。この文書は基点 `9c3ed66` の tree に無い（`git ls-tree -r HEAD docs` で確認。PR 192 の側の文書）。参照の行を残すか消すかは Sam の判断待ち。
 - local の追加物: `.scratch/sb193-base`（基点の detached worktree。`git worktree remove` で消せる）、`.scratch/logs-193/`。
 
-## 次に再開する手順
+## 次に再開する手順（push 前の古い記録。最新は冒頭の節）
 
 1. agent-messenger の `check_messages` で Sam・Board のレビュー結果を読む。
 2. 指摘が在れば `repo/impl-193` で直し、`cargo fmt --check`・`cargo test -p superbash --no-fail-fast`・`cargo clippy` をやり直して証跡を更新する。
