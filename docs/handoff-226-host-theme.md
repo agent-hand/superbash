@@ -115,3 +115,22 @@
 - 実 Bantou 配色での結合は #269 担当。上の path の物を digest で照合して使う。
 - #225 が main へ入った後、PR #227 の base を main へ変えるのは Sam。
 - 取り直すときは `bash .capture-226/fetch-tools.sh`（tool 定義ほか）と `bash .capture-226/fetch-register.sh`（github の 1 往復）。どちらも既存 binary を使い、build しない。
+
+## 追記 2026-12-31T17:26Z: 作業終了（Board bb-dwb4oy）
+
+最新の状態。これより上の節は当時の記録。この節の commit は PR #227 の統合の後に足した物で、`main` には入っていない。
+
+### 確認できた事実（読み取りだけ）
+- PR #227 は MERGED（2026-12-31T17:25:07Z、base `main`、merge commit `0ede1bc0c7c092114a78a56b80537ffc4054dea6`）。Issue #226 は CLOSED（2026-12-31T17:25:08Z）。
+- `b308806a611b10603002a8765b815cb177236504` と `db3463c4893dda041c028c31efa1b1b1a534d7e2` は `origin/main` の祖先。
+- 証跡枝 `evidence/226-host-theme-capture`（`665ae6d76ac9724608a81de2188b6a0951d63ecf`）は remote に残っていて、画像の raw URL は 200 を返した。
+- `.capture-226/refetch/`（6 件）と `.capture-226/refetch-register/`（4 件）は `shasum -c SHA256SUMS` ですべて OK。`.capture-226/` と `.capture-224/` は消していない。
+- この worktree は追記の前に clean、未 push は 0 だった。
+- この作業が起動した server・撮影の process は残っていない。`.scratch/sb-release/wt43/target/debug/superbash --port 17391`（pid 53731）は別の作業の物で、触っていない。
+
+### 未実施
+- 追加 build、全件試験、Actions、Mac の正式 build、配布、削除、Bantou Host の実画面での確認。一時 dir と作業領域の掃除もしていない。
+
+### 残作業
+- #226 の担当分は無い。実 Bantou 配色での結合は #269 担当。次のリリース作業は別の会話に割り当てられる。
+- 枝 `fix/226-host-theme`・`evidence/226-host-theme-capture` と作業領域を消すかどうかは Sam の判断。
