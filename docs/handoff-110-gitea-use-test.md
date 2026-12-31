@@ -427,3 +427,16 @@ GU-01〜06・08〜17、GU-20〜27（`gitea_use_server.rs`）は変えていな�
 - 旧実装 `683c3aa` の Red（`/tmp/sb110-t5-run3.tap`）で落ちた `gitea-use.test.js` の試験は GU-07・GU-28・GU-29 だけ。既存の Server 起動の試験の合否は、この 1 行で変わっていない。
 - 試験 3 file は `8b4e90c` から変えていない。この追記の commit は引継ぎ文書だけ。
 - 残作業と再開の手順は上の T5 の節の通り（Sam のレビュー待ち）。
+
+### 追記（2026-12-31 11:25 JST 頃、同じ指示 `bb-dfw9h1`。#112 の実物の実装での実測と競合の確認。これが最新。上の「#112 の実物の実装での実測は未実施」「spec.test.js への影響は未確認」「統合先との競合は未確認」は古い状態）
+
+- #112 の branch `origin/feat/112-gitea-use` が `97eba991d38e1493a7780a295da285f4630021f5`（「直接起動でも token は stdin の資格情報だけを使う」。親は `683c3aa`）に進んでいた。
+- 実測（1 回）: `97eba99` の scratch の worktree（`.scratch/sb110-t5/impl112`）に、`8b4e90c` の試験 3 file（sha256 は上の T5 の節と同じ）を置き、build の後に `node --test tests/gitea-use.test.js tests/exitcodes.test.js tests/publish.test.js tests/spec.test.js` を実行。tests 62・pass 62・fail 0。記録は `/tmp/sb110-t5-impl112.tap`。
+- `spec.test.js` 単体（7 件）は、旧実装 `683c3aa` の木と仮の実装の木のどちらでも 7 pass・0 fail。
+- `97eba99` と `8b4e90c` の試験 file の差: publish +46 −22、exitcodes +3 −3、`gitea-use.test.js` は `97eba99` に無い。
+- 競合の確認（scratch の worktree `.scratch/sb110-t5/mergechk` で `8b4e90c` へ `git merge --no-commit --no-ff` を試し、中止した。branch は変えていない）:
+- `origin/integration/80-12-2-gitea-use` (`817827a`): 競合なし / merge の後も試験 3 file は 8b4e90c と同じ
+- `origin/feat/112-gitea-use` (`97eba99`): 競合あり: packages/commands/tests/publish.test.js 
+- 先に `git merge-tree --write-tree` で出た「競合あり」は、手元の git 2.36.1 がこの option を受け付けず usage を出して失敗した物で、競合の判定ではない。
+- なお未検証: `gitea_use_server.rs`（GU-20〜27）は今回走らせていない。GU-28・GU-29・GU-30 の網羅の不足、`:513` の error 文の #112 の確定文との一致は、上の T5 の節の通り。
+- 試験 3 file は `8b4e90c` から変えていない。この追記の commit は引継ぎ文書だけ。残作業は Sam のレビュー待ち。
