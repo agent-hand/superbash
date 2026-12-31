@@ -12,8 +12,9 @@
 //   5. 結果の structuredContent の status で表示を切り替える（text には拠らない）:
 //      waiting = 認可待ち（register_status を繰り返す）、input_required = 結果の uri の画面、
 //      completed・failed・cancelled・expired = 終りの表示
-//   6. waiting の action（{type: "open", url}）は、Host へ表示を求める（各 action につき 1 度）。
-//      断られても、別の窓・link・埋込み・URL の表示で代りにしない。
+//   6. waiting の action（{type: "open", url}）は、Host へ表示を求める（各 action につき 1 度。ADR 0005）。
+//      専用の認可 WebView の能力を示す Host では、断られても、別の窓・link・埋込み・URL の表示で代りにしない。
+//      能力の key が無い Host では、openLinks があれば標準の ui/open-link を使う。
 // 画面の定義（どの欄を出すか）は superbash の側の HTML が決め、ここには command ごとの分岐を書かない。
 // 欄の値は道具の引数にだけ入れ、表示・保持・記録はしない。
 const app = new SuperbashSdkApp({ name: "superbash-register", version: "__SUPERBASH_VERSION__" });
@@ -41,6 +42,10 @@ let target = null;
 let registrationId = "";
 // Host へ表示を求めた、今の action の URL（同じ action で 2 度求めないため）
 let shownUrl = null;
+// 専用の認可 WebView へ送った、今の open の要求 ID（専用の open を送っていない時は null）
+let authId = null;
+// action の表示が替わる度・終る度に進める番号。要求 ID を作るのと、前の action の遅れた結果を捨てるのに使う
+let displaySeq = 0;
 // 表示が替わる度に進める番号。古い応答・古い繰返しを捨てるのに使う
 let generation = 0;
 let failures = 0;
@@ -172,7 +177,7 @@ const loadScreen = async (uri, nextTarget, gen) => {
 const showScreen = async (result) => {
   const gen = ++generation;
   registrationId = "";
-  shownUrl = null;
+  endDisplay();
   if (result?.isError) {
     showStatus(textOf(result) || "register_tool が失敗した");
     return;
@@ -185,24 +190,81 @@ const showScreen = async (result) => {
   await loadScreen(uri, { uri }, gen);
 };
 
-// 認可の公式の画面の表示を Host へ求める（各 action につき 1 度）。
-// 開くのも閉じるのも Host で、ここは求めるだけ。断られても、代りの手段は取らない。
-// Host の側の正規の I/F は未確定（仕様 P-30）。決まった時は、この関数と下の 2 つの名前だけを替える。
-// 今は仮の名前で、専用の認可 WebView の能力を示す Host にだけ、専用の要求を送る。
-// 外の browser を開く一般の要求（SDK の openLink）は、能力が無い時・断られた時を含めて送らない。
-const AUTH_WEBVIEW_CAPABILITY = "superbash/auth-webview";
-const AUTH_WEBVIEW_METHOD = "superbash/auth-webview/open";
+// 認可の公式の画面の表示を Host へ求める（各 action につき 1 度）。契約は ADR 0005（#206）。
+// 開くのも閉じるのも Host で、ここは求めるだけ。Host の能力で 3 つに分ける:
+//   能力 auth-webview が {available: true}: 専用の open {id, url} を送り、表示を終える時に close {id} を送る
+//   能力の key があり true で無い（false・形の違う値）: 何も送らず、未対応を表示する
+//   能力の key が無い: openLinks があれば標準の ui/open-link（SDK の openLink）を送る。close は送らない
+// 能力の key がある Host では、専用の open が断られた時・失敗した時を含めて、標準の link へ代替しない。
+// 失敗・未対応は表示する。求め直しはしない。標準の link で開いた外の窓を閉じる事は保証しない。
+const AUTH_WEBVIEW_CAPABILITY = "auth-webview";
+const AUTH_WEBVIEW_OPEN = "auth-webview/open";
+const AUTH_WEBVIEW_CLOSE = "auth-webview/close";
+const DISPLAY_UNSUPPORTED = "この Host は認可の画面を表示できない";
+const DISPLAY_FAILED = "認可画面を開けない";
 // 専用の要求の結果は使わない（どの形でも受ける）
 const ANY_RESULT = { "~standard": { version: 1, vendor: "superbash", validate: (value) => ({ value }) } };
+// 今の action の表示を終える。専用の WebView へ open を送っていれば、その id の close を送る（結果は使わない）。
+// 番号を進めるので、前の action の遅れた結果は表示へ出ない。標準の link の時は何も送らない。
+const endDisplay = () => {
+  ++displaySeq;
+  shownUrl = null;
+  const id = authId;
+  authId = null;
+  if (id === null) return;
+  try {
+    app.request({ method: AUTH_WEBVIEW_CLOSE, params: { id } }, ANY_RESULT).catch(() => {});
+  } catch {
+    // 閉じる要求を送れなくても、何もしない
+  }
+};
 const requestDisplay = (action) => {
   const url = action?.type === "open" ? action.url : null;
   if (typeof url !== "string" || url === shownUrl) return;
+  // 次の action: 前の action の表示を終えてから求める
+  endDisplay();
   shownUrl = url;
-  if (!app.getHostCapabilities()?.experimental?.[AUTH_WEBVIEW_CAPABILITY]) return;
+  const seq = displaySeq;
+  resultEl.hidden = true;
+  resultEl.textContent = "";
+  // 失敗・未対応の表示。前の action の遅れた結果は出さない
+  const fail = (message) => {
+    if (seq !== displaySeq) return;
+    resultEl.textContent = message;
+    resultEl.hidden = false;
+  };
+  const capabilities = app.getHostCapabilities();
+  const experimental = capabilities?.experimental;
+  if (experimental !== null && typeof experimental === "object" && Object.hasOwn(experimental, AUTH_WEBVIEW_CAPABILITY)) {
+    if (experimental[AUTH_WEBVIEW_CAPABILITY]?.available !== true) {
+      fail(DISPLAY_UNSUPPORTED);
+      return;
+    }
+    const id = `auth-${seq}`;
+    authId = id;
+    // 断られた・失敗した open の id は閉じない。標準の link へも代替しない
+    const failed = () => {
+      if (authId === id) authId = null;
+      fail(DISPLAY_FAILED);
+    };
+    try {
+      app.request({ method: AUTH_WEBVIEW_OPEN, params: { id, url } }, ANY_RESULT).catch(failed);
+    } catch {
+      failed();
+    }
+    return;
+  }
+  if (!capabilities?.openLinks) {
+    fail(DISPLAY_UNSUPPORTED);
+    return;
+  }
+  const failed = () => fail(DISPLAY_FAILED);
   try {
-    app.request({ method: AUTH_WEBVIEW_METHOD, params: { url } }, ANY_RESULT).catch(() => {});
+    app.openLink({ url }).then((result) => {
+      if (result?.isError) failed();
+    }, failed);
   } catch {
-    // 求められなくても、代りの手段は取らない
+    failed();
   }
 };
 
@@ -250,13 +312,13 @@ const applyStatus = async (result) => {
     if (!id || typeof s.uri !== "string" || typeof s.stepId !== "string") return false;
     registrationId = id;
     const gen = ++generation;
-    shownUrl = null;
+    endDisplay();
     await loadScreen(s.uri, { registrationId: id, stepId: s.stepId }, gen);
     return true;
   }
   if (Object.hasOwn(ENDED, s.status)) {
     ++generation;
-    shownUrl = null;
+    endDisplay();
     registrationId = "";
     showStatus(ENDED[s.status]);
     return true;
@@ -332,4 +394,9 @@ cancelEl.addEventListener("click", async () => {
 app.addEventListener("toolresult", (result) => {
   void showScreen(result);
 });
+// Host がこの View を片付ける時（ui/resource-teardown）: 専用の WebView を開いていれば close を送る
+app.onteardown = async () => {
+  endDisplay();
+  return {};
+};
 app.connect().catch((error) => showStatus(error?.message ?? error));
