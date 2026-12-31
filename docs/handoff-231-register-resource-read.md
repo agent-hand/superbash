@@ -21,7 +21,8 @@
 - `cargo test` 全体は失敗 0、UI-01〜24 は 24 件合格（どちらも `142dfa17`。その後の差分は ADR の改番と試験の追加）。固定候補で `open_settings_219`・`apps`・`static_checks` を再実行して合格。
 - `cargo fmt --check`・`cargo clippy --all-targets -- -D warnings` は不合格。指摘の箇所は既存の行（`apps.rs`、`exec.rs`、`gitea_use_server.rs`、`register_v12_secret.rs`）で、変えていない。
 - #230 の作業中の差分（2027-01-01 時点）は `apps.rs`・`tests/register-ui/README.md` で重なるが、`git apply --check` は通る。
-- Development: `gh issue develop --list 231` に枝が出る（push の前に `gh issue develop` で作った）。
+- PR: https://github.com/agent-hand/superbash/pull/232 （OPEN、draft で無い、base `main`、`CLEAN`、`Closes #231`）。結果と画像は Issue #231 の comment `8263563842`。
+- Development: 枝は `gh issue develop` で作り、PR の作成前は `gh issue develop --list 231` に出た。PR の作成後は出力が空で、Issue との連結は PR #232（`closingIssuesReferences` に #231）になっている。#226 と同じ動き。
 
 ### 証跡と #274 への引渡し（同じ Mac、repo の外、commit していない）
 
