@@ -26,7 +26,7 @@
 - 起動の `--allow-cmd`（MCP の設定・launchd の plist）に古い名前が残ると、superbash は警告を出すだけでその command 無しで起動する。新しい名前（`macbuild`・`npm`・`github repo` など。群の名前も書ける）に同時に直す。
 - host の設定の `verdaccioRegistry`・`giteaUrl`・`giteaUsername` と環境変数 `PUBLISH_VERDACCIO_REGISTRY`・`PUBLISH_GITEA_URL`・`PUBLISH_GITEA_USERNAME`・`PUBLISH_CONFIG` は読まない。設定の file に残っていれば、未知の key の警告が出る。
 - `npm publish` は、`registry` が無ければ npm 自身の設定のまま publish する（以前は npmjs を `--registry` で明示していた）。
-- `github repo create`・`github release create` の `url` は gh が返した物だけ（無ければ `null`。`https://github.com/<repo>` を組まない）。
+- `github repo create`・`github release create` の `url` は API の応答の `html_url` だけ（無ければ `null`。`https://github.com/<repo>` を組まない）。
 
 ## 構成
 
@@ -142,15 +142,15 @@ Tauri の build は数分から十数分かかる。superbash の既定の時間
 
 ## 公開操作（npm・github・gitea）
 
-tool は `npm`・`github`・`gitea` の 3 つ（source は `src/npm/`・`src/github/`・`src/gitea/`。CLI の名前も同じ）。npm の package の公開と、GitHub・Gitea の repo・release の作成。**実際に公開・作成される**ので、使う前に対象を確かめる（npm は `dryRun` がある）。PR の作成・merge・CI の状態を見る command は無い。任意の command 文字列は受けず、gh や Gitea の API を丸ごと通す事もしない。子 process は引数の配列で起動し、shell を通さない。
+tool は `npm`・`github`・`gitea` の 3 つ（source は `src/npm/`・`src/github/`・`src/gitea/`。CLI の名前も同じ）。npm の package の公開と、GitHub・Gitea の repo・release の作成。**実際に公開・作成される**ので、使う前に対象を確かめる（npm は `dryRun` がある）。PR の作成・merge・CI の状態を見る command は無い。任意の command 文字列は受けず、GitHub・Gitea の API を丸ごと通す事もしない。子 process（npm・git）は引数の配列で起動し、shell を通さない（`github` は子 process を起動しない）。
 
 上の要素は `npm`・`github`・`gitea`（各々が 1 つの tool で、その語は bin の名前）。呼ぶ名前は葉の並び:
 
 | command（呼ぶ名前） | 引数（superbash の `args`） | すること |
 |---|---|---|
 | `npm publish` | `target`（必須。tarball か dir）、`registry`、`tag`、`access`（public・restricted）、`dryRun` | `npm publish <target> [--registry <registry>] --json`。`registry` が無ければ npm 自身の設定のまま |
-| `github repo create` | `repo`（必須。owner/name）、`visibility`（public・private・internal。既定 private）、`description` | host の gh で `gh repo create` |
-| `github release create` | `repo`・`tag`（必須）、`title`（既定は tag）、`notesFile`、`target`、`draft`、`prerelease`、`assets`（`,` 区切りの file の path） | host の gh で `gh release create`（asset を添付） |
+| `github repo create` | `repo`（必須。owner/name）、`visibility`（public・private・internal。既定 private）、`description` | GitHub の REST API（`POST /orgs/{owner}/repos` か `POST /user/repos`）で repo を作る。資格情報は stdin で受け取る |
+| `github release create` | `repo`・`tag`（必須）、`title`（既定は tag）、`notesFile`、`target`、`draft`、`prerelease`、`assets`（`,` 区切りの file の path） | GitHub の REST API で release を作る（asset があり `draft` が無い時は、draft で作成 → asset を添付 → 公開の順）。資格情報は stdin で受け取る |
 | `gitea repo create` | `url`（Gitea の URL）、`repo`（必須）、`visibility`（public・private。既定 private）、`description` | Gitea の REST API。token の持ち主（`GET /api/v1/user` の login）が owner と同じなら `POST /api/v1/user/repos`、違えば `/api/v1/orgs/<owner>/repos` |
 | `gitea release create` | `url`（Gitea の URL）に加えて GitHub の release と同じ | `POST /api/v1/repos/<owner>/<name>/releases` の後、asset ごとに `.../releases/<id>/assets`（multipart）。API は node の fetch で呼ぶ（curl は使わない） |
 
@@ -158,7 +158,7 @@ tool は `npm`・`github`・`gitea` の 3 つ（source は `src/npm/`・`src/git
 
 argv は `<サブコマンド…> <options> -- <positionals>`（例: bin `github` に `release create --title v1.0.0 --draft -- example/app v1.0.0`）。help は bin の直後だけ: `github help`（全体）、`github help release create`（葉）、`github help release`（群）。群は呼べず、`github release` のように群で止まると使い方の誤り。
 
-すべて stdout に JSON を 1 つ出す（作った repo・release の `url`、公開した `name`・`version`・`registry` など）。終了 code は 0 成功、1 失敗（失敗の message は秘密を伏せてから返す）、2 使い方の誤り、4 host の設定の誤り・道具（npm・gh・git）や認証の不足。
+すべて stdout に JSON を 1 つ出す（作った repo・release の `url`、公開した `name`・`version`・`registry` など）。終了 code は 0 成功、1 失敗（失敗の message は秘密を伏せてから返す）、2 使い方の誤り、4 host の設定の誤り・道具（npm・git）や認証の不足（`github` は stdin の資格情報の不足）。
 
 ```json
 { "name": "npm publish", "args": { "target": "/path/to/pkg-1.0.0.tgz", "tag": "next", "dryRun": true } }
@@ -173,12 +173,12 @@ command と toolset の host の設定は、ネットワークの宛先・アド
 
 - `npm publish` の registry は `registry`（`--registry`）で受ける。http・https の URL で、認証情報・query・fragment は誤り。省略時は `--registry` も scope の registry も渡さず、npm 自身の設定（host の npm の設定）に任せる（出力の `registry` は `null`）。`registry` を付けた時だけ、package の `publishConfig.registry` が違えば publish せず終了 code 1。
 - Gitea の URL は `url`（`--url`）で受ける。host の設定の file・環境変数には持たない。
-- URL は、gh や API が返した物だけを出す（`github …` の `url` は gh の出力に無ければ `null`。`gitea …` の `url` は API の `html_url` が無ければ `null`）。自分で組まない。
+- URL は、API が返した物だけを出す（`github …` の `url` は API の応答の `html_url` が無ければ `null`。`gitea …` の `url` は API の `html_url` が無ければ `null`）。自分で組まない。
 
 ### 認証
 
 - npm: host の npm の設定（`npm login`）をそのまま使う。wrapper は token を読まない・渡さない。`registry` を付けた時は scope の package に `--@scope:registry=` も付ける。
-- GitHub: host の gh の認証をそのまま使う。
+- GitHub: stdin の 1 行の JSON（`{credentialRef, credentials}`）で受け取った資格情報だけを使う（host の gh は起動しない）。GitHub の REST API を node の fetch で呼ぶ。
 - Gitea: token は、stdin の 1 行の JSON（`{"credentialRef":"gitea","credentials":{…}}`）で渡される登録済みの資格情報だけを使い、API の `Authorization` に渡す。Superbash の server から呼ぶ時も直接起動の時も同じで、`git credential fill`・環境変数・host の credential helper からは取らない（子 process を起こさない）。stdin が無い・端末・形式に合わない・`url` と対象が合わない・scope が足りない・期限が切れている時は、API を呼ばずに終了 code 4。token は stdout・stderr・error message に出さない（`src/lib/secrets.ts` が値と形で伏せる）。API の redirect は追わない。
 - 伏せ: 環境の名前が token・password・secret・credential・auth らしい変数の値、npm・GitHub の token の形、`_authToken=`、`Authorization:`、URL の `user:pass@`、取り出した Gitea の token。
 
@@ -191,7 +191,7 @@ command と toolset の host の設定は、ネットワークの宛先・アド
 
 ### host の設定（公開操作）
 
-公開操作に host の設定は無い（設定の file・環境変数を読まない）。認証は、npm・GitHub は host の npm・gh に任せる。Gitea は stdin で渡される登録済みの資格情報だけを使う（host の git の credential helper は使わない）。
+公開操作に host の設定は無い（設定の file・環境変数を読まない）。認証は、`npm` は host の npm に任せ、`github` は stdin で受け取る資格情報を使う。Gitea は stdin で渡される登録済みの資格情報だけを使う（host の git の credential helper は使わない）。
 
 ### 既知の制限（公開操作）
 

@@ -108,8 +108,11 @@ test('終了 code 4 の説明は、その葉が実際に要る物だけを挙げ
     assert.ok(!namesTool('gh', four), `${name}: gh を挙げない: ${four}`);
     assert.ok(!namesTool('git', four), `${name}: git を挙げない: ${four}`);
   }
+  // github は外の道具を起動しない。終了 code 4 の説明は資格情報の不足（#105 固定仕様 5.7・UQ-8。番号と意味は変えない）。
   for (const name of ['github repo create', 'github release create']) {
-    assert.ok(/gh/.test(leaf(name).node.spec.out.exitCodes['4']), `${name}: gh を挙げる`);
+    const four = leaf(name).node.spec.out.exitCodes['4'];
+    assert.ok(!/\bgh\b/.test(four) && !/\bgit\b/.test(four), `${name}: gh・git を挙げない: ${four}`);
+    assert.ok(/資格情報/.test(four), `${name}: 資格情報の不足を挙げる: ${four}`);
   }
   assert.ok(/npm/.test(leaf('npm publish').node.spec.out.exitCodes['4']));
 });
@@ -395,72 +398,7 @@ test('npm が PATH に無ければ終了 code 4', async (t) => {
 
 // ---- GitHub（偽の gh） ----
 
-test('github repo create: gh repo create の argv と出力（URL は gh が返した物だけ）', async (t) => {
-  const { record, run } = setup(t);
-  const r = await run(['github', 'repo', 'create', '--visibility', 'public', '--description', '--説明 "q"', 'example/new-repo']);
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(r.json, { ok: true, repo: 'example/new-repo', visibility: 'public', url: 'https://gh.example.invalid/example/new-repo' });
-  const [rec] = H.readRecords(record);
-  assert.deepEqual(rec.args, ['repo', 'create', 'example/new-repo', '--public', '--description=--説明 "q"']);
-
-  const dflt = await run(['github', 'repo', 'create', 'example/other']);
-  assert.equal(dflt.json.visibility, 'private');
-  assert.ok(H.readRecords(record).some((x) => x.args.includes('--private')));
-  for (const bad of [['--visibility', 'secret', 'a/b'], ['no-slash'], ['a/b/c'], ['-a/b']]) {
-    assert.equal((await run(['github', 'repo', 'create', ...bad])).status, EXIT.USAGE, bad.join(' '));
-  }
-
-  // gh が URL を返さなければ、自分で組まず null。
-  const none = await run(['github', 'repo', 'create', 'example/nourl'], { FAKE_NO_URL: '1' });
-  assert.equal(none.status, 0, none.stderr);
-  assert.deepEqual(none.json, { ok: true, repo: 'example/nourl', visibility: 'private', url: null });
-});
-
-test('github repo create: 失敗は終了 code 1 で、gh の message の秘密を伏せる。gh が無ければ 4', async (t) => {
-  const { env, work, run } = setup(t);
-  const r = await run(['github', 'repo', 'create', 'example/x'], {
-    GH_TOKEN: H.FAKE.ghToken,
-    FAKE_EXIT: '1',
-    FAKE_STDERR: `HTTP 401 bad credentials ${H.FAKE.ghToken}`,
-  });
-  assert.equal(r.status, 1);
-  assert.match(r.json.error, /repo の作成が失敗/);
-  noLeak(r, H.FAKE.ghToken);
-  const none = await H.runPublish(['github', 'repo', 'create', 'example/x'], { env: { ...env, PATH: '/nonexistent' }, cwd: work });
-  assert.equal(none.status, EXIT.ENV);
-});
-
-test('github release create: gh release create の argv（asset・notes・target・draft・prerelease）', async (t) => {
-  const { work, record, run } = setup(t);
-  fs.writeFileSync(path.join(work, 'notes.md'), 'body');
-  fs.writeFileSync(path.join(work, 'a.zip'), 'a');
-  fs.writeFileSync(path.join(work, 'b.zip'), 'b');
-  const r = await run([
-    'github', 'release', 'create', '--title', 'Title X', '--notes-file', 'notes.md', '--target', 'main', '--draft', '--prerelease',
-    '--assets', 'a.zip,b.zip', '--', 'example/repo', 'v1.0.0',
-  ]);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.json.url, 'https://gh.example.invalid/example/repo/releases/tag/v1.0.0');
-  assert.deepEqual(r.json.assets, [path.join(work, 'a.zip'), path.join(work, 'b.zip')]);
-  const [rec] = H.readRecords(record);
-  assert.deepEqual(rec.args, [
-    'release', 'create', 'v1.0.0', path.join(work, 'a.zip'), path.join(work, 'b.zip'), '--repo=example/repo', '--title=Title X',
-    `--notes-file=${path.join(work, 'notes.md')}`, '--target=main', '--draft', '--prerelease',
-  ]);
-
-  const min = await run(['github', 'release', 'create', 'example/repo', 'v2']);
-  assert.equal(min.status, 0, min.stderr);
-  const rec2 = H.readRecords(record).find((x) => x.args[2] === 'v2');
-  assert.deepEqual(rec2.args, ['release', 'create', 'v2', '--repo=example/repo', '--title=v2', '--notes=']);
-
-  const nourl = await run(['github', 'release', 'create', 'example/repo', 'v3'], { FAKE_NO_URL: '1' });
-  assert.equal(nourl.status, 0, nourl.stderr);
-  assert.equal(nourl.json.url, null, 'gh が URL を返さなければ自分で組まない');
-
-  for (const bad of [['example/repo', '--bad'], ['example/repo', 'v1', '--x'], ['--assets', 'missing.zip', 'example/repo', 'v1'], ['--notes-file', 'missing.md', 'example/repo', 'v1']]) {
-    assert.equal((await run(['github', 'release', 'create', ...bad])).status, EXIT.USAGE, bad.join(' '));
-  }
-});
+// github repo create・github release create の試験は tests/github-use.test.js にある（#109。gh の argv を見る試験は、登録済み資格情報と REST API の試験に置き換えた）。
 
 // ---- Gitea（127.0.0.1 の偽の API server。token の出所は stdin の資格情報。偽の HOME の git credential は罠） ----
 
