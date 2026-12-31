@@ -1,0 +1,48 @@
+# 引継ぎ: #149 GitHub 事前 App 登録なし（Manifest flow）契約仕様
+
+- 作業名: SB-149-github-manifest-contract（Board 指示 `bb-baur91`、送り主 sam-http）
+- worktree: `repo/spec-149-github-manifest`、local branch `docs/149-github-manifest-contract-local`（基点 develop `b60bc1c`）
+- push・PR・Issue 更新・merge・close・実 App 作成・実認可・Actions は行っていない。
+
+## 2026-12-31 第 1 版（最新）
+
+### 実施内容
+
+- `docs/specs/github-app-manifest-registration.md` を新規作成（提案・第 1 版）。T2a・T2b・T2c の内容を 1 本のシーケンスで書いた。
+- 現行 I/F を `git show` で確認（仕様 2 章の C-1〜C-8）。#100 の 5〜7 章、ADR 0004、#149 Issue 本文、公式資料の取得済みの写し（`scratch-149/verify/`）を照合。
+
+### 確認できた事実
+
+- `Step::Interaction` は URL だけを運び、POST の form を出す口が無い（`feat/47-registration-with-96` の `registration.rs`）。
+- callback は `GET /credential/callback` が state で照合し、query を登録へ渡す（`feat/177-callback-url-impl` の `http.rs`）。
+- #46 の `app_config_missing` は `registration.ts` の 220・221・248・270・350・420 行。
+
+### 結論（提案。未合意）
+
+- 共通側に form の中継 page（`interaction.post` と `GET /credential/form/<id>`）を 1 つ足す。他の共通 I/F は変えない。
+- App 設定は `context.app` で段間だけ運び、`resolveAppConfig` を除く。`pem`・`webhook_secret` は捨てる。
+- 本人の決定が要る事: D-1（登録ごとに App を作るか、保存して使い回すか）、D-2（所有者を個人に限るか）。
+
+### 変更ファイル
+
+- `docs/specs/github-app-manifest-registration.md`（新規）
+- `docs/handoff-149-github-manifest-contract.md`（新規。この文書）
+
+### 検証
+
+- 実施: 文書の読み戻し、local commit。
+- 未実施: build、試験、GitHub への実要求、仕様 7 章の V-3〜V-8 の実証。
+- 未確認: `CONTEXT_LIMIT` の実値、同じ state での 3 回の callback、`register.js` の `action.open` の扱い、`lib/register.ts` の `unsetAppConfig`（Issue 本文の記録に依った）。
+
+### 残作業・阻害要因
+
+- 独立確認の subagent の結果を受け取っておらず、未統合。受領後に仕様へ差分を反映する。
+- Sam のレビュー、D-1・D-2 の本人判断。
+- T3（#46 の実装・独立試験への引渡し）は未着手。#149 Issue のチェックは付けていない。
+- manifest の `url`（homepage）の値が未定。
+
+### 再開の手順
+
+1. `cd repo/spec-149-github-manifest && git log --oneline -3` で固定 SHA を確かめる。
+2. subagent の結果を仕様の 2 章・7 章と突き合わせ、食い違いを直して commit する。
+3. Board へ SHA・結論・D-1/D-2 を報告し、レビューの指示を待つ。push・PR は指示が在ってから。
