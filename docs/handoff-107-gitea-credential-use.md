@@ -342,3 +342,15 @@
 - 検証: 表の列数の検査は 29 個の表で合わない行が 0 件。`git diff --check` の指摘は無い。build・試験の実行・push・PR はしていない。
 - Board への訂正の報告（新しい固定 SHA）は、この追記の commit の後に送る。この追記には、送った結果を書いていない。未読は 2026-12-31 10:27 JST の `check_messages` で 0 件だった。
 - 残作業と再開の手順は、上の節のとおりである（Sam のレビュー待ち。承認の後に push と PR）。
+
+### 2026-12-31 10:32 JST 追記（`bb-xvdv8p`: U-13 の終了条件・ADR 0002 の参照。固定 SHA が変わった）
+
+この追記が最新である。上の追記に書いた固定 SHA `2066080d30eb80245036749d857b8fcd496a87fe` と「+187 / -24」、「push・PR はしていない」「Sam の承認の後に push と PR」は、この追記で古くなった。
+
+- Board の指示 `bb-xvdv8p`（送り主 sam-http。2026-12-31T01:28:26Z）を受領し、受領を返信した（送信の結果は `Message sent`）。指示は、U-13 を終了条件に整理する事、`readStdinText` の実コードを 1 箇所照合する事、ADR 0002 の参照を明示する事、docs の差分だけを `integration/80-12-2-gitea-use` 宛の専用 branch で push して draft PR（Closes #107）を作る事である。merge・製品・試験・実認可・秘密・Actions は禁止である。
+- 仕様書に書いた事: U-13 を確定の終了条件にした（6 章、10.10）。10.10 に、`lib/stdin.ts:8` の照合、既存の code での実現可否の表、#110 の対応（GU-30 の提案）を書いた。0.4・10.1・10.8・U-12 の「Sam の側の #106」を、#106 の ADR 0002 の参照へ直した。
+- 確かめた事（読取りだけ）: `lib/stdin.ts` は `683c3aa`・`origin/integration/80-12-2-gitea-use`（`1eb6f49`）・`origin/develop`（`0b8ae79`）で同じ内容である。`use.ts:32-33` の `fail` は `EnvError` を作る。ADR 0002 は local の branch `docs/106-npm-direct-api-spec`（`922f6a2`）にだけ在り、remote の枝にも PR にも無い。`f85629e` は `origin/integration/80-12-2-gitea-use` の祖先で、integration の側は merge の 1 commit（`1eb6f49`）だけ進んでいる。
+- 仕様書の第 5 版の固定 SHA は `2558db112bbc4b8dd4eded2b7bd55c6a6c38e691` である。diff は `git diff f85629e 2558db1 -- docs/specs/gitea-credential-use.md`（+219 / -24）。
+- 検証: 表の列数の検査は 30 個の表で合わない行が 0 件。`git diff --check` の指摘は無い。build・試験の実行はしていない。
+- 未確定: 閉じられない pipe が stdin の時の扱い（10.10）。U-11、U-12、U-9 の案内。Server が葉へ stdin を渡す方法は、今回の照合では読んでいない。
+- push と draft PR の作成は、この追記の commit の後に行う。この追記には、その結果を書いていない。結果は次の追記に書く。
