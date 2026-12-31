@@ -3,6 +3,7 @@ import { defineCommand } from 'citty';
 import { help } from './command/help.ts';
 import { repo } from './command/repo/index.ts';
 import { release } from './command/release/index.ts';
+import { credential } from './command/credential/index.ts';
 
 // 1 段目の key は argv の頭の語（上の要素に spec.subcommand が無いので、その子の repo・release）と、必須の help。
 export const main = defineCommand({
@@ -11,5 +12,5 @@ export const main = defineCommand({
     version: '0.9.0',
     description: "GitHub の repo と release を作る（実際に作られる）。host の gh の認証を使う。",
   },
-  subCommands: { help, repo, release },
+  subCommands: { help, repo, release, credential },
 });
