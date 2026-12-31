@@ -6,6 +6,7 @@
 - 第 5 版の改訂案（未承認）: 12 章。Board の指示 `bb-xc8pmw`（送り主 sam-http）による、子 process（npm CLI・tar CLI・shell・lifecycle script）に依らない直接 API の案である。Sam のレビューを受けていない。1〜11 章の本文は変えていない
 - 第 5 版の改訂案への Sam のレビューによる修正（未承認）: 12.11 節。Board の指示 `bb-8ho51s`（送り主 sam-http）による。12.1〜12.10 と食い違う所は 12.11 が優先する
 - 本人の確定による改訂（Sam レビュー済）: 12.12 節と ADR 0002（`docs/adr/0002-npm-no-host-information.md`）。マシン上の情報を使わず、登録済みの 1 件の資格情報とその registry だけを使い、宛先は登録先に固定する。host の設定・認証を使う旧い案（12.11 の C1・C2 など）は撤回済みである。12.12 が正本で、1〜11 章と 12.1〜12.11 の食い違う記述より優先する
+- 第 6 版の改訂案（未承認）: 13 章。Board の指示 `bb-gfdp54`・`bb-yt9jr0`（送り主 sam-http）による。区分 Private Registry の credential の型の候補（PR #172 の 12.5.3。未承認）を受ける形、期限、宛先の一致、操作ごとの I/F、library の利用可否、独立試験の差分をまとめた。Sam のレビューを受けていない。12.12 と ADR 0002 が優先する。1〜12 章の本文は変えていない
 - 第 3 版までの状態: Sam のレビューの判断（Board の指示 `bb-ih28tb` と `bb-hqwhzq` の中継。`bb-hqwhzq` の対象は PR #120 の head `1ea2e36` の本文）を【決定】として反映した。反映した後の本文は Sam のレビューを受けていない。個別の仕様として決めた所と、共通の検討・実 Host の受入へ分けた所は、7 章と 9 章で分ける
 - 範囲: 既存の `npm publish` の葉が、共通管理の登録済み資格情報を実行の時に受け取って使う接合だけ。登録と Token の発行（#101・#49）、共通側の保管と受渡しの実装（#89）、新しい CI の機構は含めない
 - この作業では製品 code・試験 code を変えていない。実の registry・実の秘密・実の認可は使っていない。6 章の試験はどれも未実施である
@@ -844,3 +845,226 @@ ADR 0002 の 4 章による。宛先は登録済みの registry の URL（登録
 
 - 実装、試験 code、試験の実行、build、実の registry への操作、秘密を使う操作。
 - 1〜11 章と 12.1〜12.11 の本文の書換え。#101 の仕様の変更。
+
+## 13. 第 6 版の改訂案: 区分 Private Registry の利用と、host の情報・子 process を使わない具体の I/F（T5/E5。未承認）
+
+- 出所: Board の指示 `bb-gfdp54`（送り主 sam-http）。基点は PR #170 の head `ee1087e`、branch は `docs/106-npm-private-use-spec`（local だけ）である。
+- この章は、12.12（ADR 0002）を前提に、利用の側の具体の I/F と独立試験の差分を 1 つにまとめる。全部が【提案】で、Sam のレビューを受けていない。1〜12 章の本文は変えていない。
+- 12.12 と ADR 0002 が正本である。この章がそれらと食い違う時は、12.12 と ADR 0002 が優先する。この章は ADR を足さない・変えない。
+- 範囲の外: 登録の方式と実装（#101）、追加の外部の権限、実の publish、実の秘密、新しい ADR、製品 code、試験 code。
+- この章で使う印: 【本人決定】は ADR 0002 の D1〜D10 と 4 章に書かれている事。【#101 候補】は PR #172 の head `b2c186d1ddc0ecd5a7f519b8fb8a8343aa48a877` の `docs/specs/npm-credential-registration.md` に書かれている、未承認の技術案。【提案】はこの章の案。【未確認】は、この作業で確かめていない事。
+
+### 13.1 本人決定と、未承認の候補の区別
+
+| 事 | 【本人決定】（ADR 0002） | 【#101 候補】（PR #172 の 12.5.3。Q-J・Q-K は Sam の決定待ち） | この章の扱い |
+|---|---|---|---|
+| 区分 | npmjs と Private Registry の 2 つ。製品の固有名を固定しない（D10） | `kind: "private-registry"` | 候補の値を仮に使う。値の確定は #101 |
+| 型と項目 | 決めていない（6 章の未決。D6 は #101 で決めると書く） | `PrivateRegistryCredentials`（`kind`・`registry`・`token`・`expiresAt`）と、`kind` で分ける union | 候補として受ける形を書く（13.2）。確定しない |
+| Private Registry の期限 | 書いていない | `expiresAt` は string か null。null は期限不明で、無期限の保証では無い | 候補に合わせた検査の案を書く（13.4） |
+| npmjs の GAT の期限 | 書いていない | 必須のまま（#101 の 6 章の N-2 を変えない） | 維持する（3.8 のまま） |
+| 宛先 | 登録先に固定。明示の値は一致を検証し、不一致と未登録は HTTP 0 件で拒否（D4、4 章） | 利用の側は `registry` との一致の検証に使う | 12.12.3 のまま。比べ方の細部だけ足す（13.5） |
+| host の情報 | 使わない。fallback しない（D1・D7・D9） | fallback は無い | 読まない物を操作ごとに書く（13.6、13.7） |
+| 外部の CLI | 起こさない（D2） | 対象の外 | 子 process は 0 件（13.6、13.7） |
+| 既存の引数と結果 | 維持する（5 章） | 対象の外 | 維持する（13.9） |
+
+差が在る所: ADR 0002 は型・項目の名前・期限の表記を決めていない。`kind` の値、`expiresAt: null` の意味、union の形は、どれも【#101 候補】で、本人決定では無い。#101 が変えた時は、この章の 13.2〜13.4 はそれに従う（U-9 と同じ扱い）。
+
+### 13.2 葉が受ける credential の形（候補）
+
+stdin の 1 行の JSON（3.4）は変えない。`credentials` は、`kind` で分ける。
+
+```ts
+// 【#101 6 章】現行の型のまま（PR #172 の 12.5.3 は NpmjsGranularCredentials と呼ぶ）
+type NpmjsGranularCredentials = {
+  kind: "granular";
+  registry: "https://registry.npmjs.org/";
+  token: string;
+  targetType: "package" | "scope";
+  targetName: string;
+  permission: "read-write";
+  expiresInDays: number;
+  expiresAt: string;            // 必須。null は受けない
+};
+
+// 【#101 候補】PR #172 の 12.5.3（未承認）
+type PrivateRegistryCredentials = {
+  kind: "private-registry";
+  registry: string;             // 登録した registry の base の URL
+  token: string;                // opaque。秘密
+  expiresAt: string | null;     // null は期限不明。無期限の保証では無い
+};
+```
+
+- 葉は `kind` の値だけで分ける。製品の固有名、registry の host の名前、token の形では分けない（D10）。
+- 葉は `token` の中身を解析しない（opaque）。
+- 上の 2 つに無い `kind` は断る（13.3）。
+
+### 13.3 葉の検査（3.5 を置き換える案）【提案】
+
+順は次のとおり。どれかに通らない時は、HTTP を 1 件も出さない。子 process は、通る時も通らない時も起こさない。
+
+| 順 | 検査 | granular | private-registry |
+|---|---|---|---|
+| 1 | `token` を読めた時点で、他の出力より先に `addSecret(token)` | 行う | 行う |
+| 2 | stdin が 1 行の JSON の object、`credentialRef` が `npm`、`credentials` が object | 行う | 行う |
+| 3 | `kind` が 2 つのどちらか。`token` が空で無い文字列 | 行う | 行う |
+| 4 | `registry` | `https://registry.npmjs.org/` と同じ | 絶対の URL として読める文字列。URL の中に認証情報（userinfo）が無い |
+| 5 | `targetType`・`targetName`・`permission` の型（3.5 の 3） | 行う | 行わない（候補の型に項目が無い） |
+| 6 | 期限（13.4） | 行う | 行う |
+| 7 | 対象と package の名前の一致（3.5 の 6） | 行う | 行わない（候補の型に対象の項目が無い。登録した利用者の権限は registry が判定する） |
+| 8 | 宛先の一致（13.5） | 行う | 行う |
+
+- 7 を private-registry で行わない事の帰結: 登録先の registry の上で、その token が publish できる package の全部が対象になる。npmjs の GAT のような、対象を 1 つの package・scope に限る確かめは、葉の側には無い。これは候補の型から出る事で、この章は項目を足さない。
+- 4 の scheme（`http` を受けるか）は、登録の側（#101）の決める事で、この章は決めない（13.11）。
+
+### 13.4 期限【提案】
+
+| `kind` | `expiresAt` | 葉の扱い |
+|---|---|---|
+| granular | 日時として読める文字列で、実行の時刻より後 | 通す |
+| granular | 実行の時刻以前 | 断る（3.8 のまま。猶予は無い。U-11） |
+| granular | null・無い・読めない | 断る。npmjs の GAT の期限は必須のままである |
+| private-registry | 日時として読める文字列で、実行の時刻より後 | 通す |
+| private-registry | 実行の時刻以前 | 断る（granular と同じ比べ方） |
+| private-registry | null | 通す。意味は「期限不明」である。葉は、無期限として扱った記録・表示を作らない。registry が token を断った時は、publish の失敗（4.2）になる |
+| private-registry | key が無い・文字列だが日時として読めない | 断る（型に合わない） |
+
+- null を通した実行の結果に、新しい key は足さない（U-8）。期限不明である事を stderr の 1 行で知らせるかは未決である（13.11）。
+- どの場合も、更新（refresh）、再登録への切替え、host の認証への fallback はしない。
+
+### 13.5 宛先の固定と一致の検証【提案】
+
+12.12.3 の 1〜8 のままである。足すのは次だけである。
+
+- 登録先は `credentials.registry` である。ping と publish の URL は、この値だけから作る。
+- 比べる値: 明示の `--registry`、`package.json` の `publishConfig.registry`。値が在る時に、既存の `sameRegistry`（末尾の `/` を除いた文字列の比較。`npm.ts` 49〜52 行）で登録先と比べる。不一致は HTTP 0 件で断る。
+- 現行の公開の引数に `--@scope:registry` は無い（葉が npm へ足していた内部の引数である。`npm.ts` 114 行）。直接 API では作らない。比べる対象が生じない。
+- `sameRegistry` は、host の大文字・小文字、既定の port、path の正規化を揃えない。登録の側の正規化（PR #172 の 12.4.1。この作業では読んでいない）と、実行の引数の表記が違うだけの時に、不一致として断り得る。断る向きの誤りなので、資格情報が別の宛先へ出る事は無い。比べ方を広げるかは未決である（13.11）。
+- redirect: 登録先と違う origin への redirect には従わない。`Authorization` を別の origin へ送らない。
+- `Authorization: Bearer <token>` を付けるのは、登録先への publish の要求だけである。
+
+### 13.6 操作ごとの I/F【提案】
+
+| 操作 | 現行（`npm.ts`） | この章の案 | 読む host の情報 | 子 process |
+|---|---|---|---|---|
+| tarball の manifest の読取り | `tar -xzOf`（42 行） | file を読み、`node:zlib` で展開し、memory の中で `package/package.json` を取る。tar の library を使うか、葉が tar の header を読むかは 13.7 | 無い | 0 件 |
+| dir の manifest の読取り | `fs.readFileSync`（39 行） | 同じ | 無い | 0 件 |
+| dir の pack | `npm publish <dir>` の中 | 12.11.3 の L1（lifecycle script の在る dir は断る）と 12.5 の P1。どちらも未合意・未検証のままである。dir の中の `.npmrc` は設定として読まない | 無い | 0 件 |
+| ping | `npm ping`（72〜77 行） | `GET <登録先>/-/ping`。retry は 0、上限は 10 秒。token を付けない | 無い | 0 件 |
+| publish | `npm publish`（144 行） | `PUT <登録先>/<escape した name>`。body は 12.4.5 の形。`Authorization: Bearer <token>` | 無い | 0 件 |
+| dry-run | `npm publish --dry-run` | 13.3 の検査、manifest、pack、ping まで行い、PUT を出さない。`ok: true`、`dryRun: true`。token は検査するが、どこへも送らない | 無い | 0 件 |
+| 2FA | npm が失敗を返す | registry が 401 と、`otp` を含む `www-authenticate` を返した時は失敗として返す（終了 code 1、`ok: false`）。再試行・入力の要求・browser の起動はしない（3.9、12.4.6、U-4） | 無い | 0 件 |
+
+- `npm.ts` 98〜99 行の `which('npm')` と、40〜41 行の `which('tar')` は要らなくなる。PATH を調べない。
+- `pingSkipped`: 宛先が常に登録先に決まるので、ping は常に登録先へ出し、値は false になる。key は残す。
+- Private Registry が ping に認証を要る時は、ping が失敗し、publish へ進まない。その時に token を付けて ping するかは未決である（13.11）。
+- 2FA の private-registry の側: 登録の側は、OTP の要る利用者の publish を未確認としている（PR #172 の 12.11）。この章も確かめていない。失敗として返す向きだけを決める。
+- 未登録: MCP 経由では、Server が葉を起こす前に `not_registered` で止める（4.1、12.12.4）。直接の使用で stdin の資格情報が無い時は、葉が HTTP 0 件で断る。直接の使用で資格情報を受ける手順は未決のままである（ADR 0002 の 6 章）。
+
+### 13.7 library の利用可否と、library の中の host の情報・子 process の懸念
+
+根拠は 12.1・12.11.2・12.11.6 の照合である。この作業では、library の source を読み直していない。library の呼出し、build、Node 18 での読込みもしていない。
+
+| 部品 | 版 | 可否 | 根拠と懸念 |
+|---|---|---|---|
+| npm CLI、tar CLI | — | 不可 | 子 process である（D2） |
+| libnpmpack、pacote | 8.0.1、19.0.1 | 不可 | dir の pack が `prepare` を `runScript` で走らせる。`promise-spawn`・`@npmcli/git` を含む（12.1、12.2） |
+| @npmcli/config | 8.3.4 | 不可 | host の設定を読む為の部品で、使う所が無い（D1）。`child_process` へ静的に届く道が 1 件在る（12.11.2） |
+| @npmcli/arborist | 8.0.1 | 不可（未照合） | 子 process の有無を照合していない（12.5 の P2） |
+| tar（library） | 6.2.1 | 可（候補） | `child_process` へ静的に届かない。network の組み込み module へ届かない（12.11.2） |
+| npm-packlist | 8.0.2 | 条件つき | `child_process` へ静的に届かない。Arborist の tree の代わりの object を渡す P1 は未検証（12.5） |
+| libnpmpublish | 9.0.9 | 条件つき | `child_process` へ静的に届かない。HTTP は npm-registry-fetch を通るので、下の行の懸念を継ぐ。provenance を使わなくても `sigstore` を読み込む。`@sigstore/protobuf-specs` の版の固定が要る（12.11.2） |
+| npm-registry-fetch | 17.1.0 | 条件つき（今のままでは採れない） | `child_process` へ静的に届かない。`@npmcli/agent` 2.2.2 の `lib/proxy.js` が、env の `https_proxy`・`http_proxy`・`proxy`・`no_proxy` を自分で読む（12.11.6）。これは D1・D7 に反する。止める手段は確かめていない（12.12.5）。B の組の `auth.js` は読んでいない（12.11.10） |
+
+HTTP の出し方の候補:
+
+- H1: libnpmpublish と npm-registry-fetch を使う。library が env の proxy を読まないようにする手段を、source と合成の試験（13.10 の K-41）で確かめた後に限る。確かめられない時は採らない。
+- H2: 葉が Node の組み込みの `node:https`・`node:http` で、ping の GET と publish の PUT を直接出す。body（`dist-tags`・`versions`・`_attachments`。12.4.5）は葉が組む。`@npmcli/agent` を通らない。懸念: body の形の互換を葉が持つ事、integrity の計算、Node の組み込みが env の proxy を読まない事【未確認】（Node の版ごとの差を含む）。
+- どちらを採るかは未決である（13.11）。どちらでも、設定の loader は呼ばず、host の `.npmrc` と `npm_config_*` は読まない。
+
+静的な照合の限界は 12.11.2 のままである（変数を使う `require`、`import()` は拾っていない）。成果物に子 process を起こす code が入らない事は、束ねた成果物の検査で確かめる事で、未実施である。
+
+### 13.8 非露出
+
+5 章のまま。足すのは次である。
+
+- token は、memory の中と、登録先への publish の要求の `Authorization` の header だけに在る。file、argv、env、結果、stdout、stderr、log に載せない。一時の file は作らない。
+- private-registry の token も、読めた時点で `addSecret` に足す（13.3 の 1）。既存の形による伏せ（`npm_` で始まる形など。2.3）は opaque な token には当たらないので、伏せるのは `addSecret` の値の一致に依る。`addSecret` は長さ 4 以上の値だけを伏せる（2.3）。それより短い token の扱いは未決である（13.11）。
+- 失敗の `error` に、HTTP の応答の本文・header をそのまま入れない。入れる時は redactor を通す。registry が要求の header を応答に写す時の確かめは、合成の試験（K-39）で行う。
+- `credentials.registry` の URL は秘密では無い。URL に認証情報を含む値は 13.3 の 4 で断るので、出力に出ない。
+
+### 13.9 既存の公開の引数・結果との対応
+
+| 項目 | 現行 | この章の案 |
+|---|---|---|
+| 引数 `<target>`・`--registry`・`--tag`・`--access`・`--dry-run` | 2.1 | 変えない。`--registry` は宛先を決める値から、登録先と比べる値になる（12.12.3） |
+| 結果の key | `ok`・`registry`・`target`・`targetKind`・`name`・`version`・`tag`・`access`・`dryRun`・`pingSkipped`・`error` | 変えない。足さない |
+| 結果の `registry` の値 | 明示の `--registry` の値、無ければ null（`npm.ts` 96・124 行） | 現行のままにするか、登録先の URL にするかは未決（13.11） |
+| `access` が無い時 | null | null（12.11.4） |
+| 終了 code | 0・1・2・4 | 定義と宣言は変えない。「npm が PATH に無い」（4）には届かなくなる（12.11.5） |
+| `error` の文 | npm の stderr の先頭 | 先頭の「npm publish が失敗: 」は保つ。細部は HTTP の status と、library を使う時はその `code` になる（12.4.7） |
+| stderr の進行の行の「npm の設定の registry」（`npm.ts` 120 行） | 在る | 当たらなくなる。文の改め方は実装で決める（公開の結果の key では無い） |
+
+### 13.10 独立試験の差分（どれも未実施。試験 code は別担当）
+
+手段の差: 6 章と #108・#165 は、偽の npm を PATH に置いて argv を見る。この章の案では npm を起こさないので、合成の registry（loopback の HTTP の受け口。受けた要求の method・path・header を記録する）へ置き換える。実の registry・実の秘密は使わない。stdin は合成の値を直接渡す。
+
+既存の期待の扱い:
+
+| 番号 | 扱い |
+|---|---|
+| K-01・K-02・K-14・K-17 | 「偽の npm の argv」を「合成の registry が受けた要求」へ読み替える。`--userconfig`・一時の file の期待は無くなる |
+| K-03・K-04 | granular だけに当てる。private-registry には当てない（13.3 の 7） |
+| K-06・K-07 | granular は期待のまま。「起動しない」を「HTTP 0 件」へ読み替える。private-registry は下の K-32〜K-34 |
+| K-08b・K-09 | 「npmjs と違う」を「登録先と違う」へ読み替える（D8） |
+| K-10 | 「記録した env に名前が無い」を、下の K-40・K-41 へ置き換える |
+| K-11・K-12・K-13・K-15・K-16・K-18 | npm の出力を、合成の registry の応答へ読み替える。一時の dir の期待は無くなる |
+| K-20〜K-26 | 変えない。K-26 の「一時の設定 file は作れる」は無くなる |
+| `publish.test.js` の、`--registry` で偽の registry を指し stdin を渡さない既存の試験 | 12.12 では、資格情報の無い実行は拒否になる。試験の改め方は、3.7 の【決定】の文の改め方（12.12.5 の 6）と共に未決である |
+
+足す期待:
+
+| 番号 | 条件 | 期待 |
+|---|---|---|
+| K-30 | private-registry の credential、`registry` は合成の registry、`--registry` 無し | 終了 code 0、`ok: true`。合成の registry が ping の GET と PUT を 1 件ずつ受ける。PUT の `Authorization` が合成の token と一致。ping に `Authorization` が無い |
+| K-31 | K-30 に、登録先と同じ `--registry`・同じ `publishConfig.registry` | K-30 と同じ。宛先は登録先 |
+| K-32 | private-registry、`expiresAt: null` | K-30 と同じに通る。結果に新しい key が無い |
+| K-33 | private-registry、`expiresAt` が過去・実行の時刻と同じ | 終了 code 1。HTTP 0 件 |
+| K-34 | private-registry、`expiresAt` の key が無い・日時として読めない文字列 | 終了 code 1。HTTP 0 件 |
+| K-35 | granular、`expiresAt: null` | 終了 code 1。HTTP 0 件（期限必須の維持） |
+| K-36 | `--registry`、または `publishConfig.registry` が、登録先と違う 2 つ目の合成の registry | 終了 code 1。どちらの受け口にも要求が 0 件 |
+| K-37 | `kind` が 2 つのどれでも無い。private-registry の `registry` が URL で無い・認証情報を含む | 終了 code 1。HTTP 0 件。出力に stdin の内容が無い |
+| K-38 | stdin 無し（直接の使用）。偽の HOME に `npm login` の状態 | 終了 code 1。HTTP 0 件。host の認証を使わない |
+| K-39 | 合成の registry が、401、403、要求の `Authorization` を本文に写した応答、を返す | 終了 code 1、`ok: false`。stdout・stderr に合成の token が無い |
+| K-40 | 偽の HOME の `.npmrc`、package の dir の `.npmrc`（別の registry と別の合成の token）、env の `NPM_TOKEN`・`NODE_AUTH_TOKEN`・`npm_config_registry`・`npm_config_userconfig` | 要求は登録先だけに届く。`Authorization` は stdin の token だけ。別の合成の token は、どの要求にも出力にも無い |
+| K-41 | env の `HTTPS_PROXY`・`HTTP_PROXY`・`https_proxy`・`http_proxy`・`npm_config_proxy`・`npm_config_https_proxy` を、記録する合成の proxy へ向ける | 合成の proxy が受ける接続が 0 件。要求は登録先へ直接届く |
+| K-42 | PATH に、起動を記録する偽の `npm`・`tar`・`sh`・`git` を置く。tarball と dir の両方、成功と失敗の両方 | 記録が 0 件 |
+| K-43 | K-42 を、PATH を空にして行う | 結果が K-30 と同じ（終了 code 4 にならない） |
+| K-44 | `--dry-run`（granular と private-registry） | PUT が 0 件。ping は 1 件。`Authorization` がどの要求にも無い。`ok: true`、`dryRun: true` |
+| K-45 | 合成の registry が、401 と `otp` を含む `www-authenticate` を返す | 終了 code 1、`ok: false`。PUT は 1 件だけ（再試行が無い）。入力を求めない |
+| K-46 | 合成の registry が、2 つ目の合成の registry への redirect を返す | 2 つ目の受け口に `Authorization` の付いた要求が 0 件 |
+| K-47 | lifecycle script の在る dir（12.11.3 の L1 が合意された時） | 終了 code 1。HTTP 0 件。K-42 の記録が 0 件 |
+
+- この試験で確かめられない事: 実の registry の認証・2FA・権限の動作、Private Registry の実の製品の動作、束ねた成果物の中の code の検査、sandbox が葉の HTTP を許すか（12.6）。
+- 合成の registry は loopback の `http` になる。stdin を直接渡す試験なので、登録の側が `http` を受けるか（13.3 の 4）とは別である。
+
+### 13.11 未決の点（この章は決めない）
+
+ADR 0002 の 6 章と 12.12.5 の未決は、そのまま残る。この章で足す物は次である。
+
+1. 【#101 候補】の型（`kind` の値、`expiresAt: null`、union）の承認（PR #172 の Q-J・Q-K）。承認の内容が違う時は 13.2〜13.4 を直す。
+2. private-registry で、対象と package の名前の一致の検査が無い事（13.3 の 7）を受け入れるか。
+3. 期限不明（null）の実行を、stderr で知らせるか（13.4）。
+4. 一致の比べ方を `sameRegistry` のままにするか、登録の側の正規化に合わせるか（13.5）。
+5. Private Registry が ping に認証を要る時の扱い（13.6）。
+6. HTTP の出し方: H1 か H2 か（13.7）。H1 の時の、env の proxy を止める手段。
+7. tarball の読取りと dir の pack に tar の library を使うか（13.6、13.7）。
+8. 結果の `registry` の値（13.9）。
+9. 長さ 4 未満の token の伏せ方（13.8）。登録の側で長さの下限を持つかを含む。
+10. `http` の registry を受けるか（13.3 の 4。#101 の側）。
+
+### 13.12 この章で行っていない事
+
+- 実装、試験 code、試験の実行、build、library の呼出し、library の source の読み直し、Node 18 での読込み。
+- push、PR、merge、Issue の close、Actions の起動、実の registry への操作、秘密を使う操作。
+- 1〜12 章の本文と ADR 0002 の書換え。#101 の仕様（PR #172）の変更。PR #172 の 12.4.1 の読取り。

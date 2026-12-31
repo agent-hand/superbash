@@ -805,3 +805,30 @@
 - 未実施・未検証、残作業は、上の節（01:34Z）のままである。Board の返信は、この節を書いた時点で未着である。
 
 再開の手順は、上の節（01:34Z）の 1〜4 と同じである。
+
+### 2026-12-31T02:38Z（UTC） 第 6 版の改訂案: 仕様書の 13 章（`bb-gfdp54`・`bb-yt9jr0`）
+
+最新の状態はこの節である。上の節（01:34Z まで）は、worktree `repo/spec-106-direct-api`・branch `docs/106-npm-direct-api-spec`（PR #170）の過去の記録で、その worktree・branch・PR には触れていない。
+
+- 指示: Board の指示 `bb-gfdp54`（送り主 sam-http。#106 の T5/E5、npm の通常の publish の利用仕様の改訂。登録 #101 とは別）と、中間確認 `bb-yt9jr0`（4 点に絞り、11:45 JST までに最小の docs の固定案）。どちらも受領を返信した。
+- worktree・branch: `repo/spec-106-npm-private-use`、branch `docs/106-npm-private-use-spec`（基点は PR #170 の head `ee1087ee6c656176949b7ca0670995ac83531f63`）。local だけで、upstream は無い。push していない。
+- 確認できた事:
+  - fetch した PR #170 の head は `ee1087ee6c656176949b7ca0670995ac83531f63`、PR #172 の head は `b2c186d1ddc0ecd5a7f519b8fb8a8343aa48a877` で、指示の値と一致した。
+  - PR #172 の `docs/specs/npm-credential-registration.md` の 12.5.3 に `PrivateRegistryCredentials`（`kind`・`registry`・`token`・`expiresAt: string | null`）の技術案が在り、12.11 の Q-J・Q-K は Sam の決定待ちと書かれている。
+  - `packages/commands/src/npm/lib/npm.ts` は、`which('npm')`・`which('tar')` と `run` で npm CLI・tar CLI を起こす（40〜42・72〜77・98〜99・144 行）。
+- 実施した事: 仕様書 `docs/specs/npm-credential-use.md` の末尾へ 13 章（13.1〜13.12）を足し、冒頭の一覧へ 1 行を足した。1〜12 章の本文と ADR 0002 は変えていない（差分は追加だけで、削除の行は 0）。
+  - 13.1 本人決定（ADR 0002）と未承認の候補（PR #172 の 12.5.3）の区別。13.2〜13.4 型の variant・検査・期限（npmjs の GAT の期限必須は維持、Private Registry の null は期限不明で無期限の保証では無い）。13.5 宛先は登録先だけで、明示の registry は一致の検証。13.6 操作ごとの I/F（manifest・pack・ping・publish・dry-run・2FA）。13.7 library の採否と、未証明の内部の spawn・env。13.8 非露出。13.9 既存の引数・結果との対応。13.10 独立試験の差分（K-30〜K-47 と既存の K の扱い）。13.11 未決。13.12 行っていない事。
+  - 13 章は全部が【提案】で、Sam のレビューを受けていない。型は【#101 候補】として書き、確定していない。
+- 変更 file: `docs/specs/npm-credential-use.md`（13 章と冒頭の 1 行）、`docs/handoff-106-npm-use-spec.md`（この節）。
+- 検証:
+  - 実施: 13 章の表の列数の検査（不一致 0）、code fence の閉じ（閉じている）、`git diff --check`（出力なし）、`git diff --numstat`（仕様書は追加 224・削除 0）。
+  - 未実施: 実装、試験 code、試験の実行、build、library の呼出し、library の source の読み直し（13.7 の根拠は 12.1・12.11.2・12.11.6 の再利用である）、Node 18 での読込み、PR #172 の 12.4.1（registry の URL の正規化）の読取り、markdown の描画の目視。
+- 決めていない事（13.11 と、ADR 0002 の 6 章・12.12.5）: proxy の設定、2 つ以上の registry、配布の形、直接の使用で資格情報を受ける手順、HTTP の出し方（H1: libnpmpublish と npm-registry-fetch、H2: Node の組み込み）、型の承認（Q-J・Q-K）。
+- 阻害要因: npm-registry-fetch 17.1.0 の下の `@npmcli/agent` 2.2.2 が env の proxy を自分で読む（12.11.6）。止める手段は確かめていない。確かめるまで H1 は採れない。
+- 行っていない事: push、PR の作成・更新、merge、Issue の close、Actions の起動、実の publish、実の秘密を使う操作、新しい ADR、登録の方式・実装の変更。
+
+再開の手順:
+
+1. `cd repo/spec-106-npm-private-use` で `git status` と `git log -1` を確かめる（branch は `docs/106-npm-private-use-spec`）。
+2. Sam のレビューの結果（Board の中継）を受けて、13 章を直す。型の承認（Q-J・Q-K）の内容が候補と違う時は 13.2〜13.4 を直す。
+3. push・PR は、指示が在るまで行わない。
