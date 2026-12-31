@@ -61,3 +61,13 @@
 - Issue #219 本文の T5 の checkbox を `[x]` にした（変更はその 1 行だけ。読み戻しで T1〜T5 の 5 行が `[x]`、Issue は OPEN。変更前の本文は作業ディレクトリの `.issue-219-body.before-t5.md`）。上の節の「T1〜T4 を `[x]`」はこの追記より前の状態。
 - この追記も文書だけの commit で、PR #220 の head は進む。実装と試験の固定 SHA は `db5bc91` のまま。この追記の後に試験は再実行していない。
 - 未実施・未確認と残作業は上の節から変わらない（実 Host での表示確認、全件試験、merge 時の自動 close、レビュー。draft の解除・merge・close は Board・Sam の判断）。
+
+## 2026-12-31 追記 2: 整形後の関連試験の再実行と Board への追報（最新。上の 2 節より後の状態）
+
+- Board へ指示 `bb-6wpfm5` の追報を送った（T5 の checkbox の更新、head `bf6bae7`、PR #220 の読み戻し）。その後の `check_messages` は 2 回とも未読 0 件で、Board・Sam の返答はこの追記の時点で受けていない。
+- 関連試験の全体を、head `bf6bae74a2176721513ae5c8bb66ab45518cd38b`（作業 tree に未 commit の変更なし。`db5bc91` との差分は本書 1 file だけ）で再実行した。`cargo test --no-fail-fast --lib --test open_settings_219 --test apps --test tools_list --test nested --test register_v12_manifest --test register_initial_select_183 --test static_checks` は exit 0。
+  - lib 180、`open_settings_219` 5、`apps` 2、`tools_list` 15、`nested` 4、`register_v12_manifest` 6、`register_initial_select_183` 6、`static_checks` 2。すべて passed、failed 0。
+  - これで、最初の節の「関連試験の全体の実行は整形の前」と、前の追記の「この追記の後に試験は再実行していない」は古い状態になった。専用試験 file の整形後の内容で、関連試験の全体が通っている。
+- この追記も文書だけの commit で、PR #220 の head は進む。実装と試験の固定 SHA は `db5bc91` のまま。この追記の commit の後に試験は再実行していない。
+- 未実施・未確認（変わらない物）: 実 Host（Bantou）での表示と直接起動、全件試験（Issue の指定で禁止）、merge の時に #219 が自動で閉じるか、レビュー。draft の解除・merge・close は Board・Sam の判断で、こちらからは行っていない。
+- 次に再開する手順は最初の節の「残作業・次に再開する手順」のまま。
