@@ -4,8 +4,8 @@
 //!   葉の検査の細目（#110 の葉の試験）は重ねない。
 //! - 値は全て合成。`git` は PATH の先頭に置いた合成の script（呼出しを記録し、合成の password を返す）、
 //!   API は request を記録して 500 を返す listener。
-//! - 対照: 葉の `cli.mjs` を `SUPERBASH_PROJECT_STATE` 無しで直接起こすと（wrapper は印が無い時に `missing` を入れるので通さない）、合成の git が呼ばれ、その password で
-//!   API へ request が届く（回数 0 の観測が、仕掛けの不備でない事の確認）。
+//! - 対照: 葉の `cli.mjs` を `SUPERBASH_PROJECT_STATE` 無しで直接起こすと（wrapper は印が無い時に `missing` を入れるので通さない）も、拒否で終わり、合成の git は呼ばれず
+//!   API へ request は届かない（#112 の利用契約）。回数 0 の観測が仕掛けの不備でない事は、合成の git と API を試験から 1 回ずつ直接呼んで確かめる。
 //!
 //! PATH を書き換えるので、この file の test は 1 つにまとめる。
 
@@ -150,8 +150,39 @@ async fn a_missing_or_invalid_stdin_is_refused_without_host_fallback() {
     let args = json!({ "repo": "example-user/x", "url": url }).to_string();
     let pt = prepared(&sb);
 
-    // 対照: server の印（SUPERBASH_PROJECT_STATE）無しで葉の cli.mjs を直接起こすと、合成の git が呼ばれ、
-    // その password で API へ request が届く
+    // 仕掛けの確認: 合成の git と合成の API は、呼ばれれば記録する（この後の回数 0 の観測が、仕掛けの不備でない事の確認）
+    let probe = std::process::Command::new("git")
+        .args(["credential", "fill"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&probe.stdout).contains(HOST_SECRET),
+        "仕掛け: PATH の先頭の合成の git が起きていない"
+    );
+    assert!(
+        git_calls(&log)
+            .iter()
+            .any(|c| c.contains("credential fill")),
+        "仕掛け: 合成の git の呼出しが記録されていない"
+    );
+    {
+        let mut s = std::net::TcpStream::connect(url.trim_start_matches("http://")).unwrap();
+        s.write_all(b"GET /probe HTTP/1.1\r\nhost: probe\r\nconnection: close\r\n\r\n")
+            .unwrap();
+        let mut sink = Vec::new();
+        let _ = s.read_to_end(&mut sink);
+    }
+    assert_eq!(
+        seen.lock().unwrap().len(),
+        1,
+        "仕掛け: 合成の API が request を記録していない"
+    );
+    fs::remove_file(&log).unwrap();
+    seen.lock().unwrap().clear();
+
+    // 対照: server の印（SUPERBASH_PROJECT_STATE）無しで葉の cli.mjs を直接起こしても（stdin 無し）、拒否で終わる。
+    // 合成の git は呼ばれず、API へ request は届かない（#112 の利用契約: 直接起動でも host の認証へ進まない）
     let direct = std::process::Command::new(&pt.node)
         .arg(pt.package_root.join("tools/gitea/dist/cli.mjs"))
         .args(["repo", "create", "--url", url.as_str(), "example-user/x"])
@@ -165,21 +196,30 @@ async fn a_missing_or_invalid_stdin_is_refused_without_host_fallback() {
         String::from_utf8_lossy(&direct.stdout),
         String::from_utf8_lossy(&direct.stderr)
     );
+    assert_eq!(
+        direct.status.code(),
+        Some(4),
+        "対照: 直接起動の終了 code が 4 でない: {direct_out}"
+    );
+    assert!(
+        direct_out.contains("invalid_input"),
+        "対照: 直接起動が invalid_input でない: {direct_out}"
+    );
+    assert!(
+        !direct_out.contains(HOST_SECRET) && !direct_out.contains(STDIN_SECRET),
+        "対照: 直接起動の出力に合成の秘密が出ている"
+    );
     let calls = git_calls(&log);
     assert!(
-        calls.iter().any(|c| c.contains("credential fill")),
-        "対照: 直接起動で合成の git が呼ばれていない: {calls:?} / {direct_out}"
+        calls.is_empty(),
+        "対照: 直接起動で合成の git が呼ばれた（{} 回）: {calls:?} / {direct_out}",
+        calls.len()
     );
-    let heads = seen.lock().unwrap().clone();
-    assert!(
-        heads
-            .iter()
-            .any(|h| h.contains(&format!("authorization: token {HOST_SECRET}"))),
-        "対照: 直接起動で合成の password の request が API へ届いていない（{} 件）: {direct_out}",
-        heads.len()
+    let n = seen.lock().unwrap().len();
+    assert_eq!(
+        n, 0,
+        "対照: 直接起動で API へ request が届いた（{n} 件）: {direct_out}"
     );
-    fs::remove_file(&log).unwrap();
-    seen.lock().unwrap().clear();
 
     // server からの起動（Runner 経由）。共通の保存を渡し、保存の根は tool へ渡さない
     let cred = sb.dir("credentials");
