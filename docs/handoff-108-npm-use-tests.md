@@ -570,3 +570,62 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
 - 送信の後の `check_messages` は `No new messages.`。Board の返信はまだ無い。
 - 状態は変わらない: Green は未評価（固定 SHA の候補待ち）、PR は完成と扱っていない、push していない。
 - 次に再開する手順は第 9 版の「次に再開する手順」のまま（1 の `check_messages` から）。
+
+## 第 10 版（2026-12-31。Board の指示 `bb-tt6dea` への対応。最新の状態はこの節。上の節は古い状態）
+
+対象: worktree `repo/test-108-http`、枝 `test/108-npm-use-http`（upstream は `origin/test/108-npm-use-http`）。試験の固定 SHA は `5fa43b1`（それより前は `e32ea18`）。この節の commit は docs だけ。
+
+### Board の判断（`bb-tt6dea`。送り主は `sam-http` の中継）
+
+- 固定仕様 H2 の直接 Node HTTP（`node:https`・`node:http`）に沿う試験を継続してよい。
+- #111 の固定候補の実方式が違う場合は、製品の正常な実 HTTP を拒む試験にしない。
+- 実ネットへ出さない fixture、固定 URL、外部 CLI 0 を維持する。
+- timer の短縮は、合成 timeout の件の対象時間・要求に限定する。他の正当な timer を一律に短くしない。
+- Green は、明示の試験 target で正規実装の固定 SHA に合成して初めて判定する。
+- 先行で、差分の通常 push、Development の正式 link、`Closes #108` の draft PR を準備し、旧実装対照の Red を明記する。製品変更・本番は無し。
+
+### 実施内容
+
+- `bb-tt6dea` の受領を Board へ `order: reply` で 1 回返した（`Message sent to bantou-board (l5xjc8hf) (delivery: pull)`）。
+- `tests/helpers/npm-preload.js`: timer の短縮を「5 秒以上を一律」から「`SB108_FAKE_TIMEOUT_TARGETS_MS` に並べた値とちょうど同じ長さの timer だけ」へ変えた。値が無ければ何も短くしない。
+- `tests/npm-credential-use-npmjs.test.js`: 時間切れの件ごとに対象の長さを渡す（ping の件は 10 秒＝仕様 14.4.2、PUT の件は 9 分＝仕様 14.4.3 の【提案】の値）。preload の自己試験に、指定に無い長さ（540 秒）の timer が変わらない事と、timer の記録が指定した 600 秒の 1 件だけである事の assert を足した。
+- commit `5fa43b1` を origin の `test/108-npm-use-http` へ通常 push した（新しい枝。force 無し）。
+- draft PR #203 を作った（https://github.com/agent-hand/superbash/pull/203 。base `integration/80-12-3-npm-use`、本文の先頭に `Closes #108`、旧実装対照の Red の表と、Green は未判定である旨を本文に書いた）。
+- 作成の直後は `closingIssuesReferences` が 0 件だったので、GraphQL の `addCloseIssueReferences` を 1 回実行した（`issueId` = `I_kwDOV2rQLs8AAAABuHKzXQ`、`pullRequestIds` = `PR_kwDOV2rQLs8AAAABbw92Lw`。実行の前に入力の型の項目 `clientMutationId`・`issueId`・`pullRequestIds` を読んだ）。応答は `{"data":{"addCloseIssueReferences":{"clientMutationId":null}}}`。取り消す時は `removeCloseIssueReferences`。
+
+### 確認できた事実（実行結果。node v24。葉は旧実装＝npm CLI を起こす形のまま。試験の commit `5fa43b1`）
+
+| file | 件数 | 成功 | 失敗 |
+|---|---|---|---|
+| `static.test.js` | 6 | 5 | 1 |
+| `npm-registry-fixture.test.js` | 5 | 5 | 0 |
+| `npm-credential-use-http.test.js` | 16 | 0 | 16 |
+| `npm-credential-use-refusals.test.js` | 63 | 5 | 58 |
+| `npm-credential-use-npmjs.test.js` | 8 | 1 | 7 |
+| `publish.test.js` | 29 | 20 | 9 |
+
+- 6 file の log に `MODULE_NOT_FOUND`・`SyntaxError`・`ReferenceError` は 0 件。
+- npmjs の成功 1 件は preload の自己試験（製品を起こさない）。残り 7 件は assert の失敗で、message は「npmjs 宛ては ping と PUT の 2 件だけ: []」と「npm publish: pkg.tgz -> npm の設定の registry」など（旧実装の動き）。http・refusals の失敗は件ごとに切り分けていない。
+- preload を入れた process で `fetch('https://example.invalid/-/ping')` を 1 回実行した結果は `ENOTFOUND` で、記録は `{"kind":"dns","hostname":"example.invalid"}`。確かめたのはこの予約名の 1 件だけで、`fetch` で npmjs 宛てに送る場合と IP の直書きの場合は確かめていない。
+- PR #203 の読み戻し: OPEN、draft、base `integration/80-12-3-npm-use`、head `5fa43b1`、`mergeable: MERGEABLE`、`mergeStateStatus: CLEAN`、`closingIssuesReferences` は #108、files は 10。`gh pr checks 203` は `no checks reported`。Issue #108 は OPEN で、`closedByPullRequestsReferences` は #127・#163・#203。
+- 保全（その時の origin）: `test/108-npm-use` は `6043a41`、`test/108-npm-use-adr-0001` は `ad5f675`、`feat/111-npm-use` は `c6797c4`、`integration/80-12-3-npm-use` は `2c309d0`。この担当はこれらを変えていない。
+
+### 変更 file（commit `5fa43b1`。`packages/commands/tests/`）
+
+- 変更 `helpers/npm-preload.js`、変更 `npm-credential-use-npmjs.test.js`。製品（`src/`・`tools/`）・manifest・build は変えていない。
+- commit 外の `packages/commands/node_modules/citty` の symlink は第 9 版のまま。
+
+### 未実施・未確認
+
+- Green は未判定（正規実装の固定 SHA に合成していない。固定候補を待つ）。
+- #111 の固定候補の実方式を読んでいない。方式が `fetch` の場合、npmjs の試験は preload が npmjs 宛てを出し直せず Red になる。その時は「製品の正常な実 HTTP を拒む試験にしない」為の直しが要る（未着手）。
+- PUT の上限 9 分は仕様の【提案】の値。実装の値が違えば PUT の時間切れの件は Red になる。
+- `packages/commands` の全試験と変異の試験は未実施。
+- PR #203 は draft のまま。merge・Close・ready への変更はしていない。
+
+### 次に再開する手順
+
+1. `check_messages` で Board の返信を読む。
+2. #111 の固定 SHA の候補が出たら、その製品 code へこの枝の試験を合成し、`cd packages/commands && node --test tests/static.test.js tests/npm-registry-fixture.test.js tests/npm-credential-use-http.test.js tests/npm-credential-use-refusals.test.js tests/npm-credential-use-npmjs.test.js tests/publish.test.js` を実行して、Red の件を製品の差と試験の誤りに分ける。
+3. 実装の送り方（`node:https` か `fetch` か）と PUT の上限の値を読み、合わなければ preload と `PUT_LIMIT_MS` を直す。
+4. 結果をこの文書と PR #203 の本文へ反映する。
