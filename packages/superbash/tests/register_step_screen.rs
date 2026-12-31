@@ -114,7 +114,6 @@ fn write_toolset(dir: &Path) {
                 "name": "probe-step",
                 "description": "登録を宣言する合成の command（probe-step）。",
                 "tool": "reg-cli",
-                "spec": { "subcommand": "probe-step", "usage": "reg-cli probe-step" },
                 "register": {
                     "available": true,
                     "credentialRef": "probe-s",
@@ -122,14 +121,13 @@ fn write_toolset(dir: &Path) {
                         "title": "probe-step の登録",
                         "fields": [{ "name": "target", "label": "対象", "required": true }]
                     },
-                    "submit": { "command": "probe-step-reg" }
-                }
-            },
-            {
-                "name": "probe-step-reg",
-                "description": "合成の登録コマンド（probe-step-reg）。",
-                "tool": "reg-cli",
-                "spec": { "subcommand": "probe-step-reg", "usage": "reg-cli probe-step-reg", "in": { "options": {} } }
+                    "submit": { "command": "probe-step probe-step-reg" }
+                },
+                "subcommands": [{
+                    "name": "probe-step-reg",
+                    "description": "合成の登録コマンド（probe-step-reg）。",
+                    "spec": { "usage": "reg-cli probe-step-reg", "in": { "options": {} } }
+                }]
             }
         ]
     });
