@@ -107,3 +107,85 @@
 3. 外側 T-26 は #178 の担当が直す。製品側と試験 file は指示が出るまで触らない。
 4. merge・close・#178 の最終試験・正式統合は Sam。
 5. 作業機に残る物: worktree `.scratch/sb177-verify`（`9e806db`）・`.scratch/sb177-base`（`c11f098`）、log `.scratch/logs-177/`（01〜21）。後片付けは Sam の指示を待つ。
+
+## 2026-12-31 追記 3: `bb-7g2apg` の訂正仕様の製品実装（local 候補 branch）。この節が最新
+
+上の節のうち次は古い: bind/loopback 限定の供給（`a1af051`・`cfc2591` の `loopback_callback_url`）は撤回された仕様。追記 2 の「T3 override は未実装」も、この候補 branch では `--callback-base-url` として実装済み（未 push・未統合）。PR #180 の head は `4b3a15a` のままで、この節の変更は入っていない。
+
+### 指示（Board `bb-7g2apg`、from sam-http）
+
+- #177 の訂正仕様（ADR 0004・仕様 8 章）の製品実装。接続先 Host 基準で既存の callback path を作る、登録開始時に固定し resume で再導出しない、任意の `--callback-base-url`、既存の Host/peer の許可を広げない、`Forwarded` 等を信頼しない。
+- 外部通信・実認可・公開・Actions・push・merge・close 無し。受領は返信済み。
+
+### 対象
+
+- worktree `repo/impl-177-authority`、branch `candidate/177-http-authority-impl-local`、基点 `4b3a15a`。
+- 製品の commit `c80b3f17a832249f43581c25fc59b444f22d19c9`（local だけ。push していない）。この節を足す docs の commit がその上に 1 つ載る（SHA は `git log -1`）。
+
+### 実施した事（変更 file は 7 個。行数は `git show --stat c80b3f1`）
+
+- `src/mcp/http.rs`: `loopback_callback_url` とその unit 試験を除いた。`host_callback_url(host, bound_port) -> Option<String>`（`pub(crate)`）と `callback_url_from_base(base) -> Result<String>`（`pub`）を足した。`serve_connections` は、明示値が無い時 `Events::direct_http(<bind した port>)` を `ConnectionServer` と `Bound` の両方へ渡す。
+- `src/mcp/registration_events.rs`: `Events::direct_http(port)`・`Events::direct_port()` を足した。この mode では `callback_url()` は None のままで、callback 待ちを Events の側では拒まない。`Events::new(None)` の動きは変えていない。
+- `src/mcp/registration.rs`: `NewRegistration.callback_url: Option<String>` を足し、`Record` に固定する。`Registry::create` は明示の server 単位の値（`events.callback_url()`）を優先し、無ければ要求から作った値を使う。`resume` と callback 待ちの判定は記録の値を使う。
+- `src/mcp/server.rs`: `register_submit` の初期送信で、`direct_port()` が有る時だけ要求の Host から `host_callback_url` を通す。
+- `src/cli.rs`・`src/main.rs`: `--callback-base-url <URL>`。
+- `src/mcp/register_v12_internal_tests.rs`: `NewRegistration` の field 追加に伴う fixture の追記。
+- `tests/` 配下は変えていない（`git diff --name-only 4b3a15a c80b3f1` で確かめた）。
+
+### 推奨設計から変えた点
+
+- Host の port 省略は不採用では無く 80 と読み、待ち受けた port が 80 の時だけ採る（`host_callback_url` の本体と unit 試験で確かめた）。Sam の判断が要る。
+- 誤りの文に `--callback-base-url` の値を出さない（userinfo が入り得る為）。
+
+### 検証の結果（`c80b3f1`、実測）
+
+- `cargo test -p superbash --no-fail-fast`: passed 320、failed 5。log は作業機の `/tmp/sb177-full.log`。失敗した試験名は下の「実測の出力」。
+- 5 件のうち 1 件は外側 T-26（`register_v12_state` の `callback_wait_without_callback_url_fails_t26`）。loopback 起動で `callbackUrl` が渡らない事を期待していて、訂正仕様と逆。追記 2 の指示どおり #178 の担当が直す扱いで、製品側と試験 file は触っていない。残り 4 件は上の節に基点でも Red と記録の在る物（原因は調べていない）。
+- `cargo clippy -p superbash --all-targets`: error 行 0、warning 行 8。場所は `src/mcp/exec.rs` と `tests/` で、今回変えた file を指す行は無い。
+- `cargo fmt --check`: exit 0。
+- 足した unit 試験: `http.rs` の `host_callback_url_follows_the_connected_host`・`host_callback_url_refuses_what_it_cannot_read`・`callback_base_url_keeps_the_prefix`・`callback_base_url_rejects_invalid_values_without_echoing_them`、`registration.rs` の `callback_url_is_fixed_per_registration`、`registration_events.rs` の direct mode の試験。
+
+### 未検証・未実施（最新）
+
+- 実際に待ち受けた server へ LAN IP・`localhost`・`[::1]` で HTTP 接続して `callbackUrl` を読む結合試験（#178 の独立試験の範囲。この branch に試験 file は無い）。
+- `--callback-base-url` を付けた実起動での登録の一巡、実 browser・実 provider。
+- base `f122133`（`integration/80-05-oauth`）との merge 結果の tree での試験。
+- Actions。push・PR #180 の更新。
+- 基点でも Red の 4 件の原因。
+
+### 再開の手順（最新）
+
+1. `check_messages` で Board の返事を読む。
+2. `cd repo/impl-177-authority && git log --oneline -3 && git status --short` で状態を読む。
+3. 再現: `cargo test -p superbash --no-fail-fast`（期待は上の数）。
+4. port 省略を 80 と読む点の可否、候補 branch を PR #180 の branch へ載せるか（push）は Sam の指示を待つ。
+5. 外側 T-26 と #178 の試験は別担当。merge・close・正式統合は Sam。
+
+### 実測の出力（追記 3 を書いた時に取り直した物）
+
+```
+$ grep -E "^test .* FAILED" /tmp/sb177-full.log
+test registration_then_use_of_gitea_credential_end_to_end ... FAILED
+test project_header_decides_gitea_credential_scope_end_to_end ... FAILED
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test a_missing_or_invalid_stdin_is_refused_without_host_fallback ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+test input_required_returns_uri_and_step_html ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.28s
+test callback_wait_without_callback_url_fails_t26 ... FAILED
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.95s
+$ grep -E "^test result" /tmp/sb177-full.log | 合計
+passed=320 failed=5 ignored=0
+$ ./target/debug/superbash --callback-base-url 'ftp://x' --port 0
+superbash: --callback-base-url: http か https の絶対 URL で無い
+exit=1
+$ git show --stat --format= c80b3f1
+ packages/superbash/src/cli.rs                      |  26 ++-
+ packages/superbash/src/main.rs                     |  12 ++
+ packages/superbash/src/mcp/http.rs                 | 205 ++++++++++++++++++---
+ .../src/mcp/register_v12_internal_tests.rs         |   2 +
+ packages/superbash/src/mcp/registration.rs         |  84 ++++++++-
+ packages/superbash/src/mcp/registration_events.rs  |  47 ++++-
+ packages/superbash/src/mcp/server.rs               |  27 ++-
+ 7 files changed, 362 insertions(+), 41 deletions(-)
+```
