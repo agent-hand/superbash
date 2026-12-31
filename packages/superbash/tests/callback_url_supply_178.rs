@@ -1,18 +1,29 @@
-//! Issue #178 の独立試験: 正式の起動（`main` → `serve_connections`）で、実際に bind した loopback の address から
-//! 作った callback URL が、既存の登録の流れ（`register_tool` → `register_submit` → 登録コマンドの `begin`）へ渡る事。
-//! 参照: 仕様案 `docs/specs/callback-generic-host-proposal.md`（#144・PR146・b086b9e）と、#95 の外側試験（d5bb8f2 の
-//! `tests/registration_events.rs`）。
+//! Issue #178 の独立試験（訂正版）: 正式の起動（`main` → `serve_connections`）で、通常の HTTP 接続先の Host から作った
+//! callback URL が、既存の登録の流れ（`register_tool` → `register_submit` → 登録コマンドの `begin`）へ渡る事。
+//! 正本: ADR 0004（`docs/adr/0004-http-callback-url-source.md`）と訂正仕様 8 章
+//! （`docs/specs/callback-generic-host-proposal.md`）。どちらも PR146 の固定 SHA e134b42d。
+//! 旧版（58b6922）の「bind した loopback の address だけから作る」期待は撤回された（履歴として残るのは git の側）。
 //!
-//! この file が確かめる事（#95 の試験と重ねない。state 照合・再開・期限・取消・漏れの確認は #95 の側）:
-//! - 追加の設定が無い直接の loopback 起動（IPv4 の空き port・固定 port、扱える時は IPv6）で、登録コマンドが受ける
-//!   callback URL が `http://<bind した address>/credential/callback` に成り、登録が待機中に成る。
-//! - その URL の path へ送った callback を、既存の route（`GET /credential/callback`）が受ける。
-//! - 値は要求の Host・Forwarded・X-Forwarded-* に依らない。
-//! - `--host` が CIDR の時は callback URL を渡さず、callback 待ちは失敗で終わる（fail-closed）。
+//! 確定の契約（ADR 0004 の 1〜5、8.1）として確かめる事:
+//! - 接続先の Host（`127.0.0.1:<port>`・`localhost:<port>`・`[::1]:<port>`）から `http://<Host>/credential/callback` が作られ、
+//!   登録が待機中に成る。待ち受けの IP を基準にしない（Host が `localhost` なら URL も `localhost`）。
+//! - 登録の開始で決まった URL は、同じ登録の `resume` でも同じ（途中の要求の Host が変わっても書き換わらない）。
+//! - `--callback-base-url <URL>` を渡した時は、その origin と path prefix を保った URL に成り、既存の route が callback を受ける。
+//! - 許可されていない Host の要求は今までどおり拒否され、登録コマンドは起きない（既存の Host の許可範囲は変えない）。
+//! - Forwarded・X-Forwarded-* の値は URL に入らない。
 //!
-//! 新しい CLI の引数・env・外部への通信・実際の認可・実際の秘密は使わない。toolset・登録コマンド・値は全て合成。
-//! 明示の上書き（仕様案 6 章 D-1・D-2 の未決）は扱わない。試験の契約にもしない。
-//! 登録コマンドは、受けた op と callback URL・state の文字列だけを、試験の sandbox の中の記録に 1 行で書く。
+//! 技術候補（8.3。本人が細目まで確定していない）なので、期待を 1 つに固定しない事:
+//! - Host の port と bind した port の照合。この file は「拒否」「未供給で失敗」「Host どおりの供給」のどれも通し、
+//!   bind した address や偽の header から作った URL だけを落とす。
+//! - 明示値の正規化（userinfo・query・fragment・末尾の `/`）と、不正な値の時の起動の失敗の形。試験にしない。
+//! - `--host` が CIDR の時に URL を渡すか。試験にしない（旧版の CIDR の試験は除いた）。
+//!
+//! この file で確かめられない事: 許可済みの LAN の authority（例 `192.168.1.203:3000`）での供給。本体の許可 Host は
+//! loopback の名前と `--host` の値だけで、LAN の address を実際に bind しない限り外側からは届かない（実ネットワークでの
+//! 待ち受けは行わない）。`localhost`（bind の IP と違う名前）の試験が、Host を基準にする事だけを代わりに確かめる。
+//!
+//! #95 の試験（state 照合・再開の結果・期限・取消・owner・漏れ）とは重ねない。外部への通信・実際の認可・実際の秘密は使わない。
+//! toolset・登録コマンド・値は全て合成。登録コマンドは、受けた op と callback URL・state の文字列だけを記録に 1 行で書く。
 
 mod common;
 
@@ -22,6 +33,8 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::{Sandbox, Server, is_error, start_server_with, text};
@@ -31,6 +44,7 @@ use rmcp::service::{RoleClient, RunningService};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 type Conn = RunningService<RoleClient, ()>;
 
@@ -39,6 +53,8 @@ const CALLBACK_ROUTE: &str = "/credential/callback";
 const SYNTH_CODE: &str = "SYNTH-CODE-178-5b1e";
 /// 要求の header に入れる偽の名前（`.invalid`。どこにも接続しない）。
 const SPOOF_HOST: &str = "spoof-178.example.invalid";
+/// 明示の上書きに渡す合成の base（`.invalid`。どこにも接続しない）。形は 8.1 の例（origin + path prefix）と同じ。
+const OVERRIDE_BASE: &str = "https://sb-178.example.invalid/tools";
 
 /// 合成の登録コマンド。`begin` には callback 待ちを返す。他は失敗を返す。
 /// callback URL と state は、`begin` では `context`、`resume` では `start` に入る（c11f098 の registration.rs）。
@@ -147,7 +163,8 @@ struct Stage {
     server: Server,
 }
 
-/// 既存の起動の helper で server を起こす。`extra` は既存の `--host`・`--port` だけ（新しい引数・env は足さない）。
+/// 既存の起動の helper で server を起こす。`extra` は起動の引数（`--host`・`--port`、上書きの試験だけ `--callback-base-url`）。
+/// 待ち受けは常に loopback（既定は `--host 127.0.0.1 --port 0`）。env は足さない。
 async fn boot(name: &str, extra: &[&str]) -> Stage {
     let sb = Sandbox::new(name);
     let record = sb.root.join("t178-record");
@@ -163,8 +180,8 @@ async fn boot(name: &str, extra: &[&str]) -> Stage {
     }
 }
 
-/// `url` へ MCP で繋ぐ。project の header は常に付け、`headers` を足す。
-async fn connect(url: String, headers: &[(&'static str, &str)]) -> Conn {
+/// `url` へ MCP で繋ぐ。project の header は常に付け、`headers` を足す。繋げない時（initialize の拒否など）は Err。
+async fn try_connect(url: String, headers: &[(&'static str, &str)]) -> Result<Conn, String> {
     let mut map = HashMap::new();
     map.insert(
         http::HeaderName::from_static("x-superbash-project"),
@@ -177,9 +194,16 @@ async fn connect(url: String, headers: &[(&'static str, &str)]) -> Conn {
         );
     }
     let config = StreamableHttpClientTransportConfig::with_uri(url).custom_headers(map);
-    ().serve(StreamableHttpClientTransport::from_config(config))
-        .await
-        .expect("initialize")
+    let serving = ().serve(StreamableHttpClientTransport::from_config(config));
+    match tokio::time::timeout(Duration::from_secs(30), serving).await {
+        Ok(Ok(c)) => Ok(c),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => panic!("initialize が 30 秒で終わらない（拒否でも成功でも無い）"),
+    }
+}
+
+async fn connect(url: String, headers: &[(&'static str, &str)]) -> Conn {
+    try_connect(url, headers).await.expect("initialize")
 }
 
 async fn call(c: &Conn, name: &'static str, args: Value) -> CallToolResult {
@@ -220,6 +244,14 @@ fn records(record: &Path) -> Vec<Value> {
     }
 }
 
+/// 記録 1 行から、渡った callback URL を返す（置き場は `context` と `start` のどちらでも良い）。
+fn url_of(rec: &Value) -> Option<String> {
+    rec["contextCallbackUrl"]
+        .as_str()
+        .or_else(|| rec["startCallbackUrl"].as_str())
+        .map(str::to_string)
+}
+
 /// `begin` の起動 1 回の記録から、(渡った callback URL, 渡った state) を返す。
 fn begin_record(what: &str, record: &Path) -> (Option<String>, Option<String>) {
     let recs = records(record);
@@ -229,26 +261,25 @@ fn begin_record(what: &str, record: &Path) -> (Option<String>, Option<String>) {
         "{what}: 登録コマンドの起動が 1 回で無い: {recs:?}"
     );
     assert_eq!(recs[0]["op"], "begin", "{what}: begin で無い: {}", recs[0]);
-    let pick = |a: &str, b: &str| {
-        recs[0][a]
-            .as_str()
-            .or_else(|| recs[0][b].as_str())
-            .map(str::to_string)
-    };
-    (
-        pick("contextCallbackUrl", "startCallbackUrl"),
-        pick("contextState", "startState"),
-    )
+    let state = recs[0]["contextState"]
+        .as_str()
+        .or_else(|| recs[0]["startState"].as_str())
+        .map(str::to_string);
+    (url_of(&recs[0]), state)
 }
 
-/// 供給の確認: 登録コマンドが受けた callback URL が、bind した address と固定の route だけから成る。登録は待機中。
-/// 渡った state を返す。
-fn assert_supplied(what: &str, st: &Stage, r: &CallToolResult) -> String {
+/// 接続先の Host（`authority`）から作った時の callback URL。
+fn url_for(authority: &str) -> String {
+    format!("http://{authority}{CALLBACK_ROUTE}")
+}
+
+/// 供給の確認: 登録コマンドが受けた callback URL が `expected` と完全一致。登録は待機中。渡った state を返す。
+fn assert_supplied(what: &str, st: &Stage, r: &CallToolResult, expected: &str) -> String {
     let (url, state) = begin_record(what, &st.record);
     assert_eq!(
         url.as_deref(),
-        Some(format!("http://{}{CALLBACK_ROUTE}", st.server.addr).as_str()),
-        "{what}: begin に渡った callback URL が、bind した address の物で無い（結果: {}）",
+        Some(expected),
+        "{what}: begin に渡った callback URL が期待と違う（結果: {}）",
         sc(r)
     );
     assert_eq!(
@@ -259,32 +290,6 @@ fn assert_supplied(what: &str, st: &Stage, r: &CallToolResult) -> String {
         text(r)
     );
     state.unwrap_or_else(|| panic!("{what}: begin に state が渡っていない"))
-}
-
-/// 未供給の確認（fail-closed）: callback URL は渡らず、callback 待ちは失敗で終わる。action も出ない。
-/// 渡った state（在れば）を返す。
-fn assert_not_supplied(what: &str, st: &Stage, r: &CallToolResult) -> Option<String> {
-    let (url, state) = begin_record(what, &st.record);
-    assert_eq!(url, None, "{what}: callback URL が渡っている");
-    assert_eq!(
-        sc(r)["status"],
-        "failed",
-        "{what}: failed で無い: {} {}",
-        sc(r),
-        text(r)
-    );
-    assert_eq!(
-        sc(r)["code"],
-        "registration_failed",
-        "{what}: code が違う: {}",
-        sc(r)
-    );
-    assert!(
-        sc(r)["action"].is_null(),
-        "{what}: action が在る: {}",
-        sc(r)
-    );
-    state
 }
 
 /// 合成の認可先の役: callback を生の HTTP の GET で `addr` へ送る。(status, 応答の全体) を返す。
@@ -317,22 +322,106 @@ async fn callback(addr: SocketAddr, state: &str) -> (u16, String) {
     .unwrap()
 }
 
-/// 試験の中の TCP の中継（loopback の空き port で受け、bytes をそのまま `to` へ流す）。
-/// client が中継の port へ繋ぐと、要求の Host の port が、本体の bind した port と違う値に成る。
-/// 本体の起動・設定は変えない（本体から見ると、接続元が loopback の普通の要求）。
-async fn relay(to: SocketAddr) -> (SocketAddr, tokio::task::JoinHandle<()>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        while let Ok((mut a, _)) = listener.accept().await {
-            tokio::spawn(async move {
-                if let Ok(mut b) = tokio::net::TcpStream::connect(to).await {
-                    let _ = tokio::io::copy_bidirectional(&mut a, &mut b).await;
-                }
-            });
+/// `buf` の中の Host の行（行頭の `host:`。大文字小文字は問わない）の値を `host` に替える。(替えた後, 替えた行の数) を返す。
+fn rewrite_host(buf: &[u8], host: &str) -> (Vec<u8>, usize) {
+    let mut out = Vec::with_capacity(buf.len() + host.len() + 8);
+    let mut hits = 0;
+    let mut i = 0;
+    while i < buf.len() {
+        let line_start = i >= 2 && &buf[i - 2..i] == b"\r\n";
+        if line_start
+            && buf.len() - i >= 5
+            && buf[i..i + 5].eq_ignore_ascii_case(b"host:")
+            && let Some(end) = buf[i..].windows(2).position(|w| w == b"\r\n")
+        {
+            out.extend_from_slice(b"host: ");
+            out.extend_from_slice(host.as_bytes());
+            hits += 1;
+            i += end;
+            continue;
         }
-    });
-    (addr, task)
+        out.push(buf[i]);
+        i += 1;
+    }
+    (out, hits)
+}
+
+/// 試験の中の TCP の中継（合成の fixture）。loopback の空き port で受け、本体（`to`。loopback）へ流す。
+/// client → 本体の向きだけ、要求の Host の行を、試験が決めた値に替える。本体の起動・設定は変えない
+/// （本体から見ると、接続元が loopback で、Host がその値の普通の要求）。loopback の外では待ち受けない。
+struct Relay {
+    addr: SocketAddr,
+    host: Arc<Mutex<String>>,
+    rewrites: Arc<AtomicUsize>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Relay {
+    async fn start(to: SocketAddr, host: String) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let host = Arc::new(Mutex::new(host));
+        let rewrites = Arc::new(AtomicUsize::new(0));
+        let (h, n) = (host.clone(), rewrites.clone());
+        let task = tokio::spawn(async move {
+            while let Ok((client, _)) = listener.accept().await {
+                let (h, n) = (h.clone(), n.clone());
+                tokio::spawn(async move {
+                    let Ok(upstream) = tokio::net::TcpStream::connect(to).await else {
+                        return;
+                    };
+                    let (mut cr, mut cw) = client.into_split();
+                    let (mut ur, mut uw) = upstream.into_split();
+                    let down = tokio::spawn(async move {
+                        let _ = tokio::io::copy(&mut ur, &mut cw).await;
+                        let _ = cw.shutdown().await;
+                    });
+                    let mut buf = vec![0u8; 16 * 1024];
+                    loop {
+                        let k = match cr.read(&mut buf).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(k) => k,
+                        };
+                        let now = h.lock().unwrap().clone();
+                        let (out, hits) = rewrite_host(&buf[..k], &now);
+                        n.fetch_add(hits, Ordering::SeqCst);
+                        if uw.write_all(&out).await.is_err() {
+                            break;
+                        }
+                    }
+                    let _ = uw.shutdown().await;
+                    down.abort();
+                });
+            }
+        });
+        Self {
+            addr,
+            host,
+            rewrites,
+            task,
+        }
+    }
+
+    /// 中継へ繋ぐ MCP の URL。
+    fn url(&self) -> String {
+        format!("http://{}/mcp?repo=acme@consumer", self.addr)
+    }
+
+    /// これより後の要求の Host を替える。
+    fn set_host(&self, host: String) {
+        *self.host.lock().unwrap() = host;
+    }
+
+    /// Host の行を替えた回数（偽の Host が実際に本体へ届いた事の根拠）。
+    fn rewrites(&self) -> usize {
+        self.rewrites.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for Relay {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 async fn close(st: Stage, c: Conn) {
@@ -340,17 +429,17 @@ async fn close(st: Stage, c: Conn) {
     st.server.stop().await;
 }
 
-/// IPv4 の loopback・空き port（`--host 127.0.0.1 --port 0`）: callback URL は実際に bind した port の物。
+/// 既存互換: IPv4 の loopback・空き port へ直接繋ぐ（Host は `127.0.0.1:<port>`）。callback URL はその Host の物。
 /// その URL の path へ送った callback を、既存の route が受ける（200）。応答に state・code は出ない。
 #[tokio::test]
-async fn ipv4_loopback_port0_supplies_bound_callback_url_and_route_accepts() {
-    let what = "#178 IPv4 port 0";
+async fn direct_ipv4_host_supplies_callback_url_and_route_accepts() {
+    let what = "#178 直接 IPv4";
     let st = boot("cb178-v4-port0", &[]).await;
     assert!(st.server.addr.ip().is_loopback() && st.server.addr.is_ipv4());
     assert_ne!(st.server.addr.port(), 0);
     let c = connect(st.server.url(), &[]).await;
     let r = begin(&c).await;
-    let state = assert_supplied(what, &st, &r);
+    let state = assert_supplied(what, &st, &r, &url_for(&st.server.addr.to_string()));
 
     let (code, body) = callback(st.server.addr, &state).await;
     assert_eq!(
@@ -363,10 +452,10 @@ async fn ipv4_loopback_port0_supplies_bound_callback_url_and_route_accepts() {
     close(st, c).await;
 }
 
-/// IPv4 の loopback・固定 port（`--host 127.0.0.1 --port <空いていた port>`）: callback URL はその port の物。
+/// 既存互換: 固定 port（`--port <空いていた port>`）へ直接繋ぐ。callback URL はその port の物。
 #[tokio::test]
-async fn ipv4_loopback_fixed_port_supplies_that_port() {
-    let what = "#178 IPv4 固定 port";
+async fn direct_ipv4_fixed_port_supplies_that_port() {
+    let what = "#178 直接 IPv4 固定 port";
     // 空き port を 1 つ得て閉じ、その番号を固定の port として渡す。
     let port = TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -382,16 +471,15 @@ async fn ipv4_loopback_fixed_port_supplies_that_port() {
     );
     let c = connect(st.server.url(), &[]).await;
     let r = begin(&c).await;
-    assert_supplied(what, &st, &r);
+    assert_supplied(what, &st, &r, &url_for(&format!("127.0.0.1:{port}")));
     close(st, c).await;
 }
 
-/// IPv6 の loopback（`--host ::1 --port 0`）: callback URL は `http://[::1]:<port>/credential/callback`。
+/// IPv6 の形: `--host ::1` へ直接繋ぐ（Host は `[::1]:<port>`）。callback URL は `http://[::1]:<port>/credential/callback`。
 /// この host で `::1` を bind できない時は、失敗にする（確かめていない事を passed と見せない）。
 #[tokio::test]
-async fn ipv6_loopback_supplies_bracketed_callback_url() {
-    let what = "#178 IPv6";
-    // `::1` を bind できない host では、確かめずに passed にしない（Board bb-w7gdlb）。明示の失敗にする。
+async fn direct_ipv6_host_supplies_bracketed_callback_url() {
+    let what = "#178 直接 IPv6";
     if let Err(e) = TcpListener::bind("[::1]:0") {
         panic!(
             "{what}: この host は ::1 を bind できない（{e}）。IPv6 の供給は確かめられていない（passed では無い）"
@@ -401,7 +489,8 @@ async fn ipv6_loopback_supplies_bracketed_callback_url() {
     assert!(st.server.addr.ip().is_loopback() && st.server.addr.is_ipv6());
     let c = connect(st.server.url(), &[]).await;
     let r = begin(&c).await;
-    let state = assert_supplied(what, &st, &r);
+    let expected = url_for(&format!("[::1]:{}", st.server.addr.port()));
+    let state = assert_supplied(what, &st, &r, &expected);
     let (code, body) = callback(st.server.addr, &state).await;
     assert_eq!(
         code, 200,
@@ -410,27 +499,18 @@ async fn ipv6_loopback_supplies_bracketed_callback_url() {
     close(st, c).await;
 }
 
-/// 要求の Host・Forwarded・X-Forwarded-* に依らない: 試験の中の中継を通し、Host が `localhost:<bind と違う port>` に成る URL で繋ぎ、
-/// 偽の Forwarded 系の header を全ての要求に付けても、callback URL は bind した address（`127.0.0.1:<port>`）の物。
+/// 接続先の Host が基準（ADR 0004 の 1）: 待ち受けは `127.0.0.1`、要求の Host は `localhost:<bind した port>`（許可済みの名前）。
+/// callback URL は `http://localhost:<port>/credential/callback`。待ち受けの IP（`127.0.0.1`）から作った URL では無い。
+/// Forwarded・X-Forwarded-* の偽の値は URL に入らない（完全一致で確かめる）。
 #[tokio::test]
-async fn callback_url_ignores_host_and_forwarded_headers() {
-    let what = "#178 Host・Forwarded";
-    let st = boot("cb178-headers", &[]).await;
-    // 中継の port へ `localhost` の名前で繋ぐ。要求の Host は `localhost:<中継の port>` で、名前も port も bind した物と違う。
-    // Host の名前を 127.0.0.1 に直して URL を作る実装でも、port が違うので下の完全一致で落ちる。
-    let (relay_addr, relay_task) = relay(st.server.addr).await;
-    assert_ne!(
-        relay_addr.port(),
-        st.server.addr.port(),
-        "{what}: 中継の port が本体の port と同じ"
-    );
-    let url = format!(
-        "http://localhost:{}/mcp?repo=acme@consumer",
-        relay_addr.port()
-    );
+async fn connection_host_is_the_basis_and_forwarded_headers_are_not_trusted() {
+    let what = "#178 Host 基準・Forwarded";
+    let st = boot("cb178-host-basis", &[]).await;
+    let authority = format!("localhost:{}", st.server.addr.port());
+    let relay = Relay::start(st.server.addr, authority.clone()).await;
     let forwarded = format!("for=203.0.113.7;host={SPOOF_HOST};proto=https");
     let c = connect(
-        url,
+        relay.url(),
         &[
             ("forwarded", forwarded.as_str()),
             ("x-forwarded-host", SPOOF_HOST),
@@ -441,33 +521,208 @@ async fn callback_url_ignores_host_and_forwarded_headers() {
     )
     .await;
     let r = begin(&c).await;
-    // 期待は `http://127.0.0.1:<port>/credential/callback` の完全一致（`localhost`・偽の名前・https・443 は入らない）。
-    assert_supplied(what, &st, &r);
-    relay_task.abort();
+    assert!(
+        relay.rewrites() > 0,
+        "{what}: 中継が Host を 1 度も替えていない（試験の前提が成り立っていない）"
+    );
+    let state = assert_supplied(what, &st, &r, &url_for(&authority));
+    let (code, body) = callback(st.server.addr, &state).await;
+    assert_eq!(
+        code, 200,
+        "{what}: 既存の route が callback を受けない: {body}"
+    );
     close(st, c).await;
 }
 
-/// `--host` が CIDR（`127.0.0.1/32`）の時は callback URL を渡さない（外からどの名前で届くかを本体は知らない）。
-/// callback 待ちは失敗で終わり、callback の route は 400 を返す（begin に state が渡っていればその state、無ければ合成の値で送る）。
-/// 注意: この試験は、callback URL をどの起動でも渡さない本体（c11f098）でも通る。CIDR と単一の loopback の区別は、
-/// 同じ file の供給の試験（単一の loopback では渡る）と組で読んで成り立つ。
+/// 登録の単位で URL を固定する（ADR 0004 の 3、8.1）: `localhost:<port>` の Host で開始し、その後の要求の Host を
+/// `127.0.0.1:<port>`（これも許可済み）に替えてから callback → `register_status` で `resume` を起こす。
+/// `resume` に渡る callback URL は、開始の時の URL（`localhost`）と同じ。
 #[tokio::test]
-async fn cidr_host_supplies_no_callback_url_and_fails_closed() {
-    let what = "#178 CIDR";
-    let st = boot("cb178-cidr", &["--host", "127.0.0.1/32"]).await;
-    let c = connect(st.server.url(), &[]).await;
+async fn callback_url_is_fixed_for_the_registration_across_host_change() {
+    let what = "#178 登録中の URL 固定";
+    let st = boot("cb178-fixed-url", &[]).await;
+    let port = st.server.addr.port();
+    let first = format!("localhost:{port}");
+    let relay = Relay::start(st.server.addr, first.clone()).await;
+    let c = connect(relay.url(), &[]).await;
     let r = begin(&c).await;
-    let state = assert_not_supplied(what, &st, &r);
-    let (code, body) = callback(
-        st.server.addr,
-        state.as_deref().unwrap_or("synth-state-178"),
+    let expected = url_for(&first);
+    let state = assert_supplied(what, &st, &r, &expected);
+    let id = sc(&r)["registrationId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{what}: registrationId が無い: {}", sc(&r)))
+        .to_string();
+
+    // ここから後の要求の Host は `127.0.0.1:<port>`。同じ MCP の接続（同じ owner）のまま。
+    relay.set_host(format!("127.0.0.1:{port}"));
+    let before = relay.rewrites();
+    let (code, body) = callback(st.server.addr, &state).await;
+    assert_eq!(
+        code, 200,
+        "{what}: 既存の route が callback を受けない: {body}"
+    );
+    let mut recs = records(&st.record);
+    for _ in 0..60 {
+        let _ = call(&c, "register_status", json!({ "registrationId": id })).await;
+        recs = records(&st.record);
+        if recs.len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert!(
+        relay.rewrites() > before,
+        "{what}: Host を替えた後の要求が中継を通っていない（試験の前提が成り立っていない）"
+    );
+    assert_eq!(
+        recs.len(),
+        2,
+        "{what}: callback の後に登録コマンドが 1 回だけ起き直していない: {recs:?}"
+    );
+    assert_eq!(
+        recs[1]["op"], "resume",
+        "{what}: resume で無い: {}",
+        recs[1]
+    );
+    assert_eq!(
+        url_of(&recs[1]).as_deref(),
+        Some(expected.as_str()),
+        "{what}: resume に渡った callback URL が、開始の時の URL と違う: {}",
+        recs[1]
+    );
+    close(st, c).await;
+}
+
+/// 既存の Host の許可範囲は変えない（ADR 0004 の 5）: 許可されていない Host（TEST-NET の LAN 風の address・`.invalid` の名前）の
+/// 要求は拒否され、登録コマンドは起きない。待ち受けは `127.0.0.1` のままで、Host だけを中継で替える。
+/// 注意: この試験は callback URL を渡さない旧い本体でも通る（変えない事の確認）。供給の試験と組で読む。
+#[tokio::test]
+async fn unpermitted_host_is_rejected_and_launches_nothing() {
+    let what = "#178 未許可 Host";
+    let st = boot("cb178-unpermitted", &[]).await;
+    let port = st.server.addr.port();
+    for host in [format!("192.0.2.10:{port}"), format!("{SPOOF_HOST}:{port}")] {
+        let relay = Relay::start(st.server.addr, host.clone()).await;
+        let got = try_connect(relay.url(), &[]).await;
+        assert!(
+            relay.rewrites() > 0,
+            "{what}: 中継が Host を 1 度も替えていない（{host}）"
+        );
+        if let Ok(c) = got {
+            let _ = c.cancel().await;
+            panic!("{what}: 許可されていない Host（{host}）で MCP の接続が成立した");
+        }
+        assert!(
+            records(&st.record).is_empty(),
+            "{what}: 登録コマンドが起きている（{host}）"
+        );
+    }
+    st.server.stop().await;
+}
+
+/// Host の port が bind した port と違う時（許可済みの名前 `localhost` + 中継の port）。port の照合は技術候補（8.3）で、
+/// 未確定。この試験は期待を 1 つに固定しない: 接続の拒否・未供給での失敗・Host どおりの供給のどれも通す。
+/// 落とすのは、Host に無い値（待ち受けの address・偽の header の値）から URL を作った時だけ。
+#[tokio::test]
+async fn host_port_mismatch_never_yields_a_url_from_other_sources() {
+    let what = "#178 Host の port 不一致";
+    let st = boot("cb178-port-mismatch", &[]).await;
+    let relay = Relay::start(st.server.addr, String::new()).await;
+    assert_ne!(relay.addr.port(), st.server.addr.port());
+    let authority = format!("localhost:{}", relay.addr.port());
+    relay.set_host(authority.clone());
+    let got = try_connect(
+        relay.url(),
+        &[
+            ("x-forwarded-host", SPOOF_HOST),
+            ("x-forwarded-proto", "https"),
+        ],
     )
     .await;
-    assert_eq!(code, 400, "{what}: callback を受けた: {body}");
+    assert!(
+        relay.rewrites() > 0,
+        "{what}: 中継が Host を 1 度も替えていない"
+    );
+    match got {
+        // 接続ごと拒否（Host の検査に port の照合を足す案）。
+        Err(_) => {
+            assert!(
+                records(&st.record).is_empty(),
+                "{what}: 拒否したのに登録コマンドが起きている"
+            );
+            st.server.stop().await;
+        }
+        Ok(c) => {
+            let r = begin(&c).await;
+            let (url, _) = begin_record(what, &st.record);
+            match url {
+                // 未供給（導出しない案）。callback 待ちは失敗で終わり、action も出ない。
+                None => {
+                    assert_eq!(
+                        sc(&r)["status"],
+                        "failed",
+                        "{what}: URL 無しなのに failed で無い: {} {}",
+                        sc(&r),
+                        text(&r)
+                    );
+                    assert!(
+                        sc(&r)["action"].is_null(),
+                        "{what}: action が在る: {}",
+                        sc(&r)
+                    );
+                }
+                // 供給するなら、Host どおり（port を照合しない案）。他の出どころの値は不可。
+                Some(u) => assert_eq!(
+                    u,
+                    url_for(&authority),
+                    "{what}: callback URL が Host 以外の値から作られている"
+                ),
+            }
+            close(st, c).await;
+        }
+    }
+}
+
+/// 任意の上書き（ADR 0004 の 4、8.1）: `--callback-base-url https://<名前>/tools` を渡すと、callback URL は
+/// `https://<名前>/tools/credential/callback`（origin と path prefix を保つ）。要求の Host・Forwarded 系には依らない。
+/// 本体の既存の route（`/credential/callback`）は、その登録の state の callback を受ける（200。応答に state・code は出ない）。
+/// 値の細かな正規化と不正な値の扱いは未確定なので、ここでは確かめない。
+#[tokio::test]
+async fn override_base_url_keeps_origin_and_prefix_and_route_accepts() {
+    let what = "#178 上書き";
+    let st = boot("cb178-override", &["--callback-base-url", OVERRIDE_BASE]).await;
+    let relay = Relay::start(
+        st.server.addr,
+        format!("localhost:{}", st.server.addr.port()),
+    )
+    .await;
+    let c = connect(
+        relay.url(),
+        &[
+            ("x-forwarded-host", SPOOF_HOST),
+            ("x-forwarded-proto", "http"),
+            ("x-forwarded-port", "8443"),
+        ],
+    )
+    .await;
+    let r = begin(&c).await;
+    let expected = format!("{OVERRIDE_BASE}{CALLBACK_ROUTE}");
+    let state = assert_supplied(what, &st, &r, &expected);
+    let (code, body) = callback(st.server.addr, &state).await;
+    assert_eq!(
+        code, 200,
+        "{what}: 既存の route が callback を受けない: {body}"
+    );
+    for needle in [state.as_str(), SYNTH_CODE] {
+        assert!(!body.contains(needle), "{what}: 応答に {needle} が出ている");
+    }
     close(st, c).await;
 }
 
-// 待ち受けが loopback で無い時（例 `--host 0.0.0.0`）に callback URL を渡さない事は、この file では起動して確かめない。
-// 全 interface での待ち受けを試験で行わない為（Board bb-w7gdlb）。loopback で無い address からの導出の拒否は、
-// 製品の unit 試験（#177 の `src/mcp/http.rs` の `loopback_callback_url_uses_only_the_bound_loopback_address`。
-// `0.0.0.0`・`192.0.2.10`・CIDR で `None`）が確かめる。この file の外側の fail-closed は、上の CIDR の試験だけ。
+// 旧版（58b6922）から除いた試験と理由:
+// - `callback_url_ignores_host_and_forwarded_headers`: 「Host に依らず bind した address」の期待。ADR 0004 の 1 と逆なので撤回。
+//   Forwarded 系を信頼しない事は、上の Host 基準・port 不一致・上書きの試験が確かめる。
+// - `cidr_host_supplies_no_callback_url_and_fails_closed`: 「`--host` が CIDR なら未供給」の期待。訂正仕様は CIDR の時の扱いを
+//   定めていない（導出できない条件の細目は未確定）。固定しない。
+// 外側 T-26（`tests/register_v12_state.rs`。CIDR の起動で URL 無しを前提にする）は、この commit では変えていない。
+// 訂正仕様で URL が渡らない起動の条件が決まるまで、T-26 の起動の条件は未決（Sam・Board の判断）。
