@@ -405,3 +405,10 @@ GU-01〜06・08〜17、GU-20〜27（`gitea_use_server.rs`）は変えていな�
 1. `check_messages` で Sam・Board の返事を読む。
 2. #112 の固定 SHA が出たら、その木に試験 3 file を置いて上の `node --test` を 1 回走らせる。
 3. 指摘があれば上の未達から対応する。製品変更・Actions・merge・Close はしない。
+
+### 追記の続き（2026-12-31 11:00 JST 頃、同じ指示 `bb-dfw9h1`。上の T5 の節の後の状態）
+
+- 試験の commit `8b4e90ccbb9136641147a5d669fd42f0d448e8d9` を `origin/test/110-gitea-use-adr-0001` へ push した（`a3b51b2..8b4e90c`、fast-forward）。push の後、HEAD と origin が同じ値である事を確認した。
+- PR #160 の本文の末尾に「T5 の追記」の節を足した（既存の本文は消していない）。読み戻し: PR は OPEN、head は `8b4e90c`、`closingIssuesReferences` は [110]。本文の照合: 改行を除いても差が残る（未解決）。元の本文は `/tmp/sb110-pr160-body.before-t5.md`、送った本文は `/tmp/sb110-pr160-body.after-t5.md`。
+- この追記の commit は引継ぎ文書だけ。試験 3 file は `8b4e90c` と同じ（sha256 は上の節の値）。
+- Issue #110 の T5・E5 のチェックは付けていない（Sam のレビューが未了）。
