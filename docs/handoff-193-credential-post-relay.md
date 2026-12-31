@@ -1,10 +1,33 @@
 # 引継ぎ: #193 共通 POST 中継の製品実装
 
-最終更新: 2026-12-31（push 済み、draft PR #202 作成済み。Development の link は未成立。merge・Close はしていない）
+最終更新: 2026-12-31（push 済み、draft PR #202 作成済み。Development の link は成立。merge・Close はしていない）
 
-## 最新の状態（2026-12-31、Board instruction `bb-uzppo9` の後）
+## 最新の状態（2026-12-31、Board instruction `bb-irkpr6` の後）
 
-この節が最新。下の「対象」以降は push 前の記録で、「local のみ」「push なし」「レビュー待ち」の記述は古い。
+この節が最新。下の `bb-uzppo9` の節に在る「Development の link は未成立」「付け方は判断待ち」の記述は古い。
+
+- Sam の指示（`bb-irkpr6`、Sam 由来）: GitHub GraphQL `addCloseIssueReferences` を Issue #193 と PR #202 の node ID で 1 回実行し、両側から readback する。枝・base は変えない。拒否は迂回しない。merge・Close 無し。
+- 実行: `addCloseIssueReferences(input:{issueId:"I_kwDOV2rQLs8AAAABuUjDtA", pullRequestIds:["PR_kwDOV2rQLs8AAAABbw9vJg"]})` を 1 回だけ実行し、誤り無しで `issue{number:193,state:OPEN}` が返った。再実行はしていない。
+- readback（実行の直後に GraphQL で読んだ）: PR #202 の `closingIssuesReferences` に #193、Issue #193 の `closedByPullRequestsReferences` に #202（draft、OPEN）。Issue #193 の timeline に PR #202 の `ConnectedEvent`（2026-12-31T06:31:13Z、actor `tamamushi`）。
+- 実行の時点の PR #202: draft、OPEN、merged=false、base `integration/80-02-registration`、head `e4dddc841846841968d38306a42d74b611497ff6`。Issue #193 は OPEN。この節を足した handoff だけの commit がその上に乗る（最新の head は `git ls-remote --heads origin feat/193-credential-post-relay` で読む）。
+- 製品の file はこの指示では変えていない。再試験もしていない。
+
+### 未達（最新）
+
+- #195 の固定独立試験の全件（PR #201、別担当。未実行）。
+- 実 browser・実 Host での動作、`action.url` が Host からモデルへ渡らない事（未検証）。
+- #194 の固定 PR #200 との合成（未実施）。
+- 基点と同じ 3 Red（`gitea_scope_e2e` 2 件、`gitea_stdin_137` 1 件。直していない、原因未調査）。
+
+### 次に再開する手順（最新）
+
+1. agent-messenger の `check_messages` で Sam・Board の次の指示を読む。
+2. 指示が在れば #194 の PR #200 との合成、レビュー指摘の修正を行う。
+3. merge・Close は指示が在るまでしない。
+
+## 前の状態（2026-12-31、Board instruction `bb-uzppo9` の後。古い）
+
+この節は link を付ける前の記録。下の「対象」以降は push 前の記録で、「local のみ」「push なし」「レビュー待ち」の記述は古い。
 
 - Sam の判断（`bb-uzppo9`、Sam 由来）: `relay_form.rs` の module doc の根拠文書への参照行は残す。文書が基点に無い事は PR 本文に書く。docs の取込みはしない。既存 5 file と handoff だけを通常 push し、`Closes #193` の draft PR を作る。merge・Close は禁止。同じ tree の再試験は不要。
 - push: `git push -u origin feat/193-credential-post-relay`（通常 push、exit 0）。PR 作成の時点の remote head は `52d4ef819368cc1019199bb1777acea9ec336543`。この節を足した commit がその上に 1 つ以上乗る（最新の head は `git ls-remote --heads origin feat/193-credential-post-relay` で読む）。
