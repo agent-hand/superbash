@@ -221,3 +221,11 @@
 - 未実施・未検証: 実装、build、試験（T-1〜T-15 は 1 つも未実行）。実 App 作成・実認可・GitHub への実際の要求（V-3〜V-9・V-12・V-16 と実 Host は未実証）。前回「code を読んでいない」とした 4 点（`screen` を HTML にする経路、`Events`・callback の route、`context` を記録に持つ箇所、`apps::plan_submit` の誤りの文）と、既存の record に最上位の `registration` 欄が無い事は、読み取りのコマンドが未実行のままで、確かめていない。
 - 行っていない事: merge、PR 173・150 と Gitea の確定分への変更、ADR 0001 の書き替え。
 - 残作業・次の手順: (1) Board へ head と mergeable を報告する。(2) #149 との連結が付いていなければ、Board に Development の連結の方法を仰ぐ。(3) PR 192 のレビューの指摘を待つ。失効・破損の後の回復の入り方は未合意で、仕様に固定していない。
+
+### 追記（同日。上の節の続き。最新）
+
+- 引継ぎの追記を commit `72978d7b4d228bcc2b245db770a20b1400946de6` で push した。この追記の commit はその次で、PR 192 の head はこの追記の commit になる（docs だけ）。
+- 確認できた事実: repo の default branch は `main`。PR 192 の base は `develop`。push の直後の `gh pr view` は `mergeable` UNKNOWN・`closingIssuesReferences` 空。#149 の timeline には PR 192 からの `cross-referenced` が在る。
+- 確認できていない事: PR 192 が #149 の Development に連結された事。timeline の `connected` 1 件がどの PR の物かは読んでいない。
+- Board への最終報告（head・mergeable・連結の状態）は、この追記の push の後に送る。送信の成否はこの文書には書いていない（終了報告を見る事）。
+- 次の手順: `gh pr view 192 --json headRefOid,mergeable,mergeStateStatus,closingIssuesReferences` で状態を読み直す。連結が無ければ、Board の判断を受けて GitHub の画面の Development から #149 を連結する（本文の `Closes #149` は在る）。
