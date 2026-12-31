@@ -1,5 +1,6 @@
 //! project 名の scope が tool の process の env まで届くこと（#43。契約草案 15 章）。
-//! env を書き換えるので、この file の test は 1 つにまとめる（並走させない）。
+//! env を書き換える test は 1 つにまとめる（並走させない）。
+//! `relative_credential_root_is_refused_before_launch` は env を書き換えない。
 
 mod common;
 
@@ -74,18 +75,44 @@ async fn project_scope_reaches_the_tool_process_env() {
     // 保存の根を決めていない: server の env から継いだ値は渡らない
     assert_eq!(o.stderr, "root=<unset>\n");
 
-    // 保存の根を決めた: server が決めた絶対 path だけが渡る（継いだ値ではない）
+    // 保存の根を決めた（共通の保存を渡した）: 根は tool の process の env へ渡らない（#89 5.9、Issue #96）。
+    // server の env から継いだ値も渡らない。資格情報は stdin だけで渡す。
     let cred = sb.root.join("credentials");
     assert!(cred.is_absolute());
+    let cred_text = cred.display().to_string();
+    let manager = Arc::new(superbash::credential::CredentialManager::new(Some(
+        cred.clone(),
+    )));
     let rc = Runner::new(Arc::new(prepared(&sb)), sb.root.join("runs"))
-        .with_credential_root(cred.clone());
-    let o = rc.run_scoped("hello", ARGS, LONG, &valid).await.unwrap();
-    assert_eq!(o.exit_code, Some(0), "{}", o.stderr);
-    assert_eq!(o.stderr, format!("root={}\n", cred.display()));
-    // 相対 path は起動の前に拒否する
-    let rel = Runner::new(Arc::new(prepared(&sb)), sb.root.join("runs"))
-        .with_credential_root(PathBuf::from("relative/credentials"));
-    assert!(rel.run_scoped("hello", ARGS, LONG, &valid).await.is_err());
+        .with_credentials(manager, Some(cred.clone()));
+    for scope in [valid.clone(), ProjectScope::Missing, ProjectScope::Invalid] {
+        let o = rc.run_scoped("hello", ARGS, LONG, &scope).await.unwrap();
+        assert_eq!(o.exit_code, Some(0), "{}", o.stderr);
+        assert_eq!(o.stderr, "root=<unset>\n");
+        assert!(
+            !o.stdout.contains(&cred_text) && !o.stdout.contains("/inherited/credential-root"),
+            "{}",
+            o.stdout
+        );
+    }
+    // background でも、保存の根は env へ渡らない
+    let bg = rc
+        .start_background_scoped("hello", ARGS, &valid)
+        .await
+        .unwrap();
+    let read = common::wait_for("job が終わる", Duration::from_secs(30), || {
+        let read = rc.read_background(&bg.id, 0, 65536).unwrap();
+        (read.status["state"] == "exited").then_some(read)
+    })
+    .await;
+    assert!(read.output.contains("root=<unset>"), "{}", read.output);
+    assert!(
+        !read.output.contains(&cred_text) && !read.output.contains("/inherited/credential-root"),
+        "{}",
+        read.output
+    );
+    // 相対 path の根の拒否（旧条件）は、下の独立の試験
+    // `relative_credential_root_is_refused_before_launch` に残す（条件は弱めない）。
 
     // header が無い: 値は渡らず、継いだ値も消える
     let o = r
@@ -132,5 +159,25 @@ async fn project_scope_reaches_the_tool_process_env() {
         read.output.contains("project=<unset> state=missing"),
         "{}",
         read.output
+    );
+}
+
+/// 相対 path の保存の根は、tool を起こす前に拒否する。
+/// 旧条件（`Runner::with_credential_root(相対 path)` の `run_scoped(..).is_err()`）を、
+/// 新しい I/F `Runner::with_credentials(manager, Some(相対 path))` へ同じ強さで移した物。条件は弱めていない。
+/// env は書き換えず、結果が Err である事だけを見るので、上の試験と並走しても互いに影響しない。
+#[tokio::test]
+async fn relative_credential_root_is_refused_before_launch() {
+    let sb = common::Sandbox::new("exec_project_env_relative_root");
+    let rel_root = PathBuf::from("relative/credentials");
+    let manager = Arc::new(superbash::credential::CredentialManager::new(Some(
+        rel_root.clone(),
+    )));
+    let rel = Runner::new(Arc::new(prepared(&sb)), sb.root.join("runs"))
+        .with_credentials(manager, Some(rel_root));
+    let valid = ProjectScope::Valid("Proj-Name.1".into());
+    assert!(
+        rel.run_scoped("hello", ARGS, LONG, &valid).await.is_err(),
+        "相対 path の保存の根を持つ Runner が、tool の起動を拒否しなかった"
     );
 }
