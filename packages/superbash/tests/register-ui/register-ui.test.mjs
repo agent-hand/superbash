@@ -683,3 +683,76 @@ test('UI-24 Host がテーマを出さない時: data-theme を付けず、既�
   assert.equal(dk.buttonBorder, 'rgb(106, 106, 106)');
   assert.match(dk.fontFamily, /system-ui/);
 });
+
+// Issue #230: 画面定義の表示の宣言（欄の display: "list"、画面の submitLabel）。宣言の無い画面は前と同じ形のまま。
+const STEP2 = 'step-syn-2-c81b';
+const STEP2_URI = 'ui://superbash/register?step=syn-2-c81b';
+const listScreen = (type, name, more = {}) => screenHtml({
+  title: '一覧の画面',
+  fields: [{ name, label: '一覧の欄 <b>x</b>', type, required: true, display: 'list', options: [{ value: 'v1', label: '候補 <i>1</i>' }, { value: 'v2', label: '候補 2' }, { value: 'v3', label: '候補 3' }] }],
+  ...more,
+});
+const submitText = (view) => view.buttons.find((b) => `#${b.id}` === JUNCTION.submitSelector).text;
+
+test('UI-25 表示の宣言: display が list の欄は、候補を radio・checkbox で常に並べ、値の形は選択欄と同じ（Issue #230）', { timeout: 60000 }, async (t) => {
+  const h = await open(t, () => ({
+    toolResult,
+    resources: { [URI0]: initialScreen(), [STEP1_URI]: listScreen('select', 'owner', { submitLabel: '次へ' }), [STEP2_URI]: listScreen('multiselect', 'ops') },
+    submit: [inputRequired(STEP1, STEP1_URI), inputRequired(STEP2, STEP2_URI), waiting(URL1)],
+    status: [waiting(URL1)],
+  }));
+  await begin(h);
+  // 1 つだけ選ぶ欄
+  await h.waitFor(async () => names(await h.view()).includes('owner'), '一覧の欄 owner の表示');
+  let view = await h.view();
+  assert.deepEqual(visible(view).map((f) => [f.type, f.name, f.value]), [['radio', 'owner', null], ['radio', 'owner', null], ['radio', 'owner', null]], '候補が全て見え、初めは何も選ばれていない');
+  for (const s of ['一覧の欄 <b>x</b>', '候補 <i>1</i>', '候補 2', '候補 3']) assert.ok(view.text.includes(s), `定義の文字は文字として出る: ${s}`);
+  assert.equal(submitText(view), '次へ', 'submitLabel が button の文字になる');
+  // 未選択では送らない
+  assert.equal(await h.click(), 'clicked');
+  await sleep(300);
+  assert.equal((await h.calls('register_submit')).length, 1, '必須の一覧が未選択なら送らない');
+  assert.ok((await h.view()).text.includes('必須の欄が空'));
+  // 利用者の click で選び直すと、前の選択は外れる
+  assert.equal(await h.clickOn('#screen input[value="v1"]'), 'clicked');
+  assert.equal(await h.clickOn('#screen input[value="v2"]'), 'clicked');
+  assert.deepEqual(visible(await h.view()).map((f) => f.value), [null, 'v2', null], '1 つだけが選ばれる');
+  assert.equal(await h.click(), 'clicked');
+  // 複数を選ぶ欄
+  await h.waitFor(async () => names(await h.view()).includes('ops'), '一覧の欄 ops の表示');
+  assert.deepEqual((await h.calls('register_submit'))[1], { registrationId: REG, stepId: STEP1, values: { owner: 'v2' } }, '1 つ選ぶ欄の値は文字列');
+  view = await h.view();
+  assert.deepEqual(visible(view).map((f) => [f.type, f.name, f.value]), [['checkbox', 'ops', null], ['checkbox', 'ops', null], ['checkbox', 'ops', null]]);
+  assert.equal(submitText(view), '登録', 'submitLabel の無い画面では既定の文字へ戻る');
+  assert.equal(await h.click(), 'clicked');
+  await sleep(300);
+  assert.equal((await h.calls('register_submit')).length, 2, '必須の一覧が未選択なら送らない');
+  assert.equal(await h.clickOn('#screen input[value="v1"]'), 'clicked');
+  assert.equal(await h.clickOn('#screen input[value="v3"]'), 'clicked');
+  assert.equal(await h.click(), 'clicked');
+  await h.waitFor(async () => (await h.calls('register_submit')).length >= 3, '複数の値の送信');
+  assert.deepEqual((await h.calls('register_submit'))[2], { registrationId: REG, stepId: STEP2, values: { ops: ['v1', 'v3'] } }, '複数選ぶ欄の値は配列');
+  await h.waitFor(async () => names(await h.view()).length === 0, '認可待ちでは一覧を残さない');
+  assert.deepEqual(await h.stray(), []);
+  assert.deepEqual(h.unexpected, []);
+});
+
+test('UI-26 表示の宣言が無い画面: 選択欄・button の文字は前と同じ。知らない display も選択欄のまま（Issue #230）', { timeout: 60000 }, async (t) => {
+  const h = await open(t, () => ({
+    toolResult,
+    resources: { [URI0]: initialScreen(), [STEP1_URI]: permScreen(), [STEP2_URI]: listScreen('select', 'owner').replace('data-display="list"', 'data-display="grid"') },
+    submit: [inputRequired(STEP1, STEP1_URI), inputRequired(STEP2, STEP2_URI)],
+    status: [waiting(URL1)],
+  }));
+  await begin(h);
+  await h.waitFor(async () => names(await h.view()).includes('perm'), '選択欄 perm の表示');
+  let view = await h.view();
+  assert.deepEqual(visible(view).map((f) => [f.tag, f.type, f.name]), [['select', 'select-one', 'perm'], ['select', 'select-multiple', 'scopes']]);
+  assert.equal(submitText(view), '登録');
+  assert.deepEqual(await h.fill({ perm: 'p2', scopes: ['s2'] }), []);
+  assert.equal(await h.click(), 'clicked');
+  await h.waitFor(async () => names(await h.view()).includes('owner'), '選択欄 owner の表示');
+  assert.deepEqual((await h.calls('register_submit'))[1].values, { perm: 'p2', scopes: ['s2'] });
+  view = await h.view();
+  assert.deepEqual(visible(view).map((f) => [f.tag, f.type, f.name]), [['select', 'select-one', 'owner']]);
+});

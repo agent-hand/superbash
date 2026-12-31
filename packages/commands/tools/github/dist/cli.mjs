@@ -688,15 +688,15 @@ async function readCredentials(feature, owner, ctx, deps) {
   } catch {
     parsed = false;
   }
-  const isObject5 = Boolean(doc) && typeof doc === "object" && !Array.isArray(doc);
-  const c = isObject5 && doc.credentials && typeof doc.credentials === "object" && !Array.isArray(doc.credentials) ? doc.credentials : null;
+  const isObject6 = Boolean(doc) && typeof doc === "object" && !Array.isArray(doc);
+  const c = isObject6 && doc.credentials && typeof doc.credentials === "object" && !Array.isArray(doc.credentials) ? doc.credentials : null;
   if (c) {
     ctx.addSecret(c.accessToken);
     ctx.addSecret(c.refreshToken);
   }
   if (multiLine) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C 1 \u884C\u306E JSON \u3067\u7121\u3044\uFF08\u8907\u6570\u884C\uFF09");
   if (!parsed) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C JSON \u3067\u7121\u3044");
-  if (!isObject5) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C JSON \u306E object \u3067\u7121\u3044");
+  if (!isObject6) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C JSON \u306E object \u3067\u7121\u3044");
   if (doc.credentialRef !== CREDENTIAL_REF) return env4("\u8CC7\u683C\u60C5\u5831\u306E credentialRef \u304C github \u3067\u7121\u3044");
   if (!c) return env4("\u8CC7\u683C\u60C5\u5831\u306E credentials \u304C object \u3067\u7121\u3044");
   if (c.kind !== CREDENTIAL_KIND) return env4(`\u8CC7\u683C\u60C5\u5831\u306E kind \u304C ${CREDENTIAL_KIND} \u3067\u7121\u3044`);
@@ -939,17 +939,30 @@ function appOf(v) {
   if (typeof ownerLogin !== "string" || !LOGIN.test(ownerLogin)) return void 0;
   return { slug, clientId, clientSecret, ownerLogin };
 }
+function discoveryOf(v) {
+  if (!isObject(v)) return void 0;
+  const { slug, clientId, clientSecret } = v;
+  if (typeof slug !== "string" || !SLUG.test(slug) || !isToken(clientId) || !isToken(clientSecret)) return void 0;
+  return { slug, clientId, clientSecret };
+}
 function existingOf(req) {
   if (!isObject(req) || !Object.hasOwn(req, "existing")) return { kind: "none" };
   const existing = req.existing;
   if (!isObject(existing) || !Object.hasOwn(existing, "registration")) return { kind: "invalid" };
   const registration = existing.registration;
-  if (!isObject(registration) || !Object.hasOwn(registration, "app")) return { kind: "invalid" };
+  if (!isObject(registration)) return { kind: "invalid" };
+  const saved = Object.hasOwn(registration, "discovery");
+  const discovery = saved ? discoveryOf(registration.discovery) : void 0;
+  if (saved && !discovery) return { kind: "invalid" };
+  if (!Object.hasOwn(registration, "app")) return discovery ? { kind: "discovery", discovery } : { kind: "invalid" };
   const app = appOf(registration.app);
-  return app ? { kind: "app", app } : { kind: "invalid" };
+  return app ? { kind: "app", app, ...discovery ? { discovery } : {} } : { kind: "invalid" };
 }
-function registrationOf(app) {
-  return { app: { slug: app.slug, clientId: app.clientId, clientSecret: app.clientSecret, ownerLogin: app.ownerLogin } };
+function registrationOf(app, discovery) {
+  return {
+    app: { slug: app.slug, clientId: app.clientId, clientSecret: app.clientSecret, ownerLogin: app.ownerLogin },
+    ...discovery ? { discovery: { ...discovery } } : {}
+  };
 }
 function installationFor(installations, slug) {
   if (!Array.isArray(installations)) return { kind: "none" };
@@ -975,22 +988,62 @@ function holds(value, secret) {
   return false;
 }
 
+// src/github/lib/lookup.ts
+var PER_PAGE = 100;
+var MAX_PAGES = 50;
+var REVOKE_TRIES = 3;
+var LOGIN2 = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})$/;
+var isObject2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isId = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+async function lookupOwners(io, token) {
+  const owners = await readOwners(io, token);
+  for (let i = 0; i < REVOKE_TRIES; i++) {
+    if ((await io.revoke(token))?.status === 204) return owners;
+  }
+  return void 0;
+}
+async function readOwners(io, token) {
+  const me = await io.get(token, "/user");
+  if (!me || me.status !== 200) return void 0;
+  const user = ownerOfAccount("User", me.data);
+  if (!user) return void 0;
+  const orgs = /* @__PURE__ */ new Map();
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = await io.get(token, `/user/memberships/orgs?state=active&per_page=${PER_PAGE}&page=${page}`);
+    if (!res || res.status !== 200 || !Array.isArray(res.data)) return void 0;
+    for (const m of res.data) {
+      if (!isObject2(m) || m.state !== "active") return void 0;
+      const org = ownerOfAccount("Organization", m.organization);
+      if (!org) return void 0;
+      orgs.set(org.id, org);
+    }
+    if (res.data.length < PER_PAGE) {
+      return [user, ...[...orgs.values()].sort((a, b) => a.login.toLowerCase() < b.login.toLowerCase() ? -1 : 1)];
+    }
+  }
+  return void 0;
+}
+function ownerOfAccount(type, v) {
+  if (!isObject2(v) || !isId(v.id) || typeof v.login !== "string" || !LOGIN2.test(v.login)) return void 0;
+  return { type, id: v.id, login: v.login };
+}
+function ownerIn(v) {
+  if (!isObject2(v) || v.type !== "User" && v.type !== "Organization") return void 0;
+  return ownerOfAccount(v.type, v);
+}
+var ownerValue = (o) => `${o.type}:${o.id}`;
+var ownerLabel = (o) => `${o.login}\uFF08${o.type === "User" ? "\u500B\u4EBA" : "Organization"}\uFF09`;
+
 // src/github/lib/manifest.ts
 import crypto from "node:crypto";
 var LEVEL = { read: 1, write: 2, admin: 3 };
 var CODE = /^[A-Za-z0-9_-]{1,200}$/;
 var SLUG2 = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
-var OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
-var isObject2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isObject3 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var isText = (v) => typeof v === "string" && v !== "";
-function manifestName(random) {
+function manifestName(random, prefix = "superbash-") {
   const bytes = (random ? random() : crypto.randomBytes(4)).subarray(0, 4);
-  return `superbash-${bytes.toString("hex")}`;
-}
-function ownerOf(value) {
-  if (value === void 0 || value === "") return { org: null };
-  if (typeof value === "string" && OWNER.test(value)) return { org: value };
-  return void 0;
+  return `${prefix}${bytes.toString("hex")}`;
 }
 function buildManifest(a) {
   return {
@@ -1016,9 +1069,9 @@ function installUrl(web, slug, state) {
   return withState(`${web}/apps/${slug}/installations/new`, state);
 }
 function covers(have, required) {
-  if (!isObject2(have) && Object.keys(required).length > 0) return false;
+  if (!isObject3(have) && Object.keys(required).length > 0) return false;
   for (const [name, need] of Object.entries(required)) {
-    const got = isObject2(have) ? have[name] : void 0;
+    const got = isObject3(have) ? have[name] : void 0;
     if (typeof got !== "string" || !(LEVEL[got] >= LEVEL[need])) return false;
   }
   return true;
@@ -1045,16 +1098,16 @@ async function convertManifest(a) {
     return { reason: "exchange_failed" };
   }
   try {
-    if (res && isObject2(res.data)) redact2(a.addSecret, res.data);
+    if (res && isObject3(res.data)) redact2(a.addSecret, res.data);
   } catch {
     return { reason: "exchange_failed" };
   }
-  if (!res || res.status !== 201 || !isObject2(res.data)) return { reason: "exchange_failed" };
+  if (!res || res.status !== 201 || !isObject3(res.data)) return { reason: "exchange_failed" };
   const data = res.data;
   const owner = data.owner;
   if (!isText(data.slug) || !SLUG2.test(data.slug)) return { reason: "exchange_failed" };
   if (!isText(data.client_id) || !isText(data.client_secret)) return { reason: "exchange_failed" };
-  if (!isObject2(owner) || !isText(owner.login)) return { reason: "exchange_failed" };
+  if (!isObject3(owner) || !isText(owner.login)) return { reason: "exchange_failed" };
   if (!covers(data.permissions, a.required)) return { reason: "permission_missing" };
   return {
     app: {
@@ -1068,8 +1121,8 @@ async function convertManifest(a) {
 
 // src/github/lib/registration.ts
 var REQUEST_TIMEOUT_MS2 = 3e4;
-var PER_PAGE = 100;
-var MAX_PAGES = 50;
+var PER_PAGE2 = 100;
+var MAX_PAGES2 = 50;
 var CONTEXT_VERSION = 2;
 var DEFAULT_API_VERSION = "2022-11-28";
 var CREDENTIAL_KIND2 = "github-app-user-token";
@@ -1085,9 +1138,9 @@ var FEATURES = {
   }
 };
 var failed = (reason) => ({ kind: "failed", reason });
-var isObject3 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isObject4 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var isText2 = (v) => typeof v === "string" && v !== "";
-var isId = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+var isId2 = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 function baseOf(value) {
   if (!isText2(value)) return void 0;
   let u;
@@ -1104,7 +1157,7 @@ function normalizeLogin(login) {
   return login.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 function permitsAll(have, features) {
-  if (!isObject3(have)) return false;
+  if (!isObject4(have)) return false;
   for (const f of features) {
     for (const [name, need] of Object.entries(FEATURES[f].permissions)) {
       const got = have[name];
@@ -1144,7 +1197,7 @@ function callbackOf(value) {
   return isText2(value) && !value.includes("#") ? value : void 0;
 }
 function startOf(v) {
-  if (!isObject3(v) || !isText2(v.state)) return { reason: "invalid_input" };
+  if (!isObject4(v) || !isText2(v.state)) return { reason: "invalid_input" };
   const callbackUrl = callbackOf(v.callbackUrl);
   if (callbackUrl === void 0) return { reason: "app_config_missing" };
   return { state: v.state, callbackUrl };
@@ -1182,7 +1235,7 @@ function featuresOf(value) {
   return [...new Set(list)].sort();
 }
 function contextOf(context, phase) {
-  return isObject3(context) && context.v === CONTEXT_VERSION && context.phase === phase ? context : void 0;
+  return isObject4(context) && context.v === CONTEXT_VERSION && context.phase === phase ? context : void 0;
 }
 function planOf(ctx) {
   if (ctx.reauth === true) return ctx.features === void 0 ? { features: null } : void 0;
@@ -1196,25 +1249,36 @@ function appIn(ctx, deps) {
   if (app) deps.addSecret?.(app.clientSecret);
   return app;
 }
-function authorize(cfg, app, start, rest) {
+function authorizeUrl(cfg, clientId, start) {
   const code_verifier = base64url(crypto2.randomBytes(48));
   const query = new URLSearchParams({
-    client_id: app.clientId,
+    client_id: clientId,
     redirect_uri: start.callbackUrl,
     state: start.state,
     code_challenge: challengeOf(code_verifier),
     code_challenge_method: "S256"
   });
+  return { url: `${cfg.web}/login/oauth/authorize?${query.toString()}`, code_verifier };
+}
+function authorize(cfg, app, start, rest) {
+  const { url, code_verifier } = authorizeUrl(cfg, app.clientId, start);
   return {
     kind: "interaction",
-    url: `${cfg.web}/login/oauth/authorize?${query.toString()}`,
+    url,
     wait: { type: "callback" },
     context: { v: CONTEXT_VERSION, phase: "oauth", ...rest, app: registrationOf(app).app, code_verifier, redirect_uri: start.callbackUrl }
   };
 }
+function exchange(deps, cfg, app, code, redirect_uri, code_verifier) {
+  return call(deps, `${cfg.web}/login/oauth/access_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body: new URLSearchParams({ client_id: app.clientId, client_secret: app.clientSecret, code, redirect_uri, code_verifier }).toString()
+  });
+}
 async function begin(req, deps) {
   const { input, context } = req;
-  if (!isObject3(input) || !isObject3(context)) return failed("invalid_input");
+  if (!isObject4(input) || !isObject4(context)) return failed("invalid_input");
   if (Object.keys(input).length !== 0) return failed("invalid_input");
   const existing = existingOf(req);
   if (existing.kind === "invalid") return failed("invalid_input");
@@ -1222,42 +1286,194 @@ async function begin(req, deps) {
   if (!cfg) return failed("app_config_missing");
   const callbackUrl = callbackOf(context.callbackUrl);
   if (callbackUrl === void 0) return failed("app_config_missing");
+  if (!isText2(context.state)) return failed("invalid_input");
+  const start = { state: context.state, callbackUrl };
   if (existing.kind === "app") {
     deps.addSecret?.(existing.app.clientSecret);
-    if (!isText2(context.state)) return failed("invalid_input");
-    return authorize(cfg, existing.app, { state: context.state, callbackUrl }, { reauth: true });
+    if (existing.discovery) deps.addSecret?.(existing.discovery.clientSecret);
+    return authorize(cfg, existing.app, start, { reauth: true, ...existing.discovery ? { discovery: existing.discovery } : {} });
   }
+  if (existing.kind === "discovery") {
+    deps.addSecret?.(existing.discovery.clientSecret);
+    return chooseDiscovery("GitHub \u306E\u767B\u9332\u3092\u7D9A\u3051\u308B", existing.discovery);
+  }
+  return createDiscovery(deps, cfg, start);
+}
+function chooseDiscovery(title, discovery) {
   return {
     kind: "input",
     screen: {
-      title: "GitHub \u3067\u5229\u7528\u3059\u308B\u6A5F\u80FD",
+      title,
+      fields: [
+        {
+          name: "app",
+          label: `\u4E00\u89A7\u7528 App\uFF08${discovery.slug}\uFF09`,
+          type: "select",
+          required: true,
+          display: "list",
+          options: [
+            { value: "reuse", label: "\u4F5C\u6210\u6E08\u307F\u306E App \u3092\u4F7F\u3046" },
+            { value: "recreate", label: "App \u3092\u4F5C\u308A\u76F4\u3059\uFF08GitHub \u3067\u524A\u9664\u3057\u305F\u6642\u3060\u3051\uFF09" }
+          ]
+        }
+      ],
+      submitLabel: "GitHub \u3078\u9032\u3080"
+    },
+    context: { v: CONTEXT_VERSION, phase: "discovery-choice", discovery }
+  };
+}
+function resumeDiscoveryChoice(req, ctx, event, deps) {
+  const start = startOf(req.start);
+  if ("reason" in start) return failed(start.reason);
+  const discovery = discoveryOf(ctx.discovery);
+  if (!discovery) return failed("invalid_input");
+  const cfg = configOf(deps);
+  if (!cfg) return failed("app_config_missing");
+  const values = isObject4(event.values) ? event.values : {};
+  if (!Object.keys(values).every((k) => k === "app")) return failed("invalid_input");
+  if (values.app === "reuse") return authorizeDiscovery(deps, cfg, discovery, start);
+  return values.app === "recreate" ? createDiscovery(deps, cfg, start) : failed("invalid_input");
+}
+function createDiscovery(deps, cfg, start) {
+  if (cfg.home === void 0) return failed("app_config_missing");
+  const { callbackUrl } = start;
+  const manifest = buildManifest({ name: manifestName(deps.random, "superbash-list-"), url: cfg.home, callbackUrl, permissions: {} });
+  return {
+    kind: "interaction",
+    url: manifestAction(cfg.web, null, start.state),
+    post: { fields: { manifest: JSON.stringify(manifest) } },
+    wait: { type: "callback" },
+    context: { v: CONTEXT_VERSION, phase: "discovery-manifest" }
+  };
+}
+function authorizeDiscovery(deps, cfg, discovery, start) {
+  deps.addSecret?.(discovery.clientSecret);
+  const { url, code_verifier } = authorizeUrl(cfg, discovery.clientId, start);
+  return {
+    kind: "interaction",
+    url,
+    wait: { type: "callback" },
+    context: { v: CONTEXT_VERSION, phase: "discovery-oauth", discovery, code_verifier, redirect_uri: start.callbackUrl }
+  };
+}
+async function resumeDiscoveryManifest(req, event, deps) {
+  const start = startOf(req.start);
+  if ("reason" in start) return failed(start.reason);
+  const params = event.params;
+  if (!isObject4(params)) return failed("callback_invalid");
+  const cfg = configOf(deps);
+  if (!cfg) return failed("app_config_missing");
+  const got = await convertManifest({
+    call: (url, init) => call(deps, url, init),
+    api: cfg.api,
+    apiVersion: cfg.api_version,
+    code: params.code,
+    required: {},
+    ...deps.addSecret ? { addSecret: deps.addSecret } : {}
+  });
+  if ("reason" in got) return failed(got.reason);
+  const discovery = discoveryOf(got.app);
+  if (!discovery) return failed("exchange_failed");
+  return { ...authorizeDiscovery(deps, cfg, discovery, start), registration: { discovery } };
+}
+async function resumeDiscoveryOauth(ctx, event, deps) {
+  const discovery = discoveryOf(ctx.discovery);
+  const { code_verifier, redirect_uri } = ctx;
+  if (!discovery || !isText2(code_verifier) || !isText2(redirect_uri)) return failed("invalid_input");
+  deps.addSecret?.(discovery.clientSecret);
+  const params = event.params;
+  if (!isObject4(params)) return failed("callback_invalid");
+  if (params.error !== void 0) return failed("authorization_denied");
+  if (!isText2(params.code)) return failed("callback_invalid");
+  const cfg = configOf(deps);
+  if (!cfg) return failed("app_config_missing");
+  const ex = await exchange(deps, cfg, discovery, params.code, redirect_uri, code_verifier);
+  if (ex && (ex.status === 404 || isObject4(ex.data) && ex.data.error === "incorrect_client_credentials")) {
+    return chooseDiscovery("\u4E00\u89A7\u7528 App \u3092\u4F7F\u3048\u306A\u3044\uFF08GitHub \u3067\u524A\u9664\u3055\u308C\u305F\u53EF\u80FD\u6027\u304C\u3042\u308B\uFF09", discovery);
+  }
+  if (!ex || ex.status !== 200 || !isObject4(ex.data) || !isText2(ex.data.access_token)) return failed("exchange_failed");
+  deps.addSecret?.(ex.data.access_token);
+  if (isText2(ex.data.refresh_token)) deps.addSecret?.(ex.data.refresh_token);
+  const basic = Buffer.from(`${discovery.clientId}:${discovery.clientSecret}`).toString("base64");
+  deps.addSecret?.(basic);
+  const owners = await lookupOwners(
+    {
+      get: (token, pathAndQuery) => apiGet(deps, cfg, token, pathAndQuery),
+      revoke: (access_token) => call(deps, `${cfg.api}/applications/${encodeURIComponent(discovery.clientId)}/grant`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Basic ${basic}`,
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/json",
+          "X-GitHub-Api-Version": cfg.api_version
+        },
+        body: JSON.stringify({ access_token })
+      })
+    },
+    ex.data.access_token
+  );
+  if (!owners) return failed("verification_failed");
+  return {
+    kind: "input",
+    screen: {
+      title: "GitHub \u306E\u5BFE\u8C61\u3092\u9078\u3076",
+      fields: [
+        {
+          name: "owner",
+          label: "1 \u3064\u9078\u629E",
+          type: "select",
+          required: true,
+          display: "list",
+          options: owners.map((o) => ({ value: ownerValue(o), label: ownerLabel(o) }))
+        }
+      ],
+      submitLabel: "\u6B21\u3078"
+    },
+    context: { v: CONTEXT_VERSION, phase: "owner", owners, discovery }
+  };
+}
+function resumeOwner(ctx, event) {
+  const owners = Array.isArray(ctx.owners) ? ctx.owners.map(ownerIn) : [];
+  if (owners.length === 0 || owners.includes(void 0)) return failed("invalid_input");
+  const values = isObject4(event.values) ? event.values : {};
+  if (!Object.keys(values).every((k) => k === "owner")) return failed("invalid_input");
+  const owner = owners.find((o) => ownerValue(o) === values.owner);
+  if (!owner) return failed("invalid_target_selection");
+  return {
+    kind: "input",
+    screen: {
+      title: `\u5BFE\u8C61: ${ownerLabel(owner)}`,
       fields: [
         {
           name: "features",
-          label: "\u5229\u7528\u3059\u308B\u6A5F\u80FD",
+          label: "\u5229\u7528\u3059\u308B\u64CD\u4F5C\uFF08\u8907\u6570\u9078\u629E\u53EF\uFF09",
           type: "multiselect",
           required: true,
+          display: "list",
           options: Object.entries(FEATURES).map(([value, f]) => ({ value, label: f.label }))
-        },
-        {
-          name: "owner",
-          label: "App \u3092\u6240\u6709\u3059\u308B\u7D44\u7E54\u306E\u540D\u524D\uFF08\u7A7A\u306A\u3089\u81EA\u5206\u306E account\uFF09",
-          type: "text",
-          required: false
         }
-      ]
+      ],
+      submitLabel: "GitHub \u306E\u8A2D\u5B9A\u753B\u9762\u3078\u9032\u3080"
     },
-    context: { v: CONTEXT_VERSION, phase: "features" }
+    context: { v: CONTEXT_VERSION, phase: "operations", owner, ...carried(ctx) }
   };
 }
-async function resumeFeatures(req, event, deps) {
+function resumeOperations(req, ctx, event, deps) {
   const start = startOf(req.start);
   if ("reason" in start) return failed(start.reason);
-  const values = isObject3(event.values) ? event.values : {};
+  const owner = ownerIn(ctx.owner);
+  if (!owner) return failed("invalid_input");
+  const values = isObject4(event.values) ? event.values : {};
+  if (!Object.keys(values).every((k) => k === "features")) return failed("invalid_input");
   const features = featuresOf(values.features);
   if (!features) return failed("invalid_feature_selection");
-  const owner = ownerOf(values.owner);
-  if (!owner) return failed("invalid_input");
+  return manifestStep(deps, start, features, owner.type === "User" ? null : owner.login, { owner_id: owner.id, ...carried(ctx) });
+}
+var carried = (ctx) => ({
+  ...ctx.owner_id === void 0 ? {} : { owner_id: ctx.owner_id },
+  ...ctx.discovery === void 0 ? {} : { discovery: ctx.discovery }
+});
+function manifestStep(deps, start, features, org, rest) {
   const cfg = configOf(deps);
   if (!cfg || cfg.home === void 0) return failed("app_config_missing");
   const manifest = buildManifest({
@@ -1268,10 +1484,10 @@ async function resumeFeatures(req, event, deps) {
   });
   return {
     kind: "interaction",
-    url: manifestAction(cfg.web, owner.org, start.state),
+    url: manifestAction(cfg.web, org, start.state),
     post: { fields: { manifest: JSON.stringify(manifest) } },
     wait: { type: "callback" },
-    context: { v: CONTEXT_VERSION, phase: "manifest", features }
+    context: { v: CONTEXT_VERSION, phase: "manifest", features, ...rest }
   };
 }
 async function resumeManifest(req, ctx, event, deps) {
@@ -1280,7 +1496,7 @@ async function resumeManifest(req, ctx, event, deps) {
   const start = startOf(req.start);
   if ("reason" in start) return failed(start.reason);
   const params = event.params;
-  if (!isObject3(params)) return failed("callback_invalid");
+  if (!isObject4(params)) return failed("callback_invalid");
   const cfg = configOf(deps);
   if (!cfg) return failed("app_config_missing");
   const got = await convertManifest({
@@ -1298,7 +1514,7 @@ async function resumeManifest(req, ctx, event, deps) {
     kind: "interaction",
     url: installUrl(cfg.web, app.slug, start.state),
     wait: { type: "callback" },
-    context: { v: CONTEXT_VERSION, phase: "setup", features, app }
+    context: { v: CONTEXT_VERSION, phase: "setup", features, app, ...carried(ctx) }
   };
 }
 async function resumeSetup(req, ctx, event, deps) {
@@ -1308,39 +1524,39 @@ async function resumeSetup(req, ctx, event, deps) {
   const start = startOf(req.start);
   if ("reason" in start) return failed(start.reason);
   const params = event.params;
-  if (!isObject3(params)) return failed("callback_invalid");
+  if (!isObject4(params)) return failed("callback_invalid");
   if (typeof params.installation_id !== "string" || !/^[1-9]\d{0,15}$/.test(params.installation_id)) return failed("callback_invalid");
   const installation_id = Number(params.installation_id);
   const cfg = configOf(deps);
   if (!cfg) return failed("app_config_missing");
-  return authorize(cfg, app, start, { ...carry(plan), installation_id });
+  return authorize(cfg, app, start, { ...carry(plan), installation_id, ...carried(ctx) });
 }
 async function findInstallation(deps, cfg, token, app) {
   const all = [];
   let done = false;
-  for (let page = 1; page <= MAX_PAGES && !done; page++) {
-    const res = await apiGet(deps, cfg, token, `/user/installations?per_page=${PER_PAGE}&page=${page}`);
-    if (!res || res.status !== 200 || !isObject3(res.data) || !Array.isArray(res.data.installations)) return void 0;
+  for (let page = 1; page <= MAX_PAGES2 && !done; page++) {
+    const res = await apiGet(deps, cfg, token, `/user/installations?per_page=${PER_PAGE2}&page=${page}`);
+    if (!res || res.status !== 200 || !isObject4(res.data) || !Array.isArray(res.data.installations)) return void 0;
     all.push(...res.data.installations);
-    done = res.data.installations.length < PER_PAGE;
+    done = res.data.installations.length < PER_PAGE2;
   }
   if (!done) return void 0;
   return installationFor(all, app.slug);
 }
 async function verify(deps, cfg, token, installationId, features, app) {
   let inst;
-  for (let page = 1; page <= MAX_PAGES && !inst; page++) {
-    const res = await apiGet(deps, cfg, token, `/user/installations?per_page=${PER_PAGE}&page=${page}`);
-    if (!res || res.status !== 200 || !isObject3(res.data) || !Array.isArray(res.data.installations)) return { reason: "verification_failed" };
+  for (let page = 1; page <= MAX_PAGES2 && !inst; page++) {
+    const res = await apiGet(deps, cfg, token, `/user/installations?per_page=${PER_PAGE2}&page=${page}`);
+    if (!res || res.status !== 200 || !isObject4(res.data) || !Array.isArray(res.data.installations)) return { reason: "verification_failed" };
     const list = res.data.installations;
-    inst = list.find((i) => isObject3(i) && i.id === installationId);
-    if (list.length < PER_PAGE) break;
+    inst = list.find((i) => isObject4(i) && i.id === installationId);
+    if (list.length < PER_PAGE2) break;
   }
   if (!inst) return { reason: "installation_not_found" };
   if (inst.app_slug !== app.slug) return { reason: "installation_not_found" };
   if (inst.suspended_at !== null && inst.suspended_at !== void 0) return { reason: "installation_suspended" };
   const account = inst.account;
-  if (!isObject3(account) || !isText2(account.login) || !isId(account.id) || !isText2(account.type)) return { reason: "verification_failed" };
+  if (!isObject4(account) || !isText2(account.login) || !isId2(account.id) || !isText2(account.type)) return { reason: "verification_failed" };
   if (!ownerMatches(app, account.login)) return { reason: "verification_failed" };
   const selection = inst.repository_selection;
   if (selection !== "all" && selection !== "selected") return { reason: "verification_failed" };
@@ -1349,18 +1565,18 @@ async function verify(deps, cfg, token, installationId, features, app) {
   const repositories = [];
   if (selection === "all") {
     const res = await apiGet(deps, cfg, token, `/user/installations/${installationId}/repositories?per_page=1&page=1`);
-    if (!res || res.status !== 200 || !isObject3(res.data) || !Array.isArray(res.data.repositories)) return { reason: "verification_failed" };
+    if (!res || res.status !== 200 || !isObject4(res.data) || !Array.isArray(res.data.repositories)) return { reason: "verification_failed" };
   }
   if (selection === "selected") {
     let done = false;
-    for (let page = 1; page <= MAX_PAGES && !done; page++) {
-      const res = await apiGet(deps, cfg, token, `/user/installations/${installationId}/repositories?per_page=${PER_PAGE}&page=${page}`);
-      if (!res || res.status !== 200 || !isObject3(res.data) || !Array.isArray(res.data.repositories)) return { reason: "verification_failed" };
+    for (let page = 1; page <= MAX_PAGES2 && !done; page++) {
+      const res = await apiGet(deps, cfg, token, `/user/installations/${installationId}/repositories?per_page=${PER_PAGE2}&page=${page}`);
+      if (!res || res.status !== 200 || !isObject4(res.data) || !Array.isArray(res.data.repositories)) return { reason: "verification_failed" };
       for (const r of res.data.repositories) {
-        if (!isObject3(r) || !isId(r.id) || !isText2(r.full_name)) return { reason: "verification_failed" };
+        if (!isObject4(r) || !isId2(r.id) || !isText2(r.full_name)) return { reason: "verification_failed" };
         repositories.push({ id: r.id, fullName: r.full_name });
       }
-      done = res.data.repositories.length < PER_PAGE;
+      done = res.data.repositories.length < PER_PAGE2;
     }
     if (!done) return { reason: "verification_failed" };
   }
@@ -1373,35 +1589,24 @@ async function resumeOauth(req, ctx, event, deps) {
   const { code_verifier, redirect_uri } = ctx;
   if (!plan || !app || !isText2(code_verifier) || !isText2(redirect_uri)) return failed("invalid_input");
   const known = ctx.installation_id;
-  if (known === void 0 ? plan.features !== null : !isId(known)) return failed("invalid_input");
+  if (known === void 0 ? plan.features !== null : !isId2(known)) return failed("invalid_input");
   const params = event.params;
-  if (!isObject3(params)) return failed("callback_invalid");
+  if (!isObject4(params)) return failed("callback_invalid");
   if (params.error !== void 0) return failed("authorization_denied");
   if (!isText2(params.code)) return failed("callback_invalid");
   const cfg = configOf(deps);
   if (!cfg) return failed("app_config_missing");
   const now = deps.now ?? Date.now;
-  const body = new URLSearchParams({
-    client_id: app.clientId,
-    client_secret: app.clientSecret,
-    code: params.code,
-    redirect_uri,
-    code_verifier
-  });
-  const ex = await call(deps, `${cfg.web}/login/oauth/access_token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-    body: body.toString()
-  });
+  const ex = await exchange(deps, cfg, app, params.code, redirect_uri, code_verifier);
   const received = now();
-  if (!ex || ex.status !== 200 || !isObject3(ex.data) || !isText2(ex.data.access_token)) return failed("exchange_failed");
+  if (!ex || ex.status !== 200 || !isObject4(ex.data) || !isText2(ex.data.access_token)) return failed("exchange_failed");
   const t = ex.data;
   const access_token = t.access_token;
   deps.addSecret?.(access_token);
   if (isText2(t.refresh_token)) deps.addSecret?.(t.refresh_token);
   if (!isSeconds(t.expires_in) || !isText2(t.refresh_token) || !isSeconds(t.refresh_token_expires_in)) return failed("token_not_expiring");
   let installation_id;
-  if (isId(known)) {
+  if (isId2(known)) {
     installation_id = known;
   } else {
     const found = await findInstallation(deps, cfg, access_token, app);
@@ -1413,13 +1618,14 @@ async function resumeOauth(req, ctx, event, deps) {
         kind: "interaction",
         url: installUrl(cfg.web, app.slug, start.state),
         wait: { type: "callback" },
-        context: { v: CONTEXT_VERSION, phase: "setup", reauth: true, app }
+        context: { v: CONTEXT_VERSION, phase: "setup", reauth: true, app, ...carried(ctx) }
       };
     }
     installation_id = found.id;
   }
   const v = await verify(deps, cfg, access_token, installation_id, plan.features, app);
   if ("reason" in v) return failed(v.reason);
+  if (ctx.owner_id !== void 0 && v.account.id !== ctx.owner_id) return failed("verification_failed");
   const target = normalizeLogin(v.account.login);
   return {
     kind: "input",
@@ -1451,6 +1657,7 @@ async function resumeOauth(req, ctx, event, deps) {
       // 再認可は候補だけを持つ（登録する機能は確認の入力で決まる）。初回は順 1 で選んだ機能。
       ...plan.features === null ? { reauth: true, candidates: v.features } : { features: v.features },
       app,
+      ...ctx.discovery === void 0 ? {} : { discovery: ctx.discovery },
       installation_id,
       account_id: v.account.id,
       target,
@@ -1468,18 +1675,20 @@ async function resumeConfirm(ctx, event, deps) {
   if (!offered || (reauth ? ctx.features !== void 0 : ctx.candidates !== void 0)) return failed("invalid_input");
   const app = appIn(ctx, deps);
   const { installation_id, account_id, target, access_token, access_token_expires_at, refresh_token, refresh_token_expires_at } = ctx;
-  if (!app || !isId(installation_id) || !isId(account_id) || !isText2(target)) return failed("invalid_input");
+  if (!app || !isId2(installation_id) || !isId2(account_id) || !isText2(target)) return failed("invalid_input");
+  const discovery = ctx.discovery === void 0 ? void 0 : discoveryOf(ctx.discovery);
+  if (ctx.discovery !== void 0 && !discovery) return failed("invalid_input");
   if (!isText2(access_token) || !isText2(refresh_token)) return failed("invalid_input");
   if (typeof access_token_expires_at !== "number" || typeof refresh_token_expires_at !== "number") return failed("invalid_input");
   deps.addSecret?.(access_token);
   deps.addSecret?.(refresh_token);
   const declared = reauth ? ["target", "features"] : ["target"];
-  if (isObject3(event.values) && !Object.keys(event.values).every((k) => declared.includes(k))) return failed("invalid_input");
-  const chosen = isObject3(event.values) ? event.values.target : void 0;
+  if (isObject4(event.values) && !Object.keys(event.values).every((k) => declared.includes(k))) return failed("invalid_input");
+  const chosen = isObject4(event.values) ? event.values.target : void 0;
   if (chosen !== target) return failed("invalid_target_selection");
   let features = offered;
   if (reauth) {
-    const picked = featuresOf(isObject3(event.values) ? event.values.features : void 0);
+    const picked = featuresOf(isObject4(event.values) ? event.values.features : void 0);
     if (!picked) return failed("invalid_feature_selection");
     if (!picked.every((f) => offered.includes(f))) return failed("feature_not_permitted");
     features = picked;
@@ -1507,34 +1716,41 @@ async function resumeConfirm(ctx, event, deps) {
       features,
       verifiedAt: rfc3339(verifiedAt),
       // 登録の時だけ使う値（仕様 6.3・6.4）。共通側は利用の時にこの欄を除く。
-      registration: registrationOf(app)
+      registration: registrationOf(app, discovery)
     }
   };
 }
 function isRegistrationRequest(req) {
-  if (!isObject3(req)) return false;
-  if (req.op === "begin") return isObject3(req.input) && isObject3(req.context);
-  if (req.op === "resume") return isObject3(req.event) && typeof req.event.type === "string" && Object.hasOwn(req, "context");
+  if (!isObject4(req)) return false;
+  if (req.op === "begin") return isObject4(req.input) && isObject4(req.context);
+  if (req.op === "resume") return isObject4(req.event) && typeof req.event.type === "string" && Object.hasOwn(req, "context");
   return false;
 }
 function guarded(step) {
   if (step.kind !== "input" && step.kind !== "interaction") return step;
-  const app = appOf(step.context.app);
-  if (!app) return step;
   const shown = step.kind === "input" ? step.screen : [step.url, step.post ?? null];
-  return holds(shown, app.clientSecret) ? failed("invalid_input") : step;
+  const secrets = [appOf(step.context.app)?.clientSecret, discoveryOf(step.context.discovery)?.clientSecret];
+  return secrets.some((s) => s !== void 0 && holds(shown, s)) ? failed("invalid_input") : step;
 }
 async function route(req, deps) {
   if (req.op === "begin") return begin(req, deps);
   const event = req.event;
-  if (!isObject3(event)) return failed("invalid_input");
+  if (!isObject4(event)) return failed("invalid_input");
   if (event.type === "input") {
-    if (contextOf(req.context, "features")) return resumeFeatures(req, event, deps);
+    const choice = contextOf(req.context, "discovery-choice");
+    if (choice) return resumeDiscoveryChoice(req, choice, event, deps);
+    const owner = contextOf(req.context, "owner");
+    if (owner) return resumeOwner(owner, event);
+    const operations = contextOf(req.context, "operations");
+    if (operations) return resumeOperations(req, operations, event, deps);
     const confirm = contextOf(req.context, "confirm");
     if (confirm) return resumeConfirm(confirm, event, deps);
     return failed("invalid_input");
   }
   if (event.type === "callback") {
+    if (contextOf(req.context, "discovery-manifest")) return resumeDiscoveryManifest(req, event, deps);
+    const discovery = contextOf(req.context, "discovery-oauth");
+    if (discovery) return resumeDiscoveryOauth(discovery, event, deps);
     const manifest = contextOf(req.context, "manifest");
     if (manifest) return resumeManifest(req, manifest, event, deps);
     const setup = contextOf(req.context, "setup");
@@ -1552,7 +1768,7 @@ async function handleRegistration(req, deps) {
 // src/github/lib/register.ts
 var GITHUB_ENDPOINTS = { web: "https://github.com", api: "https://api.github.com" };
 var MANIFEST_HOME = "https://github.com/agent-hand/superbash";
-var isObject4 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isObject5 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function createGithubRegistration(opts) {
   const deps = {
     ...opts.endpoints ? { endpoints: opts.endpoints } : {},
@@ -1571,7 +1787,7 @@ function createGithubRegistration(opts) {
     },
     /** 順 2 以降。req は { op: 'resume', event, context, start }。 */
     completeRegistration(req) {
-      return handleRegistration({ ...isObject4(req) ? req : {}, op: "resume" }, deps);
+      return handleRegistration({ ...isObject5(req) ? req : {}, op: "resume" }, deps);
     }
   };
 }

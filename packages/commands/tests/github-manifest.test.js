@@ -43,31 +43,8 @@ test('名前は superbash- と 8 桁 hex で、34 文字以内', () => {
   assert.ok(name.length <= 34);
   const fixed = m.manifestName(() => Buffer.from('a1b2c3d4', 'hex'));
   assert.equal(fixed, 'superbash-a1b2c3d4');
+  assert.equal(m.manifestName(() => Buffer.from('a1b2c3d4', 'hex'), 'superbash-list-'), 'superbash-list-a1b2c3d4');
   assert.ok(fixed.length <= 34);
-});
-
-test('ownerOf の境界', () => {
-  assert.deepEqual(m.ownerOf(undefined), { org: null });
-  assert.deepEqual(m.ownerOf(''), { org: null });
-  assert.deepEqual(m.ownerOf('a'), { org: 'a' });
-  assert.deepEqual(m.ownerOf('A'), { org: 'A' });
-  assert.deepEqual(m.ownerOf('1abc'), { org: '1abc' });
-  assert.deepEqual(m.ownerOf('ab-c'), { org: 'ab-c' });
-  assert.deepEqual(m.ownerOf('a-'), { org: 'a-' });
-  const max = 'a' + 'b'.repeat(38);
-  assert.equal(max.length, 39);
-  assert.deepEqual(m.ownerOf(max), { org: max });
-  assert.equal(m.ownerOf('a' + 'b'.repeat(39)), undefined);
-  assert.equal(m.ownerOf('-ab'), undefined);
-  assert.equal(m.ownerOf('a/b'), undefined);
-  assert.equal(m.ownerOf('a b'), undefined);
-  assert.equal(m.ownerOf('a_b'), undefined);
-  assert.equal(m.ownerOf('a.b'), undefined);
-  assert.equal(m.ownerOf('  '), undefined);
-  assert.equal(m.ownerOf(null), undefined);
-  assert.equal(m.ownerOf(1), undefined);
-  assert.equal(m.ownerOf({}), undefined);
-  assert.equal(m.ownerOf(['octo']), undefined);
 });
 
 test('manifest の欄はちょうど 8 つで、callback は 3 か所同じ', () => {
