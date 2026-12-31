@@ -82,3 +82,11 @@
 2. この文書の追記で PR の番号・head・`closingIssuesReferences` を確かめる（追記が無ければ、push から未実施）。
 3. 製品（#111）が `npm publish` に `targetBinding` を宣言し、#96 が統合枝に入ったら、その合成に対して `cargo test --test npm_use_server_165` を再実行し、12 件の結果を記録する。
 4. merge・Close は Board の判断による。
+
+### 第 1 版の追記（PR の提出と Development の紐付け。上の「未実施・未確認」の push・PR の行より新しい状態）
+
+- 試験の commit `bb4c352`（試験 file だけ）と docs の commit `bfddf70` を origin の `test/165-npm-use-server-test` へ push し、PR [#167](https://github.com/agent-hand/superbash/pull/167) を draft で出した（base `integration/80-12-3-npm-use`。本文の先頭に `Closes #165`）。試験 file の固定 SHA は `bb4c352` である。
+- 作成の直後は `closingIssuesReferences` が 0 件だった。GraphQL の `addCloseIssueReferences` を 1 回実行した（`issueId` = `I_kwDOV2rQLs8AAAABuPdQlw`、`pullRequestIds` = `PR_kwDOV2rQLs8AAAABbsfSFQ`）。応答は `{"data":{"addCloseIssueReferences":{"clientMutationId":null}}}`。
+- 読み戻し: PR #167 は OPEN、draft、base `integration/80-12-3-npm-use`、その時の head `bfddf70`、`mergeable: MERGEABLE`、files は試験 file（+1114）とこの引継ぎ文書の 2 つ、`closingIssuesReferences` に #165 が在る。Issue #165 は OPEN、`closedByPullRequestsReferences` は #167。
+- この追記の commit は docs だけで、head は 1 つ進む。merge・Close・draft の解除は行っていない。
+- Board と Sam への報告は、この追記を書いた時点では未実施。CI（`gh pr checks`）は読んでいない。
