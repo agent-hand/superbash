@@ -72,17 +72,26 @@
 
 ## assert 単位で欠ける物・未確認の物
 
+在る（旧の行と新試験の行を読んで確かめた）:
+
+- 旧 test 84〜86 行（照合の API、repository の照会、user access token）: A 343〜345 行・386〜388 行。
+- 旧 test 87 行（登録対象の候補）: A 347〜348 行（target の options が登録対象の 1 件）。
+- 旧 test 93 行（D01。完走の後も code の交換は 1 回）: A 331 行（`walk(w, 6)` は 313 行で、その後に回数が 1）。
+- 旧 helper `assertCompleted` の account・installationId・repositorySelection・selected の repositories・features・2 つの期限の値・verifiedAt: A 355〜367 行・401 行。
+- 旧 test 92 行（確認の後の照合し直し）: A10〜A13 は照合の回数が合計 2 以上（344 行）だけを見る。順 6 で回数が増える事は A25 の 587〜596 行が 3 種（installation が消える・権限が減る・repository が減る）で見る。
+
 未達（新試験に無い）:
 
-- 完成 record の credentials の欄の集合と kind（旧 helper 415〜425 行）。固定仕様 6.4（268〜316 行）に明記が無いので足していない。
-- 旧 9〜12 の K01（正常の完走の後に保存の場所が空）。新試験の K01 は A35（begin の前後）だけ。指示 bb-a3qrv4 の範囲による。
-- 旧 13〜18 の stdout・stderr の検査。A1 には無い（process の出力を見るのは A35 と A37）。
+- 完成 record の credentials の欄の集合と kind（旧 helper 415〜416 行）。固定仕様 6.4（268〜316 行）に明記が無いので足していない。
+- 旧 9〜12 の K01（旧 test 97 行。正常の完走の後に保存の場所が空）。新試験の K01 は A35（CLI の begin の前後）だけ。指示 bb-a3qrv4 の範囲による。
+- 失敗系の process の stdout・stderr の検査。旧は `Flow.call`（旧 helper 311〜327 行）が全ての呼び出しで stdout・stderr を記録し、`assertNoLeak`（旧 helper 446〜459 行）を旧 test の 18 か所で掛けていた。新試験で process の出力を見るのは A35（CLI の begin）と A37（正常の walk 1 本）だけ。A の `assertHidden`（49〜64 行）は応答の step だけを見る。
+- 旧 36（T02）の reason の検査（旧 helper 404〜408 行の `assertFailed`: reason が空で無い、provider の応答の本文が無い）。A22 の 538〜539 行は kind が failed である事と credentials が無い事だけを見る。
+- 旧 42（T05、repository が減る）の completed の包括検査（旧 test 306 行の `assertCompleted`）。A25 の 578〜581 行は kind が completed である事と repositories の 1 件だけを見る。
 
-未確認（旧の行と新試験の照合をしていない）:
+未確認:
 
-- 旧の正常系 87 行（候補）・92 行（確認の後の照合し直し）・93 行（D01）に当たる assert が A10〜A13 に在るか。
-- 旧 36 の reason の型・非空・本文の非露出、旧 42 の completed の包括検査が A22・A25 に在るか。
-- 項目別の独立レビューは「旧の行と合う」と判定したが、`walk` の `before` の実装と `helpers/env.js` の `ROOT` の実パスは未読との記載が在る（A24・A25 のタイミング、A28〜A35 の入口）。
+- A の失敗系の test ごとに `assertHidden` が掛かっているかは、test 単位では照合していない。
+- `helpers/env.js` の `ROOT` の実パスは未読（A28〜A35 の入口。実測では A28〜A35 は pass）。
 
 ## 新規（旧 #103 に対応の無い test）
 
