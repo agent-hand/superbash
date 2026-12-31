@@ -312,6 +312,18 @@ pub async fn start_server_with(
     start_server_inner(sb, toolset.as_ref(), allow, extra, None).await
 }
 
+/// `start_server_with` と `start_server_stderr_to` を合わせた物（起動の option を足し、stderr を file に向ける。Issue #240）。
+#[allow(dead_code)]
+pub async fn start_server_with_stderr_to(
+    sb: &Sandbox,
+    toolset: impl AsRef<OsStr>,
+    extra: &[&str],
+    stderr: &Path,
+) -> Server {
+    let file = fs::File::create(stderr).expect("stderr の file を作れない");
+    start_server_inner(sb, toolset.as_ref(), None, extra, Some(file)).await
+}
+
 /// `start_server` と同じ起動で、本体の stderr だけを file に向ける（試験が本体の log を読む為。
 /// 本体に口は足さない）。他の起動関数の動きは変えない。
 pub async fn start_server_stderr_to(

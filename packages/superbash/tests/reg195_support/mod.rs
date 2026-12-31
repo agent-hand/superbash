@@ -22,7 +22,7 @@ use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use serde_json::{Value, json};
 
-use crate::common::{Sandbox, Server, is_error, start_server_stderr_to, text};
+use crate::common::{Sandbox, Server, is_error, start_server_with_stderr_to, text};
 
 pub type Conn = RunningService<RoleClient, ()>;
 
@@ -169,6 +169,11 @@ pub struct Stage {
 
 /// server を起こす（待ち受けは loopback、空き port）。`name` は test ごとに別の名前にする。
 pub async fn boot(name: &str) -> Stage {
+    boot_with(name, &[]).await
+}
+
+/// `boot` に、本体の起動の option を足す（Issue #240）。
+pub async fn boot_with(name: &str, extra: &[&str]) -> Stage {
     let sb = Sandbox::new(name);
     let record = sb.root.join("t195-record");
     let toolset = sb.root.join("t195-toolset");
@@ -176,7 +181,7 @@ pub async fn boot(name: &str) -> Stage {
     fs::create_dir_all(&record).unwrap();
     fs::create_dir_all(&toolset).unwrap();
     write_toolset(&toolset, &record);
-    let server = start_server_stderr_to(&sb, &toolset, &stderr_path).await;
+    let server = start_server_with_stderr_to(&sb, &toolset, extra, &stderr_path).await;
     Stage {
         sb,
         record,
