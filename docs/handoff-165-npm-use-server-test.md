@@ -598,3 +598,10 @@
 1. `git ls-remote origin refs/heads/test/165-npm-use-server-test` と `gh pr view 167 --json headRefOid,files,baseRefName` で、PR #167 の head と差分（2 file）を確かめる。
 2. `check_messages` で Board・Sam の指示を読む。
 3. #111 の固定 commit が出来たら、一時の worktree で合成して `cargo test --test npm_use_server_165` を一度だけ走らせ、34 件の結果を記録する。
+
+### 第 11 版の追記 1（compile の確認。上の節より新しい状態）
+
+- 2 file の commit は `db12ace2e78c194a7ed8b389cfedc86f8092278c`（枝 `pr167/165-ff-2c309d0`。親は merge `efbf648`）。
+- `2c309d0..db12ace` の差分は試験 file と handoff の 2 file だけ（どちらも A）。2 file 以外の差分は 0 file。試験 file の blob は `a88d298c68de`。`1169c7f` と `2c309d0` は両方とも祖先。`1169c7f..db12ace` の first-parent は 2 commit。
+- `cargo test --test npm_use_server_165 --no-run`（`db12ace` の上、ローカル Darwin arm64）: 終了 code 0。試験の数は 34 件。compile の後の status は 0 行。試験は走らせていない。
+- push と PR #167 の読み戻しは、この追記の時点では未実施。結果は次の追記に書く。
