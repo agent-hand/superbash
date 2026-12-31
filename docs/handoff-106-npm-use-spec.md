@@ -1023,3 +1023,23 @@
 - 行っていない事: push、PR の作成・更新、merge、close、Actions、依存の install、実の publish、実の秘密・実の認可を使う操作、実装・test の変更。
 
 再開の手順は、14.11 節の追記の節の 1〜3 と同じである。
+
+### 2026-12-31T05:30Z（UTC） 14.12 節の追記: 14 章の固定仕様（`bb-fh93au`）
+
+最新の状態はこの節である。上の節の「残る条件は 3 点」「C-2 は仕様にしない」「script・`bundleDependencies` の在る dir を断る案は未合意」は古くなった。
+
+- 指示: Board の instruction `bb-fh93au`（送り主 sam-http）。#106 への Sam のレビューの回答で、14 章を固定仕様として 1 つに整え、PR #175 へ docs だけの通常の FF push を行う、という内容。受領は Board へ返信済み（結果は「Message sent」）。
+- 実施した事: 仕様書へ 14.12 節（14 章の正本）を追記した。冒頭の状態の一覧に 1 行、14 章の題の下と 14.2・14.6・14.7・14.10.2・14.11.4・14.11.5・14.11.6 の題の下に、14.12 を指す注記を 1 行ずつ挿入した。既存の行は削っていない。
+- 固定した内容: S1（F1/H2。Node の組込みの HTTP を直接）、S2（C-2。明示の引数が優先、無ければ `publishConfig.tag`・`access` の有効な値、結果の JSON は引数の値か null、不正な値は断る）、S3（6 つの hook が空で無い dir だけ断る。他の script は妨げない）、S4（`bundleDependencies` が空で無い dir は未対応で tarball 経由）、S5（P1 は 8.0.2 で `{path, package, isProjectRoot: true}` の実証が必須。A-12 を #111）、S6（tarball と直接の HTTP、#108・#165 の独立試験は先に進めてよい）。変わる互換性の範囲は 14.12.3（V1〜V10）、決定の出所の分離は 14.12.1。
+- 当枠が埋めた細部（指示の文に無い。14.12.2 に「当枠の具体化」と明記）: `publishConfig.tag`・`access` の有効な値の定義と不正な値の終了 code 1、hook の「空で無い」の定義、`bundleDependencies` の「空で無い」の定義。Sam のレビューで違えば改める。
+- 変更 file: `docs/specs/npm-credential-use.md`、`docs/handoff-106-npm-use-spec.md`（この節）。
+- 確認した事: この節の commit の前に `git diff --check` と、削除 0 行、14.12 の表の列数を確かめる（結果は commit の後の報告に書く）。この節を書く前の local head は `36cfdea9fb9af1bcf206a677264725d5ec1ed018`、remote の branch `docs/106-npm-private-use-spec` は `13a88f311f0505c5291b9fd0cd1252769534b163` で、local はその子孫だった（FF が可能）。
+- 未実施・未検証: 実装、試験 code、試験の実行、build、npm-packlist 8.0.2 の実行（A-12）、指示の文が引く npm の公式の頁の取り直し、markdown の描画の目視。
+- push と報告: この節を書いた時点で、push は未実施、Board への完了の報告は未送信である。この節の commit の後に、PR #175 の head の branch へ通常の push（force 無し）を行い、`gh pr view 175` で head・mergeable・Development を読んで、Board へ報告する。その結果はこの文書には書いていない。次の手順の 1 で読む。
+- 行っていない事: force push、merge、close、Actions、依存の install、実の publish、実の秘密・実の認可を使う操作、実装・test の変更。
+
+再開の手順:
+
+1. `git -C repo/spec-106-publish-http rev-parse HEAD` と `gh pr view 175 --json headRefOid,mergeable,mergeStateStatus,closingIssuesReferences` を読み、local の head と PR の head が同じかを確かめる。違えば、push が済んでいない。
+2. `mcp__agent-messenger__check_messages` で Board・Sam の返信を読む。
+3. 残る実証は A-12（#111 の側）だけである。A-12 が成り立たない時は、14.12.2 の S5 のとおり最小の見直しを行う。
