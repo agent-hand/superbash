@@ -1,6 +1,57 @@
 # 引継ぎ: #104 npm の資格情報登録・発行フローの独立テストコード
 
-## 2026-12-31 承認を受領し、E4 まで完了。担当終了（最新）
+## 2026-12-31 Private Registry の独立試験を既存の実入口へ付け替え（最新。未 push・レビュー前）
+
+対象: worktree `repo/test-104-private-registry`、branch `test/104-npm-private-registry-local`（親 commit `c1bd772`）。指示は Board の bb-btoige・bb-i7mvln（Sam 由来）。
+
+### 実施内容
+
+- 仕様の根拠: #101 PR #172 の branch `docs/101-npm-private-registry-spec` の固定 SHA `25f291dc2782fb4e227d4d91e1188ae0c66c5e45` の `docs/specs/npm-credential-registration.md` 12.13（共通登録 I/F への接合。本人の新決定では無く、合成の独立試験用の技術候補）。12.5 までは `b2c186d` で読んだ。
+- 入口は既存の実入口だけ: build 済みの CLI の葉 `npm credential register`（`tools/npm/dist/cli.mjs`）を 1 要求につき 1 つの子 process で起こし、stdin に 1 行の JSON（RegistrationRequest の `op: begin`・`resume`）、stdout の 1 行の JSON（RegistrationStep）を読む。独自の入口 `privateRegistryRegister` を仮定した形は削除した。製品の内部の関数名・module 名は固定していない。
+- 初期の `begin` の input は `{ registryType: 'private-registry', registry: <URL> }`（12.13）。ID・password は `kind: 'input'` の画面の `text` 型 1 つ・`password` 型 1 つへ入れ、`resume` の `event.values` で渡す。欄の名前は helper が画面から読むので固定していない。
+- 合成の registry は preload（`npm-private-register-guard.mjs`）で子 process の `globalThis.fetch` を差し替えた物。宛先は合成の loopback `http://127.0.0.1:4873` だけで、socket の接続は全て断って記録する。実の registry・実の資格は使っていない。
+
+### 変更 file（全て新規。製品 code `packages/commands/src` の差分は 0 行）
+
+- `packages/commands/tests/helpers/npm-private-register.js`
+- `packages/commands/tests/helpers/npm-private-register-guard.mjs`
+- `packages/commands/tests/npm-private-register-success.test.js`（P-S01〜P-S10 の 10 件）
+- `packages/commands/tests/npm-private-register-negative.test.js`（P-N01〜P-N13 の 13 件）
+- 旧 npmjs の 3 file（`tests/npm-register.test.js` `fce60bb`・`tests/helpers/npm-register.js` `ab284ba`・`tests/helpers/npm-register-guard.mjs` `741a348`）は blob が HEAD と一致で、変更していない。
+
+### 検証（local で実施。12:07 の実測）
+
+`cd packages/commands && node --test --test-reporter=tap tests/npm-private-register-<success|negative>.test.js`。CLI は env `SUPERBASH_TEST_NPM_CLI` で差し替える。
+
+| 対象 | success | negative |
+| --- | --- | --- |
+| この worktree `c1bd772` の build 済み CLI（葉が無い） | 10 件中 成功 0・失敗 10 | 13 件中 成功 0・失敗 13 |
+| #49 `repo/impl-49` `1b24188` の build 済み CLI | 10 件中 成功 0・失敗 10 | 13 件中 成功 0・失敗 13 |
+| 参照 CLI（repo の外の `.scratch/t104p/ref-cli.mjs`。fixture の自己確認で、製品の成功の証拠では無い。commit していない） | 10 件中 成功 10 | 13 件中 成功 13 |
+
+- Red の理由: この worktree は終了 code 2・stderr「npm: 未知の副 command: credential register」。#49 は `begin` に `failed`（`reason` は `bad_request`）・終了 code 0 を返し、合成の registry への要求は 0 件。
+- 参照 CLI は親（テスト担当）が書いたので、試験と別の作者による確かめにはなっていない。
+
+### 未実施・未確認
+
+- Private Registry を実装した製品に対する実行（Green の確認）。実の registry・実の認証は一切していない。
+- 誤りを 1 つずつ入れる確かめ（旧 `mutate.mjs` に当たる物）。
+- `node --test`（package 全体）の実行、整形・lint。
+- push、PR の作成・更新、Sam のレビュー。
+- 委任した子 A・B は旧契約（独自入口）で依頼した物で、その成果は使っていない。success の file は子 A の出力を親が実入口版へ直した物（P-S07）、negative の file は親が書いた。子が後から file を上書きしていないかは、commit 後の `git status` で見る事。
+- helper の冒頭の comment は、仮定 C1・C2 を「未承認」と書き、仕様の SHA を `b2c186d` と書いたままである（12.13 の `25f291d` で技術候補として固定済み）。動作には影響しない。次に helper を触る時に直す。
+
+### 試験が期待値を置いていない点（未決のまま）
+
+`failed` の `reason` の値、失敗の時の終了 code、明示の設定（認証方式の指定）、3 つの版（6.11.6・7.0.0・7.2.1）の他の版、loopback で無い http・https の扱い、同じ origin への redirect、期限の key を含む発行の応答、入力そのものが不正な時の扱い。
+
+### 再開の手順
+
+1. `check_messages` で Board・Sam の返事を読む。
+2. `cd repo/test-104-private-registry && git status --short && git log --oneline -3` で、commit 済みの状態と未追跡の file が無い事を確かめる。
+3. #49 の合成実装候補が出たら、`SUPERBASH_TEST_NPM_CLI=<その worktree>/packages/commands/tools/npm/dist/cli.mjs` で上の 2 つの試験を実行し、合否を Board へ報告する。push・PR は指示を受けてから行う。
+
+## 2026-12-31 承認を受領し、E4 まで完了。担当終了（古い状態。旧 npmjs の 21 条件の分。上の節が最新）
 
 状態: Issue #104 の T1〜T4・E1〜E4 は全て本文にチェック済み。Issue #104 と PR #125 は OPEN のまま（merge・close はしていない）。下の「T1〜T4 を提出し、Sam のレビュー待ち」の節は、これより古い状態である。
 
