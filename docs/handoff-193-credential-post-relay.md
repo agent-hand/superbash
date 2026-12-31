@@ -2,6 +2,57 @@
 
 最終更新: 2026-12-31（push 済み、draft PR #202 作成済み。Development の link は成立。merge・Close はしていない）
 
+## 最新: #193/#194/#195 の local 合成と部分受入の検証（2026-12-31、Board 指示 bb-jvfupb）
+
+この節が最新。下の節は push・PR・link までの記録で、そのまま残す。
+
+### 実施内容
+
+- 専用の local 合成 worktree `.scratch/sb-join-193-194-195`（detached）を作り、次の固定 SHA を統合した。remote は変えていない（push なし）。
+  - #193（PR 202）: `439c294a47fb1bdb2b4c8bb8732359b4e93807d7`
+  - #194（PR 200）: `362986ad57fa7ec3e57d79e883daf61e14545931`
+  - #195（PR 201）: `bdefb6a39f6d7b3f10d3e06011eee4063ab666b0`
+- 3 つの基点はどれも `9c3ed66`。
+- 合成の commit（local だけ）:
+  - `35151eefb34fb56e4dbe2fbd4a1c7b102844c8bc`（#193 + #194。tree `3ddf668a456c968524bdafb00763d286e4a0f15f`）
+  - `24f395b6910ddc8a1d9bfe1d04cd29a5773d4d1d`（+ #195。tree `37c21524a0d9e1d88c8145ce5eabedf28c84a197`）
+
+### 競合と合成の実差分
+
+- 競合は `packages/superbash/src/mcp/registration.rs` の 1 file だけ。場所は `mod tests` の末尾（#193 と #194 が同じ位置へ別々の試験を足した）。
+- 解消は、両方の試験をそのまま残す並べ替えだけ（#193 の試験 → #194 の試験の順。共通の 4 行を 2 つの試験それぞれに置き、閉じ括弧と空行を 1 組足した）。試験の本文と assert は変えていない。
+- `registration.rs` の `#[test]` の数: 基点 8、#193 13、#194 9、合成 14（= 8 + 5 + 1）。
+- #195 の merge は競合なし（試験 4 file と引継ぎ文書 1 file の追加だけ）。
+- 合成後の `rustfmt --check`（registration.rs）と `cargo check --tests` は通過。
+
+### 試験の結果（合成 `24f395b` で 1 回だけ実行）
+
+- `reg195_fixture_smoke`: 1 件 通過。
+- `registration_existing_record_195`: 11 件 通過（t1〜t10 と `other_scope_registration_is_not_passed`）。
+- `registration_form_relay_195`: 9 件 通過。
+- 計 21 件 通過、失敗 0、ignored 0。
+- 追加で lib の単体試験（`cargo test --lib`）180 件 通過（合成で `registration.rs` の試験 module を触ったため）。
+- log: `/tmp/sb-join-193-194-195/`（local だけ）。
+
+### 到達していない assert（試験 source の記述による）
+
+- 期限切れ: `registration_existing_record_195.rs`（T-8 の注記）と `registration_form_relay_195.rs`（冒頭と 453 行目付近）で、試験にしていないと明記されている。
+- `fields` の合計の上限値: `registration_form_relay_195.rs` で、仕様で未定のため見ないと明記されている。
+- 3 つの試験 file と `reg195_support/mod.rs` に `#[ignore]`・環境変数による skip・早期 return の試験は見つからなかった（grep で確認。`mod.rs` 60・67 行目の `return` は fixture の script の中）。
+
+### 未検証・未実施
+
+- 合成での全 cargo 試験・clippy（指示により実行していない）。
+- 実認可・実 provider・本番・Actions（指示により触っていない）。
+- 最終承認・merge・Close（今回は部分受入の検証だけ）。
+- 基点で既に失敗している 3 件（`gitea_scope_e2e` 2 件、`gitea_stdin_137` 1 件）の原因は調べていない。
+
+### 次に再開する手順
+
+1. agent-messenger の `check_messages` で Board・Sam の判断を読む。
+2. 期限切れの試験（別担当の #195）が届いたら、同じ合成のやり方で新しい固定 SHA を統合し、指示された target だけを実行する。
+3. 合成 worktree が不要になったら `git worktree remove .scratch/sb-join-193-194-195` で消す（合成の commit はどの branch にも無い）。
+
 ## 最新の状態（2026-12-31、Board instruction `bb-irkpr6` の後）
 
 この節が最新。下の `bb-uzppo9` の節に在る「Development の link は未成立」「付け方は判断待ち」の記述は古い。
