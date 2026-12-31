@@ -10,7 +10,150 @@
 
 新しい状態を上に足す。古い節は経緯として残す。
 
-## 2026-12-31（JST。UTC では 2026-12-30T21:30Z 頃） 最新: 指示 `bb-gkljju`、U-8 の差異の修正、PR の base の変更
+## 2026-12-31（JST。UTC では 2026-12-31T06:40Z 頃） 最新: 指示 `bb-ngwqdd`、製品 code の commit `dfb8ae1`・push・draft PR #204（試験 10 件は旧い期待で失敗のまま。merge・Close はしていない）
+
+- worktree: `/Users/koube/work/mcp-tools/superbash/repo/impl-111-direct-api`、branch `feat/111-npm-use-direct-api`（remote に push 済み）
+- 製品 code の固定候補: commit `dfb8ae121580141a646cb6ff773b60f55b7dc0db`。この節の文書の追記は、その後の別 commit。
+- 下の `bb-fmfd0f`・`bb-qtjmhp` の節に「未 commit」と在る変更は、どれも `dfb8ae1` に入った。
+
+### 受けた指示（Board の instruction `bb-ngwqdd`、`sam-http` 由来の中継。受領を reply した）
+
+1. 旧い `publish.test.js` の 9 件は、別担当の #108 が PR #203 で HTTP の期待へ置換済み。こちらは試験 file を編集しない。
+2. 今の固定候補を通常 commit・push し、`Closes #111` の draft PR と公式の Development の紐付けを作る。既存の 10 件の失敗は旧い期待として正確に記録する。merge・Close なし。#108 の PR #203 `f191f48`、#165 の PR #167 `7692ef3` は Sam のレビューの後に合成する。
+3. `credential.ts` の未使用の関数は、参照が 0 で、旧い外部 CLI・host の資格情報への fallback の禁止に直接関係する物だけ除く。関係の無い死んだ code の整理はしない。
+4. 固定 SHA、diff、Node 18 の実行可否、実の dist への pipe の合成試験、短い直接 HTTPS の合成（実ネットなし）、実測の結果を報告する。旧い全試験の反復なし。#108・#165 の固定の独立試験は後続の終了条件として残す。
+
+### 実施した内容
+
+- `packages/commands/src/npm/lib/credential.ts`: 旧い外部 CLI への受渡しの部分（`isolatedEnv`・`makeIsolation`・`readCredentialInput`・`isAuthConfigKey`・`AUTH_KEY`・`SIGNALS` と、それだけが使っていた import）を除いた。`NPMJS_REGISTRY`・`CREDENTIAL_REF`・`registerTokenSecret`・`checkCredential` は残した（`checkCredential` は src からの参照が 0 だが、旧い CLI への受渡しそのものでは無いので除いていない）。
+- `packages/commands/src/npm/lib/npm.ts`: tarball の経路で `readTarballFile` の結果を待っていなかった所を直した（実物どうしの結合の確かめで見つけた）。
+- npm の dist 2 本を作り直した。
+- commit `dfb8ae1`（14 file。`packages/commands` の manifest・`package.json`・`package-lock.json`・`scripts/build.mjs`・`src/npm` の 8 file・npm の dist 2 本。`tests/` と docs は含めていない）を `origin/feat/111-npm-use-direct-api` へ push した。force push はしていない。
+- draft PR [#204](https://github.com/agent-hand/superbash/pull/204) を作った（base `integration/80-12-3-npm-use`、本文の先頭は `Closes #111`）。本文だけでは紐付かなかったので、GraphQL の `addCloseIssueReferences` を 1 回実行した（Issue #111 の node ID と PR #204 の node ID）。
+- PR の本文を 1 回直した。差分に入る `tests/static.test.js`（+16 −2）は branch の前の commit `22ee95c`（PR #133・#162 にも入っている、名指しの許可行の追加）の物で、`dfb8ae1` の変更では無い、と書き足した。
+
+### 確認できた事実（実行の結果。合成の値だけ、実の registry への通信なし）
+
+- PR #204（紐付けの後の読取り）: OPEN、draft、base `integration/80-12-3-npm-use`、head `dfb8ae1`、`mergeable` は `MERGEABLE`、`changedFiles` 16、`closingIssuesReferences` に #111。Issue #111 は OPEN で、`closedByPullRequestsReferences` は #133・#162・#204。
+- `http.ts`・`pack.ts` の確かめ（`/tmp/jai-scratch-111-A/verify.mjs`。127.0.0.1 の偽の registry）: 66 件 PASS、FAIL 0。
+- `npm.ts` の確かめ（`/tmp/jai-scratch-111-B/check-npm.mjs`。偽の transport・packer）: 34 件 pass、fail 0。
+- 実物どうしの結合（`/tmp/jai-scratch-111-B/check-real.mjs`。src を直接読み、実の `http.ts`・`pack.ts` を偽の registry へ）: 11 件、fail 0。
+- dist の CLI に実の pipe で合成の資格情報を渡す確かめ（loopback の http と自己署名の https）: Node v24 と Node 18.3.0 で合わせて 20 件 PASS。
+- build し直しても dist の sha256 は変わらなかった（`cli.mjs` は `d36b8beb…`、`main.mjs` は `79f9c342…`）。
+- `node --test`（`packages/commands`）: 137 件中、成功 126・失敗 10・skip 1。失敗の内訳は `tests/publish.test.js` の 9 件（印も stdin も無い直接の起動で旧い npm CLI の経路を期待する）と `tests/static.test.js` の 1 件（`tools/npm/dist/cli.mjs` に `AUTH_KEY` の行がちょうど 1 回ある事を期待するが 0 回）。どちらも旧い期待で、試験 file は変えていない。
+
+### 未達・未検証（完了としていない）
+
+- 試験 10 件は失敗のまま。期待の置換は #108 の PR #203 の側。#108（PR #203 `f191f48`）・#165（PR #167 `7692ef3`）の固定の独立試験との合成は Sam のレビューの後で、まだしていない。
+- Rust の試験、schema の検証 command、sandbox の中で Server が stdin を渡す実の経路、実の registry への publish は走らせていない。
+- merge・Close・draft の解除はしていない（Sam）。
+
+### 再開の手順
+
+1. `gh pr view 204 --repo agent-hand/superbash --json state,isDraft,baseRefName,headRefOid,closingIssuesReferences` で状態を読む。
+2. `cd /Users/koube/work/mcp-tools/superbash/repo/impl-111-direct-api/packages/commands && npm run build && git status --short tools`（dist が変わらない事）。確かめの 3 本は `node --experimental-strip-types <script>` で走らせる（`/tmp` の物は消えていれば作り直す）。
+3. `agent-messenger` の `check_messages` で Sam・Board の返事を読み、#108・#165 の試験との合成の指示が来たら、それに沿って進める。
+
+## 2026-12-31（JST。UTC では 2026-12-31T06:30Z 頃） （古い）指示 `bb-fmfd0f`、HTTP の直接の送信・dir の packing・npm CLI の経路の除去（未 commit。試験 10 件が失敗のまま）
+
+- worktree: `/Users/koube/work/mcp-tools/superbash/repo/impl-111-direct-api`、branch `feat/111-npm-use-direct-api`（HEAD `624e476`。local だけ、push していない）
+- この節と下の `bb-qtjmhp` の節の変更は、どれも commit していない（作業 tree の上だけ）。
+- 仕様の正本: 固定 SHA `a33a73b` の `docs/specs/npm-credential-use.md` の 14 章（手元の写しは `/tmp/spec106-a33a73b.md`。消えていれば取り直す）。14.12 が他の節より優先する。
+
+### 受けた判断（Sam の指示 `bb-fmfd0f`）
+
+- 内部で npm・tar の CLI を起こさない。host の情報（`.npmrc`、npm の設定、env の認証・proxy）を使わない。
+- 印（env の `PROJECT_STATE_ENV`）も stdin も無い直接の起動でも、旧い npm CLI・`.npmrc`・host の認証への fallback は残さず、明示して断る（終了 code 1、HTTP 0 件、子 process 0 件）。
+- tag・access は明示の引数が優先、無い時は `publishConfig.tag`・`publishConfig.access` の有効な値、どちらも無ければ tag は latest・access は null。結果の JSON の tag・access は明示の引数の値か null。`publishConfig` の不正な値は終了 code 1・HTTP 0 件で断る。
+- dir は lifecycle の 6 hook のどれかが空で無いか `bundleDependencies` が空で無い時に断る。tarball は hook を見ずに受ける。
+
+### 実施した内容
+
+- `packages/commands/src/npm/lib/http.ts`（新規 265 行。サブエージェントの製造 A）: `pingRegistry`・`putPackage`、固定の文 `HTTP_ERRORS`、`PING_TIMEOUT_MS`（10 秒）・`PUT_TIMEOUT_MS`（9 分）。`node:https`・`node:http` だけで出す。ping は `GET <base>-/ping` で Authorization を付けない。publish は `PUT <base><escape した name>` の 1 件だけに Bearer を付ける。redirect は追わない。base の範囲の外へ出る name は HTTP 0 件で断る。
+- `packages/commands/src/npm/lib/pack.ts`（新規 78 行。製造 A）: `packDir`（npm-packlist 8.0.2 に `{path, package, isProjectRoot: true}` を渡し、tar 6.2.1 で memory の中に `package/` 始まりの gzip の tarball を作る。子 process・一時 file なし）、`readTarballFile`、固定の文 `PACK_ERRORS`。
+- `packages/commands/package.json`・`package-lock.json`: devDependencies に `npm-packlist` 8.0.2 と `tar` 6.2.1 を版の固定で足した。
+- `packages/commands/scripts/build.mjs`: npm の主体だけ、束ねの先頭に `createRequire` の `require` を足す（CJS の依存を ESM の束ねに入れる為）。他の主体の dist は変わっていない（`git status --short tools` は npm の 2 本だけ）。
+- `packages/commands/src/npm/lib/npm.ts`（282 行。製造 B と親）: 直接の起動の npm CLI の経路（`which('npm')`、tar での manifest の読取り、`npm ping`、`npm publish` の起動）を除いた。印も stdin も無い時は固定の文で断る。登録済みの経路は 14.3 の順で、ping → （dry-run はここで成功）→ tarball の bytes → PUT。`ctx.transport`・`ctx.packer` が在ればそれを使う口が在る。定数名 `PUBLISH_CONFIG_TAG`・`PUBLISH_CONFIG_ACCESS` は `static.test.js` の禁止の型 `/PUBLISH_/` に当たるので `BAD_CONFIG_TAG`・`BAD_CONFIG_ACCESS` に改めた（文言と動きは同じ）。
+- `packages/commands/src/npm/command/publish.ts`・`src/npm/main.ts`・`.manifest/toolconfig.json`: 説明の文を今の動き（登録済みの資格情報だけを使う、npm の CLI を起こさない）に改め、manifest と同じ文に揃えた。option の名前・終了 code の宣言・`targetBinding` は変えていない。
+- `packages/commands/tools/npm/dist/cli.mjs`・`main.mjs`: `npm run build` で作り直した（381942・381876 bytes。`child_process` の文字列は 0 回）。
+
+### 確認できた事実（実行の結果。合成の値だけ、実の registry への通信なし。Node v24.16.0）
+
+- `http.ts`・`pack.ts` の確かめ（`/tmp/jai-scratch-111-A/verify.mjs`。127.0.0.1 の偽の registry）: 66 件とも PASS。ping の 200・401・403・302・500・時間切れ・接続拒否、PUT の 201・401・otp 付き 401・403・404・409・422・500・503・302・時間切れ、範囲の外へ出る name 9 種と不正な registry 5 種の拒否（HTTP 0 件）、body の key（`_id,name,description,dist-tags,versions,access,_attachments`）、attachment の bytes、integrity・shasum、packDir の file の一覧（A-12）を含む。
+- `npm.ts` の合成の確かめ（`/tmp/jai-scratch-111-B/check-npm.mjs`。偽の transport・packer）: 34 件とも pass。直接の起動の拒否、stdin の absent・unreadable、tarball の成功、dry-run（ping 1 件だけ）、dir の hook・`bundleDependencies` の拒否、`publishConfig` の採用と引数の優先、不正な値の拒否、ping・PUT の失敗の伝わり方を含む。
+- `node --test`（`packages/commands`、build の後）: 137 件中、成功 126・失敗 10・skip 1。`tests/citty.test.js` は通る。
+- 失敗 9 件は `tests/publish.test.js`。どれも印も stdin も無い直接の起動で旧い npm CLI の経路（偽の npm の起動、`npm ping`、`pingSkipped`、npm が PATH に無い時の終了 code 4）を期待する試験で、今は固定の文「印も stdin も無い直接の起動では publish しない。…」と終了 code 1 が返る。
+- 失敗 1 件は `tests/static.test.js`（45 行からの試験）。`tools/npm/dist/cli.mjs` に `var AUTH_KEY = "//registry.npmjs.org/:_authToken";` の行が「ちょうど 1 回ある」事を期待するが 0 回（`.npmrc` に token を書く経路を使わなくなり、束ねから落ちた）。
+- 実物どうしの結合の確かめ（`/tmp/jai-scratch-111-B/check-real.mjs`。`publishPackage` に偽の transport・packer を渡さず、実の `http.ts`・`pack.ts` を 127.0.0.1 の偽の registry へ通す）: 11 件とも PASS。tarball の成功（届いた attachment の bytes が元の file と同じ）、dir の成功（tarball の中身は `package/index.js`・`package/package.json` で `node_modules` は入らない）、`publishConfig` の tag・access が body に入る事、dry-run（tarball・dir とも ping 1 件だけ）、ping の 500（PUT は出ない）、PUT の 403・409、dir の hook・`--registry` の不一致・印も stdin も無い起動（どれも HTTP 0 件）。結果と stderr に合成の token・応答の本文の目印は出なかった。
+- この確かめで不具合を 1 件見つけて直した: `pack.ts` の `readTarballFile` は Promise を返すが、`npm.ts` が tarball の側だけ `await` せずに受けていて、tarball の入力が必ず「tarball を用意できないので publish しない」（HTTP 0 件）で断られていた。偽の packer は同期で返すので合成の確かめでは出なかった。`npm.ts` の 1 行に `await` を足した。直した後に合成の確かめ 34 件・build・`node --test` を取り直し、数は上と同じ（成功 126・失敗 10・skip 1）。
+- 試験の file（`tests/`）は 1 つも変えていない。
+
+### 未達・未検証（完了としていない）
+
+- 上の試験 10 件が失敗のまま。期待の改訂は独立の試験担当の仕事で、扱いは Board・Sam の判断待ち。
+- dist の CLI（`tools/npm/dist/cli.mjs`）に実の pipe で資格情報を渡す確かめはしていない。実物どうしの結合の確かめは src を直接読み、資格情報は `ctx.credentialInput` の口で渡している。https の宛先での確かめもしていない（偽の registry は loopback の http だけ）。
+- Node 18 での実行は未検証（手元は v24 だけ）。`/tmp/jai-scratch-111-A/n18.mjs` は引数（束ねの出力先と fixture の dir）が要る script で、引数なしでは動かない。
+- 古い確かめ `.scratch/int-111/check.mjs`・`check-dir.mjs` は、この節の変更の後には走らせていない（直接の起動が npm を 2 件起こす事を期待する case が在り、今の動きと合わない）。
+- `src/npm/lib/credential.ts` の `checkCredential`・`makeIsolation`・`readCredentialInput` は npm の src から使われていないが、消していない（今の利用は `registerTokenSecret`・`CREDENTIAL_REF`・`NPMJS_REGISTRY`）。
+- Rust の試験、schema の検証 command、sandbox の中で Server が stdin を渡す実の経路、実の registry への publish は走らせていない。
+- commit・push・PR はしていない。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/impl-111-direct-api/packages/commands && npm run build && node --test`（今の状態は成功 126・失敗 10・skip 1。`node --test tests/` の形は dir を 1 file と扱い失敗するので使わない）。
+2. 確かめ: `node --experimental-strip-types /tmp/jai-scratch-111-A/verify.mjs`（66 件）、`node --experimental-strip-types /tmp/jai-scratch-111-B/check-npm.mjs`（34 件）。`/tmp` の物が消えていれば、この節の case の一覧から作り直す。
+3. 実物どうしの結合の確かめ: `node --experimental-strip-types /tmp/jai-scratch-111-B/check-real.mjs`（11 件）。次に足すなら、dist の CLI に実の pipe で合成の資格情報を渡して同じ偽の registry へ通す確かめ。
+4. 試験 10 件の扱い（`publish.test.js` の 9 件、`static.test.js` の `AUTH_KEY` の行）を Board・試験担当と決めてから commit する。
+
+## 2026-12-31（JST。UTC では 2026-12-31T05:50Z 頃） （古い）指示 `bb-qtjmhp`、登録済みの経路の検査と dir の拒否（送信は未実装・未 commit）
+
+- worktree: `/Users/koube/work/mcp-tools/superbash/repo/impl-111-direct-api`、branch `feat/111-npm-use-direct-api`（HEAD `624e476`。local だけ、push していない）
+- この節の変更は、どれも commit していない（作業 tree の上だけ）。
+
+### 受けた指示（Board の instruction `bb-qtjmhp`、`sam-http` 由来の中継。受領を reply した）
+
+- #106 F1/H2（Node 組込の http/https で直接送る。npm-registry-fetch・libnpmpublish は不採用）を Sam が技術承認。
+- tarball 入力の HTTP 直接 publish の経路は先行実装可。明示引数が優先、無指定の時は package.json の publishConfig の tag・access の有効値、JSON の結果は従来どおり明示引数の値か null、宛先は登録した registry と一致する時だけ。
+- dir: npm publish の lifecycle の非空 hook（prepublishOnly・prepack・prepare・postpack・publish・postpublish）か、bundleDependencies が非空の時は HTTP 0 件で明示して断る。完成 tarball は受ける。無関係の script は断らない。
+- #106 の 14 章の固定 SHA は後で連携される。未確定の wire の細目は、固定仕様の確認の後。実 publish なし。
+
+### 実施した内容
+
+- `packages/commands/src/npm/lib/registered.ts`（新規。サブエージェントの製造①）: `normalizeRegistryBase`・`checkRegisteredCredential`・`checkDestination`。granular と private-registry の型、期限、登録先と宛先（`--registry`・`publishConfig.registry`）の一致を見る純粋な関数。
+- `packages/commands/src/npm/lib/credential-input.ts`（新規。製造②）: `receiveCredentialInput`。stdin を absent・present・unreadable（timeout・too_large・read_error）に分ける。上限の時間と大きさが在る。
+- `packages/commands/.manifest/toolconfig.json`: npm publish の葉に `"targetBinding": { "credentialRef": "npm" }` を 1 行足した。説明の文は変えていない。
+- `packages/commands/src/npm/lib/npm.ts`（親の統合）: 起動の印（`PROJECT_STATE_ENV`）が在るか stdin が渡された時は登録済みの経路に入り、npm も tar も起こさない。検査に通らなければ固定の文で断る。dir は上の拒否条件を見る。検査に全部通っても、送信が未実装なので `SEND_UNIMPLEMENTED` の文で終了 1 を返す。印も stdin も無い直接の起動は現行の npm CLI の経路のまま。
+- `packages/commands/tools/npm/dist/cli.mjs`・`main.mjs`: `node scripts/build.mjs` で作り直した。
+- `packages/commands/node_modules`: `repo/impl-111/packages/commands/node_modules` の写し（`.gitignore` の対象。`npm ci` は走らせていない）。symlink のままだと、他の主体の dist の comment の path が変わる。
+
+### 確認できた事実（実行の結果。合成の値だけ、registry への通信なし）
+
+- `registered.ts` の単体の確かめ（`/tmp/jai-scratch-111-d1/check.mjs`）: 38 件とも期待どおり。error に token・URL は出なかった。
+- `credential-input.ts`: 製造②の担当の確かめ 7 件が成功（`/tmp/jai-scratch-111-d2`）。
+- 統合の確かめ（作業 dir の `.scratch/int-111/check.mjs`。src を直接読む）: 17 件とも期待どおり。登録済みの経路は子 process 0 件、直接の起動は npm ping と npm publish の 2 件。
+- dir の拒否の確かめ（`.scratch/int-111/check-dir.mjs`）: 14 件とも期待どおり（hook 6 種は拒否、空の hook・無関係の script・空の bundleDependencies は拒否しない、tarball は hook が在っても拒否しない）。
+- build の後の `node --test`（`packages/commands`）: 137 件中、成功 135・失敗 1・skip 1（skip は darwin 以外向けの macbuild の 1 件）。
+- 失敗の 1 件: `tests/static.test.js` 69 行。`tools/npm/dist/cli.mjs` に `var AUTH_KEY = "//registry.npmjs.org/:_authToken";` の行が「ちょうど 1 回ある」事を期待するが 0 回。`npm.ts` が `.npmrc` に token を書く経路を使わなくなり、その行が bundle から落ちたため。試験は変えていない。
+- build の後の `git status`: 変更は manifest・`npm.ts`・npm の dist 2 本、未追跡は新規の 2 file だけ。
+
+### 未達・未検証（完了としていない）
+
+- registry への送信（HTTP の経路）は未実装。登録済みの経路は、検査に通っても必ず終了 1 で断る。tarball の HTTP 直接 publish、publishConfig の tag・access の有効値の適用、dir の pack（npm-packlist・tar）は入れていない。
+- `static.test.js` の上の 1 件が失敗のまま。試験の期待（`AUTH_KEY` の行、`src/npm/lib/credential.ts` の同じ行）を独立の試験担当が改める必要が在る。`credential.ts` の `checkCredential`・`makeIsolation`・`readCredentialInput` は src から使われなくなったが、消していない。
+- Rust の試験、schema の検証 command、sandbox の中で Server が stdin を渡す実の経路は走らせていない。dist の CLI に実の pipe で資格情報を渡す確かめもしていない（統合の確かめは `ctx.credentialInput` の口を使う）。
+- manifest と `command/publish.ts` の説明の文（「host の npm login を使う」「wrapper は token を読まない」）は古いまま。
+- #106 の 14 章の固定 SHA は、この時点で届いていない。
+- 報告: 上の状態を、Board（`bantou-board`、instruction `bb-qtjmhp` への reply）と Sam（`sam`）へ agent-messenger で送った（どちらも送信は成功）。返事はまだ届いていない。判断を求めた点は 3 つ: (1) `static.test.js` 69 行の期待を改める担当と扱い、(2) #106 の 14 章の固定 SHA、(3) 印も stdin も無い直接の起動を現行の npm CLI の経路のまま残すか、断る側へ寄せるか。
+- commit・push・PR はしていない。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/impl-111-direct-api/packages/commands && node scripts/build.mjs && node --test`（今の状態は成功 135・失敗 1・skip 1）。
+2. 確かめ: `node /tmp/jai-scratch-111-d1/check.mjs "$PWD/src/npm/lib/registered.ts"`、`node /Users/koube/work/mcp-tools/superbash/.scratch/int-111/check.mjs`、`node /Users/koube/work/mcp-tools/superbash/.scratch/int-111/check-dir.mjs`（`/tmp` の物は消えていれば作り直す）。
+3. #106 の 14 章の固定 SHA が届いたら、wire の細目を読み、`npm.ts` の `publishRegistered` の `SEND_UNIMPLEMENTED` の所へ tarball の送信を入れる。
+4. `static.test.js` の期待の扱いを Board・試験担当と決めてから commit する。
+
+## 2026-12-31（JST。UTC では 2026-12-30T21:30Z 頃） （古い）指示 `bb-gkljju`、U-8 の差異の修正、PR の base の変更
 
 この節が最新。下の節は経緯として残す（下の節の「code は `22ee95c` から変えていない」「base `develop`」「固定 `ce48f5e`・`fad1f83`」は古い）。
 
