@@ -528,7 +528,7 @@
 3. 別の製品の候補の上での実行を指示された時は、17.4 の手順 3 のとおりにする。
 4. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
 
-### 19. 最新状態（2026-12-31 JST。PR #168 の merge と Issue #97 の Close の後。この節が最新）
+### 19. PR #168 の merge と Issue #97 の Close の後の状態（2026-12-31 JST。19.2 の 1 項目と 19.3 の最新は 20 節）
 
 対象: worktree `repo/test-97-fixture`、branch `test/97-validated-manifest-fixture`。試験の code（commit `4ac9e69`、blob `9b81a8adac243cff32a38c6d1df2b5c7b100b976`）は変えていない。この節は docs だけの追記である。
 
@@ -554,4 +554,33 @@
 2. `gh pr view 168 --repo agent-hand/superbash --json state,mergeCommit` と `git ls-remote origin refs/heads/integration/80-06-credential-manager refs/heads/test/97-validated-manifest-fixture` で状態を確かめる。
 3. 18・19 節を統合枝へ入れる指示が出た時は、`git diff origin/integration/80-06-credential-manager HEAD --stat` が docs の 1 file だけである事を確かめてから、この branch から統合枝へ docs だけの PR を作る。指示が無ければ作らない。
 4. `ef092c7` の上での実行を指示された時は、17.4 の手順 3 のとおり隔離の worktree で `cargo test -p superbash --test credential_manager` を実行し、終わったら worktree と `target` を撤収する。
+5. 試験 code の側の誤りが出たら、新しい branch で直す。製品の code には触れない。期待値は弱めない。
+
+### 20. 最新状態（2026-12-31 JST。merge の後の統合枝の製品 code の読み取りの後。この節が最新）
+
+対象: worktree `repo/test-97-fixture`、branch `test/97-validated-manifest-fixture`。試験の code（commit `4ac9e69`、blob `9b81a8adac243cff32a38c6d1df2b5c7b100b976`）は変えていない。この節は docs だけの追記である。
+
+#### 20.1 確認できた事実（読み取りだけ。試験は実行していない）
+
+- 統合枝 `integration/80-06-credential-manager` の head は `ef092c7ea10ae7334c83720689b4496c3943b091`。
+- `packages/superbash/src/config.rs` の blob は、`ef092c7` と `07163a33` が同じ `d6a82ab05b37b1dfaab57ba1e5ad07b190de1b00`、`a3547e0b` と `193380b` が同じ `a20103546b1d3338822936a4c1eece6e0f92fa49`。
+- `ef092c7` の `packages/superbash/src` に `validate_registration` という文字列は無い（`git grep` で 0 file）。`ef092c7` の `config.rs` の `credentialRef` の検査は、391〜397 行の「空の文字列を誤りにする」ものだけが見つかった。
+- `a3547e0b` から `ef092c7` への `packages/superbash/src` の差は 13 file、+71 -5305（`mcp/registration.rs`、`mcp/registration_events.rs`、`mcp/register_v12_internal_tests.rs` などが `ef092c7` には無い）。
+- つまり、19 件が通った tree（`a3547e0b`）と、試験 file が merge された統合枝（`ef092c7`）は、製品の code が違う。追加の 1 件 `register_credential_ref_duplicate_is_rejected_at_load` は、重複した `credentialRef` を `ToolConfig::load` が誤りにする事を assert する。その検査（`validate_registration`）が `ef092c7` には無いので、統合枝の上ではこの 1 件は通らない見込みである。既存の 18 件が `ef092c7` の上で通るかも分からない。どちらも実測では無い。
+- 19 節の push の後、Board（`l5xjc8hf`）へ merge の後の状態の追加報告を agent-messenger で送った（道具の応答は `Message sent to bantou-board (l5xjc8hf) (delivery: pull)`）。判断を仰いだ点は、(1) 18・19 節を統合枝へ入れる docs だけの PR を作るか、(2) `ef092c7` の上で試験を実行するか。その後の未読の確認は `No new messages` で、返信は届いていない。
+- PR #168 は MERGED、Issue #97 は CLOSED のまま。この branch からの open の PR は無い。
+
+#### 20.2 未検証・未実施（完了として扱わない）
+
+- `ef092c7` の上では試験を実行していない。指示 `bb-vhlsbh` は「隔離合成で 18+1 件を 1 回だけ」で、その 1 回は `a3547e0b` の合成で使った。追加の実行は指示が出てから行う。
+- `193380b` の tree と Linux（bwrap）でも未実行。E2〜E4 のチェックはしていない。GitHub Actions の結果は見ていない。
+- 18〜20 節は統合枝に入っていない。入れる PR は作っていない。
+- 20.1 の `config.rs` の事実を Board へ伝えたかは、この文書には書けていない。会話の履歴で確かめる。
+
+#### 20.3 次に再開する手順
+
+1. agent-messenger の未読を読む。Board・Sam からの追加の指示が無ければ、この担当の作業は無い。
+2. `git ls-remote origin refs/heads/integration/80-06-credential-manager` で統合枝の head を確かめ、`git grep -c validate_registration origin/integration/80-06-credential-manager -- packages/superbash/src` で検査の有無を確かめる（`git fetch` の後）。`validate_registration` を持つ製品の候補（`a3547e0b`・`193380b` の系統）が統合枝へ入ったかが、追加の 1 件の合否を決める。
+3. 統合枝の上での実行を指示された時は、17.4 の手順 3 のとおり隔離の worktree で `cargo test -p superbash --test credential_manager` を実行し、終わったら worktree と `target` を撤収する。
+4. 18〜20 節を統合枝へ入れる指示が出た時は、19.3 の手順 3 のとおりにする。指示が無ければ PR は作らない。
 5. 試験 code の側の誤りが出たら、新しい branch で直す。製品の code には触れない。期待値は弱めない。
