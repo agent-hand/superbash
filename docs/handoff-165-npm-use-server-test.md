@@ -614,3 +614,14 @@
 - PR #167 の題と本文は、この時点では書き換えていない（題に旧い状態の記述「T1 の 2 件は Red」が残っている）。
 - 未実施のまま: 10 件の一度の実走（#111 の固定 commit 待ち）、足した 3 つの検査の実行での確認、PR #167 の CI の結果の確認、レビュー。
 - worktree と枝: `repo/pr167-165-ff`（枝 `pr167/165-ff-2c309d0`）が PR #167 の head と同じ履歴を持つ。候補枝 `repo/cand-165-npm-use-server-test`（`bc46d15`）と local の枝 `test/165-npm-use-server-test`（`a7718ce`）は古い状態で、push していない。
+
+### 第 11 版の追記 3（PR #167 の題・本文の書き換え。追記 2 より新しい状態）
+
+- 追記 2 の commit は `232e29fec8c8a6481468973c0801e51348da6f2f`。origin の `test/165-npm-use-server-test` へ通常 push した（force なし。`42ebdc5..232e29f` の FF、push exit 0）。上の「その push は未実施」はこの行で置き換える。
+- push の後の読み戻し: PR #167 は state=OPEN、draft=true、base=`2c309d0`、head=`232e29f`、changedFiles=2（handoff +616、試験 file +2051）、statusCheckRollup 0 件、closingIssuesReferences 1 件（本文の `Closes #165`。元から在った行で、変えていない）。
+- PR #167 の題と本文を書き換えた（`gh pr edit`、exit 0。head が `232e29f` である事を確かめてから）。旧い記述（試験 12 件、T1 の 2 件は Red、base `3be7625`）を、今の状態（試験 34 件、固定 SHA、差分 2 file、旧 5 件の期待の変更、24 件の合格は blob `6664b5de05c8` での実測、10 件は未実走）に替えた。上の「題と本文は書き換えていない」はこの行で置き換える。
+- 書き換えの後の読み戻し: 題は「test(#165): npm 登録済み資格情報利用の Server・実コマンド結合独立試験（K-20〜K-26。直接 API の 10 件は #111 の固定 commit まで未実走）」、draft=true、mergeable=MERGEABLE、changedFiles=2。本文が書いた物と一致するかの確認（末尾の改行と CR を揃えた比較）: yes。最初の確認は shell の構文エラーで結果が出ず、やり直した物である。
+- 書き換えの前の題と本文の写しは `/tmp/pr167-title-before.txt` と `/tmp/pr167-body-before.md` に在る（一時の置き場で、残る保証は無い）。
+- 現行の blob `a88d298c68de` での実走は 0 件（compile だけ）。24 件の合格は `86aa4ef`（blob `6664b5de05c8`）の時点の実測で、`769ca3b` では走らせ直していない。
+- この追記 3 の commit は、この後に同じ枝へ通常 push する（handoff だけ）。push の後、PR の本文の head の SHA の行を新しい SHA に書き換える。その結果と Board・Sam への報告は、この追記の時点では未実施。
+- 未実施のまま: 10 件の一度の実走（#111 の固定 commit 待ち。`feat/111-npm-use-direct-api` は `624e476`）、足した 3 つの検査の実行での確認、レビュー。CI の check は 0 件。
