@@ -185,6 +185,7 @@ impl Fixture {
         Caller {
             owner: "conn-a".into(),
             scope_id: format!("project:{PROJECT}"),
+            host: None,
         }
     }
 
