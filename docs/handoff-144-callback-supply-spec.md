@@ -143,3 +143,12 @@
 - 確認していない事: 本人の承認の原文、#149 の ADR 0003。Board の伝達だけに拠る。
 - 変更ファイル: 上の 2 つとこの文書。local commit だけ。push・PR・試験の実行はしていない。
 - 残作業と再開の手順は追補 2 と同じ（S-1〜S-6 の決定待ち。T2/E2 未達、T3/E3 未実施）。
+
+### 追補 4（2026-12-31、Board `bb-92pllu`、送り主 sam-http。この段が最新）
+
+- 指示: Sam のレビューのため、旧 PR #146（head `59be7ad`）と祖先・差分を確かめ、通常の fast-forward が可能ならその head へ docs だけを更新する。L-1 は承認として扱わない。force・merge・draft 解除・close・実認可・製品変更・Actions は禁止。
+- 確認できた事実（実測）: `59be7ad` は local `8a9cca9` の祖先（`merge-base --is-ancestor` が成功、`HEAD..59be7ad` は空）。PR #146 は OPEN・draft ではない・base `develop`・head branch `docs/144-callback-supply-spec`・closing の Issue の紐付けは空。`origin/develop...HEAD` の差分は `docs/` の 4 file だけ。
+- 実施: `callback-logical-uri-proposal.md` の冒頭に未承認の項目の注記を足し、この追補と合わせて 1 commit にした。この commit を PR #146 の head branch へ通常の push（force 無し）で送る手順である。push の結果と固定の head は、この文書には書いていない（Board への報告に在る。Board の指示で、引継ぎの再 push はしない）。
+- していない事: PR の本文・題・draft の状態の変更、merge、close、新しい PR の作成、試験の実行、`repo/spec-144`（a11 の tree）への書込み。
+- 残作業: S-1〜S-6 の決定待ち（追補 2）。T2/E2 未達、T3/E3 は Sam のレビュー待ち。
+- 再開の手順: `gh pr view 146 --json headRefOid` と `git -C repo/spec-144-r2 rev-parse HEAD` が同じかを確かめ、決定を受けて仕様書を書き換える。

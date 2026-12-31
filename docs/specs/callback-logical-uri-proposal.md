@@ -1,6 +1,8 @@
 # 論理 callback URI と Host 向け I/F の技術案（1 枚。proposal。未合意）
 
 > 2026-12-31、Board `bb-0i4i6w`（送り主 sam-http）、session `SB-144-callback-supply-spec`。`callback-url-realization-paths.md` の 9〜12 章（R2）の D-1・D-2 への技術案である。値・名前・採否は Sam の決定で、この文書は決めない（4 章）。対象は GitHub の callback の供給と、一般の共通イベントの機構に限る（Gitea は 2 章の末尾。`bb-hbw817`）。実認可・App の作成・配備・製品の実装・試験の実行はしていない。
+>
+> **レビュー用の注記（Board `bb-92pllu`、送り主 sam-http）**: この文書の案は本人の承認を得ていない（Board の伝達では本人へ照会中）。未承認の物: L-1 の port と path の値、`returnUrl` という項目の名前（I-1・I-2）、Manifest での受理の実証（未実施）、Host（Bantou #183）の変更（I-3・I-4）。本人の決定として反映したのは、Gitea の旧 callback の経路が不要である事だけである（Board `bb-hbw817` の伝達に拠る。承認の原文は読んでいない）。
 
 ## 1. 事実（この session で親が command の出力で見た物だけ）
 
