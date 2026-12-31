@@ -1,6 +1,109 @@
 # 引継ぎ: #49 npm の資格情報登録・Granular Token 発行フローの実装
 
-## 2026-12-31 Private Registry の登録を既存の入口へ足す（Board 指示 `bb-77ism5`、送り主 sam-http。この節が最新）
+## 2026-12-31 表題・説明を両方対応の表現へ直し、接合試験を行った（Board 指示 `bb-oo9acd`、送り主 sam-http。この節が最新）
+
+状態: 局所の候補だけ。push・PR・merge・close・Issue の変更はしていない。worktree `repo/cand-49-initial-select`、branch `candidate/49-initial-select-local`（upstream 無し）。
+
+### 指示の要点（`bb-oo9acd`）
+
+- 表題・説明を npmjs 専用から両方対応の表現へ最小変更する。manifest のみ。
+- `registryType` は先頭 `npmjs` の既定選択で `required` を足さない。`registry` は任意。private 必須と npmjs＋非空 URL の拒否は葉で維持する。条件分岐の UI は足さない。
+- 47 件の試験は再実行不要。初期画面 → 実 HTTP `register_submit` → 葉の合成の接合試験を行う。#47 の実装は変えない。固定 SHA と結果を提出して終了。
+- 前の節の「判断を仰ぐ点」の 3 点は、この指示で決まった（1: 文言を直す。2: 葉で止める現状を維持。3: `required` 無し）。
+
+### 変更（commit `28180db`、manifest だけ）
+
+- `git diff --numstat 84167c8 28180db`: `2 1 packages/commands/.manifest/toolconfig.json`
+- JSON として比べた差は 2 箇所で、要素 `npm` の中の差は 2 箇所（機械的に取り出した旧 → 新）:
+  - `npm.register.screen.description`: null → "npmjs / Private Registry を選択し、Private Registry の場合は URL を入力"
+  - `npm.register.screen.title`: "npmjs.com 接続" → "npm レジストリ接続"
+- `28180db` の `register.screen.fields`（名前・型・候補）: `[["registryType", "select", ["npmjs", "private-registry"]], ["registry", null, []]]`。`required` の付いた欄: `[]`。
+- 製品 code・試験・schema・dist・#47 の実装は変えていない。
+- manifest に `npmjs.com` または `正規の registry` を含む行が 2 行残る（行 [369, 373]）。今回の指示の範囲に入るかは判断していない。
+
+### 接合試験（合成。秘密・認可・外部アクセス無し）
+
+- 方法: `packages/superbash/tests/gitea_scope_e2e.rs` の仕組み（実 HTTP の server、合成の sandbox）を写した一時の試験 file `tests/tmp_npm_initial_e2e.rs` に試験 `npm_initial_screen_submit_reaches_leaf` を足し、127.0.0.1 の合成 registry を相手に走らせた。試験 file は削除済みで repo には無い。写しは `/tmp/m49-e2e.rs`、記録は `/tmp/m49-e2e.log`（どちらも `/tmp` で、消える）。
+- 結果: `test result: ok. 1 passed; 0 failed`。記録に残るのは成功した実行 1 回で、それより前の試行の有無はこの節を書く時点で確かめ直していない。
+  - `register_tool`（`command: npm`）→ `ui://superbash/register?command=npm`。
+  - その URI の resource: `registryType`・`private-registry`・`Private Registry`・`npmjs`・`<select`・`registry` の欄の 6 項目とも含む。命令の指定が無い `ui://superbash/register` は 6 項目とも含まない（診断の出力）。
+  - `registryType: bogus`: `invalid_input`（`isError: true`）。registry への要求 0 件。
+  - `npmjs`＋URL: `status: failed`、`code: registration_failed`。registry への要求 0 件。
+  - `private-registry`＋合成 URL: `status: input_required`。registry への要求は `GET /-/static/ui-options.js` の 1 件だけで、`authorization` header 無し。その後 `register_cancel` で `cancelled`。
+- 試験の時点の manifest は表題・説明の編集の後の物（作業ツリー。後で `28180db` として commit した内容と `cmp` で一致を確かめた退避 file と同じ）。
+
+### その他の検証（表題・説明の編集の後、2026-12-31、macOS、local）
+
+- `tests/npm-register.test.js` 21/21、`tests/npm-private-register-{interface,negative,success}.test.js` 26/26。
+- `cd packages/commands && node --test`: 139 件中 成功 135・失敗 3・skip 1（前の節と同じ件数）。
+- `cargo test --lib` 131/131、`cargo test --test consumer_schema` 2/2。
+- schema（`/tmp` の `jsonschema`、Draft7Validator）: `b972f97`・`84167c8`・`28180db` とも誤り 0 件。陰性対照 3 種（候補の `label` を抜く、画面に未知の key、`description` を数値）はどれも 1 件を検出。
+- Red: `cargo test --test gitea_scope_e2e` は 0/2（`gitea_scope_e2e.rs` の 363 行と 413 行で panic。`--test-threads=1` でも同じ）。manifest を `b972f97` と `84167c8` の内容へ一時的に戻しても同じ 2 件が同じ箇所で失敗した（今回の編集が原因では無い）。`docs/handoff-137-credential-scope-seed-test.md` に既に記録が在る。原因は調べていない。#47 の実装は変えていない。
+
+### 未実施・未確認（成功として扱わない）
+
+- 画面の実際の表示（browser・host での描画）、Linux での実行、実の registry・実の認証。
+- 接合試験は `private-registry` の追加入力の画面までで止めた。`username`・`password` の送信より先と、`npmjs`＋空の経路（外部の `registry.npmjs.org` へ出るため）は、実 HTTP では走らせていない。
+- `gitea_scope_e2e` の 2 件の失敗の原因。
+
+### 再開の手順（この節が最新）
+
+1. `check_messages` で Board・Sam の返答を読む。`bb-oo9acd` は「固定 SHA・結果提出、終了」で、追加の指示が無ければ作業は無い。
+2. `cd repo/cand-49-initial-select && git status --short && git log --oneline -4` で候補の状態を確かめる（push していない）。manifest の固定 SHA は `28180db`。
+3. 正式の統合・push・PR への反映は親が行う。この担当は指示無しに行わない。
+
+## 2026-12-31 局所の候補で npm の初期画面に区分の選択を足す（Board 指示 `bb-x1m1k9`、方針確認 `bb-2nahy6`。旧記録。最新は上の `bb-oo9acd` の節）
+
+状態: 局所の候補だけ。push・PR・Issue の変更はしていない。正式の統合は親が行う（`bb-2nahy6`）。この節は候補 branch の上にだけ在り、`feat/49-npm-private-registry`（PR #184）の文書には無い。
+
+- worktree `repo/cand-49-initial-select`、branch `candidate/49-initial-select-local`（upstream 無し）。編集の前の HEAD は `b972f97`（`3213f4f` へ `350e53d`＝PR #184 の head と `e5df361`＝#182 の初期 select を局所 merge した物）。
+- `config.rs`・`toolconfig.schema.json` は `e5df361` と同じ blob（前の確認）。#96 の取込みは局所の隔離合成だけで、PR へは混ぜない。
+- 仕様: `d30f09c` の `docs/specs/npm-credential-registration.md` の 12.13・12.14。
+
+### 変更 file
+
+- `packages/commands/.manifest/toolconfig.json` だけ（16 行の追加、1 行の削除）。要素 `npm` の `register.screen.fields` を空配列から 2 欄にした。
+  - `registryType`: `select`。候補は `npmjs`（先頭）と `private-registry`（表示 `Private Registry`）。
+  - `registry`: 型の指定無し（text）。説明「Private Registry を選んだ時だけ必要。npmjs の時は空のままにする」。
+  - どちらにも `required` は付けていない（担当の判断。submit を直接呼ぶ空 input の既存経路を保つため。Board の判断待ち）。
+- 製品 code・試験・schema・`apps.rs`・dist は変えていない。title `npmjs.com 接続` も変えていない。
+
+### 検証（2026-12-31、macOS、node v24.16.0、cargo 1.98.1、local。全て合成）
+
+- #104 の固定の試験（無改変、編集の後）: `tests/npm-register.test.js` 21 件中 成功 21。`tests/npm-private-register-{interface,negative,success}.test.js` 26 件中 成功 26。
+- 編集の前の同じ 26 件: 一時停止の無い 2 回は 26/26。途中で SIGSTOP の一時停止を挟んだ 1 回だけ 24/26（2 件が 20 秒超で応答 null）。一時停止が原因かは未確認。
+- `cd packages/commands && node --test`（編集の後）: 139 件中 成功 135・失敗 3・skip 1。失敗は `argv`・`citty`・`publish` の 3 file で、manifest を HEAD へ戻しても同じ 3 file が失敗した（編集が原因では無い）。`argv`・`citty` は `Cannot find module 'citty'`。`publish` の失敗の中身は読んでいない。
+- 葉の直接の呼出し（画面が送る形の値。`/tmp` の一時の試験で、repo には無い）: `npmjs`＋空の `registry` は interaction（`POST https://registry.npmjs.org/-/v1/login` の 1 つ）。`private-registry`＋URL は input（`username`・`password` の画面）。`npmjs`＋URL と、空の区分＋空は `bad_request`。`private-registry`＋空は `registry_invalid`。
+- `cd packages/superbash && cargo test --lib`: 131 件中 成功 131（`--lib apps` は 9/9）。`cargo test --test consumer_schema`: 2/2。
+- schema（`/tmp` に入れた `jsonschema`、Draft7Validator）: 編集の後の manifest は誤り 0 件、HEAD も 0 件。陰性対照（候補の `label` を抜く、欄に未知の key を足す）はどちらも 1 件を検出。
+- 別 subagent の read-only の差分レビュー: 機能上の不一致は無し。要確認が下の 2 点。
+
+### 判断を仰ぐ点（未決）
+
+1. title `npmjs.com 接続` と、同じ要素の説明（「npmjs.com の資格情報の登録」「接続先は正規の registry に固定」）が、Private Registry を選べる画面と食い違う。12.14 は title の変更を求めていないので変えていない。
+2. 既定の `npmjs` のまま URL を入れて送ると、葉が `bad_request` で止まる（`register.ts` 363 行。12.14 の「npmjs では private URL を使わない」には合う）。画面の側では止まらない。
+3. 2 欄とも `required` 無しでよいか。
+
+### 報告と返信待ち（2026-12-31。`f25725a` の後に追記）
+
+- Board（peer `bantou-board`、`bb-x1m1k9` の reply、protocol `bantou-board`、pull）と Sam（peer `sam`、pull）へ、この節の事実と上の 3 点を送った。報告に書いた HEAD は `f25725a` で、これより後の commit はこの文書の追記だけである。
+- 送信の後の `check_messages` は `No new messages.` だった。3 点はどれも未決である。
+- `bb-2nahy6` の受領は、作業の途中で Board へ返信済み。
+
+### 未実施・未確認（成功として扱わない）
+
+- 実際の superbash（HTTP）で、画面 → `register_submit` → 葉の begin までを通した実行。値の受渡しは、code の読取り（`apps.rs` の `plan_submit`、`mcp-app/register.js`）と、葉の直接の呼出しと、`apps` の unit 試験で確かめただけである。
+- 画面の実際の表示、`cargo test` の `--lib`・`consumer_schema` 以外の結合試験、Linux での実行、実の registry・実の認証。
+
+### 再開の手順（旧記録。最新は文頭の `bb-oo9acd` の節）
+
+1. `check_messages` で、上の 3 点への Board・Sam の返答を読む。
+2. `cd repo/cand-49-initial-select && git status --short && git log --oneline -3` で、候補の状態を確かめる（push していない）。
+3. `cd packages/commands && node --test tests/npm-register.test.js` と、`tests/npm-private-register-*.test.js` の 3 file で 21・26 を確かめる。
+4. 返答で文言・必須の扱いが決まったら、manifest の同じ場所だけを直し、3 と `cargo test --lib` と schema の検証をやり直す。
+5. 正式の統合・push・PR への反映は親が行う。この担当は指示無しに行わない。
+
+## 2026-12-31 Private Registry の登録を既存の入口へ足す（Board 指示 `bb-77ism5`、送り主 sam-http。上の節より前の記録）
 
 状態（最新。Board 指示 `bb-0kt0bd` の後）: 実装 `ce132f0205292361fa32c627a2ac323d35f6cd5d` を専用の remote branch `feat/49-npm-private-registry` へ通常 push し、draft の PR #184（base `integration/80-09-npm-registration`）を作り、Issue #49 の Development に紐付けた。merge・Issue の close はしていない。Issue #49 は OPEN。詳細は下の「push・draft PR・Development の紐付け」。この節の中で「push していない」と書く箇所は、`bb-0kt0bd` より前の記録である。C1 の初期画面の宣言（manifest）は未実装（下の「未達・阻害要因」）。実の registry での確認は 1 件もしていない。
 
@@ -92,7 +195,7 @@
 - 合成先の片付け: `git -C repo/impl-49-private worktree remove --force ../../.scratch/sb49-priv-t6-wt`（未追跡の試験 5 file が在るので `--force` が要る）。`.scratch/sb49-priv-t6/` は log と probe で、消しても repo に影響は無い。片付けはしていない。
 - 結果は PR #184 のコメントにも書いた（https://github.com/agent-hand/superbash/pull/184#issuecomment-8243113605 。投稿の時の PR の head は 1b51ed9）。この節の追記は、1 回目の挿入が見出しの重複（「再開の手順（この節が最新）」が 2 か所）で中止になり、コメントの投稿の後にやり直した物である。Board・Sam への報告の成否は、この文書には書いていない。
 
-### 再開の手順（この節が最新）
+### 再開の手順（`bb-77ism5` の時点の記録。最新は文頭の節）
 
 1. `check_messages` で Board の返信を読む。
 2. `cd repo/impl-49-private && git log --oneline -3 && git status --short` で、`ce132f0` とこの文書の commit が在り、作業ツリーが clean である事を確かめる。
