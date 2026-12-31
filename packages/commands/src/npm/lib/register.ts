@@ -11,6 +11,7 @@ import { randomBytes as nodeRandomBytes } from 'node:crypto';
 import { EXIT } from '../../lib/errors.ts';
 import { readStdinText } from '../../lib/stdin.ts';
 import { NPM_REGISTRY, officialUrl } from './registry.ts';
+import { NPMJS_TYPE, PRIVATE_TYPE, TOKENS_PATH, UI_OPTIONS_PATH, WEB_LOGIN_PATH, WHOAMI_PATH, isSupportedVersion, privateBase, privateUrl, publicVersion, seriesOf } from './private-registry.ts';
 
 export interface RegisterCtx {
   stderr: { write(s: string): unknown };
@@ -34,7 +35,12 @@ type Reason =
   | 'issue_failed'
   | 'otp_unsupported'
   | 'otp_failed'
-  | 'issue_mismatch';
+  | 'issue_mismatch'
+  // Private Registry（12 章）。reason の値は 12.7 で未定で、ここは候補である。
+  | 'registry_invalid'
+  | 'version_unknown'
+  | 'auth_failed'
+  | 'verify_failed';
 
 type Out = { exitCode: number; result: Record<string, unknown> };
 
@@ -126,6 +132,14 @@ const selectScreen = () => ({
 const reauthScreen = () => ({
   title: 'npm パスワードの再入力',
   fields: [{ name: 'password', label: 'npm のパスワード', type: 'password', required: true }],
+});
+
+const privateAuthScreen = () => ({
+  title: 'Private Registry の認証',
+  fields: [
+    { name: 'username', label: 'ID', type: 'text', required: true },
+    { name: 'password', label: 'パスワード', type: 'password', required: true },
+  ],
 });
 
 export async function credentialRegister(_values: unknown, ctx: RegisterCtx, deps: RegisterDeps = {}): Promise<Out> {
@@ -258,6 +272,75 @@ export async function credentialRegister(_values: unknown, ctx: RegisterCtx, dep
     };
   }
 
+  // --- Private Registry（12 章。12.13 の技術候補） ---
+  const is2xx = (reply: Reply | null): reply is Reply => reply !== null && reply.status >= 200 && reply.status <= 299;
+
+  /** <base> に相対の path へだけ要求する（12.4.1）。redirect は追わない。届かない・読めない時は null。 */
+  async function callPrivate(method: 'GET' | 'POST', base: string, rel: string, opt: { authorization?: string; body?: unknown } = {}): Promise<Reply | null> {
+    const href = privateUrl(base, rel);
+    if (href === null) return null;
+    const headers: Record<string, string> = { accept: opt.authorization === undefined && opt.body === undefined ? '*/*' : 'application/json' };
+    if (opt.body !== undefined) headers['content-type'] = 'application/json';
+    if (opt.authorization !== undefined) headers.authorization = opt.authorization;
+    try {
+      const res = await doFetch(href, {
+        method,
+        headers,
+        body: opt.body === undefined ? undefined : JSON.stringify(opt.body),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      });
+      const text = String(await res.text());
+      if (text.length > MAX_REPLY_CHARS) return null;
+      let json: any = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        // JSON で無い応答
+      }
+      return { status: res.status, headers: res.headers, text, json };
+    } catch {
+      return null;
+    }
+  }
+
+  /** P1・P2: registry の URL を <base> にし、公開設定から版を読む。認証の要求は送らない。読めた時だけ ID と password の画面を返す。 */
+  async function privateBegin(registry: unknown): Promise<Out> {
+    const base = privateBase(registry);
+    if (base === null) return failed('registry_invalid');
+    const reply = await callPrivate('GET', base, UI_OPTIONS_PATH);
+    const version = reply !== null && reply.status === 200 ? publicVersion(reply.text) : null;
+    if (version === null) return failed('version_unknown');
+    return { exitCode: EXIT.OK, result: { kind: 'input', screen: privateAuthScreen(), context: { phase: 'private-auth', registry: base, version } } };
+  }
+
+  /** P3〜P6: 版の系の処理を 1 回だけ行い、発行された token を whoami で確かめる。失敗から他の方式を試さない（12.7）。 */
+  async function privateIssue(base: string, version: string, username: string, password: string): Promise<Out> {
+    const body = { password, readonly: false, cidr_whitelist: [] };
+    let authorization: string;
+    if (seriesOf(version) === 6) {
+      // Basic は「ID:password」の形なので、ID に `:` がある時は作れない。
+      if (username.includes(':')) return failed('auth_failed');
+      const basic = Buffer.from(`${username}:${password}`, 'utf8').toString('base64');
+      ctx.addSecret(basic);
+      authorization = `Basic ${basic}`;
+    } else {
+      const login = await callPrivate('POST', base, WEB_LOGIN_PATH, { body: { username, password } });
+      if (!is2xx(login) || !isObj(login.json) || !isText(login.json.token)) return failed('auth_failed');
+      ctx.addSecret(login.json.token);
+      authorization = `Bearer ${login.json.token}`;
+    }
+    const issued = await callPrivate('POST', base, TOKENS_PATH, { authorization, body });
+    if (!is2xx(issued) || !isObj(issued.json) || !isText(issued.json.token)) return failed('issue_failed');
+    // token は解析しない（opaque。12.5.1）。使う key は token だけ。
+    const token: string = issued.json.token;
+    ctx.addSecret(token);
+    const who = await callPrivate('GET', base, WHOAMI_PATH, { authorization: `Bearer ${token}` });
+    if (!is2xx(who) || !isObj(who.json) || who.json.username !== username) return failed('verify_failed');
+    // 期限は応答から分からないので null（12.5.3）。失効の要求は送らない。
+    return { exitCode: EXIT.OK, result: { kind: 'completed', target: base, credentials: { kind: PRIVATE_TYPE, registry: base, token, expiresAt: null } } };
+  }
+
   // --- stdin の検査（RegistrationRequest で無い時は、要求を送らず 0 で無い終了 code。5.7） ---
   const raw = (await readInput()).replace(/\r?\n$/, '');
   if (raw === '' || /[\r\n]/.test(raw)) return failed('bad_request', EXIT.USAGE);
@@ -272,9 +355,14 @@ export async function credentialRegister(_values: unknown, ctx: RegisterCtx, dep
   if (req.op === 'begin') {
     const c = req.context;
     if (!isObj(req.input) || !isObj(c) || !isText(c.registrationId) || !isText(c.state)) return failed('bad_request', EXIT.USAGE);
-    // 初期画面に欄は無い（4 章）。値が来た時は受けない。
-    if (Object.keys(req.input).length !== 0) return failed('bad_request');
-    return begin();
+    // 入力が無い時は、既存の npmjs の経路（4 章。互換）。
+    const input = req.input;
+    if (Object.keys(input).length === 0) return begin();
+    // 12.13: 区分（registryType）と Private Registry の URL（registry）だけを受ける。他の値（password・token など）は受けない。
+    if (!onlyKeys(input, ['registryType', 'registry'])) return failed('bad_request');
+    if (input.registryType === NPMJS_TYPE) return input.registry === undefined || input.registry === '' ? begin() : failed('bad_request');
+    if (input.registryType === PRIVATE_TYPE) return privateBegin(input.registry);
+    return failed('bad_request');
   }
   if (req.op !== 'resume') return failed('bad_request', EXIT.USAGE);
   const event = req.event;
@@ -340,6 +428,15 @@ export async function credentialRegister(_values: unknown, ctx: RegisterCtx, dep
     }
     // 同じ発行の要求を、OTP の結果を付けて 1 回だけ再送する。この後の応答に context は入れない。
     return issueToken(c.session, issue, c.reauth.password, got.token);
+  }
+
+  if (c.phase === 'private-auth') {
+    // context は begin が返した <base> と版だけ。password は context に置かず、この入力で受ける。
+    if (!values || !onlyKeys(c, ['phase', 'registry', 'version'])) return failed('bad_request');
+    const base = privateBase(c.registry);
+    if (base === null || base !== c.registry || !isSupportedVersion(c.version)) return failed('bad_request');
+    if (!onlyKeys(values, ['username', 'password']) || !isText(values.username) || !isText(values.password)) return failed('bad_request');
+    return privateIssue(base, c.version, values.username, values.password);
   }
 
   return failed('bad_request');
