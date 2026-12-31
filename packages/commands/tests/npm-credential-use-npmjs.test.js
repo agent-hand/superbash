@@ -6,7 +6,7 @@
 // 手段: granular の登録先は https://registry.npmjs.org/ に固定で、loopback で受けられない。製品の固定 URL は変えず、
 //       試験の子 process に tests/helpers/npm-preload.js を --require し、node:https の request を process の中で包む。
 //       npmjs 宛ての要求だけを loopback の合成 registry へ出し直し、葉が出そうとした元の URL を記録する。実の network は 0。
-//       時間切れは、応答を返さない合成 registry と、5 秒以上の timer を短くする preload で起こす（実長を待たない）。
+//       時間切れは、応答を返さない合成 registry と、件ごとに指定した長さ（ping は 10 秒、PUT は 9 分）の timer だけを短くする preload で起こす（実長を待たない。他の timer は変えない）。
 // 製品の実装 I/F への前提（合わなければ Red。製品は変えない）: 葉は node:https・node:http の request か get で送り、
 //       上限は setTimeout・AbortSignal.timeout・request か socket の setTimeout のどれかで持ち、NODE_OPTIONS を消さない。
 // 期待にしていない事: 上限の値そのもの（PUT の 9 分は仕様で【提案】）、error の文言の全文、PUT の body の細部
@@ -98,7 +98,7 @@ async function setup(t, { handler, fakeTimeout = false } = {}) {
       NODE_OPTIONS: `--require=${PRELOAD}`,
       SB108_NPMJS_TO: N.origin,
       SB108_NET_RECORD: net,
-      ...(fakeTimeout ? { SB108_FAKE_TIMEOUT_MS: String(FAKE_MS) } : {}),
+      ...(fakeTimeout ? { SB108_FAKE_TIMEOUT_MS: String(FAKE_MS), SB108_FAKE_TIMEOUT_TARGETS_MS: fakeTimeout.join(',') } : {}),
     },
   });
   const run = (args, { input } = {}) => H.runPublish(['npm', 'publish', ...args], { env, cwd: work, input });
@@ -162,7 +162,7 @@ function publishedToNpmjs(ctx, r, label, { name, version, pathOf }) {
 
 // ---- preload の自己試験（製品を起こさない。下の件の Red が製品の側か試験の側かを分ける為） ----
 
-test('npm npmjs: preload の自己試験。npmjs 宛ては loopback へ出し直し、他の宛先は止め、長い timer は短くなる（製品は起こさない）', async (t) => {
+test('npm npmjs: preload の自己試験。npmjs 宛ては loopback へ出し直し、他の宛先は止め、指定した長さの timer だけが短くなる（製品は起こさない）', async (t) => {
   const ctx = await setup(t);
   const script = `
     const https = require('node:https');
@@ -177,12 +177,15 @@ test('npm npmjs: preload の自己試験。npmjs 宛ては loopback へ出し直
       out.ping = await one('https://registry.npmjs.org/-/ping', { method: 'GET' });
       out.put = await one('https://registry.npmjs.org/x', { method: 'PUT', headers: { authorization: 'Bearer zz' }, body: '{}' });
       out.other = await one('https://example.invalid/y', { method: 'GET' });
+      const kept = setTimeout(() => {}, 540000);
+      out.kept = kept._idleTimeout;
+      clearTimeout(kept);
       await new Promise((res) => setTimeout(res, 600000));
       out.ms = Date.now() - at;
       process.stdout.write(JSON.stringify(out));
     })();`;
   const r = await runNode(['--require', PRELOAD, '-e', script], {
-    env: { PATH: '/usr/bin:/bin', SB108_NPMJS_TO: ctx.N.origin, SB108_NET_RECORD: ctx.net, SB108_FAKE_TIMEOUT_MS: String(FAKE_MS) },
+    env: { PATH: '/usr/bin:/bin', SB108_NPMJS_TO: ctx.N.origin, SB108_NET_RECORD: ctx.net, SB108_FAKE_TIMEOUT_MS: String(FAKE_MS), SB108_FAKE_TIMEOUT_TARGETS_MS: '600000' },
   });
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
@@ -195,8 +198,9 @@ test('npm npmjs: preload の自己試験。npmjs 宛ては loopback へ出し直
   const net = readNet(ctx.net);
   assert.deepEqual(net.filter((x) => x.kind === 'npmjs').map((x) => x.url), [`${NPMJS}-/ping`, `${NPMJS}x`]);
   assert.deepEqual(net.filter((x) => x.kind === 'blocked').map((x) => x.url), ['https://example.invalid/y']);
-  // Node の内部の 5 秒以上の timer（接続の keep-alive など）も短くなり記録に載るので、600 秒の 1 件が在る事だけを見る。
-  assert.ok(net.some((x) => x.kind === 'timer' && x.ms === 600000), `600 秒の timer の記録が無い: ${JSON.stringify(net)}`);
+  // 短くなるのは指定した 600 秒の timer だけ。指定に無い長さ（540 秒・Node の内部の timer）は変わらない。
+  assert.equal(out.kept, 540000, '指定に無い長さの timer が短くなった');
+  assert.deepEqual(net.filter((x) => x.kind === 'timer').map((x) => x.ms), [600000]);
 });
 
 // ---- 旧 1・2 の補完: granular の credential での成功（3.5・K-01・K-02・14.4） ----
@@ -236,6 +240,10 @@ test('npm npmjs: granular の dry-run は固定の登録先への ping の 1 件
 
 // ---- 旧 17 の補完: 送信が返らない時（14.4.2・14.4.3 の時間切れ。retry 0） ----
 
+// 短くする timer の長さ（この値とちょうど同じ長さの timer だけ。他の timer は変えない。bb-tt6dea）。
+const PING_LIMIT_MS = 10_000; // 固定仕様 14.4.2「上限は 10 秒」
+const PUT_LIMIT_MS = 540_000; // 固定仕様 14.4.3「現行の子 process の上限（9 分）と同じにする【提案】」。実装の値が違えばこの件は Red になる
+
 const CREDS = [
   ['private-registry', (ctx) => R.privateCred(ctx.N.url)],
   ['granular', () => granular()],
@@ -243,7 +251,7 @@ const CREDS = [
 
 for (const [name, credOf] of CREDS) {
   test(`npm npmjs: PUT の応答が返らない時は、実長を待たずに失敗として返す。PUT は 1 件だけで再試行しない（${name}。14.4.3。旧 17）`, async (t) => {
-    const ctx = await setup(t, { fakeTimeout: true, handler: (rec) => (rec.method === 'PUT' ? HANG() : undefined) });
+    const ctx = await setup(t, { fakeTimeout: [PUT_LIMIT_MS], handler: (rec) => (rec.method === 'PUT' ? HANG() : undefined) });
     const tgz = makeTgz(ctx, { name: 'example-pkg', version: '1.2.3' });
     const at = Date.now();
     const r = await ctx.run([tgz], { input: R.stdinOf(credOf(ctx)) });
@@ -259,7 +267,7 @@ for (const [name, credOf] of CREDS) {
 
   test(`npm npmjs: ping の応答が返らない時は、実長を待たずに失敗として返し、PUT も Authorization 付きの要求も出さない（${name}。14.4.2）`, async (t) => {
     for (const dry of [[], ['--dry-run']]) {
-      const ctx = await setup(t, { fakeTimeout: true, handler: (rec) => (rec.method === 'GET' ? HANG() : undefined) });
+      const ctx = await setup(t, { fakeTimeout: [PING_LIMIT_MS], handler: (rec) => (rec.method === 'GET' ? HANG() : undefined) });
       const tgz = makeTgz(ctx, { name: 'example-pkg', version: '1.2.3' });
       const at = Date.now();
       const r = await ctx.run([...dry, tgz], { input: R.stdinOf(credOf(ctx)) });

@@ -7,8 +7,10 @@
 //      製品の中の npmjs の固定 URL は変えない。葉が出そうとした元の URL は SB108_NET_RECORD に 1 行ずつ残す。
 //   2. loopback（127.0.0.1・localhost・::1）で無い他の宛先は、記録（kind: blocked）して 127.0.0.1 の閉じた port へ向ける。
 //      名前の解決（dns.lookup）も loopback の他は記録（kind: dns）して ENOTFOUND を返す。実の network へは出ない。
-//   3. SB108_FAKE_TIMEOUT_MS が正の時、5 秒以上の timer（setTimeout・AbortSignal.timeout・request と socket の setTimeout）を
-//      その値へ縮め、元の長さを記録する（kind: timer）。時間切れの試験が実長を待たない為。
+//   3. SB108_FAKE_TIMEOUT_MS が正で、SB108_FAKE_TIMEOUT_TARGETS_MS（ms の値を , で並べた物）が在る時だけ、
+//      長さがその値とちょうど同じ timer（setTimeout・AbortSignal.timeout・request と socket の setTimeout）を
+//      SB108_FAKE_TIMEOUT_MS へ縮め、元の長さを記録する（kind: timer）。時間切れの試験が実長を待たない為。
+//      対象の値は時間切れの件ごとに試験が渡す（ping の件は 10 秒、PUT の件は 9 分）。他の長さの timer は変えない（bb-tt6dea）。
 // 前提（製品の実装 I/F への依存。合わない時は試験が Red になる）:
 //   - 葉は node:https・node:http の request か get で送る（default import でも名前付き import でも届くよう syncBuiltinESMExports を呼ぶ）。
 //   - 葉は NODE_OPTIONS を消さずに同じ process で送る。
@@ -26,7 +28,12 @@ const Module = require('node:module');
 const RECORD = process.env.SB108_NET_RECORD;
 const NPMJS_TO = process.env.SB108_NPMJS_TO ? new URL(process.env.SB108_NPMJS_TO) : null;
 const FAKE_MS = Number(process.env.SB108_FAKE_TIMEOUT_MS || 0);
-const LONG_MS = 5000;
+const TARGETS = new Set(
+  String(process.env.SB108_FAKE_TIMEOUT_TARGETS_MS || '')
+    .split(',')
+    .map(Number)
+    .filter((n) => n > 0),
+);
 const NPMJS_HOST = 'registry.npmjs.org';
 
 function note(rec) {
@@ -104,9 +111,9 @@ dns.lookup = function patchedLookup(hostname, options, cb) {
   return {};
 };
 
-if (FAKE_MS > 0) {
+if (FAKE_MS > 0 && TARGETS.size > 0) {
   const short = (ms) => {
-    if (typeof ms !== 'number' || ms < LONG_MS) return ms;
+    if (typeof ms !== 'number' || !TARGETS.has(ms)) return ms;
     note({ kind: 'timer', ms });
     return FAKE_MS;
   };
