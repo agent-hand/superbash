@@ -128,6 +128,25 @@ impl CredentialManager {
     }
 }
 
+/// record の最上位の、登録の時だけ使う予約欄の名前（Issue #194、仕様 6.4）。
+/// 共通側はこの欄の中身を解釈しない。
+pub const REGISTRATION_FIELD: &str = "registration";
+
+/// 通常の実行で葉へ渡す形。最上位が object の時だけ、最上位の `registration` を除く。
+/// 他の欄は値も並び順も変えない。object でない値・入れ子の同名の欄はそのまま。
+pub fn without_registration(mut record: Value) -> Value {
+    if let Value::Object(map) = &mut record {
+        // `preserve_order` の Map。並び順を保つ除き方を使う（`remove` は末尾と入れ替える）。
+        map.shift_remove(REGISTRATION_FIELD);
+    }
+    record
+}
+
+/// 登録の開始で葉へ渡す値。最上位の `registration` の複製。無ければ None。
+pub fn registration_of(record: &Value) -> Option<Value> {
+    record.as_object()?.get(REGISTRATION_FIELD).cloned()
+}
+
 fn hex_sha256(s: &str) -> String {
     Sha256::digest(s.as_bytes())
         .iter()
@@ -324,6 +343,55 @@ mod tests {
         assert_eq!(m.put_calls(), 2);
     }
 
+    #[test]
+    fn without_registration_removes_only_the_top_level_field_and_keeps_order() {
+        let record = json!({
+            "token": "synthetic-token-194",
+            "registration": {"app": {"clientSecret": "synthetic-marker-194"}},
+            "host": "h",
+            "extra": [1, {"registration": 2}],
+        });
+        let out = without_registration(record);
+        assert_eq!(
+            out.to_string(),
+            r#"{"token":"synthetic-token-194","host":"h","extra":[1,{"registration":2}]}"#
+        );
+        assert!(!out.to_string().contains("synthetic-marker-194"));
+    }
+
+    #[test]
+    fn without_registration_leaves_old_records_byte_identical() {
+        for record in [
+            json!({"token": "t", "host": "h"}),
+            json!({}),
+            json!({"a": {"registration": 1}}),
+            json!([{"registration": 1}]),
+            json!("registration"),
+            Value::Null,
+        ] {
+            let before = serde_json::to_vec(&record).unwrap();
+            let out = without_registration(record.clone());
+            assert_eq!(out, record);
+            assert_eq!(serde_json::to_vec(&out).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn registration_of_returns_the_top_level_value_only() {
+        let inner = json!({"app": {"slug": "s", "n": [1, null]}});
+        let record = json!({"token": "t", "registration": inner.clone()});
+        assert_eq!(registration_of(&record), Some(inner));
+        // 値の型は問わない（解釈しない）。null も在る物として返す。
+        assert_eq!(
+            registration_of(&json!({"registration": null})),
+            Some(Value::Null)
+        );
+        assert_eq!(registration_of(&json!({"token": "t"})), None);
+        assert_eq!(registration_of(&json!({"a": {"registration": 1}})), None);
+        assert_eq!(registration_of(&json!([1])), None);
+        assert_eq!(registration_of(&Value::Null), None);
+    }
+
     fn files_under(root: &Path) -> Vec<PathBuf> {
         let mut out = Vec::new();
         fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -342,6 +410,57 @@ mod tests {
         walk(root, &mut out);
         out.sort();
         out
+    }
+
+    /// 保存が rename の前で失敗した時、既存の record の bytes と権限は変わらず、一時 file も残らない（Issue #194 T3）。
+    #[cfg(unix)]
+    #[test]
+    fn failed_put_keeps_the_existing_record_bytes_and_leaves_no_temp_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("sb-cred-keep-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let m = mgr(&dir);
+        let project = ScopeId::Project("proj-a".into());
+        let old = json!({
+            "token": "synthetic-old-194",
+            "registration": {"app": {"clientSecret": "synthetic-marker-194"}},
+        });
+        m.put(&project, "probe", &old).unwrap();
+        let record = record_path(&dir, "proj-a", "probe");
+        let before = fs::read(&record).unwrap();
+        // 一時 file の名前を先に塞ぎ、`write_temp` の `create_new`（rename の前）で失敗させる。
+        // 並行する他の試験が番号を進めても外れない幅を取る。
+        let parent = record.parent().unwrap().to_path_buf();
+        let from = TEMP_SEQ.load(Ordering::Relaxed);
+        let blockers: Vec<PathBuf> = (from..from + 512)
+            .map(|n| parent.join(format!(".tmp-{}-{n}", std::process::id())))
+            .collect();
+        for b in &blockers {
+            fs::write(b, b"").unwrap();
+        }
+        let err = m
+            .put(&project, "probe", &json!({"token": "synthetic-new-194"}))
+            .unwrap_err();
+        assert_eq!(err.code(), "store_failed");
+        assert!(!err.to_string().contains("synthetic"));
+        for b in &blockers {
+            let _ = fs::remove_file(b);
+        }
+        assert_eq!(
+            fs::read(&record).unwrap(),
+            before,
+            "既存の record が変わった"
+        );
+        assert_eq!(m.get(&project, "probe").unwrap(), old);
+        let mode = fs::metadata(&record).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(
+            files_under(&dir),
+            vec![record.clone()],
+            "record 以外の file が残った"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

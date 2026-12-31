@@ -714,6 +714,16 @@ impl Registry {
     /// 登録処理を作り、`begin` の起動を返す。state と callback URL は `Events` だけから取る
     /// （state は必ず渡す。callback URL は設定が在る時だけ渡す）。
     pub fn create(&self, new: NewRegistration) -> io::Result<Job> {
+        self.create_with_existing(new, None)
+    }
+
+    /// `create` と同じ。`registration` が在る時だけ、`begin` の要求に `existing: { registration }` を足す
+    /// （Issue #194、仕様 6.4 規則 2）。値の中身は解釈しない。記録には残さず、`resume` の要求には出ない。
+    pub fn create_with_existing(
+        &self,
+        new: NewRegistration,
+        registration: Option<Value>,
+    ) -> io::Result<Job> {
         let id = random_hex()?;
         let state = self
             .events
@@ -733,7 +743,10 @@ impl Registry {
         if let Some(url) = &callback_url {
             start.insert("callbackUrl".into(), json!(url));
         }
-        let request = json!({ "op": "begin", "input": new.input, "context": start });
+        let mut request = json!({ "op": "begin", "input": new.input, "context": start });
+        if let Some(registration) = registration {
+            request["existing"] = json!({ "registration": registration });
+        }
         let job = Job {
             registration_id: id.clone(),
             command: new.command.clone(),
@@ -1348,5 +1361,96 @@ mod tests {
         assert!(job.request.get("start").is_none());
         // 起動中の二重の送信は通らない。
         assert!(reg.resume_input(&id, "conn-a", &step_id, &values).is_err());
+    }
+
+    fn begin_keys(request: &Value) -> Vec<String> {
+        let mut keys: Vec<String> = request.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        keys
+    }
+
+    /// `begin` だけが `existing` を受け、`resume` の要求には出ない（Issue #194）。
+    #[test]
+    fn begin_existing_is_stdin_only_and_resume_has_none() {
+        let reg = Registry::default();
+        let plain = reg.create(new_reg()).unwrap();
+        assert_eq!(
+            begin_keys(&plain.request),
+            vec!["context".to_string(), "input".to_string(), "op".to_string()]
+        );
+        assert!(plain.request.get("existing").is_none());
+        assert_eq!(plain.request["op"], "begin");
+        let stdin = String::from_utf8(plain.stdin()).unwrap();
+        assert!(stdin.ends_with('\n'));
+        assert!(stdin.trim_end().find("existing").is_none());
+
+        let reg = Registry::default();
+        let none = reg.create_with_existing(new_reg(), None).unwrap();
+        assert_eq!(begin_keys(&none.request), begin_keys(&plain.request));
+        assert!(none.request.get("existing").is_none());
+
+        let registration = json!({
+            "opaque": [1, { "k": "v" }, null],
+            "nested": { "registration": "inner-is-not-lifted" }
+        });
+        let reg = Registry::default();
+        let job = reg
+            .create_with_existing(new_reg(), Some(registration.clone()))
+            .unwrap();
+        assert_eq!(job.request["op"], "begin");
+        assert_eq!(
+            begin_keys(&job.request),
+            vec![
+                "context".to_string(),
+                "existing".to_string(),
+                "input".to_string(),
+                "op".to_string()
+            ]
+        );
+        let existing = job.request.get("existing").unwrap().as_object().unwrap();
+        assert_eq!(existing.len(), 1);
+        assert_eq!(existing.get("registration"), Some(&registration));
+        // 中身は解釈しない。内側の registration を持ち上げない。
+        assert_eq!(
+            job.request["existing"]["registration"]["nested"]["registration"],
+            "inner-is-not-lifted"
+        );
+        let view = job.request.to_string();
+        assert!(!view.contains("SYNTH-should-not-appear-in-view"));
+
+        // resume は existing を引数に持たず、begin で渡した値も要求に残さない。
+        let step = parse_step(&outcome(
+            r#"{"kind":"input","screen":{"title":"t","fields":[{"name":"perm","label":"p","type":"select","required":true,"options":[{"value":"ro","label":"RO"}]}]},"context":{"m":1}}"#,
+        ));
+        let id = job.registration_id.clone();
+        let Applied::View(v) = reg.apply(&id, step) else {
+            panic!("view で無い");
+        };
+        assert!(!v.to_json().to_string().contains("opaque"));
+        assert!(!v.to_json().to_string().contains("existing"));
+        let mut values = Map::new();
+        values.insert("perm".into(), json!("ro"));
+        let resumed = reg
+            .resume_input(&id, "conn-a", v.step_id.as_deref().unwrap(), &values)
+            .unwrap();
+        assert_eq!(resumed.request["op"], "resume");
+        assert!(resumed.request.get("existing").is_none());
+        let mut resume_keys: Vec<_> = resumed
+            .request
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        resume_keys.sort();
+        assert_eq!(
+            resume_keys,
+            vec!["context".to_string(), "event".to_string(), "op".to_string()]
+        );
+        assert!(
+            !String::from_utf8(resumed.stdin())
+                .unwrap()
+                .contains("existing")
+        );
     }
 }

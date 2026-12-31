@@ -132,6 +132,8 @@ process.stdin.on('end', () => {
       op: obj ? obj.op : null,
       inputKeys: ok ? Object.keys(obj.input).sort() : null,
       contextKeys: ok && typeof obj.context === 'object' ? Object.keys(obj.context).sort() : null,
+      requestKeys: obj ? Object.keys(obj).sort() : null,
+      existing: obj && obj.existing !== undefined ? obj.existing : null,
       rootRead: tryRootRead(),
       rootWrite: tryRootWrite(),
     });
@@ -676,6 +678,131 @@ async fn t31_leaf_receives_credentials_on_stdin() {
     let r = exec(&a1, "probe probe-use", json!({ "target": "t1" })).await;
     assert_received(&r, "probe", "T-31");
     assert_eq!(p.count("probe-use"), 1);
+}
+
+/// Issue #194（仕様 6.4 規則 1）: record の最上位に `registration` が在っても、通常の実行の葉へは渡さない。
+/// 他の欄は変えず、record の bytes も変えない。foreground と background の両方で確かめる。
+/// record は、登録で出来た file を合成の内容（`registration` 付き）へ書き換えて用意する。
+#[tokio::test]
+async fn i194_registration_field_is_not_passed_to_normal_execution() {
+    const MARKER: &str = "synthetic-marker-194-5d2c";
+    let p = prep("cm_i194_filter", false);
+    let server = p.serve(&[]).await;
+    let a1 = connect(&server, Some("proj-a")).await;
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    let before = exec(&a1, "probe probe-use", json!({ "target": "t1" })).await;
+    assert_received(&before, "probe", "#194 書き換え前");
+    let plain_bytes = before.probe().unwrap()["stdinBytes"].clone();
+
+    let files = files_under(&p.root);
+    assert_eq!(files.len(), 1, "record が 1 つでない: {files:?}");
+    let record = &files[0];
+    let body = format!(
+        "{{\"secret\":\"{SECRET}\",\"registration\":{{\"app\":{{\"clientSecret\":\"{MARKER}\"}}}}}}\n"
+    );
+    fs::write(record, &body).unwrap();
+
+    let r = exec(&a1, "probe probe-use", json!({ "target": "t1" })).await;
+    assert_received(&r, "probe", "#194 foreground");
+    assert_eq!(
+        r.probe().unwrap()["stdinBytes"],
+        plain_bytes,
+        "#194 foreground: stdin が `registration` の無い record の時と同じ長さでない"
+    );
+    assert!(
+        !r.json.contains(MARKER),
+        "#194 foreground: 結果に登録専用の値がある"
+    );
+
+    let (started, bg) = exec_background(&a1, "probe probe-use2", json!({ "target": "t1" })).await;
+    assert_received(&bg, "probe", "#194 background");
+    assert_eq!(
+        bg.probe().unwrap()["stdinBytes"],
+        plain_bytes,
+        "#194 background"
+    );
+    assert!(!started.json.contains(MARKER) && !bg.json.contains(MARKER));
+
+    // 通常の実行は record を書き換えない（`registration` は保存に残る）。
+    assert_eq!(
+        fs::read(record).unwrap(),
+        body.as_bytes(),
+        "record が変わった"
+    );
+    assert_eq!(files_under(&p.root).len(), 1);
+}
+
+/// Issue #194（仕様 6.4 規則 2）: 登録の開始で、既存の record の `registration` だけを `begin` の `existing` に渡す。
+/// record 無し・旧 record（`registration` 無し）は現行の要求のまま。`completed` で record の全体が置き換わる。
+#[tokio::test]
+async fn i194_begin_receives_only_the_existing_registration() {
+    const MARKER: &str = "synthetic-marker-194-b81f";
+    let p = prep("cm_i194_begin", false);
+    let server = p.serve(&[]).await;
+    let a1 = connect(&server, Some("proj-a")).await;
+    let plain_keys = json!(["context", "input", "op"]);
+
+    // record 無し: 現行の要求。
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    let first = p.records("reg-direct").pop().unwrap();
+    assert_eq!(first["requestKeys"], plain_keys, "record 無し: {first}");
+
+    // 旧 record（`registration` 無し）: `existing` は付かない。
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    let second = p.records("reg-direct").pop().unwrap();
+    assert_eq!(second["requestKeys"], plain_keys, "旧 record: {second}");
+    assert_eq!(second["existing"], Value::Null);
+
+    // `registration` の在る record: `existing.registration` だけが渡る。他の欄（secret）は渡らない。
+    let files = files_under(&p.root);
+    assert_eq!(files.len(), 1, "record が 1 つでない: {files:?}");
+    let record = &files[0];
+    let registration = json!({ "app": { "clientSecret": MARKER, "n": [1, null] } });
+    let body = json!({ "secret": SECRET, "registration": registration }).to_string();
+    fs::write(record, &body).unwrap();
+    let r = register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    assert!(!r.json.contains(MARKER), "登録の結果に登録専用の値がある");
+    let third = p.records("reg-direct").pop().unwrap();
+    assert_eq!(
+        third["requestKeys"],
+        json!(["context", "existing", "input", "op"]),
+        "{third}"
+    );
+    assert_eq!(third["existing"], json!({ "registration": registration }));
+    assert_eq!(third["argvHasSecret"], json!(false));
+    assert_eq!(third["envHasSecret"], json!(false));
+    assert!(!third["envNames"].to_string().contains(MARKER));
+    assert_eq!(p.count("reg-direct"), 3);
+
+    // `completed`: 同じ 1 file が全体で置き換わる（前の record と混ぜない）。権限は 0o600。
+    let after = files_under(&p.root);
+    assert_eq!(after, vec![record.clone()], "file が 1 つのままでない");
+    let stored: Value = serde_json::from_slice(&fs::read(record).unwrap()).unwrap();
+    assert_eq!(stored, json!({ "secret": SECRET }));
+    assert_eq!(
+        fs::metadata(record).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+/// Issue #194（仕様 6.4）: 既存の record が読めない（壊れている）時、登録の開始は失敗し、葉は起きず、file は変わらない。
+#[tokio::test]
+async fn i194_broken_record_fails_begin_without_running_the_leaf() {
+    let p = prep("cm_i194_broken", false);
+    let server = p.serve(&[]).await;
+    let a1 = connect(&server, Some("proj-a")).await;
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    assert_eq!(p.count("reg-direct"), 1);
+    let files = files_under(&p.root);
+    assert_eq!(files.len(), 1, "record が 1 つでない: {files:?}");
+    let broken = b"{\"secret\": not-json".to_vec();
+    fs::write(&files[0], &broken).unwrap();
+
+    let r = register(&a1, "probe", json!({ "target": "t1" })).await;
+    assert_code(&r, "store_failed", "#194 壊れた record");
+    assert_eq!(p.count("reg-direct"), 1, "葉が起きた");
+    assert_eq!(fs::read(&files[0]).unwrap(), broken, "file が変わった");
+    assert_eq!(files_under(&p.root), files);
 }
 
 /// T-32: 同じ project の別の MCP セッションは、同じ値を受け取る。
