@@ -103,3 +103,24 @@
 
 - 実 provider（実 App の作成、実認可、実 Host）は未実証。試験は全て合成（V-3・V-4・V-9 などは test 名に「未」と書いた物が在る）。
 - 共通の MCP HTTP callback・POST 中継は #195 の試験の範囲で、ここでは見ていない。
+
+## 旧 #103 の 3 file の退役（2026-12-31、指示 bb-mihdhj。この節が最新の状態）
+
+- 対象 branch・worktree: `candidate/80-integration-with-80-07-bb-k9f09u`（`repo/sb-80-integration-H`）。親 commit は `8d235be27f`。
+- 経緯: #80 統合の branch には旧 3 file（`packages/commands/tests/github-register.test.js`・`github-register-cli.test.js`・`helpers/github-register.js`）が入っていて、`github-register.test.js` は 37 件中 36 件、`github-register-cli.test.js` は 8 件中 1 件が失敗していた。旧 helper は `resolveAppConfig` を注入し `endpoints` に `home` を持たない旧契約で、現 `register.ts` にその I/F が無い（指示 bb-mihdhj の記載）。旧 3 file を Manifest 方式へ書き直す指示は bb-mihdhj で撤回された。
+- 実施: 旧 3 file を `git rm` で削除した（黙った skip では無い。履歴は残り、最後に在る commit は `7ee3a093cc00cd7008abe6c245d7208d9918e694`、旧試験の固定 commit は `7ee3a093cc00cd7008abe6c245d7208d9918e694`）。旧 45 件と現 #196 の対応は、この文書の「対応表（case 単位）」（維持 38・置換 7）。
+- 未達 assert の扱い（上の「未達」の節は bb-mihdhj の前の状態。以下が最新）:
+  - 完成 record の kind: A の正常系（旧 N01〜N04）に `credentials.kind === 'github-app-user-token'` を追加した。根拠は製品 `registration.ts` の `CREDENTIAL_KIND`。欄の集合「11 欄ちょうど」は旧固有なので足していない（未達のまま）。
+  - 旧 36（T02）の failed: A22 に `assertHidden(got)`（欄は kind・reason だけ、reason は REASONS の語、応答の本文・秘密を含まない）と reason が空で無い事を追加した。
+  - 旧 C05・J01〜J03 の出力捕捉: 「4章 秘密［旧 S01 の失敗系］」の流れへ C05 の 3 種と J01〜J03 の 3 種を足した（42 → 48 流れ）。二重処理と begin の failed は含めていない（begin の failed は現契約に無い）。
+- 変更 file: `packages/commands/tests/github196-initial.test.js`（追加だけ）、旧 3 file の削除、この文書。製品 `src/` は変えていない。
+- 試験 file の sha256（上の「固定 SHA」の節の値は古い）:
+  - `github196-initial.test.js`: `6c40d0f990fd48aa32a1d29bb17e479dd2639790affe8d6726b5dbdfcc3cfc4d`
+  - `github196-reauth.test.js`: `0ff93aca68272604652b4b5831280702927382c57c2483c4e6c9fb16e1f00fdb`
+- 実測（旧 3 file の削除後、`packages/commands` で file 単位に `node --test --test-force-exit --test-timeout=30000`、合成だけ）:
+- `github196-initial.test.js`: rc=0 tests 40 pass 40 fail 0 cancelled 0 skipped 0 
+- `github196-reauth.test.js`: rc=0 tests 10 pass 10 fail 0 cancelled 0 skipped 0 
+- `static.test.js`: rc=0 tests 9 pass 9 fail 0 cancelled 0 skipped 0 
+- `github-use.test.js`: rc=0 tests 33 pass 33 fail 0 cancelled 0 skipped 0 - 未実施: `packages/commands` の全試験の一括実行、他 package の試験、build、実 provider の確認、追加分の独立レビュー。
+- 中断した作業: 旧 helper の書き直しを委任したサブ実行（Sub-12）は、退役の時点で作業 tree への差分が無く、成果は採用していない。
+- 再開の手順: `cd repo/sb-80-integration-H/packages/commands` で上の 4 file を同じ命令で実行して件数を確かめる。旧試験を参照する時は `git show 7ee3a093cc00cd7008abe6c245d7208d9918e694:packages/commands/tests/github-register.test.js`。

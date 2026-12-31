@@ -388,6 +388,8 @@ for (const [mark, type, selection] of [
     assert.ok(repoCalls.length > 0, 'repository の照会が無い');
     for (const k of repoCalls) assert.equal(k.headers.Authorization, `Bearer ${fx.ACCESS}`);
     // 旧 helper assertCompleted: 完成 record。
+    // bb-mihdhj の追加。旧 helper 415〜416 行の kind。根拠: 製品 registration.ts の CREDENTIAL_KIND（固定値）と docs/specs/github-credential-registration.md 6.1。欄の集合「11 欄ちょうど」は旧固有なので見ない。
+    assert.equal(d.credentials.kind, 'github-app-user-token');
     assert.equal(typeof d.target, 'string');
     assert.equal(d.target, w.account.login.toLowerCase());
     const cred = d.credentials;
@@ -537,6 +539,9 @@ test('4章 順6［旧 T01・T02］: 候補に無い owner は failed（やり直
   const got = await resume(w, 'input', { values: extra }, s[5].context, 6);
   assert.equal(got.kind, 'failed');
   assert.equal(got.credentials, undefined);
+  // bb-mihdhj の追加。旧 helper assertFailed（404〜408 行）: failed の欄は kind・reason だけ、reason は REASONS の語（空で無い）、応答の本文・秘密を含まない。
+  assertHidden(got);
+  assert.ok(typeof got.reason === 'string' && got.reason.length > 0);
 });
 
 // 旧 T03。4.2 に在る既存の permission_missing。
@@ -970,7 +975,28 @@ test('4章 秘密［旧 S01 の失敗系］: 失敗系の各流れの間に proc
     return { w, last: s[6] };
   });
 
-  assert.equal(flows.length, 42, `流れの件数: ${flows.length}`);
+  // bb-mihdhj の追加。旧 C05（既存「4章 順3・6章［旧 C05］」と同じ 3 種）と旧 J01〜J03（既存「4章 順4〜5・V-10」と同じ 3 種）の出力捕捉。
+  for (const permissions of [{ metadata: 'read' }, { administration: 'read', metadata: 'read' }, undefined]) {
+    add(`C05 ${JSON.stringify(permissions ?? null)}`, async () => {
+      const w = fx.world({ features: ['repo.create'], routes: { [fx.KEY.conv]: { status: 201, data: fx.conversion({ permissions }) } } });
+      const s = await walk(w, 6);
+      return { w, last: s[s.length - 1] };
+    });
+  }
+  for (const [mark, arrange] of [
+    ['J01', (w) => w.installations([{ ...w.inst, id: 88 }])],
+    ['J02', (w) => { w.installations([]); w.table[fx.KEY.repos] = undefined; }],
+    ['J03', (w) => w.installations([{ ...w.inst, id: 99, account: { login: 'Someone-Else', id: 9, type: 'User' } }])],
+  ]) {
+    add(mark, async () => {
+      const w = fx.world();
+      arrange(w);
+      const s = await walk(w, 6);
+      return { w, last: s[s.length - 1] };
+    });
+  }
+
+  assert.equal(flows.length, 48, `流れの件数: ${flows.length}`);
   for (const [label, run] of flows) {
     const got = await captureStd(run);
     const { w, last } = got.value;
