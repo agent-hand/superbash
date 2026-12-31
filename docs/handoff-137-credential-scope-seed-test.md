@@ -210,3 +210,41 @@
 2. #112/#47/#96 の合流後に、`gitea_stdin_137` と `gitea_scope_e2e` を実施する。
 3. 候補の API が base `integration/80-06-credential-manager` へ入った後に、`test/137-credential-scope-testonly` を rebase し、試験 5 file を再実行する。
 4. 未実施: Linux・CI での実行、複数回の実行。
+
+## 9. `gitea_stdin_137` の対照の修正と draft PR #186（2026-12-31 追記。Board の指示 bb-vv2mtl・bb-6lkauw・bb-79dui0。最新）
+
+8 章までの `gitea_stdin_137` の記述（「合流後まで実施しない」）は古い状態。この章が最新。対象 branch は `test/137-credential-scope-test-fix`（worktree `repo/test-137-credential-scope-test-fix`、base `integration/80-06-credential-manager` = `c11f098`）。製品の code は変更していない。
+
+### 実施した事
+
+- `packages/superbash/tests/gitea_stdin_137.rs` だけを変更した（試験の commit は `eb6fd7c` と `7503fcf`。固定 SHA は `7503fcff1fdaf18de3e75963eb5fede7c7fe9bf9`、blob `02141a5`）。この章の追記の commit で head は進む（文書だけ）。
+  - 直接起動（`SUPERBASH_PROJECT_STATE` 無しで葉の `cli.mjs` を起こす）の期待を、host の認証への fallback から、拒否へ変えた: 終了 code 4、`gitea repo create: 登録済みの資格情報を使えない（invalid_input）` の一致、合成の秘密の非露出、合成の git の呼出し 0、API への request 0。
+  - レビュー指摘の最小修正: API 0 件の判定は、直接起動の後に目印の request を送り応答を読み終えてから数える／`git_calls` は記録の file が無い時だけ 0 回とし、他の読取りの失敗は試験の失敗にする／probe に読み書きの timeout を付け、応答の読取りの失敗を無視しない／冒頭の doc comment の文を直した。
+  - server 側（`// server からの起動（Runner 経由）` から末尾）は `eb6fd7c` とバイト同一（shasum の比較）。`eb6fd7c` の同じ範囲は、起点とバイト同一である事を読取りレビューで確認している。
+- 通常 push した（force なし）。draft PR #186 を作成した: https://github.com/agent-hand/superbash/pull/186 （base `integration/80-06-credential-manager`、OPEN、draft。merge・Close はしていない）。
+- issue #137 との連結: 本文の `Closes #137` だけでは `closingIssuesReferences` が空だったので、GraphQL の `addCloseIssueReferences` を 1 回実行した。読み戻しで、PR #186 の `closingIssuesReferences` に 137、issue #137 の `closedByPullRequestsReferences` に PR #186（OPEN、draft）が出た。issue #137 は OPEN。
+
+### 合否（対象は `gitea_stdin_137` の 1 試験、macOS、各 1 回。試験の blob `02141a5`）
+
+| 製品 | 結果 | log（作業 dir の `.scratch`、repo の外） |
+|---|---|---|
+| `eee3479`（#112 の葉を含む既存の合成） | Green（1 passed・0 failed） | `sb137-fix2-ref-run.log` |
+| 起点 `c11f098` | Red（既知）。213 行、直接起動が exit 1（期待 4）、合成の API へ `GET /user` が届く | `sb137-fix2-base-run.log` |
+
+- 起点側は 1 回目に Green と出たが、無効な測定として捨てた: target を `eee3479` 側と共有していて、log に `Compiling` が無く、参照側で build した試験 binary を再利用した。試験 file を touch して build し直した 2 回目（`Compiling` が起点側の path）が上の Red。
+- 修正前の blob `f8f094f`（`eb6fd7c`）の実測: `eee3479` で Green、`c11f098` で Red（199 行、同じ理由）。起点のままの試験は `c11f098` で Red（server 側 224 行、`SUPERBASH_CREDENTIAL_ROOT が無い`。原因の code は読んでいない）。
+
+### 既知の Red の依存
+
+- 起点の葉 `packages/commands/src/gitea/lib/gitea.ts` の `fetchToken` は、印の無い直接起動で `git credential fill` の password を使う。除く commit は `97eba99`（#112、`origin/feat/112-gitea-use`。起点を含まない枝）。この branch は製品を取り込まない。
+
+### 未実施・未検証
+
+- 他の試験（共通 14/19 を含む）・workspace 全体・clippy の実行。試験の差分は 1 file だけ。
+- Linux・CI での実行、複数回の実行。
+- 修正後の blob の差分に対する、別の担当の読取りレビュー（指摘を受けた修正の後は未実施）。
+
+### 次に再開する手順
+
+1. #112 の葉（`97eba99` を含む）が base へ入った後、この branch を rebase し、`cargo test -p superbash --test gitea_stdin_137` が Green になる事を確かめる。複数の worktree で target を共有する時は、試験 file を build し直させる。
+2. merge・Close・draft の解除は Board の指示を待つ。
