@@ -297,3 +297,13 @@
 - 未検証: preload は `fetch`・socket・`http`・`https` を差し替える物で、子 process を起こす経路・DNS だけの問合せは見ていない。GP-09 の時間の長さ、failed の終了 code と `kind`・`reason` 以外の key、依存を入れた `npm test`、実機の Gitea は変わらず未実施。PR #179 の本文は guarded の 2 file をまだ記していない。
 - 残り: PR #179 と Issue #102 の Development の PR 側の紐付け、旧 OAuth 試験 53 件の扱い（Board・Sam の判断）。merge・close はしていない。
 - 再開の手順: `cd .scratch/sb102-pat-on-d146/packages/commands && node --test tests/gitea-direct-pat-*.test.js` で 92 件を再実測できる。Board の返答は `check_messages` で読む。
+
+### PR #179 の本文の更新と読み戻し（追記、2026-12-31 12:21 JST）
+
+- 上の章の「PR #179 の本文は guarded の 2 file をまだ記していない」は古い状態。12:20 JST に本文の末尾へ「追加（指示 bb-ziw8ps の補正）」の章を足した（既存の本文は残した。元の本文は手元の `/tmp/sb102-pr179-body-before.md` に在るが、repo の外で永続しない）。
+- 12:20 JST の読み戻し（head `d35cbff` の時点）: PR #179 は draft、OPEN、base `integration/80-08-gitea-registration`、head `test/102-gitea-registration`、`mergeable` MERGEABLE、`mergeStateStatus` CLEAN、変更 7 file（+1308 / -2）。本文は `Closes #102` と `gitea-direct-pat-guarded` を含む。
+- Development: Issue #102 の linked branch は `test/102-gitea-registration`。PR #179 の `closingIssuesReferences` は空のまま（PR 側の紐付けは出来ていない）。Issue #102 は OPEN。
+- base との差分で、旧 OAuth 試験 2 file・旧 helper・`packages/commands/src` の変更は 0 行。
+- merge・close はしていない。この章の commit の後の head は、この章には書いていない（`git log` と PR #179 で読む）。
+- 残り: PR #179 と Issue #102 の PR 側の紐付け、G-26・G-34 の http を loopback で比べた読み替えの可否、旧 OAuth 試験 53 件の扱い（いずれも Board・Sam の判断）。依存を入れた `npm test`、実機の Gitea、GP-09 の時間の長さ、failed の終了 code と `kind`・`reason` 以外の key は未検証。
+- 再開の手順: `check_messages` で Board の返答を読む。再実測は `cd .scratch/sb102-pat-on-d146/packages/commands && node --test tests/gitea-direct-pat-*.test.js`（92 件）。
