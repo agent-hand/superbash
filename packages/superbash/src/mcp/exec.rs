@@ -9,7 +9,7 @@ use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -17,6 +17,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::json;
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
+use tokio::sync::Notify;
 
 use crate::config::split_seq;
 use crate::prepared::PreparedToolset;
@@ -38,6 +39,17 @@ pub struct Outcome {
     pub stdout: String,
     pub stderr: String,
     /// shell と同じく、signal で終わった時は 128 + signal
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+}
+
+/// 登録 step の結果。stderr の本文は持たない。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundedOutcome {
+    pub stdout: Vec<u8>,
+    pub stderr_bytes: usize,
+    pub stdout_exceeded: bool,
+    pub stderr_exceeded: bool,
     pub exit_code: Option<i32>,
     pub timed_out: bool,
 }
@@ -298,6 +310,137 @@ impl Runner {
         Ok(c)
     }
 
+    /// 登録の葉を起こす。保存の根は渡さず、scope dir も write に足さない（資格情報 I/F 5.5・P-6）。
+    fn command_registration(
+        &self,
+        name: &str,
+        args_json: &str,
+        project: &ProjectScope,
+    ) -> Result<Command> {
+        let p = &self.prepared;
+        check_prepared(p)?;
+        let mut c = Command::new(&p.node);
+        if let Some(sb) = &self.sandbox {
+            let top = split_seq(name)
+                .first()
+                .and_then(|w| p.commands().iter().find(|c| c.name == *w));
+            if let Some(top) = top {
+                // 共通の保存の根は、登録コマンドからも読めず・書けない（Issue #96、T-40）
+                let deny: Vec<PathBuf> = self.credential_deny.iter().cloned().collect();
+                let prefix: Vec<String> = sb
+                    .prefix_for_deny(top.tool_name(), &[], &deny)?
+                    .iter()
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .collect();
+                c.env(SANDBOX_ENV, serde_json::to_string(&prefix)?);
+            }
+        }
+        c.env_remove(PROJECT_ENV);
+        if let ProjectScope::Valid(v) = project {
+            c.env(PROJECT_ENV, v);
+        }
+        c.env(PROJECT_STATE_ENV, project.state());
+        c.env_remove(CREDENTIAL_ROOT_ENV);
+        c.arg(&p.wrapper).arg(name).arg(args_json);
+        c.stdin(Stdio::null()).process_group(0);
+        Ok(c)
+    }
+
+    /// 登録の 1 step。stdout・stderr は byte 上限で切り、超えたら process group を止める。
+    /// stderr の本文は返さない。既存の `run_scoped_stdin` は呼ばない。
+    pub async fn run_registration_bounded(
+        &self,
+        name: &str,
+        args_json: &str,
+        timeout: Duration,
+        project: &ProjectScope,
+        stdin: &[u8],
+        stdout_limit: usize,
+        stderr_limit: usize,
+    ) -> Result<BoundedOutcome> {
+        let mut cmd = self.command_registration(name, args_json, project)?;
+        cmd.stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdin(Stdio::piped());
+        let mut child = cmd.spawn().context("node を起動できない")?;
+        let guard = GroupKill::new(&child);
+        if let Some(mut pipe) = child.stdin.take() {
+            use tokio::io::AsyncWriteExt;
+            let _ = pipe.write_all(stdin).await;
+            let _ = pipe.shutdown().await;
+        }
+
+        let out = Arc::new(Mutex::new(Vec::new()));
+        let err = Arc::new(Mutex::new(Vec::new()));
+        let out_ex = Arc::new(AtomicBool::new(false));
+        let err_ex = Arc::new(AtomicBool::new(false));
+        let notify = Arc::new(Notify::new());
+        let t_out = tokio::spawn(pump_capped(
+            child.stdout.take().unwrap(),
+            out.clone(),
+            stdout_limit,
+            out_ex.clone(),
+            notify.clone(),
+        ));
+        let t_err = tokio::spawn(pump_capped(
+            child.stderr.take().unwrap(),
+            err.clone(),
+            stderr_limit,
+            err_ex.clone(),
+            notify.clone(),
+        ));
+
+        let waited = {
+            let wait = child.wait();
+            tokio::pin!(wait);
+            tokio::time::timeout(timeout, async {
+                loop {
+                    tokio::select! {
+                        status = &mut wait => return Ok(status),
+                        _ = notify.notified() => {
+                            if out_ex.load(Ordering::Relaxed) || err_ex.load(Ordering::Relaxed) {
+                                return Err(());
+                            }
+                        }
+                    }
+                }
+            })
+            .await
+        };
+
+        let (exit, timed_out, exceeded) = match waited {
+            Ok(Ok(status)) => (exit_code(status?), false, false),
+            Ok(Err(())) => {
+                guard.kill();
+                let _ = child.wait().await;
+                (None, false, true)
+            }
+            Err(_) => {
+                guard.kill();
+                let _ = child.wait().await;
+                (None, true, false)
+            }
+        };
+        guard.disarm();
+        let _ = tokio::time::timeout(DRAIN_WAIT, async {
+            let _ = t_out.await;
+            let _ = t_err.await;
+        })
+        .await;
+        let stdout_exceeded = exceeded && out_ex.load(Ordering::Relaxed);
+        let stderr_exceeded = exceeded && err_ex.load(Ordering::Relaxed);
+        let stdout = out.lock().unwrap().clone();
+        let stderr_bytes = err.lock().unwrap().len();
+        Ok(BoundedOutcome {
+            stdout,
+            stderr_bytes,
+            stdout_exceeded,
+            stderr_exceeded,
+            exit_code: exit,
+            timed_out,
+        })
+    }
+
     /// 完了するか時間切れまで待ち、その時までの出力を返す。
     pub async fn run(&self, name: &str, args_json: &str, timeout: Duration) -> Result<Outcome> {
         self.run_scoped(name, args_json, timeout, &ProjectScope::Missing)
@@ -503,6 +646,31 @@ impl Runner {
             next_offset: offset + n as u64,
             available_bytes,
         })
+    }
+}
+
+async fn pump_capped<R: tokio::io::AsyncRead + Unpin>(
+    mut r: R,
+    into: Arc<Mutex<Vec<u8>>>,
+    limit: usize,
+    exceeded: Arc<AtomicBool>,
+    notify: Arc<Notify>,
+) {
+    let mut buf = [0u8; 8192];
+    while let Ok(n) = r.read(&mut buf).await {
+        if n == 0 {
+            break;
+        }
+        let mut guard = into.lock().unwrap();
+        let room = limit.saturating_sub(guard.len());
+        if n > room {
+            guard.extend_from_slice(&buf[..room]);
+            drop(guard);
+            exceeded.store(true, Ordering::Relaxed);
+            notify.notify_one();
+            break;
+        }
+        guard.extend_from_slice(&buf[..n]);
     }
 }
 

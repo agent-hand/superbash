@@ -51,6 +51,9 @@ pub struct CredentialManager {
     root: Option<PathBuf>,
     /// 同じ process の中の保存と読込を直列にする。
     lock: Arc<Mutex<()>>,
+    /// 試験だけの観測: `put` が呼ばれた回数（成否を問わない）。通常の build には無い。
+    #[cfg(test)]
+    put_calls: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Clone for CredentialManager {
@@ -58,6 +61,8 @@ impl Clone for CredentialManager {
         Self {
             root: self.root.clone(),
             lock: Arc::clone(&self.lock),
+            #[cfg(test)]
+            put_calls: Arc::clone(&self.put_calls),
         }
     }
 }
@@ -77,7 +82,15 @@ impl CredentialManager {
         Self {
             root,
             lock: Arc::new(Mutex::new(())),
+            #[cfg(test)]
+            put_calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         }
+    }
+
+    /// 試験だけの観測口: この manager（と、その `Clone`）で `put` が呼ばれた回数。
+    #[cfg(test)]
+    pub(crate) fn put_calls(&self) -> usize {
+        self.put_calls.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// `command_name` は解決済みの最上位 command の名前。
@@ -87,6 +100,9 @@ impl CredentialManager {
         command_name: &str,
         credentials: &Value,
     ) -> Result<(), CredentialError> {
+        #[cfg(test)]
+        self.put_calls
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let ScopeId::Project(name) = scope;
         // 相対 path の根には保存も読込もしない（server の作業 dir の下へ書かない）。
         let root = self
@@ -295,6 +311,17 @@ mod tests {
 
     fn mgr(dir: &Path) -> CredentialManager {
         CredentialManager::new(Some(dir.to_path_buf()))
+    }
+
+    #[test]
+    fn put_calls_counts_every_call_across_clones() {
+        let m = CredentialManager::new(None);
+        assert_eq!(m.put_calls(), 0);
+        // 失敗する put（root の無い project）も、Clone 越しの呼出しも数える
+        let p = ScopeId::Project("p".to_string());
+        assert!(m.put(&p, "probe", &json!({"v": "synthetic"})).is_err());
+        assert!(m.clone().put(&p, "probe", &json!({"v": 1})).is_err());
+        assert_eq!(m.put_calls(), 2);
     }
 
     fn files_under(root: &Path) -> Vec<PathBuf> {

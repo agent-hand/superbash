@@ -9,16 +9,21 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use axum::extract::{ConnectInfo, Request};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, Uri, header};
 use axum::middleware::Next;
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use tokio::net::TcpListener;
 
+use super::registration_events::{
+    CALLBACK_HTML_OK, CALLBACK_HTML_REJECTED, CALLBACK_PATH, Delivered, Events,
+    parse_callback_query,
+};
 use super::server::{ConnectionServer, SuperbashServer, repo_from_uri};
 
 pub const ENDPOINT: &str = "/mcp";
@@ -193,12 +198,41 @@ fn config(host: &str) -> StreamableHttpServerConfig {
         .with_allowed_origins(origins)
 }
 
+/// 外部認可の callback の受領（`GET /credential/callback`。Issue #50。oauth-authorization-flow 6.10.4）。
+/// state が、callback を待つ期限内の登録の物と一致する時だけ 200。他（query が無い・読めない・
+/// state が未知・消費済み・期限切れ・取消済み）は全て同じ 400。応答は固定の HTML だけで、受けた値を埋め込まない。
+/// ここでは登録コマンドを起こさない（再開は `register_status` の側）。
+fn callback_response(events: &Events, query: Option<&str>, now: Instant) -> Response {
+    let accepted = query
+        .and_then(parse_callback_query)
+        .is_some_and(|(state, params)| {
+            events.deliver_callback(&state, params, now) == Delivered::Accepted
+        });
+    let (status, html) = if accepted {
+        (StatusCode::OK, CALLBACK_HTML_OK)
+    } else {
+        (StatusCode::BAD_REQUEST, CALLBACK_HTML_REJECTED)
+    };
+    (
+        status,
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        html,
+    )
+        .into_response()
+}
+
 /// 待ち受けた socket（address を知ってから動かす。試験は空き port で使う）。
 pub struct Bound {
     listener: TcpListener,
     /// 解いた待ち受けの host（Host と Origin の確かめに使う）
     bind: String,
     allow: Option<Cidr>,
+    /// 外部認可イベントの相関（既定は callback URL 無しの空の物。どの callback も受けない）
+    events: Events,
     pub addr: SocketAddr,
 }
 
@@ -213,11 +247,18 @@ pub async fn bind(host: &str, port: u16) -> Result<Bound> {
         listener,
         bind,
         allow,
+        events: Events::new(None),
         addr,
     })
 }
 
 impl Bound {
+    /// 外部認可イベントの相関を差し替える（登録の側と同じ `Events` を共有する。Issue #50）。
+    pub fn with_events(mut self, events: Events) -> Self {
+        self.events = events;
+        self
+    }
+
     /// 接続 URL の `repo` で toolset を選ぶ（契約 6 章）。toolset の指定無しで動き、接続 0 でも待ち受ける。
     pub async fn run_connections(self, server: ConnectionServer) -> Result<()> {
         self.run(move || server.for_session(), true).await
@@ -245,13 +286,23 @@ impl Bound {
         );
         // 接続元の範囲は TCP の peer の address だけで決める（header は見ない）。範囲の外は 403。
         // 接続単位の時は、どの method でも先に URL を検査する（契約 1 章）。誤りは 400 と理由。
-        let app = axum::Router::new().route_service(ENDPOINT, service).layer(
+        // callback は MCP のセッションも `repo` も持たない GET。接続元の範囲の確かめは同じに掛かる。
+        let events = self.events.clone();
+        let app = axum::Router::new()
+            .route_service(ENDPOINT, service)
+            .route(
+                CALLBACK_PATH,
+                axum::routing::get(move |uri: Uri| async move {
+                    callback_response(&events, uri.query(), Instant::now())
+                }),
+            )
+            .layer(
             axum::middleware::from_fn(
                 move |ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request, next: Next| async move {
                     if !peer_allowed(allow, peer.ip()) {
                         return StatusCode::FORBIDDEN.into_response();
                     }
-                    if by_repo && let Err(e) = repo_from_uri(req.uri()) {
+                    if by_repo && req.uri().path() != CALLBACK_PATH && let Err(e) = repo_from_uri(req.uri()) {
  return (StatusCode::BAD_REQUEST, e).into_response();
  }
                     // MCP セッションも project の header も無い道具の呼出しは、資格情報の scope が決まらない。
@@ -339,7 +390,8 @@ pub async fn serve(server: SuperbashServer, host: &str, port: u16) -> Result<()>
 
 /// `serve` の接続単位の版（toolset は接続 URL の `repo` で選ぶ）。
 pub async fn serve_connections(server: ConnectionServer, host: &str, port: u16) -> Result<()> {
-    let bound = bind(host, port).await?;
+    // callback の route と登録の記録は、同じ `Events` を見る（Issue #50。別々だと callback が登録へ届かない）。
+    let bound = bind(host, port).await?.with_events(server.events().clone());
     println!("superbash: listening on http://{}{ENDPOINT}", bound.addr);
     until_signal(bound.run_connections(server)).await
 }
@@ -471,6 +523,70 @@ mod link_local_tests {
         let c = Cidr::parse("fe80::/10").unwrap();
         let e = pick_bind(c, "fe80::/10", &["fe80::1".parse().unwrap()]).unwrap_err();
         assert!(format!("{e:#}").contains("link-local"), "{e:#}");
+    }
+}
+
+#[cfg(test)]
+mod callback_tests {
+    use super::super::registration_events::Wait;
+    use super::*;
+
+    fn waiting() -> (Events, String, Instant) {
+        let ev = Events::new(Some("http://127.0.0.1:1/credential/callback".to_string()));
+        let now = Instant::now();
+        let state = ev.prepare_state().unwrap().unwrap();
+        ev.open(
+            "reg-1",
+            "conn-a",
+            Wait::Callback {
+                state: state.clone(),
+            },
+            now,
+        )
+        .unwrap();
+        (ev, state, now)
+    }
+
+    #[test]
+    fn valid_state_is_accepted_once() {
+        let (ev, state, now) = waiting();
+        let q = format!("state={state}&code=synthetic");
+        let r = callback_response(&ev, Some(&q), now);
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(r.headers()[header::REFERRER_POLICY], "no-referrer");
+        // 同じ state の 2 度目は受けない
+        let r = callback_response(&ev, Some(&q), now);
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn other_requests_get_the_same_rejection() {
+        let (ev, state, now) = waiting();
+        for q in [
+            None,
+            Some(String::new()),
+            Some("code=synthetic".to_string()),
+            Some("state=wrong-state-0000&code=synthetic".to_string()),
+            Some(format!("state={state}&state={state}")),
+            Some("state=%zz".to_string()),
+        ] {
+            let r = callback_response(&ev, q.as_deref(), now);
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{q:?}");
+        }
+        // 受けなかった要求は、待ちの記録を変えない
+        let q = format!("state={state}&code=synthetic");
+        assert_eq!(
+            callback_response(&ev, Some(&q), now).status(),
+            StatusCode::OK
+        );
+    }
+
+    #[test]
+    fn default_events_accept_nothing() {
+        let ev = Events::new(None);
+        let r = callback_response(&ev, Some("state=abc&code=x"), Instant::now());
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
     }
 }
 

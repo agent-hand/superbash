@@ -69,25 +69,13 @@ pub struct Command {
     /// `tools_list` は宣言の有無で絞らず、宣言の無い要素の利用可否・不可理由を null で返す（Issue #83）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub register: Option<RegisterDef>,
-    /// 資格情報の受渡しの宣言（Issue #96）。ある葉だけが、実行の時に stdin で資格情報を受け取る
+    /// 実行する側の宣言（credential-interface.md 5.3、P-12）。葉だけが持つ。
     #[serde(
-        rename = "targetBinding",
         default,
+        rename = "targetBinding",
         skip_serializing_if = "Option::is_none"
     )]
     pub target_binding: Option<TargetBinding>,
-}
-
-/// 葉が使う資格情報の宣言。`credentialRef` は登録の宣言（`register.credentialRef`）と同じ名前で結ぶ。
-/// `targetArg` は既存の宣言として読むだけで、保存先の決定には使わない（ADR 0001）。
-/// 保存の軸は接続元キーと解決済みの最上位 command 名だけ。
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct TargetBinding {
-    #[serde(rename = "credentialRef")]
-    pub credential_ref: String,
-    #[serde(rename = "targetArg", default, skip_serializing_if = "Option::is_none")]
-    pub target_arg: Option<String>,
 }
 
 /// 登録画面の宣言。利用可否と理由は宣言値で、superbash は判定しない。
@@ -99,10 +87,10 @@ pub struct RegisterDef {
     /// 利用できない理由（宣言値）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<String>,
-    /// 登録した資格情報の名前（Issue #96）。ある時だけ、登録の結果を共通の CredentialManager へ保存する
+    /// 共通管理で参照する資格情報の識別子。`available` が true の時は必須で、toolset 内で重複しない（5.3）。
     #[serde(
-        rename = "credentialRef",
         default,
+        rename = "credentialRef",
         skip_serializing_if = "Option::is_none"
     )]
     pub credential_ref: Option<String>,
@@ -121,6 +109,17 @@ pub struct SubmitDef {
     /// 葉へ渡す固定の引数（宣言値。入力値は入れない）
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub args: serde_json::Map<String, serde_json::Value>,
+}
+
+/// 実行する葉が参照する資格情報と、対象を指す実行引数（P-12）。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TargetBinding {
+    #[serde(rename = "credentialRef")]
+    pub credential_ref: String,
+    /// 書かないのは、対象を持たない credential だけ（要否の印は仕様に無い。検査は空文字だけ）。
+    #[serde(default, rename = "targetArg", skip_serializing_if = "Option::is_none")]
+    pub target_arg: Option<String>,
 }
 
 /// 画面定義。superbash がここから HTML を作る。
