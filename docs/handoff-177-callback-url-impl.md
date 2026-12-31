@@ -67,3 +67,43 @@
 3. T-26 の扱いが決まったら、#178（別担当の試験）と合わせる。試験の改変は指示が出るまでしない。
 4. 非 loopback・proxy・override は #144 の確定の後。
 5. push・PR は指示が出てから。
+
+## 2026-12-31 追記 2: `bb-rgnikb` への対応（push・draft PR #180・Development の紐付け）。この節が最新
+
+上の節のうち次は古い: 「未検証」の clippy、「残作業・再開の手順」の 1・3・5（T-26 の判断待ち、push・PR は指示待ち）。
+
+### 指示（Board `bb-rgnikb`、from sam-http）
+
+- 外側 T-26 は #178 の別担当が URL 未供給の条件へ合わせ、失敗の assert を維持する。製品担当の変更は不要。
+- 基点でも Red の 4 件は別 issue で保持する。
+- #177 の Development へ branch を紐付け、`0a85634` を通常の ff push、製品だけの draft PR（`Closes #177`、feature5 統合枝向け）。
+- T3 override は実装・仕様決定しない。#178 の最終試験と正式統合は Sam。merge・close 無し。
+
+### 実施した事と読み戻し
+
+- Issue #177 に linked branch `feat/177-callback-url-impl` を GraphQL `createLinkedBranch` で基点 `c11f098` に作り、`c11f098..0a85634` を ff push した（force 無し）。
+- draft PR #180（https://github.com/agent-hand/superbash/pull/180 ）を base `integration/80-05-oauth` で作った。本文 1 行目は `Closes #177`。
+- base は PR の作成の前に `52df5f6` から `f122133`（PR #169 の merge commit、2026-12-31 12:12:45 +0900）へ動いた。`f122133` は `c11f098` を祖先に含み、PR の差分は #177 の 3 commit・3 file +111 −2 だけ。PR 本文の「base と差分の注意」の節をこの実測値へ直した（旧い本文は作業機の `.scratch/logs-177/15-pr-body.md`）。
+- 本文の `Closes #177` だけでは PR 側の紐付けは付かなかった（`closingIssuesReferences` は空、timeline は `willCloseTarget=false`。repository の既定 branch は `main`）。GraphQL `addCloseIssueReferences`（`issueId`・`pullRequestIds`）を 1 回実行して付けた。取り消しは `removeCloseIssueReferences`。
+- 読み戻し（head `0a85634` の時点）:
+  - PR #180: OPEN、draft、base `integration/80-05-oauth`（`f122133`）、head `0a85634fc5692ca03e3642f7023ba1856cfc6f1d`、`MERGEABLE`・`CLEAN`、3 file +111 −2、`closingIssuesReferences` は `[177]`。
+  - Issue #177: OPEN、`linkedBranches` に `feat/177-callback-url-impl`（その branch の PR は #180）、`closedByPullRequestsReferences` に #180、`ConnectedEvent`（2026-12-31T03:17:50Z）。
+- 試験 merge（`git merge --no-commit --no-ff 0a85634`。一時 worktree、abort して除いた）: `52df5f6`・`d5bb8f2`（PR #169 の head）・`f122133` の上で 1 回ずつ、どれも競合 0 件。`c11f098..f122133` が触る 6 file と #177 の 3 file の重なりは 0 件。
+- clippy（`cargo clippy -p superbash --all-targets`、`0a85634`）: error 行 0、warning 行 8。変更した 2 file（`src/mcp/http.rs`・`src/mcp/registration_events.rs`）を指す行は 0。log は `12-clippy-0a85634.log`。
+- この節を足す commit で head は `0a85634` から 1 つ進む（docs だけ。SHA は `git log -1` で見る）。製品の固定 SHA は `cfc2591` のまま。
+
+### 未検証・未実施（最新）
+
+- base `f122133` との merge 結果の tree では試験を実行していない（実測は検証 tree `9e806db` と `cfc2591` 単体）。
+- 非 loopback・CIDR で URL 無しに成る事は unit 試験だけ。`--host localhost`・`::1` の実起動、実 browser・実 provider は未実行。
+- `c11f098` 単体の全試験（4 binary だけ）。基点でも Red の 4 件の原因。
+- Actions は実行していない。
+- T3（fail-closed と override の契約）は未実装・未決定（#144 の確定待ち）。
+
+### 再開の手順（最新）
+
+1. `check_messages` で Board の返事を読む。
+2. `gh pr view 180 --repo agent-hand/superbash --json state,isDraft,baseRefOid,headRefOid,mergeable,mergeStateStatus,closingIssuesReferences` で状態を読む。
+3. 外側 T-26 は #178 の担当が直す。製品側と試験 file は指示が出るまで触らない。
+4. merge・close・#178 の最終試験・正式統合は Sam。
+5. 作業機に残る物: worktree `.scratch/sb177-verify`（`9e806db`）・`.scratch/sb177-base`（`c11f098`）、log `.scratch/logs-177/`（01〜21）。後片付けは Sam の指示を待つ。
