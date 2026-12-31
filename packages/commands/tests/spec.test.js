@@ -83,6 +83,7 @@ test('toolconfig.json の tools と、入れ子の commands の木', () => {
       'npm credential register',
       'github repo create',
       'github release create',
+      'github credential register',
       'gitea repo create',
       'gitea release create',
       'gitea credential register',

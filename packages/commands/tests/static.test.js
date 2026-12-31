@@ -26,6 +26,59 @@ function codeFiles() {
   return [...src, ...dist];
 }
 
+const NL = String.fromCharCode(10);
+
+// 公式の GitHub の宛先（provider 固有の固定 URL）の狭い例外（#46 の登録の葉。#103 の独立期待値）。
+// 許すのは、下の 3 つの file の、下の文字列と完全に同じ 1 行だけ（file ごとに 1 回まで）。
+// - source: src/github/lib/register.ts の GITHUB_ENDPOINTS の定義の 1 か所。
+// - 直接生成の dist: tools/github/dist/{cli,main}.mjs に、その定義が写った 1 行。
+// 他の file・他の行・形の違う行（別の host、path 付き、分割、2 回目）は、今までどおり下の規則に掛かる。
+const OFFICIAL_GITHUB_SRC = 'src/github/lib/register.ts';
+const OFFICIAL_GITHUB_DIST_LINE = 'var GITHUB_ENDPOINTS = { web: "https://github.com", api: "https://api.github.com" };';
+const OFFICIAL_GITHUB = Object.freeze({
+  [OFFICIAL_GITHUB_SRC]: "export const GITHUB_ENDPOINTS: Endpoints = { web: 'https://github.com', api: 'https://api.github.com' };",
+  'tools/github/dist/cli.mjs': OFFICIAL_GITHUB_DIST_LINE,
+  'tools/github/dist/main.mjs': OFFICIAL_GITHUB_DIST_LINE,
+});
+
+const relOf = (f) => path.relative(ROOT, f).split(path.sep).join('/');
+
+/** rel の file で許された行が何回あるか（許しの無い file は 0）。 */
+function officialGithubHits(rel, text) {
+  const allowed = OFFICIAL_GITHUB[rel];
+  if (allowed === undefined) return 0;
+  return text.split(NL).filter((l) => l === allowed).length;
+}
+
+/** 許された 1 行だけを除いた本文を返す。許しの無い file はそのまま。2 回以上あれば誤り。 */
+function withoutOfficialGithub(rel, text) {
+  const allowed = OFFICIAL_GITHUB[rel];
+  if (allowed === undefined) return text;
+  const hits = officialGithubHits(rel, text);
+  assert.ok(hits <= 1, `${rel}: 公式の GitHub の固定 URL の行は 1 回まで（${hits} 回ある）`);
+  return text
+    .split(NL)
+    .filter((l) => l !== allowed)
+    .join(NL);
+}
+
+// 宛先を持たない事の規則。
+const DESTINATION_FORBIDDEN = [
+  /verdaccio/i,
+  /PUBLISH_/,
+  /giteaUrl|giteaUsername|verdaccioRegistry/,
+  /registry\.npmjs\.org/,
+  /https:\/\/github\.com\//, // gh の出力に無い時に URL を組む code
+  /['"`]https?:\/\/[A-Za-z0-9]/, // URL の文字列（定数・組み立て）。gh の出力から拾う正規表現は除く
+  /\$\{[^}]*(baseUrl|BASE_URL)[^}]*\}\/\$\{/, // Gitea の url を組み立てる
+];
+
+/** rel の file の本文 text が掛かる規則（無ければ空の配列）。 */
+function destinationHits(rel, text) {
+  const scanned = withoutOfficialGithub(rel, text.replace(/"\$schema":\s*"[^"]*"/, ''));
+  return DESTINATION_FORBIDDEN.filter((re) => re.test(scanned));
+}
+
 test('src/ と tools/ の code は shell を通さない（shell の option・exec・sh -c を使わない）', () => {
   const files = codeFiles();
   assert.ok(files.length > 0);
@@ -44,15 +97,7 @@ test('src/ と tools/ の code は shell を通さない（shell の option・ex
 
 test('宛先を持たない: src/ と tools/ の code と manifest に、設定 key・環境変数・URL の定数・URL を組む code が無い', () => {
   const files = [...codeFiles(), path.join(ROOT, '.manifest', 'toolconfig.json')];
-  const forbidden = [
-    /verdaccio/i,
-    /PUBLISH_/,
-    /giteaUrl|giteaUsername|verdaccioRegistry/,
-    /registry\.npmjs\.org/,
-    /https:\/\/github\.com\//, // gh の出力に無い時に URL を組む code
-    /['"`]https?:\/\/[A-Za-z0-9]/, // URL の文字列（定数・組み立て）。gh の出力から拾う正規表現は除く
-    /\$\{[^}]*(baseUrl|BASE_URL)[^}]*\}\/\$\{/, // Gitea の url を組み立てる
-  ];
+  const forbidden = DESTINATION_FORBIDDEN;
   // npm の登録（#49）だけは、正規の registry の 1 つに固定する（docs/specs/npm-credential-registration.md 4 章）。
   // 定数を置く 1 file と、それを中に含む npm の dist の 2 file に限り、定数の文字列そのもの（引用符付きの完全一致）だけを除いてから、同じ禁止を全て当てる。
   const npmFixed = ['https://registry.npmjs.org/', 'registry.npmjs.org'];
@@ -80,7 +125,7 @@ test('宛先を持たない: src/ と tools/ の code と manifest に、設定 
     'tools/npm/dist/main.mjs': [distLine],
   };
   for (const f of files) {
-    const rel = path.relative(ROOT, f).split(path.sep).join('/');
+    const rel = relOf(f);
     let text = fs.readFileSync(f, 'utf8').replace(/"\$schema":\s*"[^"]*"/, '');
     for (const line of allowedLines[rel] || []) {
       const lines = text.split('\n');
@@ -93,11 +138,81 @@ test('宛先を持たない: src/ と tools/ の code と manifest に、設定 
     if (privateFixedFiles.has(path.resolve(f))) {
       for (const v of privateFixed) for (const q of ["'", '"']) text = text.split(q + v + q).join(q + q);
     }
+    // 公式の GitHub の固定 URL の狭い例外（#46 の登録の葉。上の withoutOfficialGithub と同じ規則）。
+    text = withoutOfficialGithub(rel, text);
     for (const re of forbidden) assert.equal(re.test(text), false, `${rel} に ${re}`);
   }
   // host の設定の読み込み（github・gitea・npm の config）は無い。
   for (const d of ['lib', 'github', 'gitea', 'npm']) assert.equal(fs.existsSync(path.join(ROOT, 'src', d, 'config.ts')), false, d);
   for (const d of ['github', 'gitea', 'npm']) assert.equal(fs.existsSync(path.join(ROOT, 'src', d, 'lib', 'config.ts')), false, d);
+});
+
+test('公式の GitHub の固定 URL: source の 1 か所と、直接生成の dist（cli・main）の各 1 行にちょうど 1 回ずつある', (t) => {
+  if (!fs.existsSync(path.join(ROOT, ...OFFICIAL_GITHUB_SRC.split('/')))) {
+    t.skip(`${OFFICIAL_GITHUB_SRC} が無い（登録の葉が未実装）`);
+    return;
+  }
+  for (const rel of Object.keys(OFFICIAL_GITHUB)) {
+    const f = path.join(ROOT, ...rel.split('/'));
+    assert.ok(fs.existsSync(f), `${rel} が無い`);
+    assert.equal(officialGithubHits(rel, fs.readFileSync(f, 'utf8')), 1, `${rel}: 許された行はちょうど 1 回`);
+  }
+});
+
+test('照合の目: 公式の GitHub の固定 URL の例外は、3 つの file の完全に同じ 1 行だけに効く', () => {
+  const srcLine = OFFICIAL_GITHUB[OFFICIAL_GITHUB_SRC];
+  const urlRule = (rel, text) => destinationHits(rel, text).length > 0;
+  const DIST = ['tools/github/dist/cli.mjs', 'tools/github/dist/main.mjs'];
+
+  // 許された file の許された行は通る。
+  assert.equal(urlRule(OFFICIAL_GITHUB_SRC, ['// a', srcLine, '// b'].join(NL)), false);
+  for (const rel of DIST) assert.equal(urlRule(rel, ['// a', OFFICIAL_GITHUB_DIST_LINE, '// b'].join(NL)), false);
+
+  // 同じ行でも、他の file では通らない（source・dist・manifest）。
+  for (const rel of [
+    'src/github/lib/registration.ts',
+    'src/github/lib/github.ts',
+    'src/gitea/lib/register.ts',
+    'src/lib/register.ts',
+    'tools/gitea/dist/cli.mjs',
+    'tools/npm/dist/main.mjs',
+    'tools/github/dist/other.mjs',
+    '.manifest/toolconfig.json',
+  ]) {
+    assert.equal(urlRule(rel, srcLine), true, `${rel}: source の行`);
+    assert.equal(urlRule(rel, OFFICIAL_GITHUB_DIST_LINE), true, `${rel}: dist の行`);
+  }
+  // source の行は dist で、dist の行は source で通らない。
+  assert.equal(urlRule(OFFICIAL_GITHUB_SRC, OFFICIAL_GITHUB_DIST_LINE), true);
+  for (const rel of DIST) assert.equal(urlRule(rel, srcLine), true);
+
+  // 許された file でも、形の違う行は通らない。
+  for (const line of [
+    srcLine.replace('https://github.com', 'https://github.example.invalid'),
+    srcLine.replace('https://api.github.com', 'https://api.github.com/'),
+    srcLine.replace('https://github.com', 'http://github.com'),
+    srcLine.replace(' };', ", uploads: 'https://uploads.github.com' };"),
+    srcLine.replace('GITHUB_ENDPOINTS', 'OTHER_ENDPOINTS'),
+    `  ${srcLine}`,
+    `${srcLine} // more`,
+    "const base = 'https://github.com';",
+    "const u = 'https://github.com/' + owner;",
+  ]) {
+    assert.equal(urlRule(OFFICIAL_GITHUB_SRC, line), true, line);
+    assert.equal(urlRule(OFFICIAL_GITHUB_SRC, [srcLine, line].join(NL)), true, `許された行の隣: ${line}`);
+  }
+  for (const rel of DIST) {
+    assert.equal(urlRule(rel, OFFICIAL_GITHUB_DIST_LINE.replace('https://github.com', 'https://github.example.invalid')), true);
+    assert.equal(urlRule(rel, `${OFFICIAL_GITHUB_DIST_LINE} var X = "https://x.example.invalid";`), true);
+  }
+
+  // 許された行が 2 回あれば誤り。
+  assert.throws(() => destinationHits(OFFICIAL_GITHUB_SRC, [srcLine, srcLine].join(NL)), /1 回まで/);
+  for (const rel of DIST) assert.throws(() => destinationHits(rel, [OFFICIAL_GITHUB_DIST_LINE, '', OFFICIAL_GITHUB_DIST_LINE].join(NL)), /1 回まで/);
+
+  // 例外は URL の規則以外を緩めない。
+  assert.equal(urlRule(OFFICIAL_GITHUB_SRC, [srcLine, 'const r = process.env.PUBLISH_TARGET;'].join(NL)), true);
+  assert.equal(urlRule(OFFICIAL_GITHUB_SRC, 'const ok = 1;'), false);
 });
 
 test('repo の file に手元の home の path を入れない', () => {

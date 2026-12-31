@@ -33,7 +33,7 @@ function parse([tool, ...rest]) {
   const got = defs[tool](rest);
   return { subcommand: `${tool} ${got.subcommand}`, values: got.values };
 }
-const NAMES = ['npm publish', 'npm credential register', 'github repo create', 'github release create', 'gitea repo create', 'gitea release create', 'gitea credential register'];
+const NAMES = ['npm publish', 'npm credential register', 'github repo create', 'github release create', 'github credential register', 'gitea repo create', 'gitea release create', 'gitea credential register'];
 
 const REGISTRY = 'http://registry.example.invalid:4873/';
 const OTHER_REGISTRY = 'http://other.example.invalid:4873/';
@@ -80,6 +80,7 @@ test('manifest の木: 上の要素は npm・github・gitea（各 spec.subcomman
   assert.deepEqual(github.subcommands.map((c) => [c.name, c.subcommands.map((x) => x.name)]), [
     ['repo', ['create']],
     ['release', ['create']],
+    ['credential', ['register']],
   ]);
   assert.ok(!pubLeaves.some((l) => /(^|\s)(pr|pull|merge|ci|run|status)(\s|$)/.test(l.name)));
 });
