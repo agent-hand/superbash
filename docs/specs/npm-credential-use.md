@@ -1461,3 +1461,23 @@ ADR 0002 の 6 章と 12.12.5 の未決は、そのまま残る。この章で�
   2. C-2（14.11.5）。Sam の判断。
   3. P1 を固定した 8.0.2 で確かめる事（A-12）。実装の側（#111）の試験で行う。成り立たない時の手段は 14.11.3。
 - #165 へ渡す共通の確定条件（14.6）は、上の 3 点で止めない。組 A に掛かる受入条件は、3 点に依らない。
+
+#### 14.11.7 npm-packlist 8.0.2 の原文の読取り（当枠。2026-12-31）
+
+- 出所: 当枠が `https://unpkg.com/npm-packlist@8.0.2/lib/index.js`（456 行）と同じ版の `package.json`、`https://unpkg.com/ignore-walk@6.0.4/lib/index.js`・`@6.0.5`（どちらも 310 行）を、認証の無い GET で読んだ（保存していない）。静的な読取りで、実行はしていない。
+- 14.11.3 の「8.0.2 そのものでは走らせていない」は変わらない。この節は、8.0.2 の code の上で P1 の条件が読める事を足すだけである。
+
+| 場所（8.0.2 の `lib/index.js`） | 読めた事 |
+|---|---|
+| 84 行 | walker の path は `opts?.path` か `tree.path` |
+| 97 行 | `this.tree = tree` |
+| 368〜370 行 | `tree.isProjectRoot` が真の時、束ねる対象は `tree.package.bundleDependencies`、無ければ `[]` |
+| 371〜373 行 | 偽の時、束ねる対象は `dependencies` と `optionalDependencies` の key |
+| 376〜377 行 | 束ねる対象の 1 件ごとに `this.tree.edgesOut.get(dep)` を呼ぶ |
+| 443〜456 行 | 公開の関数は `walk(tree, options, callback)`。`new PackWalker(tree, { ...options, isPackage: true })` を作り、promise を返す |
+| 3〜5 行 | `require` は `ignore-walk`・`fs`・`path` の 3 つ。`child_process` と `process.env` の一致は 0 件 |
+
+- `package.json`: 版は 8.0.2、`engines.node` は `^14.17.0 || ^16.13.0 || >=18.0.0`、依存は `ignore-walk: ^6.0.4` だけ。
+- ignore-walk 6.0.4 と 6.0.5 の `lib/index.js`: `child_process` と `process.env` の一致は 0 件。`require` は `fs`・`path`・`events`・`minimatch`。
+- 読める事: 8.0.2 の code の上では、`isProjectRoot` が真で `bundleDependencies` が無い（か空の）object なら、376 行の繰返しは 0 回で、`edgesOut` は読まれない。14.11.3 の probe（10.0.4）の結果と同じ向きである。`isProjectRoot` が偽で `dependencies` に key が在ると、377 行で `edgesOut` が要る。
+- 読めない事: 上の行の他で tree から読む property（`workspaces` など）は、この節で読み直していない。minimatch の中は見ていない。実際の file の集合が Arborist の結果と同じかは、A-12 で確かめる（未実施）。

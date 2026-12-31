@@ -1010,3 +1010,16 @@
 - 未実施・未検証、残る条件（3 点）、行っていない事は、上の節のままである。Board・Sam の返信は、この節を書いた時点で未着である。
 
 再開の手順は、上の節の 1〜3 と同じである。
+
+### 2026-12-31T05:26Z（UTC） 14.11.7 の追記: npm-packlist 8.0.2 の原文の読取り（`bb-buh7oq`）
+
+最新の状態はこの節である。上の節の「当枠は 8.0.2 の該当の行を読み直していない」は古くなった。他の内容は上の 2 つの節のままである。
+
+- 実施した事: npm-packlist 8.0.2 の `lib/index.js`・`package.json` と、ignore-walk 6.0.4・6.0.5 の `lib/index.js` を、unpkg の認証の無い GET で当枠が読んだ（保存していない）。結果を仕様書の 14.11.7 へ追記した。
+- 確認できた事実: 8.0.2 の 368〜377 行で、`isProjectRoot` が真の時は `bundleDependencies`（無ければ `[]`）だけが束ねる対象になり、`edgesOut.get` は対象の 1 件ごとに呼ばれる。`require` は `ignore-walk`・`fs`・`path` で、`child_process`・`process.env` の一致は 0 件。ignore-walk 6.0.4・6.0.5 も一致は 0 件。読取りの時点で local の head は `4d130b8381dc06bcf1ba31e42d33511e3b6c2e22`、upstream は無く、`check_messages` は「No new messages」だった。
+- 変更 file: `docs/specs/npm-credential-use.md`（14.11.7 の追記だけ）、`docs/handoff-106-npm-use-spec.md`（この節）。
+- 未実施・未検証: 8.0.2 での実行（P1 の file の集合の一致。A-12）、`workspaces` などの他の property の読み直し、minimatch の中。他は上の節のままである。残る条件は 3 点のままである。
+- Board への報告: この節の commit の後の head と 14.11.7 は、この節を書いた時点で未送信である。commit の後に 1 通送る。その送信の結果は、この文書には書いていない（`check_messages` と Board の側の記録で読む）。
+- 行っていない事: push、PR の作成・更新、merge、close、Actions、依存の install、実の publish、実の秘密・実の認可を使う操作、実装・test の変更。
+
+再開の手順は、14.11 節の追記の節の 1〜3 と同じである。
