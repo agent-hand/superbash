@@ -189,14 +189,23 @@ impl Mechanism {
     /// tool の process の前に置く引数の列（先頭が仕組みの実行 file）。
     /// path は、あれば実体（symlink を解決）にし、bwrap は無い path を落とす（bind できない）。
     pub fn prefix(&self, policy: &Policy) -> Vec<OsString> {
+        self.prefix_deny(policy, &[])
+    }
+
+    /// `prefix` と同じ。`deny` の path の下は、読取りも書込みも拒否する（資格情報の保存の根。Issue #96）。
+    pub fn prefix_deny(&self, policy: &Policy, deny: &[PathBuf]) -> Vec<OsString> {
         match self {
             Mechanism::SandboxExec(exe) => {
                 let write: Vec<PathBuf> = policy.write.iter().map(|p| real_path(p)).collect();
-                vec![
-                    exe.clone().into_os_string(),
-                    "-p".into(),
-                    sbpl_profile(&write, policy.network).into(),
-                ]
+                let mut profile = sbpl_profile(&write, policy.network);
+                // 後ろの規則が勝つ。write に親の dir が入っていても、ここは読めず・書けない
+                for d in deny {
+                    profile.push_str(&format!(
+                        "(deny file-read* file-write* (subpath {}))\n",
+                        sbpl_str(&real_path(d).to_string_lossy())
+                    ));
+                }
+                vec![exe.clone().into_os_string(), "-p".into(), profile.into()]
             }
             Mechanism::Bwrap(exe) => {
                 let write: Vec<PathBuf> = policy
@@ -207,6 +216,16 @@ impl Mechanism {
                     .collect();
                 let mut v = vec![exe.clone().into_os_string()];
                 v.extend(bwrap_args(&write, policy.network));
+                // 末尾の `--` の前へ、権限 000 の空の tmpfs を被せる（在る path だけ。無い path は bind できない）
+                let end = v.pop();
+                for d in deny.iter().filter(|d| d.exists()) {
+                    let d = real_path(d).into_os_string();
+                    v.push("--perms".into());
+                    v.push("000".into());
+                    v.push("--tmpfs".into());
+                    v.push(d);
+                }
+                v.extend(end);
                 v
             }
         }
@@ -386,6 +405,22 @@ impl Sandbox {
             }
         }
         Ok(self.mech.prefix(&pol))
+    }
+
+    /// `prefix_for_with` と同じ。`deny` の path の下は、読取りも書込みも拒否する。
+    pub fn prefix_for_deny(
+        &self,
+        tool: &str,
+        extra_write: &[PathBuf],
+        deny: &[PathBuf],
+    ) -> Result<Vec<OsString>> {
+        let mut pol = self.policy(tool)?;
+        for p in extra_write {
+            if !pol.write.contains(p) {
+                pol.write.push(p.clone());
+            }
+        }
+        Ok(self.mech.prefix_deny(&pol, deny))
     }
 }
 
