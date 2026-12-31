@@ -418,3 +418,12 @@ GU-01〜06・08〜17、GU-20〜27（`gitea_use_server.rs`）は変えていな�
 - PR #160 の本文の照合をやり直した結果: 行末の CR と末尾の空行を除くと、送った file と一致（差は読み戻しの末尾の空行 1 行だけ）。先の照合の差分は `91d90` の空行 1 行だった。
 - branch の HEAD は、引継ぎ文書だけの commit が `8b4e90c` の後に 2 つ続く（`a98b82f` と、この訂正の commit）。試験 3 file は `8b4e90c` から変えていない。Sam へ提出する固定の試験 SHA は `8b4e90ccbb9136641147a5d669fd42f0d448e8d9`。
 - 残作業: Sam のレビュー待ち。次に再開する手順は上の T5 の節の通り。
+
+### 追記（2026-12-31 11:10 JST 頃、同じ指示 `bb-dfw9h1`。独立照合の疑問点 1 件の確認。これが最新）
+
+- 疑問点「`assertClean` に足した 1 行が Server 起動の既存試験の期待を厳しくしたか」を読み取りだけで確かめた。
+- `a3b51b2` と現行の `assertClean` の差は 1 行の追加だけ: `assert.deepEqual(H.readRecords(ctx.record).map((x) => x.name), [], ...)`（合成の道具 git・gh・tea・curl の記録が空）。併せて `useSetup` の合成の道具が `['git']` から `TRAP_TOOLS`（git・gh・tea・curl）に増えた。
+- この検査は `assertClean` を呼ぶ既存の試験（GU-01〜05・08〜16 など、Server 起動）にも掛かる。検査としては厳しくなっている。
+- 旧実装 `683c3aa` の Red（`/tmp/sb110-t5-run3.tap`）で落ちた `gitea-use.test.js` の試験は GU-07・GU-28・GU-29 だけ。既存の Server 起動の試験の合否は、この 1 行で変わっていない。
+- 試験 3 file は `8b4e90c` から変えていない。この追記の commit は引継ぎ文書だけ。
+- 残作業と再開の手順は上の T5 の節の通り（Sam のレビュー待ち）。
