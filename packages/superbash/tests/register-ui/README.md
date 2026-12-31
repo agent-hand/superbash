@@ -17,6 +17,8 @@
 - `helpers/synthetic-host.mjs`: 共通 App の実物（`mcp-app/register.html`・`register.js`・同梱の公式 SDK）を、`src/mcp/apps.rs` の `build_app_html` と同じ組立てで 1 枚にし、headless Chrome の sandbox iframe に載せる。親ページが合成 Host で、共通 App からの要求に答え、全ての message を記録する。Chrome は CDP で操作する。
 - superbash 本体・実 Host・実 WebView・provider は使わない。値は全て合成である。認可用 WebView は模型（開閉の記録）だけで、何も開かない。
 
+- `settings-nav-231.test.mjs`: 設定一覧から登録画面への遷移の結合試験（NAV-01〜NAV-05、Issue #231、ADR 0007）。上の 2 つと違い、実際の superbash を起動し、その `resources/read` の HTML を載せる。先に `cargo build` が要る。実行の方法と環境変数は file の先頭に書いた。
+
 ## 実行の手順
 
 ```sh

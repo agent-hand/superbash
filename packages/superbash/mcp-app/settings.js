@@ -12,9 +12,9 @@
 //   2. credentialStatus で表示を分ける:
 //      registered = 登録済み・再登録の button、unregistered = 未登録・登録の button、
 //      not_required = 資格不要・button 無し、unknown = 確認不能（未登録として扱わず、button も無し）
-//   3. button を押した時は、既存の道具 register_tool({command: 名前}) を呼び、その結果を
-//      共通 App の処理（register.js が toolresult へ付けた処理）へそのまま渡す。
-//      個別の画面の URI の読出し・送信・認可待ちは、全て register.js の既存の処理が行う
+//   3. button を押した時は、登録画面の既存の URI（ui://superbash/register?command=<名前>）を作り、
+//      共通 App の処理（register.js が toolresult へ付けた処理）へ渡す。道具 register_tool は呼ばない（Issue #231、ADR 0007）。
+//      その URI の resources/read・送信・認可待ちは、全て register.js の既存の処理が行う
 //   4. 「一覧へ戻る」は、open_settings を呼び直して一覧を出し直す
 // ここでは登録・認証・command の実行はしない。値は扱わない。
 const settingsEl = document.getElementById("settings");
@@ -39,7 +39,7 @@ const CREDENTIAL_BUTTON = {
 let settingsApp = null;
 // App の constructor が終った後は true（SDK の中の登録と、register.js の登録を分ける）
 let settingsAppReady = false;
-// register.js が toolresult へ付けた処理（register_tool の結果を渡す先）
+// register.js が toolresult へ付けた処理（登録画面の URI を渡す先）
 let registerToolResult = null;
 // 表示が替わる度に進める番号。遅れた応答を捨てるのに使う
 let settingsSeq = 0;
@@ -70,21 +70,28 @@ const showSettingsState = (state, message) => {
   settingsStatusEl.hidden = message === "";
 };
 
-// button を押した時: 既存の register_tool を呼び、結果を共通 App の処理へ渡す。
-const openRegister = async (name) => {
-  if (!settingsApp || !registerToolResult) return;
-  const seq = ++settingsSeq;
-  for (const button of settingsItemsEl.querySelectorAll("button")) button.disabled = true;
-  let result;
+// command の登録画面の URI。符号化は src/mcp/apps.rs の screen_uri と同じ形にする（server は他の形を受けない）。
+// encodeURIComponent が残す !'()* も、大文字の 16 進で符号化する。
+const registerUriOf = (name) =>
+  `ui://superbash/register?command=${encodeURIComponent(name).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+
+// button を押した時: 登録画面の URI を、共通 App の処理へ渡す（形は register_tool の結果と同じ）。
+// 読めるかの検査は server の resources/read が行い、失敗は共通 App が表示する。
+const openRegister = (name) => {
+  if (!registerToolResult) return;
+  let uri;
   try {
-    result = await settingsApp.callServerTool({ name: "register_tool", arguments: { command: name } });
+    uri = registerUriOf(name);
   } catch (error) {
-    result = { isError: true, content: [{ type: "text", text: String(error?.message ?? error) }] };
+    // 対の無い surrogate を含む名前は符号化できない
+    showSettingsState("error", `登録画面を開けない: ${String(error?.message ?? error)}`);
+    return;
   }
-  if (seq !== settingsSeq) return;
+  ++settingsSeq;
+  for (const button of settingsItemsEl.querySelectorAll("button")) button.disabled = true;
   settingsEl.hidden = true;
   registerViewEl.hidden = false;
-  registerToolResult(result);
+  registerToolResult({ content: [{ type: "text", text: uri }], structuredContent: { uri } });
 };
 
 // open_settings の結果を一覧として出す。
@@ -160,7 +167,7 @@ backEl.addEventListener("click", async () => {
 });
 
 // register.js へ渡す App class。Host からの toolresult（open_settings の結果）はここで受け、
-// register.js が toolresult へ付ける処理は、Host へは繋がずに持っておく（register_tool の結果を渡す先にする）。
+// register.js が toolresult へ付ける処理は、Host へは繋がずに持っておく（登録画面の URI を渡す先にする）。
 class SuperbashSdkApp extends SuperbashBaseApp {
   constructor(...args) {
     super(...args);

@@ -5,7 +5,8 @@
 //!   （接続元キーと最上位の command の名前）に従う。
 //! - E3: `ui://superbash/settings` の `resources/read` が App の HTML を返す。HTML に入る `mcp-app/settings.js` を
 //!   node の上の最小の DOM で動かし、状態別の表示と、一覧 0 件・取得の誤りの区別を確かめる。
-//! - E4: 項目の選択が既存の `register_tool({command})` へ繋がる。`register_tool` の直接の呼出しも変わらず動く。
+//! - E4: 項目の選択が既存の登録画面の URI へ繋がる（Issue #231 で、`register_tool` を呼ばずに URI を渡す形へ変えた）。
+//!   `register_tool` の直接の呼出しも変わらず動く。
 //!
 //! - Issue #224: 画面は最上位の command だけを、コマンド名・登録状態・操作の 3 列の表で出す。
 //!   下の要素（実行用のサブコマンド）・概要・利用できない理由の文は出さない。
@@ -204,20 +205,24 @@ const snap = () => ({
 
   deliver(list);
   out.passedBeforeClick = passed.length;
-  const registerResult = { content: [], structuredContent: { uri: 'ui://superbash/register/unreg' } };
   const again = { content: [], structuredContent: { tools: [list.structuredContent.tools[0]] } };
-  respond = (req) => (req.name === 'register_tool' ? registerResult : again);
+  respond = () => again;
   byId('settings-items').children[1].querySelectorAll('button')[0].click();
   await tick();
   out.afterClick = {
     calls: calls.slice(),
     passedCount: passed.length,
-    passedSame: passed[0] === registerResult,
+    passed: passed[0] ?? null,
     snap: snap(),
   };
   byId('back').click();
   await tick();
-  out.afterBack = { calls: calls.slice(1), reset: passed[1] ?? null, passedCount: passed.length, snap: snap() };
+  out.afterBack = { calls: calls.slice(), reset: passed[1] ?? null, passedCount: passed.length, snap: snap() };
+  // Issue #231: 符号化が要る名前（server の encode と同じ形になるか）
+  const odd = "a!'()*~&?%日";
+  deliver({ content: [], structuredContent: { tools: [{ name: odd, credentialStatus: 'unregistered' }] } });
+  byId('settings-items').children[0].querySelectorAll('button')[0].click();
+  out.oddUri = passed[passed.length - 1].structuredContent.uri;
   process.stdout.write(JSON.stringify(out));
 })().catch((e) => {
   process.stderr.write(String(e && e.stack ? e.stack : e));
@@ -527,10 +532,26 @@ async fn e2_open_settings_matches_tools_list_and_follows_credential_key() {
             assert_eq!(l[k], o[k], "{k} が tools_list と違う: {l} / {o:?}");
         }
     }
-    // text の内容は structuredContent と同じ。URI は返さない
+    // text の内容は structuredContent と同じで、URI は入れない
     let text: Value = serde_json::from_str(raw["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(text, raw["structuredContent"]);
-    assert!(!raw.to_string().contains("ui://"), "{raw}");
+    assert!(
+        !raw["structuredContent"].to_string().contains("ui://"),
+        "{raw}"
+    );
+    // Issue #231: content の 2 つ目は、登録画面（固定 URI）への標準の resource_link。他の block は無い
+    assert_eq!(raw["content"].as_array().unwrap().len(), 2, "{raw}");
+    assert_eq!(
+        raw["content"][1],
+        json!({
+            "type": "resource_link",
+            "uri": "ui://superbash/register",
+            "name": "superbash-register",
+            "description": "登録画面を表示する共通 App（MCP Apps）",
+            "mimeType": APP_MIME
+        }),
+        "{raw}"
+    );
 
     // 登録の前: credentialRef を宣言した最上位は unregistered、それ以外は not_required
     assert_eq!(status_of(&opened, "probe"), "unregistered");
@@ -559,6 +580,7 @@ async fn e2_open_settings_matches_tools_list_and_follows_credential_key() {
     // 引数は受けない
     let bad = tool(&a, "open_settings", json!({ "command": "probe" })).await;
     assert_eq!(bad["isError"], json!(true), "{bad}");
+    assert!(!bad.to_string().contains("resource_link"), "{bad}");
 
     // proj-a で probe を登録する（既存の register_tool → register_submit）
     let uri = uri_in(&tool(&a, "register_tool", json!({ "command": "probe" })).await);
@@ -628,7 +650,9 @@ async fn e3_settings_resource_returns_app_html() {
         assert!(html.contains(want), "HTML に {want} が無い");
     }
     // 既存の共通 App の処理（register.js）は、変えずに使う（登録の処理を新しく書いていない）
-    assert!(js.contains("name: \"register_tool\", arguments: { command: name }"));
+    // Issue #231: 登録の button は register_tool を呼ばず、登録画面の URI を渡す
+    assert!(!js.contains("name: \"register_tool\""));
+    assert!(js.contains("ui://superbash/register?command="));
     assert!(
         !js.contains("register_submit"),
         "settings.js が登録の送信を自分で行う"
@@ -664,9 +688,9 @@ async fn e3_settings_resource_returns_app_html() {
 }
 
 /// E3・E4（画面の側）: `mcp-app/settings.js` を node の上で動かし、状態別の表示、一覧 0 件と取得の誤りの区別、
-/// button から既存の `register_tool({command})` を呼んで結果を共通 App の処理へ渡す事を確かめる。
+/// button が道具を呼ばずに登録画面の URI を共通 App の処理へ渡す事を確かめる（Issue #231）。
 #[test]
-fn e3_e4_settings_js_renders_states_and_routes_selection_to_register_tool() {
+fn e3_e4_settings_js_renders_states_and_routes_selection_to_register_uri() {
     let sb = Sandbox::new("os219_js");
     let harness = sb.dir("harness").join("harness.js");
     fs::write(&harness, HARNESS_JS).unwrap();
@@ -795,20 +819,26 @@ fn e3_e4_settings_js_renders_states_and_routes_selection_to_register_tool() {
     assert_eq!(error["tableHidden"], json!(true));
     assert_eq!(v["noTools"]["state"], json!("error"), "{}", v["noTools"]);
 
-    // 選択: 既存の register_tool({command}) を 1 度呼び、その結果をそのまま共通 App の処理へ渡す
+    // 選択: 道具は呼ばず、登録画面の URI を register_tool の結果と同じ形で共通 App の処理へ 1 度渡す
     assert_eq!(
         v["passedBeforeClick"],
         json!(0),
         "Host の結果が共通 App の処理へ流れた"
     );
     let click = &v["afterClick"];
+    assert_eq!(click["calls"], json!([]), "{click}");
+    assert_eq!(click["passedCount"], json!(1), "{click}");
+    let unreg = "ui://superbash/register?command=unreg";
     assert_eq!(
-        click["calls"],
-        json!([{ "name": "register_tool", "arguments": { "command": "unreg" } }]),
+        click["passed"],
+        json!({ "content": [{ "type": "text", "text": unreg }], "structuredContent": { "uri": unreg } }),
         "{click}"
     );
-    assert_eq!(click["passedCount"], json!(1), "{click}");
-    assert_eq!(click["passedSame"], json!(true), "{click}");
+    assert_eq!(
+        v["oddUri"],
+        json!(superbash::mcp::apps::screen_uri("a!'()*~&?%日")),
+        "符号化が server と違う"
+    );
     assert_eq!(click["snap"]["settingsHidden"], json!(true));
     assert_eq!(click["snap"]["registerHidden"], json!(false));
 

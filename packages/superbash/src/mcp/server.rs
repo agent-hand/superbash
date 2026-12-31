@@ -855,9 +855,7 @@ impl ServerHandler for SuperbashServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, McpError> {
         Ok(ListResourcesResult::with_all_items(vec![
-            Resource::new(apps::REGISTER_URI, "superbash-register")
-                .with_description("登録画面を表示する共通 App（MCP Apps）")
-                .with_mime_type(apps::APP_MIME),
+            apps::register_resource(),
             Resource::new(apps::SETTINGS_URI, "superbash-settings")
                 .with_description("設定メニュー（コマンド一覧）を表示する App（MCP Apps）")
                 .with_mime_type(apps::APP_MIME),
