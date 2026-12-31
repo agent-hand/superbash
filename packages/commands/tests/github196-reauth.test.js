@@ -436,3 +436,112 @@ test('静的: GitHub 葉と、そこから import される共通依存、tools/
   }
   assert.deepEqual(bad, []);
 });
+
+/** 旧 helper github-register.js の Flow.call（310〜327 行）と同じ捕捉。元の write へ渡しつつ記録し、finally で必ず戻す。streams は自己確認用の差し替え（既定は process）。 */
+async function captureStd(fn, streams = process) {
+  const captured = [];
+  const out = streams.stdout.write;
+  const err = streams.stderr.write;
+  streams.stdout.write = function (chunk, ...rest) {
+    captured.push(String(chunk));
+    return out.call(streams.stdout, chunk, ...rest);
+  };
+  streams.stderr.write = function (chunk, ...rest) {
+    captured.push(String(chunk));
+    return err.call(streams.stderr, chunk, ...rest);
+  };
+  let value;
+  try {
+    value = await fn();
+  } finally {
+    streams.stdout.write = out;
+    streams.stderr.write = err;
+  }
+  return { value, captured };
+}
+
+// 根拠: 旧 helper github-register.js の Flow.call（310〜327 行）・assertNoLeak（445〜459 行）の再認可の失敗版。指示 bb-j2s9q5 の追加（失敗時の stdout・stderr 非露出）。
+test('4章 秘密［旧 S01］: 再認可の失敗（T-12b・T-12c と同じ入力）の間に process の stdout・stderr へ秘密・code・code_verifier を書かない（合成）', async () => {
+  // 捕捉の自己確認: 差し替えた stream への書き込みを記録し、元の write へ渡し、例外でも戻す（process は使わない）。
+  const fakeOut = [];
+  const fakeErr = [];
+  const fake = {
+    stdout: { write(c) { fakeOut.push(String(c)); return true; } },
+    stderr: { write(c) { fakeErr.push(String(c)); return true; } },
+  };
+  const fakeOutWrite = fake.stdout.write;
+  const fakeErrWrite = fake.stderr.write;
+  const probe = await captureStd(async () => {
+    fake.stdout.write('probe-out');
+    fake.stderr.write('probe-err');
+    return 'probe-value';
+  }, fake);
+  assert.equal(probe.value, 'probe-value');
+  assert.equal(probe.captured.join(''), 'probe-outprobe-err');
+  assert.deepEqual(fakeOut, ['probe-out']);
+  assert.deepEqual(fakeErr, ['probe-err']);
+  assert.equal(fake.stdout.write, fakeOutWrite);
+  assert.equal(fake.stderr.write, fakeErrWrite);
+  await assert.rejects(captureStd(async () => { throw new Error('probe-throw'); }, fake), /probe-throw/);
+  assert.equal(fake.stdout.write, fakeOutWrite);
+  assert.equal(fake.stderr.write, fakeErrWrite);
+
+  const realOut = process.stdout.write;
+  const realErr = process.stderr.write;
+  const named = [['client_secret', SECRET], ['access_token', ACCESS], ['refresh_token', REFRESH], ['oauth_code', OAUTH_CODE], ['manifest_code', MANIFEST_CODE], ['pem', PEM], ['webhook_secret', HOOK]];
+  const inCapture = () => {
+    // 実行の間、process の write が捕捉の関数に差し替わっている。
+    assert.notEqual(process.stdout.write, realOut);
+    assert.notEqual(process.stderr.write, realErr);
+  };
+  const check = (captured, label, verifier) => {
+    const text = captured.join('');
+    const marks = verifier === undefined ? named : [...named, ['code_verifier', verifier]];
+    for (const [name, mark] of marks) assert.equal(text.includes(mark), false, `${label}: stdout・stderr に ${name}`);
+  };
+
+  // T-12b と同じ入力（existing の形が違う。193 行の broken の全ての形）。
+  const broken = [
+    null, 'x', [], {},
+    { registration: null },
+    { registration: {} },
+    { registration: { app: null } },
+    { registration: { app: { ...APP, clientSecret: '' } } },
+    { registration: { app: { ...APP, slug: 'a/b' } } },
+    { app: APP },
+  ];
+  for (const existing of broken) {
+    const w = world();
+    const { value, captured } = await captureStd(async () => {
+      inCapture();
+      return begin(w, existing);
+    });
+    assert.deepEqual(value, { kind: 'failed', reason: 'invalid_input' }, JSON.stringify(existing));
+    assert.equal(w.calls.length, 0);
+    check(captured, `T-12b ${JSON.stringify(existing)}`);
+  }
+  assert.equal(process.stdout.write, realOut);
+  assert.equal(process.stderr.write, realErr);
+
+  // T-12c と同じ入力（再認可の code 交換の失敗の 3 つの応答）。token の交換の呼び出しが在るので code_verifier も見る。
+  const replies = [{ status: 200, data: { error: 'incorrect_client_credentials', error_description: SECRET } }, { status: 404, data: { message: SECRET } }, undefined];
+  for (const [n, reply] of replies.entries()) {
+    const w = world(routes({ 'POST /web/login/oauth/access_token': reply }));
+    const { value, captured } = await captureStd(async () => {
+      inCapture();
+      const r1 = await begin(w, { registration: { app: APP } });
+      assert.equal(r1.kind, 'interaction');
+      const r2 = await resume(w, 'callback', { params: { code: 'oauth-code', state: 'state-1' } }, r1.context, 2);
+      return { r1, r2 };
+    });
+    assert.deepEqual(value.r2, { kind: 'failed', reason: 'exchange_failed' }, `T-12c ${n + 1}`);
+    const exchange = w.calls.find((c) => c.url === `${WEB}/login/oauth/access_token`);
+    assert.ok(exchange, `T-12c ${n + 1}: token の交換の呼び出し`);
+    const verifier = new URLSearchParams(exchange.init.body).get('code_verifier');
+    assert.ok(verifier, `T-12c ${n + 1}: code_verifier`);
+    assert.equal(verifier, value.r1.context.code_verifier);
+    check(captured, `T-12c ${n + 1}`, verifier);
+  }
+  assert.equal(process.stdout.write, realOut);
+  assert.equal(process.stderr.write, realErr);
+});

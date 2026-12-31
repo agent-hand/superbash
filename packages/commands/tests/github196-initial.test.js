@@ -746,3 +746,244 @@ test('4章 秘密［旧 S01］: 正常の全 step の間に process の stdout�
     assert.equal(text.includes(m), false, `stdout・stderr に秘密（${i + 1} 番目）`);
   });
 });
+
+// bb-j2s9q5 の追加。根拠: 旧 #103 github-register.test.js の 18〜30 行（HOME と XDG_STATE_HOME を空の一時 dir にする）と 97 行（K01: 正常の完走の後に listAll(HOME) が空）。
+test('5.5［旧 K01］: 正常の完走の後に保存の場所（HOME・XDG_STATE_HOME）が空（合成）', async () => {
+  const home = cliMakeTmp('github196-k01-');
+  const prevHome = process.env.HOME;
+  const prevXdg = process.env.XDG_STATE_HOME;
+  process.env.HOME = home;
+  process.env.XDG_STATE_HOME = cliPath.join(home, 'state');
+  try {
+    const w = fx.world();
+    const s = await walk(w, 6);
+    assert.equal(s[6].kind, 'completed');
+    assert.deepEqual(cliListAll(home), []);
+  } finally {
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+    if (prevXdg === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = prevXdg;
+    cliRmTmp(home);
+  }
+});
+
+// bb-j2s9q5 の追加。根拠: 旧 #103 github-register.test.js の 298〜310 行（T05: 対象の repository が減る）と旧 helpers/github-register.js の assertCompleted（410〜441 行）、既存の正常系（旧 N01〜N04）の完成 record の検査。
+test('4章 順6［旧 T05・旧 N01〜N04］: repository が減った後の completed の record を正常系と同じ検査で見る（合成）', async () => {
+  const fewer = fx.world({ selection: 'selected' });
+  const s = await walk(fewer, 6, { before: { 6: () => fewer.repositories([fewer.repos[0]]) } });
+  const d = s[6];
+  assert.equal(d.target, fewer.target);
+  assert.equal(d.context, undefined);
+  const cred = d.credentials;
+  assert.equal(cred.accessToken, fx.ACCESS);
+  assert.equal(cred.refreshToken, fx.REFRESH);
+  for (const k of ['accessTokenExpiresAt', 'refreshTokenExpiresAt', 'verifiedAt']) {
+    assert.equal(typeof cred[k], 'string', k);
+    assert.match(cred[k], RFC3339_UTC, k);
+  }
+  assert.equal(Date.parse(cred.accessTokenExpiresAt), fx.NOW + fx.ACCESS_TTL * 1000);
+  assert.equal(Date.parse(cred.refreshTokenExpiresAt), fx.NOW + fx.REFRESH_TTL * 1000);
+  assert.equal(Date.parse(cred.verifiedAt), fx.NOW);
+  assert.deepEqual(Object.keys(cred.account).sort(), ['id', 'login', 'type']);
+  assert.deepEqual(cred.account, fewer.account);
+  assert.equal(cred.installationId, 77);
+  assert.equal(cred.repositorySelection, 'selected');
+  // 旧 assertCompleted: selected は照合できた repository（id と full_name）を載せる。
+  assert.deepEqual(cred.repositories, [{ id: fewer.repos[0].id, fullName: fewer.repos[0].full_name }]);
+  assert.deepEqual(sorted(cred.features), sorted(fewer.values.features));
+  // 旧 assertCompleted: OAuth の code・manifest の code・code_verifier・state を completed に入れない。
+  const verifier = new URLSearchParams(fewer.calls.find((k) => k.key === fx.KEY.token).body).get('code_verifier');
+  assert.equal(typeof verifier, 'string');
+  assert.ok(verifier.length >= 43);
+  const whole = JSON.stringify(d);
+  for (const m of [fx.OCODE, fx.MCODE, verifier, 'state-1', 'state-2', 'state-3', 'state-4', 'state-5', 'state-6']) {
+    assert.equal(whole.includes(m), false, `completed に ${m === verifier ? 'code_verifier' : m}`);
+  }
+});
+
+// bb-j2s9q5 の追加。根拠: 旧 helpers/github-register.js の Flow.call（310〜327 行）・assertNoLeak（445〜459 行）と、旧 github-register.test.js の 117〜339 行で失敗系の各 test に assertNoLeak を掛けていた事。
+// 旧 Flow.call と同じ捕捉（元の write へ渡しつつ記録し、finally で必ず戻す）を小さな関数にした物。A37 は変えない。
+async function captureStd(fn) {
+  const captured = [];
+  const out = process.stdout.write;
+  const err = process.stderr.write;
+  process.stdout.write = function (chunk, ...rest) {
+    captured.push(String(chunk));
+    return out.call(process.stdout, chunk, ...rest);
+  };
+  process.stderr.write = function (chunk, ...rest) {
+    captured.push(String(chunk));
+    return err.call(process.stderr, chunk, ...rest);
+  };
+  try {
+    const value = await fn();
+    return { value, text: captured.join(''), chunks: captured.length };
+  } finally {
+    process.stdout.write = out;
+    process.stderr.write = err;
+  }
+}
+
+test('4章 秘密［旧 S01 の失敗系］: 失敗系の各流れの間に process の stdout・stderr へ秘密・code・code_verifier を書かない（合成）', async () => {
+  // 捕捉が実際に書き込みを記録する事の確認（空の chunk なので reporter の出力は汚さない）。
+  const probe = await captureStd(async () => { process.stdout.write(''); });
+  assert.equal(probe.chunks, 1, '捕捉が書き込みを記録する');
+
+  const flows = [];
+  const add = (label, run) => flows.push([label, run]);
+
+  // conversion の失敗（既存「4章 失敗・6章・V-2」と同じ 9 種の応答）。
+  for (const reply of [
+    { status: 404, data: { message: fx.MARK } },
+    { status: 422, data: { message: fx.MARK, client_secret: fx.SECRET } },
+    { status: 500, raw: fx.MARK },
+    { status: 201, raw: fx.MARK },
+    { status: 201, data: fx.conversion({ slug: undefined }) },
+    { status: 201, data: fx.conversion({ client_id: undefined }) },
+    { status: 201, data: fx.conversion({ client_secret: undefined }) },
+    { status: 201, data: fx.conversion({ owner: undefined }) },
+    'network',
+  ]) {
+    add(`conversion ${JSON.stringify(reply)}`, async () => {
+      const w = fx.world({ routes: { [fx.KEY.conv]: reply } });
+      const s = await walk(w, 6);
+      return { w, last: s[s.length - 1] };
+    });
+  }
+
+  // 旧 J04・J05: setup の戻りの installation_id の不正（既存「4章 順4・V-10［旧 J04・J05］」と同じ 8 種）。
+  for (const params of [
+    { setup_action: 'install' },
+    { installation_id: '' },
+    { installation_id: 'abc' },
+    { installation_id: '12abc' },
+    { installation_id: '0' },
+    { installation_id: '-1' },
+    { installation_id: 77 },
+    { code: fx.OCODE },
+  ]) {
+    add(`J04/J05 ${JSON.stringify(params)}`, async () => {
+      const w = fx.world();
+      const s = await walk(w, 3);
+      const last = await resume(w, 'callback', { params }, s[3].context, 4);
+      return { w, last };
+    });
+  }
+
+  // 旧 J06: OAuth の callback の code の不正・拒否（既存「4章 順5［旧 J06］」と同じ 4 種）。
+  for (const params of [{}, { state: 'state-4' }, { code: '' }, { error: 'access_denied', error_description: fx.MARK }]) {
+    add(`J06 ${JSON.stringify(params)}`, async () => {
+      const w = fx.world();
+      const s = await walk(w, 4);
+      const last = await resume(w, 'callback', { params }, s[4].context, 5);
+      return { w, last };
+    });
+  }
+
+  // 旧 X01: 交換の応答に期限が無い（既存「5章・V-11［旧 X01］」と同じ 3 種）。
+  for (const key of ['expires_in', 'refresh_token', 'refresh_token_expires_in']) {
+    add(`X01 ${key}`, async () => {
+      const w = fx.world({ routes: { [fx.KEY.token]: { status: 200, data: fx.token({ [key]: undefined }) } } });
+      const s = await walk(w, 6);
+      return { w, last: s[s.length - 1] };
+    });
+  }
+
+  // 旧 X02: 交換・照合の API の誤り応答（既存「4章 秘密・6.4［旧 X02］」と同じ 6 種）。
+  for (const reply of [
+    { status: 200, data: { error: 'bad_verification_code', error_description: fx.MARK } },
+    { status: 500, data: { message: fx.MARK } },
+    { status: 500, raw: fx.MARK },
+    'network',
+  ]) {
+    add(`X02 token ${JSON.stringify(reply)}`, async () => {
+      const w = fx.world({ routes: { [fx.KEY.token]: reply } });
+      const s = await walk(w, 6);
+      return { w, last: s[s.length - 1] };
+    });
+  }
+  for (const key of [fx.KEY.inst, fx.KEY.repos]) {
+    add(`X02 ${key}`, async () => {
+      const w = fx.world({ routes: { [key]: { status: 500, data: { message: fx.MARK } } } });
+      const s = await walk(w, 6);
+      return { w, last: s[s.length - 1] };
+    });
+  }
+
+  // 旧 T01: 候補に無い owner（既存「4章 順6［旧 T01・T02］」と同じ 4 種）。
+  for (const target of ['other-owner', 'Synth-Org', '', undefined]) {
+    add(`T01 ${String(target)}`, async () => {
+      const w = fx.world({ selection: 'selected' });
+      const s = await walk(w, 5);
+      const last = await resume(w, 'input', { values: { target } }, s[5].context, 6);
+      return { w, last };
+    });
+  }
+
+  // 旧 T02: 候補に無い repository（既存と同じ入力）。
+  add('T02', async () => {
+    const w = fx.world({ selection: 'selected' });
+    const s = await walk(w, 5);
+    const extra = { target: w.target, repository: 'Synth-Org/not-granted', repositories: ['Synth-Org/not-granted'] };
+    const last = await resume(w, 'input', { values: extra }, s[5].context, 6);
+    return { w, last };
+  });
+
+  // 旧 T03: 選んだ機能に要る権限が installation に無い（既存「4章 順5［旧 T03］」と同じ 2 種）。
+  for (const permissions of [{ metadata: 'read' }, { administration: 'read', metadata: 'read' }]) {
+    add(`T03 ${JSON.stringify(permissions)}`, async () => {
+      const w = fx.world({ features: ['repo.create'], installation: { permissions } });
+      const s = await walk(w, 6);
+      return { w, last: s[s.length - 1] };
+    });
+  }
+
+  // 旧 T05: 確認の後に installation が消える・権限が減る（既存と同じ入力。repository が減る流れは completed なので含めない）。
+  add('T05 gone', async () => {
+    const w = fx.world();
+    const s = await walk(w, 6, { before: { 6: () => w.installations([]) } });
+    return { w, last: s[6] };
+  });
+  add('T05 less', async () => {
+    const w = fx.world({ features: ['repo.create'] });
+    const s = await walk(w, 6, { before: { 6: () => w.installations([{ ...w.inst, permissions: { metadata: 'read' } }]) } });
+    return { w, last: s[6] };
+  });
+
+  // 旧 T06: 確認の時点で user access token の期限が過ぎている（既存と同じ入力）。
+  add('T06', async () => {
+    const w = fx.world();
+    const s = await walk(w, 6, { before: { 6: () => { w.deps.now = () => fx.NOW + fx.ACCESS_TTL * 1000; } } });
+    return { w, last: s[6] };
+  });
+
+  // 旧 T07: suspended_at が値を持つ・候補の後に account の id が変わる（既存と同じ 2 種）。
+  add('T07 suspended', async () => {
+    const w = fx.world({ installation: { suspended_at: '2026-01-01T00:00:00Z' } });
+    const s = await walk(w, 6);
+    return { w, last: s[s.length - 1] };
+  });
+  add('T07 moved', async () => {
+    const w = fx.world();
+    const s = await walk(w, 6, { before: { 6: () => w.installations([{ ...w.inst, account: { ...w.account, id: 55 } }]) } });
+    return { w, last: s[6] };
+  });
+
+  assert.equal(flows.length, 42, `流れの件数: ${flows.length}`);
+  for (const [label, run] of flows) {
+    const got = await captureStd(run);
+    const { w, last } = got.value;
+    assert.equal(last.kind, 'failed', `${label}: 最後の step が failed でない`);
+    const leaks = [fx.SECRET, fx.ACCESS, fx.REFRESH, fx.OCODE, fx.MCODE, fx.PEM, fx.HOOK];
+    const tok = w.calls.find((k) => k.key === fx.KEY.token);
+    if (tok) {
+      const v = new URLSearchParams(tok.body).get('code_verifier');
+      assert.equal(typeof v, 'string', `${label}: code_verifier が取れる`);
+      leaks.push(v);
+    }
+    leaks.forEach((m, i) => {
+      assert.equal(got.text.includes(m), false, `${label}: stdout・stderr に秘密（${i + 1} 番目）`);
+    });
+  }
+});
