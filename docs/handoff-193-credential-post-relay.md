@@ -11,7 +11,7 @@
 - draft PR: https://github.com/agent-hand/superbash/pull/202 （base `integration/80-02-registration`、draft、OPEN）。file は 5 file と この handoff の 6 件だけ。本文は作業ディレクトリの `.scratch/logs-193/07-pr-body.md`。
 - base を `integration/80-02-registration` にした理由: head が基点 `9c3ed66` と一致し、#195 の PR #201 も同じ base。
 - Development の link: **未成立**。PR #202 の `closingIssuesReferences` は空、Issue #193 の `closedByPullRequestsReferences` も空（作成直後に GraphQL で読んだ）。PR #201 の `closingIssuesReferences` も空。原因は確かめていない（推測: base が default branch でないので `Closes` の語が効かない）。
-  - 追記（handoff の push の後に GraphQL で読んだ事実）: default branch は `main`。Issue #193 の timeline に PR #202 からの `CrossReferencedEvent` が在り、`willCloseTarget` は `false`。同じ base `integration/80-02-registration` の PR #161（MERGED）は `closingIssuesReferences` に #47 を持ち、Issue #47 の `closedByPullRequestsReferences` に #135・#161 が在る（同じ base でも link が付いた先例）。先例の link の付け方（手動接続か）は、この追記の時点で未確認。
+  - 追記（handoff の push の後に GraphQL で読んだ事実）: default branch は `main`。Issue #193 の timeline に PR #202 からの `CrossReferencedEvent` が在り、`willCloseTarget` は `false`。同じ base `integration/80-02-registration` の PR #161（MERGED）は `closingIssuesReferences` に #47 を持ち、Issue #47 の `closedByPullRequestsReferences` に #135・#161 が在る（同じ base でも link が付いた先例）。先例の link の付け方: Issue #47 の timeline に、PR #135（2026-12-30T18:19:17Z）と PR #161（2026-12-30T23:07:16Z）の `ConnectedEvent`（actor `tamamushi`）が在り、#47 への `CrossReferencedEvent` は読めた範囲で全て `willCloseTarget: false`。つまり先例の link は `Closes` の語ではなく、別の接続操作で付いている（操作の手段が画面か API かは未確認）。Issue #193 の timeline には `ConnectedEvent` が無い。
   - この担当は link を付ける操作をしていない（PR 本文の `Closes #193` だけ）。
 - Issue #193 は OPEN のまま。
 
