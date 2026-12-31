@@ -48,6 +48,8 @@ let authId = null;
 let displaySeq = 0;
 // 表示が替わる度に進める番号。古い応答・古い繰返しを捨てるのに使う
 let generation = 0;
+// Host がこの View を片付けた後は true。以後は open も道具の呼出もしない
+let tornDown = false;
 let failures = 0;
 let waitingShown = false;
 
@@ -175,6 +177,7 @@ const loadScreen = async (uri, nextTarget, gen) => {
 
 // register_tool の結果（初期画面の URI）を受けた時。前の登録の表示・繰返しは捨てる。
 const showScreen = async (result) => {
+  if (tornDown) return;
   const gen = ++generation;
   registrationId = "";
   endDisplay();
@@ -220,7 +223,7 @@ const endDisplay = () => {
 };
 const requestDisplay = (action) => {
   const url = action?.type === "open" ? action.url : null;
-  if (typeof url !== "string" || url === shownUrl) return;
+  if (tornDown || typeof url !== "string" || url === shownUrl) return;
   // 次の action: 前の action の表示を終えてから求める
   endDisplay();
   shownUrl = url;
@@ -282,6 +285,8 @@ const poll = (gen) => {
     if (known || gen !== generation) return;
     if (++failures >= POLL_FAILURES) {
       ++generation;
+      // 状態を確かめるのを止める時: 専用の WebView を開いたままにしない
+      endDisplay();
       showStatus("登録の状態を確かめられない", true);
       return;
     }
@@ -327,7 +332,7 @@ const applyStatus = async (result) => {
 };
 
 submitEl.addEventListener("click", async () => {
-  if (!target) return;
+  if (!target || tornDown) return;
   const sendTo = target;
   const gen = generation;
   const fields = Array.from(screenEl.querySelectorAll("#fields input[name], #fields select[name]"));
@@ -375,7 +380,13 @@ submitEl.addEventListener("click", async () => {
 
 cancelEl.addEventListener("click", async () => {
   const id = registrationId;
-  if (!id) return;
+  if (!id || tornDown) return;
+  // 取消を押した時: 世代を進めて前の poll・遅れた結果を無効にし、専用の WebView を先に閉じる（ADR 0005 F8）。
+  // 同じ URL は「開いた」のまま残すので、取消が失敗しても同じ action を開き直さない。
+  const gen = ++generation;
+  const url = shownUrl;
+  endDisplay();
+  shownUrl = url;
   cancelEl.disabled = true;
   let result = null;
   try {
@@ -384,8 +395,8 @@ cancelEl.addEventListener("click", async () => {
     // 下で出す
   }
   cancelEl.disabled = false;
-  // 待つ間に別の登録へ替わっていたら、この結果は捨てる
-  if (id !== registrationId) return;
+  // 待つ間に別の登録へ替わっていたら（片付けを含む）、この結果は捨てる
+  if (gen !== generation || id !== registrationId) return;
   if (result && (await applyStatus(result))) return;
   resultEl.textContent = "取り消せなかった";
   resultEl.hidden = false;
@@ -395,7 +406,10 @@ app.addEventListener("toolresult", (result) => {
   void showScreen(result);
 });
 // Host がこの View を片付ける時（ui/resource-teardown）: 専用の WebView を開いていれば close を送る
+// 世代を進めて既存の poll・遅れた結果を無効にする。以後は open も道具の呼出もしない（ADR 0005 F7）
 app.onteardown = async () => {
+  tornDown = true;
+  ++generation;
   endDisplay();
   return {};
 };
