@@ -48,7 +48,7 @@ fn version_matches_package() {
     let (o, _) = run(&["--version"]);
     assert_eq!(o.status.code(), Some(0));
     assert!(text(&o.stdout).contains(env!("CARGO_PKG_VERSION")));
-    assert_eq!(env!("CARGO_PKG_VERSION"), "0.7.1");
+    assert_eq!(env!("CARGO_PKG_VERSION"), "0.7.2");
 }
 
 /// 廃止した引数は、名前を挙げた誤りで即終了する（終了 code 2、待ち受けない）。
