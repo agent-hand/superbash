@@ -42,6 +42,14 @@
 - 未実施: Linux での実行、Server 側との結合、`c574550` より後の #104 の試験（別担当が提出中の版）での実行、12.6 の明示の設定の I/F（未合意。実装していない）、loopback で無い http（未合意。受けない）。
 - 軽量の subagent への分担はしていない（読取りも実装も、この担当が行った）。
 
+### 報告と返信待ち（2026-12-31。`4eb9e71` の後に追記）
+
+- Board（peer `bantou-board`、id `l5xjc8hf`）へ、指示 `bb-77ism5` の reply（protocol `bantou-board`、pull）を送った。内容はこの節の事実（場所、SHA `ce132f0`・`4eb9e71`、実装、変更 file、検証の 157・21・23、未達、未実施）である。
+- Sam（peer `sam`、id `wlkcok91`）へ、結果の要点と判断を仰ぐ 4 点を送った（pull）。
+- 判断を仰いだ 4 点: (1) `select` 型を schema と共通 App の側でどう扱うか（C1 の初期画面の宣言の前提）。(2) push してよいか（Development の紐付けの前提）。(3) 失敗の `reason` の 4 値（`registry_invalid`・`version_unknown`・`auth_failed`・`verify_failed`）でよいか。(4) `tests/static.test.js` の例外の扱いでよいか。
+- 送信の後の `check_messages` は `No new messages.` だった。Board・Sam の返信は、この追記の時点で受け取っていない。4 点はどれも未決である。
+- peer 名は `SB-49-npm-private-registry-impl` にした（`set_name`）。
+
 ### 再開の手順（この節が最新）
 
 1. `check_messages` で Board の返信を読む。
