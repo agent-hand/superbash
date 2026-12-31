@@ -94,3 +94,39 @@
 - 決定の後も残る確認（実装・試験の時。仕様 9 章）: 発行の応答の key と読取りの確認の経路（N-2）、OTP の header・payload（N-4。#49 の最初）、実際の host の実測（N-5）、`name` の制約の実証（N-8）。
 - #101 のチェック欄の E4 は未チェックのままである（固定 SHA の報告は Board へ送る。チェックするかは Sam・Board の判断）。PR 本文の `Closes #101` は連結されていない（base が `develop`）ので、merge の後に #101 は自動では閉じない見込みである。
 - 再開の手順: (1) `check_messages` で Board・Sam の返信を読む。(2) 文書の修正の指示が無い限り、仕様は書き換えない。(3) #49・#104 は承認済みの部分で先行する、という指示である（この worktree の対象の外）。(4) merge は Sam・Board の判断を待つ。
+
+## 2026-12-31 追記: Private Registry の登録の経路の比較（12 章の改訂案。未承認）
+
+対象: branch `docs/101-npm-private-registry-spec`、worktree `repo/spec-101-private-registry`（元の HEAD `0b8ae79`）。Board の指示 `bb-d7lctt`・`bb-rossry`・`bb-3sfbb5`（送り主 sam-http）。
+
+### 実施した事
+
+- Verdaccio の公式の source（6.x `54f38c67`、7.x `39853102`、master `77c62a40`）と公式の文書を読み、`webLogin` が off の時の 2 経路を比べた。
+- `docs/specs/npm-credential-registration.md` の末尾に 12 章（改訂案）を足し、冒頭に改訂案の注記を 1 つ入れた。1〜11 章の本文は変えていない。
+
+### 確認できた事（source の読取り）
+
+- `PUT /-/user/org.couchdb.user:<name>` は、6.x・master とも、認証済みの名前が body と一致した時だけ token を返し、それ以外は `add_user` へ進む。既存ユーザー専用の経路としては不採用にした。
+- `POST /-/verdaccio/sec/login` は、6.x・master とも `authenticate` だけを呼び、route の中で作成しない。7.x は、Web UI の token を API の Bearer として受ける、と移行の記事に在る。
+
+### 変更ファイル
+
+- `docs/specs/npm-credential-registration.md`（12 章の追加と冒頭の注記）
+- `docs/handoff-101-npm-credential-spec.md`（この追記）
+
+### 検証
+
+- 実施: 追記後の見出しと差分の読み戻し。
+- 未実施: 実の registry での動作の確認（1 件も要求を送っていない）。試験は無い（docs だけの変更）。
+
+### 残作業・阻害要因
+
+- 12.6 の未確認 U-1〜U-7（7.x の公開版と master の一致、`-rev` の route、6.x での Web UI の token の受入れ、token の期限、2FA、whoami、plugin の差替え）。
+- 12.6 の Q-1〜Q-3 は Sam の決定待ち。承認までは 1〜11 章が優先する。
+- push と PR は行っていない。
+
+### 再開の手順
+
+1. Sam の返事（Q-1〜Q-3）を Board 経由で受ける。
+2. 取得済みの source は `.scratch/sb101-private/src/` に在る（6.x の `@verdaccio/auth` は `a8/package/build/`）。U-3 は `a8/package/build/utils.js` の `getMiddlewareCredentials` と `auth.js` 314〜355 行から読む。U-2 は master の `packages/api/src/user.ts` の route の path の定義から読む。
+3. 決定に沿って 12 章を改め、承認の後に 5〜7 章へ反映する。

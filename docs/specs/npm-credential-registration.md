@@ -1,5 +1,7 @@
 # npm 個別資格情報登録と Granular Token 発行 詳細仕様書
 
+> **改訂案（2026-12-31、未承認）**: 12 章に、区分 Private Registry の登録の経路の比較を足した（Board の指示 `bb-d7lctt`・`bb-rossry`・`bb-3sfbb5`、送り主 sam-http）。Sam のレビューを受けていない。1〜11 章の本文は変えていない。食い違う所の扱いは 12.7 に示す。
+
 > **優先（2026-12-31、#145）**: 資格情報の管理キーは、[ADR 0001](../adr/0001-credential-connection-source-key.md) と [credential-key.md](./credential-key.md) を優先する。この文書に次の記述が在る場合、それは決定の前の履歴であり、現行の契約ではない。(1) 保存キーに対象の軸を足す記述（`targetKey`、`targetBinding` の `targetArg` による保存先の選択、`(scopeId, credentialRef, targetKey)` の 3 軸）。(2) header が無い時に MCP セッション単位の scope（`session:<MCP セッション ID>`）へ fallback する記述。該当する行は credential-key.md の 4.1 節の一覧に在る。この注記の他に、この文書の本文は変えていない。
 
 - 対象 Issue: [#101](https://github.com/agent-hand/superbash/issues/101)（#80 項目 9。npm 個別側の登録・取得・利用の詳細仕様書だけ）
@@ -361,3 +363,91 @@ type NpmCredentials = {
 - 読んでいない物: `packages/commands/src/npm` の `main.ts`・`module.ts`・`cli.ts`・`command/help.ts` の本文、`toolconfig.json` の npm の要素の 325〜343 行、#89 第 12 版の全文（差分の該当の行だけ読んだ）、`wrapper/run.js`、`server.rs` の送信の処理の本体、#88 の仕様の本文、Bantou の Host の code、2.2 の公式の原文（サブエージェントの報告による）。
 - 実施していない物: build・test、試験条件 N-T01〜N-T19 の実行、実の npm へのログイン・Token の発行・publish、第三者の突き合わせ。
 - 決定の反映（2026-12-30、Board の指示 `bb-4v8ejq`）: 9 章の N-2〜N-10・N-14・N-15 と、本文の該当の行（冒頭、5.2〜5.6、6、7.1、8.1、N-T04、N-T12、10 章）を書き換えた。この反映で、追加の調査・実測・実装はしていない。
+
+## 12. 第 2 版の改訂案: Private Registry の登録の経路の比較（未承認）
+
+> 状態: 改訂案（2026-12-31）。Sam のレビューを受けていない。Board の指示 `bb-d7lctt`・`bb-rossry`・`bb-3sfbb5`（送り主 sam-http）による。1〜11 章の本文は変えていない。
+
+### 12.1 範囲と前提
+
+- 区分 Private Registry の登録で、ID と password を受けて token を得る経路を比べる。最初の検証の対象は Verdaccio である（ADR 0002 の D10。公開の設定・型・表示に製品名は入れない）。
+- `webLogin` の feature flag が off の時に使える 2 経路だけを比べる（指示 `bb-rossry`）。
+- 既存の token の手入力は未合意で、この章は足していない。
+- 根拠は公式の source と文書の読取りだけである。実の registry への要求、ログイン、認可は 1 件も行っていない。
+
+### 12.2 照合した source と版
+
+| 呼び名 | 固定した commit | 読んだ物 |
+|---|---|---|
+| 6.x | `54f38c67ff8a0dc534c795c7894090300e63810c` | API の user route、Web UI の user route、npm の `@verdaccio/auth` 8.1.11 の `build/auth.js` |
+| 7.x | `398531020f84d57b60a72634c3659397c290ba21` | `package.json`（`@verdaccio/auth` 9.0.0-next-9.53 に依存）。`src/lib/auth*.ts` は 3〜12 行で、実体は packages 側に在ると見た |
+| master | `77c62a4099c572ebc2dbe6045483e16533b1a139` | `packages/api/src/user.ts`、`packages/web/src/api/user.ts`、`packages/auth/src/auth.ts`・`utils.ts`、`packages/middleware/src/middlewares/web/web-urls.ts`、`packages/api/src/require-otp.ts` |
+
+文書: 公式の 6→7 の移行の記事、`webLogin` の文書、2FA の文書、設定の文書（どれも 2026-12-31 に取得）。
+
+7.x の挙動の根拠に master の packages の source を使っている。7.x の公開版が読んだ master の commit と同じ source である事は、照合していない（12.6 の U-1）。
+
+### 12.3 経路 A: `PUT /-/user/org.couchdb.user:<name>`（npm の legacy login）
+
+判定: **既存ユーザー専用の経路としては不採用**。
+
+- 6.x: 認証済みの `remote_user.name` が body の `name` と一致する時だけ、`authenticate` を通して token を返す（201）。それ以外は `auth.add_user` へ進む（API の user route の 45〜109 行）。`@verdaccio/auth` 8.1.11 は、JWT の設定の時に API 全体で `Authorization: Basic` を受けて `authenticate` を呼ぶ（`build/auth.js` 317〜341 行）。
+- master: 同じ形である。`remoteName` が body の `name` と一致した時だけ `issueLoginToken`（`packages/api/src/user.ts` 148〜181 行）、それ以外は `auth.add_user`（197 行〜）。Sam の独立の読取り（指示 `bb-3sfbb5`）も同じ結果である。
+- 移行の記事: 7 は package の API で Basic を受けず、`GET` と `PUT` の `/-/user/org.couchdb.user:<name>` の login route だけ Basic を受ける（`security.api.basicLogin`、既定 true）。
+- 帰結: 認証が失敗した時、または未確定の時、この PUT は新規作成の側へ進む。登録が開いている registry では、ID の打ち間違いで利用者が作られ得る。
+- 存在確認の `GET` を先に置く案: `GET` 自体は作成しない。しかし `GET` と `PUT` は別の要求で、`PUT` の条件は変わらない。作成の側へ進む可能性を排除できないので、無条件には採らない（指示 `bb-3sfbb5` と同じ判断）。
+- `-rev/<rev>` の付いた PUT: 読んだ範囲で route の定義を確認できていない（12.6 の U-2）。採否を判定していない。
+
+### 12.4 経路 B: `POST /-/verdaccio/sec/login`（Web UI 専用の login）
+
+判定: **7.x では採用の候補**。**6.x は未確認のため、採否を決めない**。
+
+- 作成しない事: 6.x・master とも、この route は body の `username` と `password` で `auth.authenticate` だけを呼ぶ。route の中に `add_user` の呼出しは無い（master `packages/web/src/api/user.ts` 29〜67 行、6.x の Web UI の user route 18〜52 行）。
+- 応答: 成功は `{ token, username }`。token は `security.web.sign` の設定で `jwtEncrypt` した JWT である。認証の失敗は 401、`username`・`password` の型が合わない時は 400。
+- master には `PUT /signup` が別に在り、`add_user` を呼ぶ。`flags.createUser` が true の時だけ登録される別の route で、この経路では呼ばない。
+- path: `WebUrls.user_login` は `/login`、namespace は `/-/verdaccio/` と `/sec/`（`web-urls.ts` 12・25・28 行）。完全な path は、公式の文書（dev/plugin-theme）の記載による。
+- 利用の側で使えるか:
+  - 7.x: 移行の記事に、Web UI の session token を package の API の Bearer token として受ける、と在る（#6354。7.0.0 に含まれ、最初は 7.0.0-next-7.31）。
+  - 6.x: 文書に記載を見つけていない。source でも確認できていない（12.6 の U-3）。
+
+### 12.5 docs 案: 初期 URL・次の段階・対応版
+
+| 項目 | 案 |
+|---|---|
+| 受ける入力 | registry の URL（設定のフローで受ける。ADR 0002 の D3・D10）、ID、password。password は保存しない |
+| 初期 URL | `<registry の URL>/-/verdaccio/sec/login` へ `POST`、body は JSON の `{ username, password }` |
+| 次の段階 | 応答の `token` を登録の資格情報にする。保存の前に、その token を Bearer に付けた読取りだけの要求（`GET /-/whoami`）で、利用者名が入力の ID と一致する事を確かめる案。401・400・それ以外は `failed` にして、何も保存しない |
+| 対応版 | 7.0.0 以上（Web UI の token を API が受けるのは 7.0.0-next-7.31 から、と文書に在る）。6.x は未確認で、対応版に入れない |
+| 使わない経路 | 経路 A（`PUT /-/user/...`）。作成の副作用を排除できない |
+
+この案は、ID と password を受ける入力を足す。採るかどうかは Sam の決定である（12.6 の Q-1）。
+
+### 12.6 未確認の事と、Sam の決定が要る事
+
+未確認（source・文書で確かめていない）:
+
+- U-1: 7.x の公開版の source が、読んだ master の commit と同じ挙動である事。
+- U-2: `PUT /-/user/.../-rev/<rev>` の route の定義と条件（6.x・7.x）。
+- U-3: 6.x で、Web UI の token を package の API が Bearer として受けるか。API の設定（JWT か legacy）で変わると見ているが、読んでいない。
+- U-4: Web UI の token の期限（`security.web.sign` の既定値）。短い時は、登録した資格情報が早く切れる。6 章の期限の扱いとの整合は未検討である。
+- U-5: 2FA が有効な利用者の時の経路 B の挙動。読んだ route の範囲（29〜67 行）に OTP の検査は無いが、別の層で掛かるかは読んでいない。
+- U-6: `GET /-/whoami` が Web UI の token で利用者名を返す事。
+- U-7: 認証の plugin を差し替えた registry での挙動。
+- 実の registry での動作は、どれも確かめていない。
+
+Sam の決定が要る事:
+
+- Q-1: ID と password を受ける登録の入力を、区分 Private Registry に足すか。
+- Q-2: 対応版を 7.0.0 以上に限るか。6.x を対象にするなら、U-3 の確認が先に要る。
+- Q-3: 期限の短い token（U-4）を登録の資格情報として認めるか。
+
+### 12.7 1〜11 章との関係
+
+1〜11 章は npmjs の登録の仕様で、この章は区分 Private Registry の経路の比較だけを足す。1〜11 章の手順・型・試験条件は変えていない。この章の案が承認されるまで、1〜11 章と食い違う所は 1〜11 章が優先する。
+
+### 12.8 この章で行っていない事
+
+- 実の registry への要求、ログイン、token の発行。
+- 製品の code、試験の code、設定の変更。
+- 既存の token の手入力の追加。
+- push と PR。
