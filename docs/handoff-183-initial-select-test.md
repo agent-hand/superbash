@@ -6,7 +6,31 @@
 - 範囲: 既存の後続 select と同じ `options:[{value,label}]` の、(1) 初期 manifest の正常/不正、(2) 初期 HTML の escape/CSP、(3) submit の選択値/候補外拒否、(4) text/password の後方互換。
 - 範囲外: 新 MCP tool、条件分岐 I/F、初期 multiselect、Host project の変更、製品 code の変更、外部通信、実認証、secret、Actions、push/merge/close。
 
-## 2026-12-31 Board 指示 bb-xwcou2 を受けた後の状態（最新）
+## 2026-12-31 固定 SHA に対する Green 実測後の状態（最新）
+
+- Board 指示 `bb-gvm6jz`（送り主 sam-http、2026-12-31T04:01:41Z）: #182 の製品固定 SHA を `e5df361507f886a7cd6a0f4de7b40924d632b1c5` に確定。試験 `c87be556316a5be81eae8f176c761f7d97f0f137` を変更せず、独立した候補 worktree で対象 6 件だけを 1 回 Green 実測し、製品 SHA・試験 SHA・exit・件数を報告して終了。
+- 実測（1 回だけ）:
+  - 場所: 使い捨ての detached worktree `repo/scratch-183-probe`。`git rev-parse HEAD` は `e5df361507f886a7cd6a0f4de7b40924d632b1c5`。
+  - 試験ファイル: `git show c87be556316a5be81eae8f176c761f7d97f0f137:packages/superbash/tests/register_initial_select_183.rs` を複写。sha256 先頭 `0707f74a30e321ad`（`c87be55` の物と一致）。worktree の他の差分は無い（`git status --short` は試験ファイルの未追跡 1 行だけ）。
+  - コマンド: `cd packages/superbash && cargo test --test register_initial_select_183`
+  - 結果: 終了コード 0。`running 6 tests`、`test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out`。
+  - 通過した 6 件: `schema_declares_select_and_options`、`manifest_accepts_initial_select_with_options`、`manifest_text_and_password_still_load`、`manifest_rejects_malformed_initial_select`、`text_and_password_screen_is_unchanged_over_http`、`initial_select_html_and_submit_over_http`。
+- 他の試験（`apps`、`register_step_screen` 等）は `e5df361` に対して実行していない（指示の範囲外）。
+- 試験は `c87be55` のまま変えていない。この節の追記は文書だけの別 commit。push・merge・close・製品コードの変更・外部通信は無い。
+
+### 未実施・残り（最新）
+
+- 独立レビューの指摘を反映した後の再レビューはしていない。低の指摘 2 件は期待を追加していない（指示 `bb-xwcou2`）。
+- push・PR は指示が無いのでしていない（branch `test/183-initial-select-test` は upstream 無し）。
+- 使い捨て worktree `repo/scratch-183-probe`（detached `e5df361`＋試験ファイルの未追跡の複写）が残っている。不要なら `git -C repo/test-183-initial-select worktree remove --force ../scratch-183-probe`。
+- 実測の記録 `/tmp/sb183/green.log` は一時ファイル（保存していない）。
+
+### 再開の手順（最新）
+
+1. この作業は指示 `bb-gvm6jz` の報告で終了。次の指示（push・PR・再レビュー等）は Board から届いた時に行う。
+2. Green を取り直す必要が出た時は、上の「実測」の手順を同じ SHA の組で繰り返す。
+
+## 2026-12-31 Board 指示 bb-xwcou2 を受けた後の状態（旧。上の節が最新）
 
 - Board 指示 `bb-xwcou2`（送り主 sam-http、2026-12-31T03:59:42Z）の内容:
   - `register_step_screen` の旧 Red は #47 担当が fixture-only の `a2f4122` で 1/1 解消済み。この担当は追加調査・再試験をしない。
@@ -18,7 +42,7 @@
 - `e5df361` に対する Green は未実施。実測のコマンドを出したが、指示 `bb-xwcou2` を読んだ時点で実行前に取り消した（出力は空）。`repo/scratch-183-probe` は `c11f098`＋#182 の未 commit 差分の複写（index）＋試験ファイルの複写のまま。
 - 下の節の「`register_step_screen` の原因の調査」は残作業から外れた（上の指示による）。
 
-### 再開の手順（最新）
+### 再開の手順（旧。bb-xwcou2 の時点。実施済み）
 
 1. Sam（Board 経由）から #182 の正式な固定 SHA が届くのを待つ。届くまで実測しない。
 2. 届いたら `cd repo/scratch-183-probe && git reset --hard && git checkout --detach <固定SHA>`、続けて `git -C ../test-183-initial-select show c87be556316a5be81eae8f176c761f7d97f0f137:packages/superbash/tests/register_initial_select_183.rs > packages/superbash/tests/register_initial_select_183.rs`。
