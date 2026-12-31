@@ -748,3 +748,24 @@
 1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
 2. `git -C repo/spec-106-direct-api log --oneline -4` と `git -C repo/spec-106-direct-api status --short` で、head がこの節の commit で、作業 tree が clean である事を確かめる。
 3. レビューの指摘は ADR 0002 と 12.12 節へ反映する。push・PR は Sam のレビューの後、指示が出てから。
+
+### 2026-12-31T01:29Z（UTC） Sam のレビュー用の転記と、終了の状態（`bb-qwfnuy`）
+
+この節が最新である。上の節の再開の手順は、下の手順に置き換える。
+
+- 経緯: Board から指示 `bb-qwfnuy`（送り主 sam-http）が届いた。`72aaddd` の docs の提出の受領と、Sam のレビュー用に ADR 0002 の本文と仕様書 12.12 の具体の I/F・検証の条件の部分だけを Board へ転記する指示である。追加の調査・編集・build・push はしない、送信の後は終了の状態を保つ、と指示に書かれている。
+- 実施: 受領の reply を 1 通、転記を 2 通、Board（bantou-board）へ送った（3 通とも道具の結果は「Message sent」。Board が読んだかは確かめていない）。
+  - 転記 1/2: `docs/adr/0002-npm-no-host-information.md` の全 106 行（commit `922f6a2` の物）。
+  - 転記 2/2: `docs/specs/npm-credential-use.md` の 12.12.3（registry の選択と検証【提案】）と 12.12.4（ADR 0001 から出る帰結）。12.12.1・12.12.2・12.12.5・12.12.6 は転記せず、その旨と、12.12.5 だけに在る I/F の未決（7 の scope の registry、10 の 12.11.9 の残り）を書き添えた。
+- 確認できた事実: 転記の前に ADR 0002 の 1〜106 行と仕様書の 768〜833 行を読み、head は `ac07cbc`、作業 tree は clean、`922f6a2` からの変更 file は引継ぎだけだった。
+- 指示で決まった事（PR について）: PR は担当の機能枝 `integration/80-12-3-npm-use` 宛を原則とする。ADR 0001 がこの branch に無い事は、既存の確定の ADR を引用する形のままにし、内容の複製・rebase・remote の変更はしない。
+- 変更 file: この節の commit は `docs/handoff-106-npm-use-spec.md` だけを変える。ADR 0002 と仕様書は `922f6a2` の物のままである。worktree `repo/spec-106-direct-api`、branch `docs/106-npm-direct-api-spec`（local だけ。upstream なし）。
+- 未実施・未検証: 実装、試験、build、push、PR、rebase、実の registry への操作、秘密を使う操作、Actions。#101 の仕様の読み直し。library が env の proxy を読まないようにする手段の確かめ。ADR 0002 と 12.12 節は Sam のレビューの結果を受けていない。
+- 残作業: Sam のレビューの結果の反映。未決の点（ADR 0002 の 5 章、仕様書の 12.12.5 の 10 件）の判断。指示が出た後に push と、`integration/80-12-3-npm-use` 宛の PR。承認の後に 1〜11 章と 12.1〜12.11 の古い記述の整理。
+- 終了の状態: 指示が無い間は何もしない。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信（`bb-qwfnuy` の転記へのレビュー）を読む。
+2. `git -C repo/spec-106-direct-api log --oneline -4` と `git -C repo/spec-106-direct-api status --short` で、head がこの節の commit で、作業 tree が clean である事を確かめる。
+3. レビューの指摘は ADR 0002 と 12.12 節へ反映する。push・PR は指示が出てから。PR は `integration/80-12-3-npm-use` 宛を原則とし、rebase と ADR 0001 の複製はしない。
