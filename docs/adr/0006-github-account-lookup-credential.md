@@ -1,6 +1,6 @@
 # ADR 0006: GitHub の対象一覧は公式 OAuth App の device flow で取り、その資格情報は保存しない
 
-- 状態: 技術判断済み（Sam の指示 bb-41dn9n）。公式 OAuth App の作成と実認可は未実施で、本番では無効
+- 状態: **撤回**（2027-01-01、指示 bb-xcs3lh）。本人は `client_id` のソースへの埋め込みを許可していない。公式 OAuth App は作らない。代わりの方式は #230 で検討中で、以下は経緯として残す
 - 対象 Issue: #230
 - 記録日: 2027-01-01
 - 関連: ADR 0001（保存キー）、`docs/specs/github-app-manifest-registration.md`（以下「登録仕様」）、`docs/specs/credential-interface.md` 5.4
