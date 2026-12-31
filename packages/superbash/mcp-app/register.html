@@ -23,6 +23,12 @@
   #screen label { display: block; font-weight: 600; margin-bottom: 4px; }
   #screen input, #screen select { box-sizing: border-box; width: 100%; padding: 6px; font-size: 14px; color: var(--color-text-primary, var(--sb-text)); background: var(--color-background-primary, var(--sb-bg)); border: 1px solid var(--color-border-primary, var(--sb-border)); }
   #screen .hint { margin: 4px 0 0; color: var(--color-text-secondary, var(--sb-text-2)); font-size: 12px; }
+  #screen .choices-label { font-weight: 600; margin-bottom: 4px; }
+  #screen .choices { border: 1px solid var(--color-border-primary, var(--sb-border)); border-radius: 4px; overflow: hidden; }
+  #screen .choices label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 10px; font-weight: 400; }
+  #screen .choices label + label { border-top: 1px solid var(--color-border-primary, var(--sb-border)); }
+  #screen .choices label:has(input:checked) { background: var(--color-background-secondary, var(--sb-bg-2)); font-weight: 600; }
+  #screen .choices input { width: auto; margin: 0; }
   #submit, #cancel { margin: 0 0 12px 12px; font-size: 14px; }
   #result { margin: 0 12px 12px; white-space: pre-wrap; }
 </style>

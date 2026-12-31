@@ -100,6 +100,28 @@ impl FieldKind {
     }
 }
 
+/// 選択の欄の表示の形（Issue #230）。宣言が無い時は、共通 App の既定の選択欄。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldDisplay {
+    /// 候補を常に並べて出す（`select` は 1 つだけ、`multiselect` は複数を選べる）
+    List,
+}
+
+impl FieldDisplay {
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "list" => Some(FieldDisplay::List),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FieldDisplay::List => "list",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputField {
     pub name: String,
@@ -108,12 +130,16 @@ pub struct InputField {
     pub required: bool,
     /// (value, label)。`select`・`multiselect` だけが持つ。
     pub options: Vec<(String, String)>,
+    /// `select`・`multiselect` だけが持てる。
+    pub display: Option<FieldDisplay>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Screen {
     pub title: String,
     pub fields: Vec<InputField>,
+    /// 送信の button の文字（Issue #230）。無い時は共通 App の既定。
+    pub submit_label: Option<String>,
 }
 
 impl Screen {
@@ -135,16 +161,27 @@ impl Screen {
                         .collect();
                     m.insert("options".into(), Value::Array(options));
                 }
+                if let Some(display) = f.display {
+                    m.insert("display".into(), json!(display.as_str()));
+                }
                 Value::Object(m)
             })
             .collect();
-        json!({ "title": self.title, "fields": fields })
+        let mut screen = json!({ "title": self.title, "fields": fields });
+        if let Some(label) = &self.submit_label {
+            screen["submitLabel"] = json!(label);
+        }
+        screen
     }
 }
 
 fn parse_screen(v: &Value) -> Option<Screen> {
     let o = v.as_object()?;
     let title = o.get("title")?.as_str()?.to_string();
+    let submit_label = match o.get("submitLabel") {
+        None => None,
+        Some(v) => Some(v.as_str().filter(|s| !s.trim().is_empty())?.to_string()),
+    };
     let list = o.get("fields")?.as_array()?;
     if list.len() > MAX_FIELDS {
         return None;
@@ -184,15 +221,26 @@ fn parse_screen(v: &Value) -> Option<Screen> {
             // 選択の欄は候補が要る。選択で無い欄は候補を持てない。
             return None;
         }
+        let display = match f.get("display") {
+            None => None,
+            // 選択で無い欄は表示の形を持てない。
+            Some(_) if !choice => return None,
+            Some(v) => Some(FieldDisplay::parse(v.as_str()?)?),
+        };
         fields.push(InputField {
             name,
             label,
             kind,
             required,
             options,
+            display,
         });
     }
-    Some(Screen { title, fields })
+    Some(Screen {
+        title,
+        fields,
+        submit_label,
+    })
 }
 
 /// 追加入力の値を画面定義で検査する。欄に無い key、型の違い、候補に無い値、必須の欠けは拒否。
@@ -1212,6 +1260,56 @@ mod tests {
             assert!(take_retry(Some(&json!(ms))).is_err(), "{ms}");
         }
         assert!(take_retry(None).is_err());
+    }
+
+    /// 表示の宣言（Issue #230）: 省略時は前と同じ形、宣言した時だけ `display`・`submitLabel` を持つ。
+    #[test]
+    fn screen_display_declarations_are_optional_and_checked() {
+        let options = json!([{ "value": "a", "label": "A" }, { "value": "b", "label": "B" }]);
+        let plain = json!({ "title": "t", "fields": [
+            { "name": "s", "label": "S", "type": "select", "required": true, "options": options },
+            { "name": "m", "label": "M", "type": "multiselect", "required": false, "options": options },
+            { "name": "x", "label": "X", "type": "text", "required": false },
+        ] });
+        let screen = parse_screen(&plain).unwrap();
+        assert!(screen.fields.iter().all(|f| f.display.is_none()));
+        assert_eq!(screen.submit_label, None);
+        assert_eq!(screen.to_json(), plain);
+
+        let mut declared = plain.clone();
+        declared["submitLabel"] = json!("次へ");
+        declared["fields"][0]["display"] = json!("list");
+        declared["fields"][1]["display"] = json!("list");
+        let listed = parse_screen(&declared).unwrap();
+        assert_eq!(listed.to_json(), declared);
+        // 値の検査は表示の宣言に依らない
+        for (values, ok) in [
+            (json!({ "s": "a", "m": ["a", "b"] }), true),
+            (json!({ "s": "z" }), false),
+            (json!({ "s": "a", "m": ["z"] }), false),
+            (json!({ "m": ["a"] }), false),
+        ] {
+            let values = values.as_object().unwrap();
+            assert_eq!(validate_values(&listed, values).is_some(), ok, "{values:?}");
+            assert_eq!(validate_values(&screen, values).is_some(), ok, "{values:?}");
+        }
+
+        for bad in [json!("grid"), json!(""), json!(true), json!(null)] {
+            let mut v = plain.clone();
+            v["fields"][0]["display"] = bad.clone();
+            assert!(parse_screen(&v).is_none(), "display: {bad}");
+        }
+        for ty in ["text", "password"] {
+            let mut v = plain.clone();
+            v["fields"][2]["type"] = json!(ty);
+            v["fields"][2]["display"] = json!("list");
+            assert!(parse_screen(&v).is_none(), "{ty}");
+        }
+        for bad in [json!(""), json!("  "), json!(1), json!(null)] {
+            let mut v = plain.clone();
+            v["submitLabel"] = bad.clone();
+            assert!(parse_screen(&v).is_none(), "submitLabel: {bad}");
+        }
     }
 
     #[test]

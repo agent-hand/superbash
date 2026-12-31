@@ -536,6 +536,7 @@ pub fn step_of(uri: &str) -> Option<String> {
 /// 登録コマンドが返した画面定義から、追加入力の HTML を作る（全 command で共通。command ごとの分岐は無い）。
 /// 定義の文字列はすべて `esc` を通し、script は入れない。形は `screen_html` と同じで、
 /// 選択の欄は `<select name>`（複数は `multiple`）と `<option value>` にする。
+/// 表示の宣言（Issue #230）は、在る時だけ `data-display`・`data-submit-label` として足す。
 pub fn step_html(screen: &StepScreen) -> String {
     let mut h = String::new();
     h.push_str("<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n");
@@ -544,7 +545,11 @@ pub fn step_html(screen: &StepScreen) -> String {
     let _ = writeln!(h, "<title>{}</title>", esc(&screen.title));
     h.push_str("<style>\nbody { margin: 12px; font-family: system-ui, sans-serif; font-size: 14px; }\nh1 { font-size: 18px; margin: 0 0 8px; }\n.field { margin: 12px 0; }\nlabel { display: block; font-weight: 600; margin-bottom: 4px; }\ninput, select { box-sizing: border-box; width: 100%; padding: 6px; }\n</style>\n</head>\n<body>\n");
     let _ = writeln!(h, "<h1 id=\"title\">{}</h1>", esc(&screen.title));
-    h.push_str("<form id=\"fields\" autocomplete=\"off\" data-submit=\"1\">\n");
+    h.push_str("<form id=\"fields\" autocomplete=\"off\" data-submit=\"1\"");
+    if let Some(label) = &screen.submit_label {
+        let _ = write!(h, " data-submit-label=\"{}\"", esc(label));
+    }
+    h.push_str(">\n");
     for (i, field) in screen.fields.iter().enumerate() {
         let required = if field.required { " required" } else { "" };
         h.push_str("<div class=\"field\">\n");
@@ -556,9 +561,13 @@ pub fn step_html(screen: &StepScreen) -> String {
                 } else {
                     ""
                 };
+                let display = match field.display {
+                    Some(display) => format!(" data-display=\"{}\"", display.as_str()),
+                    None => String::new(),
+                };
                 let _ = writeln!(
                     h,
-                    "<select id=\"field-{i}\" name=\"{}\"{multiple}{required}>",
+                    "<select id=\"field-{i}\" name=\"{}\"{multiple}{required}{display}>",
                     esc(&field.name)
                 );
                 for (value, label) in &field.options {
@@ -929,7 +938,7 @@ mod tests {
 
     #[test]
     fn step_uri_and_html() {
-        use crate::mcp::registration::{FieldKind, InputField, Screen};
+        use crate::mcp::registration::{FieldDisplay, FieldKind, InputField, Screen};
         let uri = step_uri("ab12");
         assert_eq!(uri, "ui://superbash/register?step=ab12");
         assert_eq!(step_of(&uri).as_deref(), Some("ab12"));
@@ -955,8 +964,9 @@ mod tests {
                     .iter()
                     .map(|(v, l)| (v.to_string(), l.to_string()))
                     .collect(),
+                display: None,
             };
-        let screen = Screen {
+        let mut screen = Screen {
             title: "<script>alert(1)</script>".into(),
             fields: vec![
                 field(
@@ -976,6 +986,7 @@ mod tests {
                 field("note", "メモ", FieldKind::Text, false, &[]),
                 field("pw", "パスワード", FieldKind::Password, true, &[]),
             ],
+            submit_label: None,
         };
         let html = step_html(&screen);
         assert!(!html.contains("<script"), "{html}");
@@ -998,6 +1009,28 @@ mod tests {
         assert!(html.contains("<input id=\"field-2\" name=\"note\" type=\"text\">"));
         assert!(html.contains("<input id=\"field-3\" name=\"pw\" type=\"password\" required>"));
         assert_eq!(html.matches("<div class=\"field\">").count(), 4);
+        // 表示の宣言（Issue #230）: 無い時は属性を出さない。在る時は属性だけが増える
+        assert!(!html.contains("data-display") && !html.contains("data-submit-label"));
+        screen.fields[0].display = Some(FieldDisplay::List);
+        screen.fields[1].display = Some(FieldDisplay::List);
+        screen.submit_label = Some("次へ\"<b>".into());
+        let listed = step_html(&screen);
+        assert!(
+            listed.contains("<select id=\"field-0\" name=\"perm\" required data-display=\"list\">"),
+            "{listed}"
+        );
+        assert!(
+            listed
+                .contains("<select id=\"field-1\" name=\"scopes\" multiple data-display=\"list\">"),
+            "{listed}"
+        );
+        assert!(listed.contains(" data-submit-label=\"次へ&quot;&lt;b&gt;\">"));
+        assert_eq!(
+            listed
+                .replace(" data-display=\"list\"", "")
+                .replace(" data-submit-label=\"次へ&quot;&lt;b&gt;\"", ""),
+            html
+        );
     }
 
     #[test]

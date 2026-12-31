@@ -75,23 +75,24 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
  * （title・説明・form#fields・欄ごとの .field / label / input / .hint、送信できる時 data-submit）。
  * select・multiselect の欄の HTML の形は仕様に無い（#89 第 12 版 5.2 は「確認していない」と書く）。
  * 仮に <select name>・<select name multiple> と <option value> を置く。
+ * 欄の display と画面の submitLabel（Issue #230）は、在る時だけ step_html と同じ属性（data-display・data-submit-label）にする。
  * inject は form の中へそのまま入れる文字列（script などを混ぜて、共通 App が実行・埋込みをしない事を見るため）。
  */
-export function screenHtml({ title, description = '', fields, submit = true, inject = '' }) {
+export function screenHtml({ title, description = '', fields, submit = true, submitLabel, inject = '' }) {
   const rows = fields.map((f, i) => {
     const id = `field-${i}`;
     const req = f.required ? ' required' : '';
     let control;
     if (f.type === 'select' || f.type === 'multiselect') {
       const options = f.options.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('\n');
-      control = `<select id="${id}" name="${esc(f.name)}"${f.type === 'multiselect' ? ' multiple' : ''}${req}>\n${options}\n</select>`;
+      control = `<select id="${id}" name="${esc(f.name)}"${f.type === 'multiselect' ? ' multiple' : ''}${req}${f.display ? ` data-display="${esc(f.display)}"` : ''}>\n${options}\n</select>`;
     } else {
       control = `<input id="${id}" name="${esc(f.name)}" type="${f.type === 'password' ? 'password' : 'text'}"${req}>`;
     }
     const hint = f.hint ? `<p class="hint">${esc(f.hint)}</p>\n` : '';
     return `<div class="field">\n<label for="${id}">${esc(f.label)}</label>\n${control}\n${hint}</div>`;
   }).join('\n');
-  return `<!doctype html>\n<html lang="ja">\n<head>\n<meta charset="utf-8">\n<title>${esc(title)}</title>\n</head>\n<body>\n<h1 id="title">${esc(title)}</h1>\n<p id="description">${esc(description)}</p>\n<form id="fields" autocomplete="off"${submit ? ' data-submit="1"' : ''}>\n${rows}\n${inject}</form>\n</body>\n</html>\n`;
+  return `<!doctype html>\n<html lang="ja">\n<head>\n<meta charset="utf-8">\n<title>${esc(title)}</title>\n</head>\n<body>\n<h1 id="title">${esc(title)}</h1>\n<p id="description">${esc(description)}</p>\n<form id="fields" autocomplete="off"${submit ? ' data-submit="1"' : ''}${submitLabel ? ` data-submit-label="${esc(submitLabel)}"` : ''}>\n${rows}\n${inject}</form>\n</body>\n</html>\n`;
 }
 
 // 合成 Host のページ。scenario（/scenario.json）に従って、共通 App からの要求に答え、全ての message を記録する。

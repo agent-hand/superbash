@@ -52,6 +52,8 @@ const ENDED = {
   expired: "登録の期限が切れた",
 };
 const WAITING = "認可の完了を待っている";
+// 送信の button の既定の文字（画面定義の submitLabel が無い時）
+const SUBMIT_LABEL = "登録";
 
 // 今の画面の送り先。初期画面は { uri }、追加の入力は { registrationId, stepId }。画面が無い時は null
 let target = null;
@@ -103,8 +105,39 @@ const el = (tag, text) => {
   return node;
 };
 
+// 候補を常に並べて出す選択の欄（画面定義の display が "list" の時だけ。Issue #230）。
+// 1 つだけなら radio、複数なら checkbox。送信の処理から他の欄と同じに扱えるよう、required・value・focus を持たせる
+// （value は選んだ先頭の値。空を入れると選択を外す）。
+const buildChoices = (source, labelId) => {
+  const multiple = source.hasAttribute("multiple");
+  const list = el("div");
+  list.className = "choices";
+  list.setAttribute("role", multiple ? "group" : "radiogroup");
+  list.setAttribute("aria-labelledby", labelId);
+  const marks = [];
+  list.name = source.getAttribute("name") ?? "";
+  list.multiple = multiple;
+  list.required = source.hasAttribute("required");
+  list.focus = () => marks[0]?.focus();
+  Object.defineProperty(list, "value", {
+    get: () => marks.find((mark) => mark.checked)?.value ?? "",
+    set: () => marks.forEach((mark) => (mark.checked = false)),
+  });
+  for (const sourceOption of source.querySelectorAll("option")) {
+    const item = el("label");
+    const mark = el("input");
+    mark.type = multiple ? "checkbox" : "radio";
+    mark.name = list.name;
+    mark.value = sourceOption.getAttribute("value") ?? "";
+    item.append(mark, el("span", sourceOption.textContent ?? ""));
+    marks.push(mark);
+    list.append(item);
+  }
+  return list;
+};
+
 // 画面の HTML から title・説明・欄を取り出し、この文書の要素として作る。
-// 取り出すのは文字と、欄の name・type・required（選択の欄は multiple と、選択肢の value・文字）だけ。
+// 取り出すのは文字と、欄の name・type・required（選択の欄は multiple・表示の形と、選択肢の value・文字）、送信の button の文字だけ。
 // 送信できる画面なら true を返す。
 const buildScreen = (htmlText) => {
   const parsed = new DOMParser().parseFromString(htmlText, "text/html");
@@ -124,10 +157,14 @@ const buildScreen = (htmlText) => {
     const id = `field-${index++}`;
     const row = el("div");
     row.className = "field";
-    const label = el("label", source.querySelector("label")?.textContent ?? "");
-    label.htmlFor = id;
+    const listed = input.tagName === "SELECT" && input.getAttribute("data-display") === "list";
+    const label = el(listed ? "div" : "label", source.querySelector("label")?.textContent ?? "");
     let field;
-    if (input.tagName === "SELECT") {
+    if (listed) {
+      label.id = `${id}-label`;
+      label.className = "choices-label";
+      field = buildChoices(input, label.id);
+    } else if (input.tagName === "SELECT") {
       field = el("select");
       field.multiple = input.hasAttribute("multiple");
       for (const sourceOption of input.querySelectorAll("option")) {
@@ -143,6 +180,7 @@ const buildScreen = (htmlText) => {
       field.autocomplete = "off";
     }
     field.id = id;
+    if (!listed) label.htmlFor = id;
     field.name = input.getAttribute("name") ?? "";
     field.required = input.hasAttribute("required");
     // select にも付ける（#182 の側の挙動）
@@ -158,6 +196,7 @@ const buildScreen = (htmlText) => {
   }
   nodes.push(fields);
   screenEl.replaceChildren(...nodes);
+  submitEl.textContent = form.getAttribute("data-submit-label") || SUBMIT_LABEL;
   return form.hasAttribute("data-submit");
 };
 
@@ -354,7 +393,7 @@ submitEl.addEventListener("click", async () => {
   if (!target || tornDown) return;
   const sendTo = target;
   const gen = generation;
-  const fields = Array.from(screenEl.querySelectorAll("#fields input[name], #fields select[name]"));
+  const fields = Array.from(screenEl.querySelectorAll("#fields .field > input[name], #fields .field > select[name], #fields .choices"));
   // 必須の欄が空なら送らない（server も拒むが、空の値を Host へ渡さない）。何も選んでいない選択の欄の value も空
   const missing = fields.find((field) => field.required && field.value === "");
   if (missing) {
@@ -365,7 +404,10 @@ submitEl.addEventListener("click", async () => {
   }
   const values = {};
   for (const field of fields) {
-    if (field.tagName !== "SELECT") values[field.name] = field.value;
+    if (field.className === "choices") {
+      if (field.multiple) values[field.name] = Array.from(field.querySelectorAll("input:checked"), (mark) => mark.value);
+      else if (field.value !== "") values[field.name] = field.value;
+    } else if (field.tagName !== "SELECT") values[field.name] = field.value;
     else if (field.multiple) values[field.name] = Array.from(field.selectedOptions, (o) => o.value);
     else if (field.selectedIndex >= 0) values[field.name] = field.value;
   }

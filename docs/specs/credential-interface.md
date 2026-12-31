@@ -298,7 +298,8 @@ credential-sequence.md（`b4774e9`）の次の部分。
 
 ```ts
 type InputField = { name: string; label: string; type: "text" | "select" | "multiselect" | "password";
-  required: boolean; options?: { value: string; label: string }[] };
+  required: boolean; options?: { value: string; label: string }[];
+  display?: "list" };   // #230。select・multiselect だけ
 
 type RegistrationRequest =
   | { op: "begin"; input: Record<string, string>; context: StartContext }
@@ -307,7 +308,7 @@ type RegistrationRequest =
                            | { type: "input"; values: Record<string, string | string[]> }; context: unknown; start?: StartContext };
 
 type RegistrationStep =
-  | { kind: "input"; screen: { title: string; fields: InputField[] }; context: unknown }
+  | { kind: "input"; screen: { title: string; fields: InputField[]; submitLabel?: string }; context: unknown }   // submitLabel は #230
   | { kind: "interaction"; url: string;
       wait: { type: "callback" } | { type: "poll"; retryAfterMs: number };
       context: unknown }
@@ -317,6 +318,15 @@ type RegistrationStep =
 
 type StartContext = { registrationId: string; state: string; callbackUrl?: string };
 ```
+
+追加入力の画面の表示の宣言（#230。Sam の承認 bb-lgdgsr）:
+
+- `display: "list"` は、候補を常に並べて出す宣言である。共通 App は `select` を radio、`multiselect` を checkbox の一覧で描く。無い時は従来の選択欄のまま。
+- `submitLabel` は送信の button の文字である。無い時は「登録」のまま。空の文字列は画面定義の誤りとする。
+- `display` が `"list"` 以外の時と、`text`・`password` の欄に在る時は、画面定義の誤りとする。
+- 宣言は表示だけを変える。送る値の形と、必須・候補の検査は変えない。
+- 共通側は宣言だけを見る。command・provider の名前で表示を分けない。
+- 初期画面の定義（`register.screen`）には足さない。
 
 - 登録専用の子 process は、型付きの 1 行の JSON を stdin で受け、1 行の JSON を stdout へ返す。process の中で、`op` から内部の `beginRegistration`・`completeRegistration` を呼び分ける。
 - Server は、exit code・timeout・出力の大きさ・schema を検査し、異常の時は秘密を含まないエラーに変換する。
