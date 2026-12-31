@@ -1,11 +1,12 @@
 # Gitea 既存コマンドの登録済み資格情報の利用 詳細仕様書
 
 - Issue: #107（[SB-GT-USE-SPEC]）。一覧 #80 の項目 12。
-- 版: 第 4 版（2026-12-31。ADR 0001 による補正。下の「第 4 版」の行と 0.3）。第 3 版までの経緯: 第 3 版（2026-12-31）は、Sam の第 1 版のレビュー（Board の指示 `bb-3i9vsd` で届いた要約）と、第 2 版（`832f555`）のレビュー（Board の指示 `bb-qp91h8` で届いた要約）を反映した改訂である。第 3 版（`cef9506`）は Sam が最終レビューで承認した（Board の指示 `bb-7hhrou` で届いた要約）。その後に足したのは、下の「`cef9506` からの差」の行だけである。承認済みの範囲は 0.1 に書く。それ以外でこの文書が決める事は【提案】である。
+- 版: 第 5 版（2026-12-31。本人の判断による補正。下の「第 5 版」の行と 0.4）。第 4 版は ADR 0001 による補正である（下の「第 4 版」の行と 0.3）。第 3 版までの経緯: 第 3 版（2026-12-31）は、Sam の第 1 版のレビュー（Board の指示 `bb-3i9vsd` で届いた要約）と、第 2 版（`832f555`）のレビュー（Board の指示 `bb-qp91h8` で届いた要約）を反映した改訂である。第 3 版（`cef9506`）は Sam が最終レビューで承認した（Board の指示 `bb-7hhrou` で届いた要約）。その後に足したのは、下の「`cef9506` からの差」の行だけである。承認済みの範囲は 0.1 に書く。それ以外でこの文書が決める事は【提案】である。
 - 第 1 版（仕様書の固定 SHA `bd911f8`）からの主な差: U-3・U-4 を確定にした。U-1・U-2 に #96 の実コードの読取りを足した（境界は未確定のまま）。`scope_insufficient` を取り下げた（U-5）。GU-09 と 5.6（既存の試験との 1:1 の対応）を足した。
 - 第 2 版（`832f555`）からの差: U-1・U-2・U-5 を Sam の判断（`bb-qp91h8`）で確定にした（0.2）。GU-25 の期待を固定した。#96 の `0a170c1` が U-1 の期待を満たさない事を、契約との差として書いた（4.2）。他の節は変えていない。
 - `cef9506` からの差（Sam の最終レビュー。Board の指示 `bb-7hhrou`）: 5.6 の表に `publish.test.js:102` の 1 行を足し、表に行が無い既存の試験は回帰として維持する事を書いた。7 章の E3 の行を承認済みに直した。追加の仕様と詳細な棚卸しは足していない。
 - 第 4 版（Board の指示 `bb-lual6d`・`bb-wk5bn9`、送り主 sam-http）: [ADR 0001](../adr/0001-credential-connection-source-key.md) と [credential-key.md](./credential-key.md)（`origin/develop` の `0b8ae795`。4.6・4.7 節）を正本として補正した。撤回した物は 4 つである。保存キーの対象の軸（`targetKey`）、Server が `--url` を正規化して保存キーにする事（旧 U-1）、葉の宣言の `targetArg`、セッション単位の scope。補正の一覧は 0.3 に、#112・#110 への引継ぎは 9 章に書く。第 4 版（`f827b20`）は Sam がレビューで承認した（Board の指示 `bb-fbkf0n` で届いた要約）。その後に足したのは、このレビュー状態の記述の更新だけである（この行、7 章の E4 の行、9.3）。
+- 第 5 版（Board の指示 `bb-apq0vn`・`bb-or5iai`、送り主 sam-http。第 5 版（`2558db1`）は Sam がレビューで承認した。Board の指示 `bb-52qabb` で届いた要約による。その後に足したのは、ADR 0002 の参照とレビュー状態の記述の更新だけである）: 本人の判断「マシン上の情報は一切使わない」により、直接起動の時の `git credential fill` の経路を無くし、直接起動でも既存の共通の stdin の資格情報だけを使う形に一本化した。新しい入力・env・保存形式・登録の流れは足していない。git の credential helper に置いた token での直接起動は通らなくなる（非互換。10.7）。変えた所の一覧は 0.4 に、根拠・#110 の対応表は 10 章に書く。共通の決定の記録は #106 の ADR 0002 である（PR #170。0.4）。この文書は ADR を足さない。
 - 対象: 既存の `gitea repo create`・`gitea release create` が、共通管理から渡された登録済み資格情報を使う接合だけを定める。登録の処理（#99・#45）は対象外である。
 - この文書は仕様だけである。製品コード・試験コードは変更していない。実装は #112、独立試験は #110、共通の保存と stdin の受渡しは #96 が担当する。
 
@@ -33,7 +34,7 @@ Board の指示 `bb-3i9vsd` が「既承認範囲」として挙げた項目と�
 | 葉の側の対象の照合 | 4.2、4.4 |
 | stdin の 1 行での受渡し | 4.3、4.4 |
 | 秘密の非露出 | 4.8 |
-| MCP の側での host の認証への fallback の禁止。既存の直接起動の CLI の経路だけを残す | 4.3（U-3） |
+| MCP の側での host の認証への fallback の禁止。既存の直接起動の CLI の経路だけを残す（後半の「直接起動の CLI の経路を残す」は、第 5 版で本人の判断により置き換えた。0.4） | 4.3（U-3） |
 | refresh を新しく作らない。期限切れは既存の契約に沿って失敗を明示する | 4.6（U-4） |
 
 各節の本文に【提案】の印が残る所は、上の項目を超える細部（手順の順序、error の文の形、試験条件の番号など）を含む。細部は再レビューで確かめる。
@@ -45,7 +46,7 @@ Board の指示 `bb-qp91h8` が伝えた、第 2 版（`832f555`）への Sam �
 | 項目 | 決まった事 | 節 |
 |---|---|---|
 | U-1 | #99 6.1 で正規化して同じ値になる URL は、同じ資格情報を受け取り成功する。scheme・host・port・path が違う URL は拒否する。#96 の今の実装（引数の文字列をそのままキーにする）は契約との差として書く。共通の側の実現の方法と新しい公開 I/F は、この文書で決めない（第 4 版で、Server の側のキーの期待と「#96 との差」の記述を撤回した。成功と拒否の期待は、葉の照合で満たす。0.3） | 4.2、GU-25 |
-| U-2 | Server から起こされた事は、既存の `SUPERBASH_PROJECT_STATE` が env にある事で識別する。`missing` を含め、値では判定しない。Server 起動で stdin が足りない時は必ず失敗にする。既存の経路を使うのは直接起動の CLI だけである。新しい env は足さない | 4.3 |
+| U-2 | Server から起こされた事は、既存の `SUPERBASH_PROJECT_STATE` が env にある事で識別する。`missing` を含め、値では判定しない。Server 起動で stdin が足りない時は必ず失敗にする。既存の経路を使うのは直接起動の CLI だけである（この 1 文は、第 5 版で本人の判断により置き換えた。直接起動でも stdin だけを使う。0.4）。新しい env は足さない | 4.3 |
 | U-5 | scope が足りない時は、既存の終了 code 4 と、scope の名前を入れた秘密を含まない文で示す。新しい code は足さない | 4.7 |
 | U-3・U-4・実機 | 第 2 版の表記のまま（U-3・U-4 は確定、実機は未検証） | 4.3、4.6、5.5 |
 
@@ -62,8 +63,24 @@ Board の指示 `bb-lual6d`・`bb-wk5bn9` による。正本は ADR 0001（D1〜
 | header が無い時 | セッション単位の scope で葉が起きる形を含む | `scope_unbound` で、葉は起きない。型に合わない時は `scope_invalid`。セッション単位の scope へ fallback しない | ADR 0001 D2、credential-key.md 1.3・4.6 | 4.3、4.7 |
 | stdin の形 | `{credentialRef, credentials}` | 変えない | credential-key.md 4.6 | 4.3 |
 | Server 起動で stdin が無い・不正 | 失敗にする。host の認証へ fallback しない | 変えない | —（0.1、0.2 の確定） | 4.3、4.4 |
-| 直接起動の CLI | 既存の `git credential fill` の経路 | 変えない | —（0.1 の確定） | 4.3 |
+| 直接起動の CLI | 既存の `git credential fill` の経路 | 変えない（第 5 版で置き換えた。0.4） | —（0.1 の確定） | 4.3 |
 | 再登録の扱い、異なる command 間の共有 | 記述なし | 未決定のままである。この文書は足さない | ADR 0001 D4、credential-key.md 1.3 | 6 章 |
+
+### 0.4 第 5 版の補正（本人の判断: マシン上の情報を使わない）
+
+Board の指示 `bb-apq0vn`・`bb-or5iai`（送り主 sam-http）による。根拠は指示の本文だけである。本人の判断は「マシン上の情報は一切使わない。private registry の情報も、設定上で受付する方式」で、共通の資格情報・接続の設定に当てる。共通の決定の記録は、#106 の ADR 0002（`docs/adr/0002-npm-no-host-information.md`）の本人確定方針である（D1: マシン上の情報を使わない。D2: 外部の CLI を使わない。D3: 登録済みの 1 件の資格情報だけを使う）。ADR 0002 は、PR [#170](https://github.com/agent-hand/superbash/pull/170)（base は `integration/80-12-3-npm-use`、head は `docs/106-npm-direct-api-spec`）に在り、固定の版は `93d3580` である。`93d3580` の ADR 0002 の状態の行は「確定（本人の明示決定。2026-12-31）。Sam レビュー済」である。PR #170 は draft で、merge されていない（未統合。2026-12-31 の読取り）。ADR 0002 の対象は npm である。この文書は、同じ本人の判断を Gitea の 2 つの葉に当てる（指示 `bb-or5iai`・`bb-xvdv8p`）。この文書は ADR を足さない。この表と他の節が食い違う時は、この表を優先する。
+
+| 項目 | 第 4 版まで | 第 5 版 | 節 |
+|---|---|---|---|
+| 直接起動（env に `SUPERBASH_PROJECT_STATE` が無い）の token の出所 | `git credential fill`（`git` と、host に設定された credential helper を子 process として起こす） | Server 起動と同じ、stdin の 1 行の JSON `{"credentialRef":"gitea","credentials":{…}}` だけ | 4.3、10.4 |
+| 葉が使わない物 | Server 起動の時だけ、`git credential fill`・環境変数・host の設定を使わない | どの起動の形でも、`git credential fill`・環境変数・host の設定・マシンに保存された資格情報を使わない。子 process を探さず、起こさない | 4.3、4.8 |
+| 直接起動の検査 | 無い（helper の token をそのまま使う） | Server 起動と同じ 4.4 の手順。`credentials` の全ての項目が必須、`credentials.url` と `--url` の一致、scope、期限 | 4.4、10.4 |
+| 直接起動で stdin が無い・不正・足りない | helper が token を返せば成功する | 拒否する（終了 code 4。`invalid_input`）。要求を送らない | 4.3、5.2 |
+| U-3（直接起動の経路を残す） | 確定（`bb-3i9vsd`） | 前半（Server 起動での host の fallback の禁止）は維持する。後半は本人の判断で置き換えた | 4.3、6 章 |
+| 公開の `gitea repo create`・`gitea release create`、引数、結果の形、終了 code の番号 | — | 変えない | 3 章 |
+| Server 起動の規定（4.2〜4.8）、接続元キー、stdin の形 | — | 変えない | 4 章 |
+| 新しい入力（手で入れる token、新しい env）、保存形式、登録の流れ | — | 足さない | — |
+| 従来の使い方との互換 | helper に置いた token で直接起動できる | 通らなくなる（非互換）。直接起動する人は、資格情報の JSON を stdin に渡す | 10.7 |
 
 ## 1. 対象範囲
 
@@ -162,6 +179,7 @@ Board の指示 `bb-lual6d`・`bb-wk5bn9` による。正本は ADR 0001（D1〜
 - 期限の判定・refresh・401 の時の取り直しは無い（#99 2 章の棚卸しと同じ）。
 - Server は、葉の stdin を閉じて起こす（`packages/superbash/src/mcp/exec.rs:295` の `Stdio::null()`）。manifest の gitea の葉に `targetBinding` は無い。
 - 現行の保存の単位は `protocol` と `host` で、URL の path を含まない（`credential.ts:42`）。同じ host の別の path は、現行では同じ token を使う。第 4 版の契約では、保存は接続元キーと `gitea` の一件で、host ごとの file は ADR 0001 D3 と矛盾する（credential-key.md 4.5）。`credentials.url` と path が違う `--url` は、葉の照合（4.2）で拒否になる。
+- 第 5 版: この節は現行のコードの事実として残す。下の行の直接起動の経路（`git credential fill`）は、第 5 版の契約では無くなる（0.4、4.3）。
 
 ### 3.5 現行の試験が固定している事
 
@@ -244,11 +262,11 @@ Board の指示 `bb-lual6d`・`bb-wk5bn9` による。正本は ADR 0001（D1〜
 
 【提案】葉の側。
 
-- Server から起こされた時、葉は stdin の資格情報だけを使う。現行の `projectToken`（保存の根を読む経路）を、この 2 つの葉から呼ばない。葉は保存先を知らず、読まず、書かない。
-- Server から起こされたかの判定は、現行と同じ印（`SUPERBASH_PROJECT_STATE` が env にある事。`gitea.ts:32`）を使う。
+- どの起動の形でも（第 5 版。直接起動を含む）、葉は stdin の資格情報だけを使う。現行の `projectToken`（保存の根を読む経路）を、この 2 つの葉から呼ばない。葉は保存先を知らず、読まず、書かない。
+- Server から起こされたかの判定は、現行と同じ印（`SUPERBASH_PROJECT_STATE` が env にある事。`gitea.ts:32`）を使う。 第 5 版では、この印を token の出所の選択に使わない（どちらの起動の形でも stdin である）。
 - stdin の読取りは、既存の `src/lib/stdin.ts` の `readStdinText`（UTF-8、上限 64 KiB）を再利用する。
-- Server から起こされた時は、stdin が空・不正でも、`git credential fill`・環境変数・host の既存の認証へ進まない。
-- Superbash の外で直接起こした時の `git credential fill` の経路（3.4 の 2 行目）は、現行のまま変えない。この経路は共通管理の資格情報を使わず、stdin を読まない。
+- どの起動の形でも、stdin が空・不正・足りない時は、`git credential fill`・環境変数・host の設定・マシンに保存された資格情報へ進まない（第 5 版）。
+- Superbash の外で直接起こした時も、葉は同じ stdin の 1 行の JSON を読み、4.4 の同じ手順で確かめる（第 5 版。0.4）。`git credential fill` の経路（3.4 の 2 行目）は無くす。葉は `git` などの子 process を探さず、起こさない。stdin が無い時は `invalid_input`（終了 code 4）で、要求を送らない。
 
 - 葉は `SUPERBASH_PROJECT_STATE` が env にあるか無いかだけを見る。値（`valid`・`missing`・`invalid`）で scope を判定しない。scope の判定は Server が済ませている。第 4 版では、header が無い時（値は `missing`）と型に合わない時（値は `invalid`）に、Server は資格情報を使う葉を起こさない。
 
@@ -266,16 +284,18 @@ Board の指示 `bb-lual6d`・`bb-wk5bn9` による。正本は ADR 0001（D1〜
 
 - Server から起こされた事は、既存の `SUPERBASH_PROJECT_STATE` が env にある事で識別する。`missing` を含め、値では判定しない。
 - Server から起こされた時に stdin の資格情報が足りない・不正なら、必ず失敗にする（fail closed）。他の認証へ進まない。
-- 既存の経路（`git credential fill`）を使うのは、既存の直接起動の CLI だけである。
+- 既存の経路（`git credential fill`）を使うのは、既存の直接起動の CLI だけである。（この 1 行は、第 5 版で本人の判断により置き換えた。0.4）
 - 新しい env は足さない。
 
 【未確定】U-2 の残り（未検証）: 上の【事実】は `0a170c1` と `585d29a` の読取りの範囲である。Server・wrapper を通らずに葉を起こす経路が他に無い事、`0a170c1` の後の変更でこの env が残る事は、確かめていない。
 
 【確定】U-3（Sam の第 1 版のレビュー。Board の指示 `bb-3i9vsd`）: Server（MCP）から起こされた時の host の認証への fallback は禁止する。残すのは、既存の直接起動の CLI の経路（`git credential fill`）だけである。この経路は変えず、新しい経路を足さない。
 
+【確定】第 5 版（本人の判断。Board の指示 `bb-apq0vn`・`bb-or5iai`）: 上の U-3 の前半（Server 起動での host の認証への fallback の禁止）は維持する。後半（直接起動の `git credential fill` の経路を残す）は置き換える。直接起動でも、既存の共通の stdin の資格情報だけを使い、`git credential fill`・環境変数・host の設定・マシンに保存された資格情報を使わない。新しい入力・env は足さない。
+
 ### 4.4 葉の手順
 
-【提案】Server から起こされた時。引数の検査（3.2。使い方の誤りは終了 code 2）は現行のまま先に行う。#99 付録 A.1 の案を基にした。
+【提案】Server から起こされた時。第 5 版: 直接起動の時も同じ手順である（0.4、4.3）。引数の検査（3.2。使い方の誤りは終了 code 2）は現行のまま先に行う。#99 付録 A.1 の案を基にした。
 
 1. stdin を読み、形式を確かめる。次の全てを満たさなければ失敗（`invalid_input`）。
    - 改行までの 1 行が JSON の object である。
@@ -369,7 +389,7 @@ Board の指示 `bb-lual6d`・`bb-wk5bn9` による。正本は ADR 0001（D1〜
 - `access_token`・`refresh_token` を、stdout、stderr、error の文、argv、env、子 process の引数、file に出さない。Gitea の応答の文に同じ値が混ざった時は伏せる（現行の `redact`）。
 - stdin の JSON の全体、`credentials` の object を出力しない。
 - 資格情報を保存しない。保存の根を読まない。
-- Server から起こされた時に、`git credential fill`、環境変数、host の設定の token を使わない。
+- どの起動の形でも、`git credential fill`、環境変数、host の設定、マシンに保存された資格情報の token を使わない。子 process（`git`・`gh`・`tea`・`curl` など）を探さず、起こさない（第 5 版）。
 - `credentials.url` と違う対象へ token を送らない。redirect を追わない。
 - 期限切れ・scope の不足・形式の不正を成功にしない。
 - 登録の処理（認可、交換、`put`）を行わない。
@@ -382,8 +402,8 @@ Board の指示 `bb-lual6d`・`bb-wk5bn9` による。正本は ADR 0001（D1〜
 |---|---|
 | 引数の検査、`giteaTarget`、`client`（header・redirect・status・timeout）、`repoCreate`・`releaseCreate` の API と分岐、出力の形、`runLeaf`、`redact`・`addSecret`、`readStdinText` | そのまま再利用する |
 | `fetchToken` の Server 起動の枝（`gitea.ts:32`） | `projectToken` の呼出しを、stdin の読取りと 4.4 の 1〜5 に置き換える |
-| `fetchToken` の直接起動の枝 | 変えない（U-3） |
-| `.manifest/toolconfig.json` の 2 つの葉 | `targetBinding`（4.1）を足す。終了 code 4 の説明文を直す |
+| `fetchToken` の直接起動の枝（`683c3aa` の `gitea.ts:29-34`） | 除く（第 5 版）。`which('git')` と `git credential fill` の起動を無くし、直接起動でも stdin の読取りと 4.4 の 1〜5 を使う |
+| `.manifest/toolconfig.json` の 2 つの葉 | `targetBinding`（4.1）を足す。終了 code 4 の説明文を直す。第 5 版: 説明の文から `git credential fill` と「git が無い」を除く（10.4） |
 | `tests/publish.test.js:606`、`gitea_scope_e2e.rs` | 期待結果が変わる（#89 7 章）。新しい期待は 5 章 |
 | Server が stdin を渡す処理、`get`、キーの決定 | #96 |
 | 登録コマンドの保存をやめる事、`credential.ts` の登録の側 | #99 の実装の側。この文書の対象外 |
@@ -397,7 +417,7 @@ Board の指示 `bb-lual6d`・`bb-wk5bn9` による。正本は ADR 0001（D1〜
 - 合成の Gitea: 既存の `tests/helpers/publish.js` の、要求を記録する合成の server を使う。
 - 合成の資格情報 C0: `{"version":1,"url":"<合成の server の URL>","access_token":"<合成の値 A>","refresh_token":"<合成の値 R>","expires_at":"<1 時間後>","scopes":["write:organization","write:repository","write:user"],"scopes_verified":true,"login":"alice"}`。各条件は C0 の一部を変える。
 - 葉の単体（5.2・5.3）: 葉を `SUPERBASH_PROJECT_STATE` のある env で起こし、stdin に `{"credentialRef":"gitea","credentials":C}` と改行を渡す。登録の処理は起こさない。
-- host の認証の罠: env に `GITEA_TOKEN` などの合成の値 H を置き、合成の `git` が `credential fill` に H を返すようにする。H が合成の Gitea に届けば、fallback が起きている。
+- host の認証の罠: env に `GITEA_TOKEN` などの合成の値 H を置き、合成の `git` が `credential fill` に H を返すようにする。H が合成の Gitea に届けば、fallback が起きている。 第 5 版: 直接起動の条件にも同じ罠を置き、合成の `git` が 1 回も起きない事を見る（GU-28）。
 - 非露出の判定: 各条件で、stdout・stderr・結果の JSON・作業 dir と `HOME` の下の file に、A・R・H が無い事（既存の `noLeak` と同じ方法）。
 
 ### 5.2 成功と既存の動作の維持
@@ -410,9 +430,12 @@ Board の指示 `bb-lual6d`・`bb-wk5bn9` による。正本は ADR 0001（D1〜
 | GU-04 | `--url` が合成の server の URL の表記違い（host を大文字、末尾に `/`）で GU-03 | 成功（葉の照合は正規化の後で行う） | 4.2 |
 | GU-05 | `expires_at` が無い資格情報で GU-03。`scopes_verified` が `false` の資格情報で GU-03 | どちらも成功 | 4.5、4.6 |
 | GU-06 | GU-01〜03 の全て | 合成の `git` は 1 回も起きない。H は合成の Gitea に届かない。A・R がどの出力・file にも無い | 4.3、4.8 |
-| GU-07 | `SUPERBASH_PROJECT_STATE` の無い env で、現行の `:477`〜`:584` | 現行の期待のまま通る（直接起動の経路は変えない。4.3 の U-3） | 4.3 |
+| GU-07 | （第 5 版）`SUPERBASH_PROJECT_STATE` の無い env（直接起動）で、C0 を stdin に渡して GU-01・GU-03。同じ env で stdin を渡さない場合 | C0 を渡すと `Authorization: token A` で成功し、結果の形は Server 起動と同じ。stdin が無い時は `invalid_input`（終了 code 4）で要求は 0。合成の `git` は起きず、helper の記録（`cred.log`）は出来ず、H は合成の Gitea に届かない | 4.3、10.5 |
 | GU-08 | C0 で、現行の `:503`・`:537`・`:584` と同じ応答（`url` 無し、redirect、asset の失敗） | 現行と同じ結果。redirect の先へ要求が行かない | 4.4 |
 | GU-09 | `SUPERBASH_PROJECT_STATE` が `missing` で `SUPERBASH_PROJECT` が無い env で、葉を直接起こし、C0 を stdin に渡して GU-03（合成の条件である。第 4 版では、Server は header が無い時に葉を起こさない。GU-26） | 成功。葉は env の値で scope を判定しない。合成の `git` は起きない | 4.3 |
+| GU-28 | （第 5 版）直接起動・Server 起動の全ての条件 | 合成の `git`・`gh`・`tea`・`curl` の起動の記録が 0。helper の記録（`cred.log`）が無い | 4.8、10.5 |
+| GU-29 | （第 5 版）PATH に `git` が無い env で、GU-01・GU-03 と GU-07 の成功の条件 | 成功する | 4.3、10.5 |
+| GU-30 | （第 5 版。U-13）`isTTY` が真の合成の stream を `readStdinText` に渡す。その error を投げる `readInput` を `stdinCredential` に渡す | `readStdinText` は読まずに error を投げる。`stdinCredential` は `invalid_input` の失敗（終了 code 4）になる。合成の Gitea への要求は 0。入力を待たない | 10.10 |
 
 ### 5.3 拒否・失敗・非露出
 
@@ -456,12 +479,12 @@ refresh の条件（#99 付録 A.2 の A-04・A-05・A-06・A-08・A-09）は、
 
 | 既存の試験 | 今の期待 | 直接起動（`SUPERBASH_PROJECT_STATE` 無し） | Server 起動での新しい条件 | 差 |
 |---|---|---|---|---|
-| `publish.test.js:477` | 本人と organization の repo の作成。token は `git credential fill` | 変えない（GU-07） | GU-01、GU-02 | token の出所だけが stdin になる。API と結果の形は同じ |
-| `:503` | API が `url` を返さなければ `null` | 変えない（GU-07） | GU-08 | 同上 |
-| `:512` | 応答の message に混ざった token を伏せる。`--url` 無しは終了 code 2。token の不足は終了 code 4 で API を呼ばない | 変えない（GU-07） | GU-16（伏せる）、GU-10（不足・不正は `invalid_input`） | Server 起動では、不足の原因が stdin の不足・不正になる。終了 code 2 の検査は変わらない |
-| `:537` | redirect を追わない | 変えない（GU-07） | GU-08 | token の出所だけ |
-| `:549` | release の作成と asset の添付 | 変えない（GU-07） | GU-03 | token の出所だけ |
-| `:584` | 添付の失敗の時の結果 | 変えない（GU-07） | GU-08 | token の出所だけ |
+| `publish.test.js:477` | 本人と organization の repo の作成。token は `git credential fill` | 第 5 版で変わる（10.5） | GU-01、GU-02 | token の出所だけが stdin になる。API と結果の形は同じ |
+| `:503` | API が `url` を返さなければ `null` | 第 5 版で変わる（10.5） | GU-08 | 同上 |
+| `:512` | 応答の message に混ざった token を伏せる。`--url` 無しは終了 code 2。token の不足は終了 code 4 で API を呼ばない | 第 5 版で変わる（10.5） | GU-16（伏せる）、GU-10（不足・不正は `invalid_input`） | Server 起動では、不足の原因が stdin の不足・不正になる。終了 code 2 の検査は変わらない |
+| `:537` | redirect を追わない | 第 5 版で変わる（10.5） | GU-08 | token の出所だけ |
+| `:549` | release の作成と asset の添付 | 第 5 版で変わる（10.5） | GU-03 | token の出所だけ |
+| `:584` | 添付の失敗の時の結果 | 第 5 版で変わる（10.5） | GU-08 | token の出所だけ |
 | `:606` | `SUPERBASH_PROJECT_STATE` がある時は、保存の根の token だけを使う。葉が終了 code 4 で `not_registered`・`scope_unbound`・`scope_invalid` を返す。fallback しない | 当たらない | GU-06・GU-10（fallback しない）、GU-21・GU-23（未登録・別の project）、GU-26（header が無い・型に合わない）、GU-22（別の対象） | 書き換えが要る。葉は保存の根を読まなくなる。3 つの code は Server が返し、葉は起きない。別の対象（GU-22）は、葉が起きて `target_not_allowed` で拒否する（第 4 版） |
 | `gitea_scope_e2e.rs:131` | `with_credential_root` で根を渡し、header ごとに葉の結果に `scope_unbound`・`scope_invalid`・`not_registered` が出る。拒否の時は API へ接続しない | 当たらない | GU-21、GU-23、GU-26、#96 の側の試験 | 書き換えが要る。根を葉へ渡さない。code は Server の結果に出る |
 | `publish.test.js:654`・`:704`、`gitea_scope_e2e.rs:173` | 登録の側（`gitea credential register`、`register_submit`） | — | — | 対象外（#99 の実装の側） |
@@ -472,6 +495,8 @@ refresh の条件（#99 付録 A.2 の A-04・A-05・A-06・A-08・A-09）は、
 
 上の表に行が無い既存の試験は、回帰として維持する（期待を変えない）。
 
+第 5 版: 「直接起動」の列は、第 4 版まで「変えない（GU-07）」だった。直接起動の期待は第 5 版で変わり、`683c3aa`・`a3b51b2` の行番号での対応は 10.5 の表に書いた。この表の行番号は `585d29a` の物のままである。`exitcodes.test.js`・`publish.test.js:102` の行の扱いも 10.5 を優先する。
+
 新しい条件のうち、既存の試験に対応が無い物: GU-04、GU-05、GU-09、GU-11〜GU-15、GU-17、GU-20、GU-24、GU-25、GU-27。
 
 ## 6. 未確定・Sam へ確認する事
@@ -480,11 +505,17 @@ refresh の条件（#99 付録 A.2 の A-04・A-05・A-06・A-08・A-09）は、
 |---|---|---|---|
 | U-1 | 【撤回】Server が `--url` から `targetKey` を得る時の正規化の主体（4.2） | 保存キーに対象が無いので、この問いは無くなった。期待は 4.2・GU-25 のとおりである。正規化して同じ URL は成功し、scheme・host・port・path が違えば葉が `target_not_allowed` で拒否する。Server は URL を正規化せず、その為の公開 I/F も足さない | ADR 0001 D3、credential-key.md 4.6（`bb-lual6d`） |
 | U-2 | Server から起こされた事を葉が知る印（4.3） | 現行の `SUPERBASH_PROJECT_STATE` の有無を使う。`0a170c1` では Server の全ての起動で常に置かれる（読取り）。【確定】この env がある事で識別し、値では判定しない。Server 起動で stdin が足りなければ必ず失敗。新しい env は足さない。読んだ範囲の外の経路は未検証。第 4 版: header が無い・型に合わない時は、Server が葉を起こさない（4.3、GU-26） | 確定済み（`bb-qp91h8`） |
-| U-3 | 直接起動の `git credential fill` の経路（4.3） | 【確定】既存の直接起動の CLI の経路だけを残す。Server 起動での host の fallback は禁止 | 確定済み（`bb-3i9vsd`） |
+| U-3 | 直接起動の `git credential fill` の経路（4.3） | 【確定】前半（Server 起動での host の fallback の禁止）は維持する。後半（直接起動の CLI の経路を残す）は、第 5 版で置き換えた。直接起動でも stdin の資格情報だけを使う（0.4） | 確定済み（前半は `bb-3i9vsd`。後半の置換えは本人の判断、`bb-apq0vn`・`bb-or5iai`） |
 | U-4 | refresh を行わない事と、その結果（既定で 3600 秒ごとに再登録）（4.6） | 【確定】refresh を新しく作らない。期限切れは `expired` で失敗を明示する | 確定済み（`bb-3i9vsd`） |
 | U-5 | scope が足りない時の error の名前（4.7） | 既存の体系（`CredentialErrorCode`、Rust の code、#89 5.10）に該当の名前が無い事を照合した。新しい code は作らず、名前を付けない失敗（終了 code 4）とする。第 1 版の `scope_insufficient` は取り下げた。【確定】既存の終了 code 4 と、scope の名前を入れた秘密を含まない文で示す。新しい code は足さない | 確定済み（`bb-qp91h8`） |
 | U-6 | 実機での header・scope の確認（4.4、4.5） | 受入試験で確かめる（#99 Q9 と同じ） | 受入試験 |
 | U-7 | 同じ command の再登録の扱い（置換か拒否か）と、異なる command 間の資格情報の共有 | 【未確定】この文書は決めない。共有は足さない | 本人（確認の経路は Sam）。ADR 0001 D4、credential-key.md 5 章 |
+| U-8 | 直接起動の token の出所（10.4） | 【確定】案 A。既存の共通の stdin に一本化する。env・host の設定・マシンに保存された資格情報は使わない | 確定済み（本人の判断。`bb-or5iai`） |
+| U-9 | helper に置いた token での直接起動が通らなくなる事（10.7） | 【確定】非互換として明示する。利用者への案内の文と時期は、この文書は決めない | 確定済み（`bb-or5iai`）。案内は未確定 |
+| U-10 | 直接起動での `credentials` の項目 | 【確定】既存の共通の I/F の全ての項目を必須のままにする。検査は Server 起動と 1 つである | 確定済み（`bb-or5iai`） |
+| U-11 | token が得られない時の error の文と、manifest の説明の文 | 【未確定】終了 code 4 は変えない。文は #112 で決める | #112 |
+| U-12 | `packages/commands` の他の葉（`github`・`npm`・`macbuild`）への同じ判断の適用 | この文書の対象外。読んでいない。本人の判断は共通の資格情報・接続の設定に当たる（指示の本文） | #106 の ADR 0002（PR #170、`93d3580`。PR は draft で未統合。0.4） |
+| U-13 | 直接起動で stdin が端末（TTY）であり、共通の stdin の JSON が渡されない時の扱い | 【確定】終了条件: 入力を待たず、既存の `invalid_input`（終了 code 4）で直ちに失敗する。要求を送らない。Web UI・Token の入力を起こさない。MCP（Server 起動）の stdin の正常の経路は変えない。実コードの照合・実現可否・#110 の対応は 10.10 | 確定済み（`bb-xvdv8p`）。実装は #112、試験は #110 |
 
 ## 7. 終了条件との対応
 
@@ -494,6 +525,7 @@ refresh の条件（#99 付録 A.2 の A-04・A-05・A-06・A-08・A-09）は、
 | E2（T2）既存処理再利用、個別保存・host fallback なし、登録処理を含めない | 4 章 | 書いた。U-2〜U-5 は確定（0.1、0.2）。U-1 は第 4 版で撤回し、葉の使用時検証に置き換えた（0.3、4.2） |
 | E3（T3）Sam 仕様レビュー承認、固定 SHA を実装・独立テスト担当へ引渡す | 5 章 | 試験条件は書いた。第 2 版（`832f555`）は Sam がレビューした（`bb-qp91h8`）。第 3 版（`cef9506`）は Sam が最終レビューで承認した（`bb-7hhrou`）。固定 SHA は PR と引継ぎ文書に書く |
 | E4（T4）ADR 0001 と credential-key.md に合わせた補正（Board の指示 `bb-lual6d`） | 0.3、4.1〜4.3、5.4、6 章、9 章 | 第 4 版で書いた。Sam がレビューで承認した（`f827b20`。Board の指示 `bb-fbkf0n`） |
+| E5（T5）直接起動から外部 process とマシン上の情報を除く（Board の指示 `bb-apq0vn`・`bb-or5iai`） | 0.4、4.3、4.8、4.9、5.2、5.6、6 章、9.1、10 章 | 第 5 版で書いた。Sam がレビューで承認した（`2558db1`。Board の指示 `bb-52qabb`） |
 
 ## 8. 確認の範囲
 
@@ -502,11 +534,12 @@ refresh の条件（#99 付録 A.2 の A-04・A-05・A-06・A-08・A-09）は、
 - 第 2 版で足した読取り: #96 の worktree（`feat/96-credential-manager`、`0a170c1`）の `packages/superbash/src/` の `config.rs`・`mcp/server.rs`・`mcp/exec.rs`・`main.rs`、`585d29a` の `wrapper/run.js`・`wrapper/dispatch.mjs`。U-1・U-2 は、読取りだけのサブエージェントの独立照合 1 件が親の読取りと一致した。URL の正規化と既存の試験の一覧は、独立照合が取れず、親の読取りだけによる。
 - 第 3 版で足した事: Sam の判断（`bb-qp91h8`）の反映だけである（0.2）。新しいコードの読取りは足していない。実行は 1 件だけ足した: node v24.16.0 の `new URL` に、4.2 の `giteaTarget` と同じ式（`normalizeUrl` の検査と `(origin + pathname)` の末尾の `/` の除去）を当て、21 件の入力の結果を見た（葉のコード自体は実行していない）。host の大文字は小文字になり、`:443`（https）・`:80`（http）は消え、`:8443` は残り、末尾の `/` は全て消え、path の大文字は残った。`/a/../b` は `/b`、`%2F`・`%7E` はそのまま、IDN の host は punycode、IPv6 は `[::1]:3000` の形、中身の無い `?`・`#` だけの URL は断られずに通り値に `?`・`#` は入らなかった。あわせて見た結果: path の途中の `//` は残る（`/a//b`）。`/a/./b/` は `/a/b` になる。host の末尾の dot は残る（`git.example.com.`）。`https:///` は URL として読めず断られる。#89 の P-2・P-12・U-4 の本文は、第 3 版では読み直していない（番号は指示の本文による）。
 - 第 4 版で足した事: ADR 0001 と credential-key.md の読取りによる補正だけである（0.3）。新しいコードの読取り、build、試験の実行、Actions の起動、実物の Gitea への接続はしていない。#96・#112・#110 の branch の今の中身は読んでいない。
+- 第 5 版で足した事: `683c3aa`（#112）と `a3b51b2`（#110）の読取りと、git・Gitea の公式の資料 4 件の読取りである。範囲と、していない事・確かめていない事は 10.9 に書く。build、試験の実行、Actions の起動、実物の Gitea への接続はしていない。
 - Gitea の公式の資料は、この作業では読んでいない。scope と header の根拠は #99 の記述による。
 
 ## 9. #112・#110 への引継ぎ（第 4 版）
 
-第 4 版で、実装（#112）と独立試験（#110）が前提にする期待が変わった。変わった所だけを書く。#112・#110・#96 の branch の今の中身は読んでいない。既に第 3 版の期待で書かれた物が在るかは、確かめていない。
+第 4 版で、実装（#112）と独立試験（#110）が前提にする期待が変わった。変わった所だけを書く。#112・#110・#96 の branch の今の中身は読んでいない。既に第 3 版の期待で書かれた物が在るかは、確かめていない。 第 5 版で変わった所は 10 章に書く。
 
 ### 9.1 実装（#112）
 
@@ -514,7 +547,7 @@ refresh の条件（#99 付録 A.2 の A-04・A-05・A-06・A-08・A-09）は、
 - 葉は stdin の `{credentialRef, credentials}` を読み、4.4 の手順で確かめる。stdin の形は第 3 版から変えていない（4.3）。
 - `--url` と `credentials.url` の照合は葉が行う。違う時は `target_not_allowed`、終了 code 4 で、どこへも要求を送らない（4.2、4.7）。対象の一致を確かめる所は、ここだけである。
 - scope の確認（4.5）、期限の確認（4.6）、失敗の形（4.7）、秘密の非露出（4.8）は第 3 版から変えていない。
-- Server から起こされた時は、stdin が空・不正でも host の認証へ進まない。直接起動の `git credential fill` の経路は変えない（4.3）。
+- どの起動の形でも、stdin が空・不正なら host の認証へ進まない。直接起動の `git credential fill` の経路は除き、直接起動でも同じ stdin を使う（第 5 版。4.3、10.4）。
 - Server の側で `--url` を正規化する処理、その為の公開 I/F は作らない（4.2）。保存と lookup のキー、header が無い時の `scope_unbound` は #96 の範囲である（credential-key.md 4.6）。
 
 ### 9.2 独立試験（#110）
@@ -534,3 +567,165 @@ refresh の条件（#99 付録 A.2 の A-04・A-05・A-06・A-08・A-09）は、
 
 - 同じ接続元キーと `gitea` への 2 回目の登録の扱い（置換か拒否か）、異なる command 間の資格情報の共有（U-7。ADR 0001 D4）。
 - 第 4 版（`f827b20`）は Sam がレビューで承認した（Board の指示 `bb-fbkf0n`）。レビューの原文は読んでおらず、指示の本文だけが根拠である。固定 SHA は PR と引継ぎ文書（`docs/handoff-107-gitea-credential-use.md`）に書く。
+
+## 10. 第 5 版: 直接起動から外部 process とマシン上の情報を除く
+
+Board の指示 `bb-apq0vn`・`bb-or5iai`（送り主 sam-http）による。本人の判断と Sam の指示で決まった事は 10.1 に書く。それを本文へ反映した所は 0.4 の表のとおりである。この章は、根拠の事実、決定、#110 の対応表、非互換を書く。Sam がレビューで承認した（Board の指示 `bb-52qabb` で届いた要約）。製品コード・試験コードは変えていない。
+
+### 10.1 決まっている事（指示の本文だけが根拠）
+
+- 【確定】本人の判断（`bb-apq0vn`）: 葉が内部でコマンドを実行する前提は禁止する。#112（PR #138、`683c3aa`）に残る、直接起動の時の `git credential fill`（`gitea.ts:30`・`:34`）を、外部 process なしにする。
+- 【確定】本人の判断（`bb-or5iai`。本人 10:21）: 「マシン上の情報は一切使わない。private registry の情報も、設定上で受付する方式」。共通の資格情報・接続の設定に当てる。
+- 【確定】Sam の指示（`bb-or5iai`）: 案 A の既存の共通の stdin の契約に一本化する。直接起動の時も、`git credential fill`・env・host の設定・マシンに保存された credential を使わない。既存の共通の I/F の全ての credential は必須、対象の URL は一致、未登録・不足は拒否である。既存の公開の repo・release の引数と結果は維持する。
+- 足さない物: 手で入れる token の新しい入力、新しい env、保存形式、登録の流れの仕様、ADR（共通の決定の記録は #106 の ADR 0002 で、PR #170 に在る。PR は draft で未統合である。0.4）。
+- `bb-apq0vn` に在った「既存の明示の token・env・設定が在れば、それを優先する」は、`bb-or5iai` で env・host の設定を使わない事が決まったので、当てない。読んだ範囲に、その様な既存の入力は無かった（10.2）。
+- 維持する物: Server 起動の規定（4.2〜4.8）、接続元キー、Server の側の host の認証への fallback の禁止。直接起動そのものは廃止しない。
+- 登録（#45・#149）の設計は対象外である。
+
+### 10.2 事実（`683c3aa` の読取りと公式の資料。実行はしていない）
+
+実 source（`git show 683c3aa:<path>` と `git grep` の読取り）。
+
+| 所 | 内容 |
+|---|---|
+| `packages/commands/src/gitea/lib/gitea.ts:29-34` | `fetchToken`。`:30` が `which('git', ctx.env)` で PATH から `git` を探し、`:33` が env に `GIT_TERMINAL_PROMPT=0`・`GCM_INTERACTIVE=never` を足し、`:34` が `git credential fill` を子 process として起こす |
+| `gitea.ts:91`・`:95` | `:91` が env の `SUPERBASH_PROJECT_STATE` の有無を見る。`:95` が `fetchToken` を呼ぶ |
+| `packages/commands/src/lib/proc.ts:33-37` | `run` は `node:child_process` の `spawn` で子 process を起こす（shell は通さない） |
+| `packages/commands/src/gitea/lib/use.ts:64-105` | `stdinCredential`。stdin の 1 行の JSON を検査し、`{token, scopes}` を返す。子 process を起こさず、保存の根も読まない |
+| 明示の token の入力 | `GITEA_TOKEN` の名前は `gitea/lib/credential.ts:25`・`:76`・`:94` に在るが、provider の `resolve` が返す object の key で、葉が process の env から読む所ではない。`packages/commands/src`・`.manifest`・`docs/specs`・`README.md`・`packages/commands/README.md` を `GITEA_TOKEN`・`TOKEN_ENV`・`envToken` などで探した範囲に、直接起動の時に token を env・引数・設定 file から受ける所は見つからなかった |
+| `.manifest/toolconfig.json:499`・`:510`・`:565` | 説明の文が「直接起動の時だけ token を git credential fill で引く」と書く |
+| 同 `:552`・`:632` | 終了 code 4 の説明が「git が無い・git の credential から token が取れない」を挙げる |
+| API の呼出し | manifest の説明（`:510`・`:565`）は「node の fetch から呼ぶ（curl は使わない）」と書く。`gh`・`tea` を起こす所は、上の `git grep` の範囲に見つからなかった |
+
+公式の資料（Web で読んだ。版は固定していない）。
+
+| 資料 | 読んだ内容 |
+|---|---|
+| git-credential（<https://git-scm.com/docs/git-credential>） | `fill` は、設定 file・設定された credential helper・利用者への prompt を使って資格情報を得る |
+| gitcredentials（<https://git-scm.com/docs/gitcredentials>） | credential helper は、git の外の program である。`credential.helper` の設定で指定する |
+| git-credential-store（<https://git-scm.com/docs/git-credential-store>） | `store` の helper は、資格情報を平文の file に、1 行に 1 件の URL の形（合成の例: `https://user:pass@git.example.invalid`）で置く。既定の場所は `~/.git-credentials` と `$XDG_CONFIG_HOME/git/credentials` |
+| Gitea API Usage（<https://docs.gitea.com/development/api-usage>） | token は `Authorization: token <値>` か `Authorization: Bearer <値>` の header で渡す。client が token を読む env の名前・設定 file の規定は、この資料に無い |
+
+実物の資格情報の値、`~/.git-credentials`、keychain、`git config` の実際の値は読んでいない。上の形式は資料の記述と合成の例だけである。
+
+### 10.3 既存の動作と禁止の関係
+
+| 既存の動作 | 禁止との関係 | 扱い |
+|---|---|---|
+| Server 起動: stdin の資格情報だけを使う（4.3、4.4） | 衝突しない。子 process を起こさない | 変えない |
+| Server 起動: host の認証へ fallback しない（U-3 の前半） | 衝突しない | 変えない |
+| API を node の fetch で呼ぶ | 衝突しない | 変えない |
+| 公開の引数・結果の形・終了 code の番号 | 衝突しない | 変えない |
+| 直接起動: `git credential fill` で token を引く（U-3 の後半、GU-07） | 真に衝突する。`fill` は `git` と、設定された任意の helper を外部 process として起こす。helper が何であるかは host の設定で決まり、葉の内部の処理では代われない（`osxkeychain`・`manager` などは git の外の program である） | 10.4 で置き換えた |
+| 直接起動で優先すべき既存の明示の token・env・設定 | 在れば衝突を避けられたが、読んだ範囲に無い（10.2） | 新しい入力は足さない。既存の共通の stdin を使う（10.4） |
+
+真に衝突するのは、直接起動の token の出所の 1 点だけである。
+
+### 10.4 決定（案 A）と、採らなかった案
+
+【確定】直接起動（env に `SUPERBASH_PROJECT_STATE` が無い）の時の token の出所は、Server 起動と同じ stdin の 1 行の JSON `{"credentialRef":"gitea","credentials":{…}}` である（`bb-or5iai`）。
+
+- 検査は Server 起動と同じ 4.4 の手順である（`use.ts` の `stdinCredential` を再利用する）。`credentials` の全ての項目（4.3 の型）が必須で、`credentials.url` と `--url` の一致、scope、期限を確かめる。
+- stdin が無い・不正・足りない時は `invalid_input`（終了 code 4）で、要求を送らない。`credentials.url` が `--url` と違う時は `target_not_allowed`（終了 code 4）である。
+- `gitea.ts` の `fetchToken`（`:29-`）から、`which('git')` と `git credential fill` の起動を除く。gitea の 2 つの葉は、子 process を 1 つも起こさない。PATH に `git` が無くても動く。
+- 葉は、env・host の設定の file・credential helper・keychain・マシンに保存された資格情報を読まない。
+- token の出所は、起動の形に依らず stdin の 1 つになる。`SUPERBASH_PROJECT_STATE` の印（U-2）は残すが、token の出所の選択には使わない。
+- manifest の説明（`toolconfig.json:499`・`:510`・`:565`）と終了 code 4 の説明（`:552`・`:632`）から、`git credential fill`・「git が無い」を除く（#112 の作業。この文書では直していない）。文は #112 で決める（U-11）。
+- 公開の引数・結果の形・終了 code の番号、秘密の非露出（4.8）は変えない。
+
+採らなかった案（`bb-apq0vn` の時の検討の記録）。
+
+| 案 | 直接起動の token の出所 | 採らない理由 |
+|---|---|---|
+| B | env の `GITEA_TOKEN` | env を使わない事と、新しい env を足さない事が決まった（`bb-or5iai`） |
+| C | 葉が `git config` の file と `store` の file を自分で読む | マシン上の情報を使わない事が決まった（`bb-or5iai`） |
+| D | 直接起動を廃止する | 指示（`bb-apq0vn`）が、勝手な廃止を禁じている |
+
+### 10.5 #110 の独立試験の更新条件（対応表）
+
+`test/110-gitea-use-adr-0001`（`a3b51b2`）と `683c3aa` の読取りによる。実行はしていない。試験は直していない。行番号は、`gitea-use.test.js`・`exitcodes.test.js` は `a3b51b2`、`publish.test.js` は `683c3aa` の物である。 5.6 の表の `:477`・`:503`・`:512`・`:537`・`:549`・`:584` は、`683c3aa` では `:478`・`:504`・`:513`・`:538`・`:550`・`:585` に在る（試験の名前で対応を取った）。5.6 の `:606` は、`683c3aa` では名前の変わった `:615` の試験に当たると読んだ（同じ試験の後継である事は、履歴では確かめていない）。
+
+| 試験 | 今の期待 | 第 5 版の期待 | 更新 |
+|---|---|---|---|
+| GU-07（`gitea-use.test.js:242`） | 直接起動は、本物の `git` と偽の helper が返す token を使い、stdin を使わない。`cred.log` が 2 行（毎回 `fill`） | 直接起動で C0 を stdin に渡すと、`Authorization: token A` で成功。stdin が無いと終了 code 4（`invalid_input`）で要求は 0。`cred.log` は出来ない | 書き換え |
+| GU-28（新規） | — | 直接起動・Server 起動の全ての条件で、合成の `git`・`gh`・`tea`・`curl` の起動の記録が 0、helper の記録（`cred.log`）が無い | 追加 |
+| GU-29（新規） | — | PATH に `git` が無い env で、GU-01・GU-03 と直接起動の成功の条件が通る | 追加 |
+| GU-01〜GU-06、GU-08、GU-09、GU-11〜GU-16 | Server 起動で stdin の資格情報を使う。合成の `git` は起きない | 変えない | 無し |
+| GU-10・GU-17（`:309`・`:368`） | Server 起動で stdin が無い・不正なら `invalid_input`。罠の H（env の `GITEA_TOKEN` など）は届かない | 変えない | 無し |
+| GU-20〜GU-27（`gitea_use_server.rs`） | Server を通す条件。GU-21 の罠の env（`GITEA_TOKEN`・`GITEA_ACCESS_TOKEN`・`GIT_PASSWORD`） | 変えない | 無し |
+| `publish.test.js:478` | 直接起動の repo の作成。`git credential fill` に `protocol`・`host` が渡る事を見る | token の出所を stdin にする。`fill` の入力の検査を除く | 書き換え |
+| `:504`・`:538`・`:550`・`:585` | API の結果の形・redirect・release・asset（直接起動） | 期待は同じ。準備の token の出所だけを変える | 準備だけ |
+| `:513` | helper が token を返さない時（`:532`。`FAKE_CRED_NONE`）は終了 code 4 で、error が「token が取れない」に合い、API を呼ばない | 条件を「stdin が無い」に変える。終了 code 4 で API を呼ばない。error の文の照合は #112 の文に合わせる | 書き換え |
+| `:615` の試験の `:660`・`:685` と、`:696` の試験の `:768`（「`git credential fill` を呼ばない」の検査） | Server 起動で helper の記録（`cred.log`）が無い | 変えない | 無し |
+| `:615` の試験の末尾（`:687-692`） | 直接起動は、stdin に別の対象・別の token の資格情報を渡しても stdin を読まず、helper の token で成功する。`cred.log` が出来る | 期待が逆になる。stdin を読み、`credentials.url` が `--url` と違うので `target_not_allowed`（終了 code 4）で、要求は増えない。`cred.log` は出来ない | 書き換え |
+| `exitcodes.test.js:20-21`（表）と `:3`（注釈） | gitea の 2 つの葉が使う道具は `git` | `[]`（道具を使わない）。終了 code の説明に `git` が出れば落ちる | 書き換え |
+| `publish.test.js:102` | 2 つの葉の終了 code 4 の説明が `gh` を含まず、`git` を含む | `gh` も `git` も道具として含まない。今の `/git/` は語の境界を見ないので、検査の式も直す | 書き換え |
+
+上の表に無い既存の試験は、回帰として維持する（5.6 と同じ）。`spec.test.js` への影響は確かめていない。
+
+### 10.6 第 4 版から置き換えた所
+
+| 所 | 第 4 版 | 第 5 版 |
+|---|---|---|
+| 冒頭の版の行、0.4（新設） | — | 第 5 版の行と、補正の一覧を足した |
+| 0.1 の「既存の直接起動の CLI の経路だけを残す」、0.3 の「直接起動の CLI」の行 | `git credential fill` の経路を変えない | 第 5 版で置き換えた事を、その行に書いた |
+| 4.3 の葉の側の文、【確定】U-3、6 章の U-3 | 前半（MCP の側の host の fallback の禁止）と後半（直接起動は `git credential fill` だけを残す） | 前半は維持した。後半は本人の判断で置き換え、4.3 に【確定】第 5 版の段を足した |
+| 4.8 の否定条件 | Server 起動の時に host の認証を使わない | どの起動の形でも使わない。子 process を起こさない |
+| 4.9 の「`fetchToken` の直接起動の枝: 変えない」、9.1 の同じ文 | 変えない | 除く |
+| 5.1 の罠 | Server 起動の fallback を見つける | 維持した。直接起動でも合成の `git` が起きない事を見る（GU-28） |
+| 5.2 の GU-07 | 直接起動は現行の期待のまま | 直接起動も stdin。GU-28・GU-29 を足した |
+| 5.6 の「直接起動」の列 | 変えない（GU-07） | 10.5 の表を指す |
+| 6 章、7 章 | U-1〜U-7、E1〜E4 | U-8〜U-13、E5 を足した |
+| 3.4・3.5 | 現行の事実 | 変えていない（事実として残し、3.4 に第 5 版の注を 1 行足した） |
+
+### 10.7 従来の使い方との非互換
+
+- git の credential helper（`store`・`osxkeychain`・`manager` など）に置いた token で `gitea repo create`・`gitea release create` を直接起こす使い方は、第 5 版の実装の後は通らなくなる。stdin に資格情報が無いので、終了 code 4 で拒否になる。
+- 直接起動を続ける人は、資格情報の 1 行の JSON（4.3 の形。`credentials` の全ての項目）を stdin に渡す必要がある。その JSON を直接起動の人がどう用意するかは、この文書は決めない（新しい入力・保存形式・登録の流れを足さない。10.1）。
+- これは本人の判断からの帰結である（10.3）。helper の token を使い続ける形は、子 process かマシン上の情報のどちらかを使うので、残せない。
+- Server（MCP）を通す使い方には、非互換は無い。
+- 直接起動の利用者が実際に居るか、どの helper を使っているかは、確かめていない。案内の文と時期は決めていない（U-9）。
+
+### 10.8 決めていない事・Sam のレビューで確かめる事
+
+- 第 5 版（`2558db1`）は Sam がレビューで承認した（Board の指示 `bb-52qabb` で届いた要約。承認の対象は、既存の stdin への一本化、helper の禁止、U-13・GU-30、旧い試験の対応表）。閉じられない pipe が stdin の時の扱いは未確定のままである（10.10）。この版は、`integration/80-12-2-gitea-use` 宛の draft PR #171 に在る（merge はしていない）。
+- U-11（error の文と manifest の説明の文。#112）。U-12（他の葉への適用。対象外）。U-13（終了条件は確定した。10.10。閉じられない pipe が stdin の時の扱いだけが未確定）。U-9 の案内。
+- #106 の ADR 0002 は、`922f6a2` の本文（D1〜D10）を読んだ。PR #170 の固定の版 `93d3580` では、状態の行と見出し（D1〜D10）だけを読んだ。`922f6a2` から `93d3580` の ADR の差（+32 / -33）の中身は読んでいない。第 5 版の向きは、`93d3580` の D1・D2・D3 の見出しと合う。ADR 0002 の対象は npm で、Gitea への適用は指示 `bb-or5iai`・`bb-xvdv8p` による。PR #170 が統合される時に本文が変わるかは確かめていない。
+- #112（PR #138）・#110 の branch は、`683c3aa`・`a3b51b2` の読取りだけである。その後に進んでいるかは確かめていない。
+
+### 10.9 確認の範囲（第 5 版）
+
+- 読んだ物: `683c3aa` の `gitea/lib/gitea.ts` の該当の行・`gitea/lib/use.ts`・`gitea/lib/credential.ts`・`lib/proc.ts`・`.manifest/toolconfig.json` の gitea の行、`a3b51b2` の `gitea-use.test.js`（`:40-100`・`:242-266` と試験の名前の一覧）・`exitcodes.test.js:1-60`・`gitea_use_server.rs` の該当の行、`683c3aa` の `publish.test.js:95-110`・`:464-500`（`giteaSetup` を含む）・`:512-536`・`:655-662`・`:683-694`・`:764-790` と試験の名前の一覧、10.2 の公式の資料 4 件、`683c3aa` の `lib/stdin.ts`（全 18 行）・`lib/errors.ts`・`gitea/lib/use.ts:55-110`・`gitea/lib/gitea.ts:25-36`・`:86-97`。
+- していない事: build、試験の実行、製品・試験コードの変更、Actions の起動、実物の Gitea への接続、実物の秘密・認可・公開の操作、push、PR の作成。
+- 確かめていない事: 直接起動の利用者が実際に居るか・どの helper を使っているか。`publish.test.js` の `:615`・`:696` の試験の、上に挙げた行の他の部分。`giteaSetup` が使う `setup` と合成の `git` の中身。`spec.test.js` への影響。公式の資料の版ごとの差。閉じられない pipe が stdin の時の動き。端末での実際の動き（読取りだけで、実行していない）。
+
+### 10.10 U-13 の終了条件と、実コードの照合（`bb-xvdv8p`）
+
+【確定】終了条件（Sam の指示 `bb-xvdv8p`）:
+
+- 直接起動で stdin が端末（TTY）であり、共通の stdin の JSON が渡されない時、葉は入力を待たない。既存の `invalid_input`（終了 code 4）で直ちに失敗し、要求を送らない。
+- この時、Web UI・Token の入力を起こさない。
+- MCP（Server 起動）の stdin の正常の経路は変えない。
+
+【事実】実コードの照合（1 箇所。読取りだけで、実行していない）: `packages/commands/src/lib/stdin.ts:8` の `if (stream.isTTY) throw new UsageError(...)`。`readStdinText` は、読み始める前（`:11` の loop の前）にこの行を通る。この file は、`683c3aa`（`origin/feat/112-gitea-use-adr-0001` の head）・`origin/integration/80-12-2-gitea-use`（`1eb6f49`）・`origin/develop`（`0b8ae79`）で同じ内容である。
+
+【事実】既存の code での実現可否（`683c3aa` の読取り）:
+
+| 終了条件 | 既存の code | 可否 |
+|---|---|---|
+| 端末の stdin を読まず、待たない | `lib/stdin.ts:8` | 既存のままで満たす |
+| `invalid_input`・終了 code 4 | `gitea/lib/use.ts:66-70` が、読取りの error を `fail('invalid_input', leaf)` に替える。`use.ts:32-33` の `fail` は `EnvError` を作る。`lib/errors.ts:17-21` の `EnvError` の終了 code は 4 | `stdinCredential` を通る時は、既存のままで満たす |
+| 直接起動がこの経路を通る | `gitea/lib/gitea.ts:91-96` の `prepare` は、直接起動では `stdinCredential` を呼ばず、`fetchToken`（`:29-34`）へ進む | 満たさない。#112 で直接起動の枝を除き、`stdinCredential` を呼ぶ変更が要る（4.9） |
+| Web UI・Token の入力を起こさない | `packages/commands/src/gitea` の下で、prompt・readline・browser を開く呼出しを探した。一致は `gitea.ts:33` の `GIT_TERMINAL_PROMPT` だけで、これは `fetchToken` と共に除く | 既存のままで満たすと読める |
+| MCP の stdin の正常の経路 | stdin が端末でない時は、`stdin.ts:8` を通り過ぎ、`:11` から読む | 変えない。Server が葉へ stdin を渡す方法は、この照合では読んでいない |
+
+新しい error の名前・終了 code・入力は要らない。`lib/stdin.ts` は変えない。要る変更は、#112 の `prepare` の直接起動の枝だけである。
+
+【提案】#110 の対応（`a3b51b2` の読取り。試験は直していない）:
+
+- 既存の `tests/helpers/publish.js:117-123` の `runPublish` は、`input` が無い時に葉の stdin を `ignore` にする。この形では stdin は端末にならない。GU-07（第 5 版）の「stdin を渡さない場合」は、空の stdin での `invalid_input` を見る事になり、端末の条件は通らないと読める。
+- 端末の条件は GU-30 として足す。`isTTY` が真の合成の stream を `readStdinText` に渡し、読まずに error になる事を見る。その error を投げる `readInput` を `stdinCredential`（`use.ts:113` で export 済み）に渡し、`invalid_input` の失敗（終了 code 4）になる事と、合成の Gitea への要求が 0 である事を見る。
+- 擬似端末を使う結合の試験は足さない（新しい道具を足さない為）。
+- 既存の GU-10（空の stdin）と Server 起動の試験は変えない。
+
+【未確定】端末でなく、閉じられない pipe が stdin の時は、`stdin.ts:11` が終わりまで読むので、待ち続ける可能性がある。この場合は、上の終了条件の対象外である。待ちの上限を足すかは決めていない。
