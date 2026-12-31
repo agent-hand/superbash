@@ -504,7 +504,7 @@
 3. 別の製品の候補の上での実行を指示された時は、その候補の tree を新しい隔離の worktree に作り、`packages/superbash/tests/credential_manager.rs`（PR #168 の head のもの）だけを置いて `cargo test -p superbash --test credential_manager` を実行する。終わったら worktree と `target` を撤収する。
 4. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
 
-### 18. 最新状態（2026-12-31 JST。指示 `bb-vhlsbh`。Board への終了報告の後。この節が最新）
+### 18. Board への終了報告の後の状態（2026-12-31 JST。指示 `bb-vhlsbh`。PR #168 と Issue #97 の状態は古い。最新は 19 節）
 
 対象: worktree `repo/test-97-fixture`、branch `test/97-validated-manifest-fixture`。試験の code（commit `4ac9e69`、blob `9b81a8adac243cff32a38c6d1df2b5c7b100b976`）と 16.4 の検証の結果は変えていない。この節は docs だけの追記である。
 
@@ -527,3 +527,31 @@
 2. `gh pr view 168 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences` と `git -C repo/test-97-fixture status -sb` で状態を確かめる。`git diff 4ac9e69 HEAD -- packages` が空である事（試験の code が 16 節のままである事）も確かめる。
 3. 別の製品の候補の上での実行を指示された時は、17.4 の手順 3 のとおりにする。
 4. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
+
+### 19. 最新状態（2026-12-31 JST。PR #168 の merge と Issue #97 の Close の後。この節が最新）
+
+対象: worktree `repo/test-97-fixture`、branch `test/97-validated-manifest-fixture`。試験の code（commit `4ac9e69`、blob `9b81a8adac243cff32a38c6d1df2b5c7b100b976`）は変えていない。この節は docs だけの追記である。
+
+#### 19.1 確認できた事実（2026-12-31T00:09:51Z の読み取り）
+
+- PR #168 は MERGED。`mergedAt` は 2026-12-31T00:09:08Z、`mergedBy` は `tamamushi`、merge commit は `ef092c7ea10ae7334c83720689b4496c3943b091`、merge の時の head は `93cc729388c7909d480aabacf72dc93182cb09cb`（17 節まで）。
+- Issue #97 は CLOSED（`closedAt` 2026-12-31T00:09:20Z）。
+- 統合枝 `integration/80-06-credential-manager` の head は `07163a33` から `ef092c7` へ進んだ。統合枝の上の試験 file の blob は `9b81a8adac243cff32a38c6d1df2b5c7b100b976`（16 節の固定と同じ）。
+- この担当の session は merge の command も Issue の Close の command も実行していない。`mergedBy` の `tamamushi` は、この branch の commit の author と同じ名前である。誰の操作かは確かめていない。Close が `Closes #97` の連結による自動のものかも確かめていない。
+- 18 節の commit `eae54fc`（commit の時刻 2026-12-31T00:09:15Z）は merge の後に作って push した。`93cc729` は統合枝の祖先で、`eae54fc` は祖先では無い。統合枝の上の引継ぎ文書に 18 節は無い。統合枝と `eae54fc` の差は `docs/handoff-97-credential-manager-tests.md` だけ（+25 -1）。
+- つまり 18 節とこの 19 節は、origin の branch `test/97-validated-manifest-fixture` にだけ在る。これらを統合枝へ入れる PR は作っていない。
+- 17 節・18 節の「PR #168 は OPEN」「Issue #97 は OPEN」「統合枝の head は `07163a33`」は、書いた時点の事実で、今は古い。
+
+#### 19.2 未検証・未実施（完了として扱わない）
+
+- merge の後の統合枝の head `ef092c7` の上では、19 件の試験を実行していない。16.5 のとおり、`07163a33` の系統の `config.rs` に `validate_registration` が無ければ、追加の 1 件 `register_credential_ref_duplicate_is_rejected_at_load` は通らない見込みである（実測なし）。`193380b` の tree と Linux（bwrap）でも未実行。
+- E2〜E4 のチェックはしていない。GitHub Actions の結果は見ていない。
+- 18・19 節を統合枝へ入れるか（docs だけの PR を作るか）は決まっていない。Board へ伝えたかは、この文書には書けていないので、会話の履歴で確かめる。
+
+#### 19.3 次に再開する手順
+
+1. agent-messenger の未読を読む。Board・Sam からの追加の指示が無ければ、この担当の作業は無い。
+2. `gh pr view 168 --repo agent-hand/superbash --json state,mergeCommit` と `git ls-remote origin refs/heads/integration/80-06-credential-manager refs/heads/test/97-validated-manifest-fixture` で状態を確かめる。
+3. 18・19 節を統合枝へ入れる指示が出た時は、`git diff origin/integration/80-06-credential-manager HEAD --stat` が docs の 1 file だけである事を確かめてから、この branch から統合枝へ docs だけの PR を作る。指示が無ければ作らない。
+4. `ef092c7` の上での実行を指示された時は、17.4 の手順 3 のとおり隔離の worktree で `cargo test -p superbash --test credential_manager` を実行し、終わったら worktree と `target` を撤収する。
+5. 試験 code の側の誤りが出たら、新しい branch で直す。製品の code には触れない。期待値は弱めない。
