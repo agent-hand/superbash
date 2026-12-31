@@ -11,7 +11,7 @@
 use std::fmt::Write as _;
 use std::sync::{Arc, OnceLock};
 
-use rmcp::model::{CallToolResult, ContentBlock, MetaObject, Tool};
+use rmcp::model::{CallToolResult, ContentBlock, MetaObject, Resource, Tool};
 use serde_json::{json, Map, Value};
 
 use super::registration::{FieldKind, Screen as StepScreen};
@@ -50,6 +50,13 @@ const APP_JS: &str = include_str!("../../mcp-app/register.js");
 const SDK_JS: &str = include_str!("../../mcp-app/vendor/ext-apps-app-with-deps.js");
 const SETTINGS_HTML: &str = include_str!("../../mcp-app/settings.html");
 const SETTINGS_JS: &str = include_str!("../../mcp-app/settings.js");
+
+/// 共通 App（登録画面）の resource の宣言。`resources/list` と、`open_settings` の結果の `resource_link` で同じ物を使う。
+pub fn register_resource() -> Resource {
+    Resource::new(REGISTER_URI, "superbash-register")
+        .with_description("登録画面を表示する共通 App（MCP Apps）")
+        .with_mime_type(APP_MIME)
+}
 
 // ---- 道具の定義 ----
 
@@ -255,6 +262,7 @@ pub fn credential_status(
 
 /// `open_settings` の処理（Issue #219）。既存の `call_tools_list` の結果に、各要素の `credentialStatus` を加える。
 /// `register.credentialRef` を宣言しない要素は `not_required`。`project` は接続元キー（project 名。無ければ None）。
+/// 成功の `content` には、設定メニューから進む登録画面（固定 URI）を MCP 標準の `resource_link` で加える（Issue #231、ADR 0006）。
 pub fn call_open_settings(
     commands: &[Command],
     args: &Map<String, Value>,
@@ -301,7 +309,10 @@ pub fn call_open_settings(
             }
         }
     }
-    let mut result = CallToolResult::success(vec![ContentBlock::text(data.to_string())]);
+    let mut result = CallToolResult::success(vec![
+        ContentBlock::text(data.to_string()),
+        ContentBlock::resource_link(register_resource()),
+    ]);
     result.structured_content = Some(data);
     result
 }
