@@ -70,3 +70,40 @@ test('repo の file に手元の home の path を入れない', () => {
     assert.equal(homePrefix.test(text), false, path.relative(ROOT, f));
   }
 });
+
+// ---- npm publish の資格情報の利用（#108。#106 仕様 docs/specs/npm-credential-use.md の 14.12 の S1・V3、14.6 の A-6・A-7、ADR 0002 の D1） ----
+// 範囲は npm の葉だけ（src/npm/**/*.ts と tools/npm/dist/*.mjs）。github・gitea の code と、上の 3 つの検査は変えない。
+// 旧い実装の手段（一時の .npmrc へ Token を書いて npm CLI へ渡す）と、host の設定・認証、外部 CLI への依存が残っていない事を見る。
+// 注記（comment）の中の語は妨げない形に絞る: 文字列の定数と import を見る。成果物の child_process だけは語の有無で見る（A-6 と同じ手段）。
+// 動きの側（HTTP 0 件・外部 CLI の起動 0 件・host の値を使わない）は npm-credential-use-http・npm-credential-use-refusals の試験が見る。
+const NPM_USE_FORBIDDEN = [
+  [/['"`][^'"`\n]*npmrc[^'"`\n]*['"`]/i, '.npmrc を指す文字列（読み書き・一時の設定 file）'],
+  [/:_authToken/, 'registry の認証の設定 key（.npmrc へ書く形）'],
+  [/['"`][^'"`\n]*(userconfig|globalconfig)[^'"`\n]*['"`]/i, 'npm の設定 file の指定'],
+  [/['"`]npm_config_/i, 'host の npm_config_ の参照'],
+  [/['"`](NPM_TOKEN|NODE_AUTH_TOKEN)['"`]|\benv\.(NPM_TOKEN|NODE_AUTH_TOKEN)\b/, 'host の認証の env の参照'],
+  [/\bhomedir\s*\(/, 'host の home の参照'],
+];
+
+test('npm publish の資格情報の利用: npm の葉は、旧い .npmrc の書込み・host の設定と認証・外部 CLI に依らない（S1・V3・A-6・A-7）', () => {
+  const src = walk(path.join(ROOT, 'src', 'npm')).filter((f) => f.endsWith('.ts'));
+  const dist = walk(path.join(ROOT, 'tools', 'npm')).filter((f) => f.includes(`${path.sep}dist${path.sep}`) && f.endsWith('.mjs'));
+  assert.ok(src.length > 0 && dist.length > 0, 'npm の葉の source か成果物が無い');
+  const found = [];
+  const rel = (f) => path.relative(ROOT, f).split(path.sep).join('/');
+  for (const f of [...src, ...dist]) {
+    const text = fs.readFileSync(f, 'utf8');
+    for (const [re, what] of NPM_USE_FORBIDDEN) if (re.test(text)) found.push(`${rel(f)}: ${what}`);
+  }
+  // 外部 CLI: source は子 process の module も、子 process を起こす共通の部品（src/lib/proc.ts）も読み込まない。
+  for (const f of src) {
+    const text = fs.readFileSync(f, 'utf8');
+    if (/['"](node:)?child_process['"]/.test(text)) found.push(`${rel(f)}: child_process の読込み`);
+    if (/from\s+['"][^'"\n]*\/lib\/proc(\.ts)?['"]/.test(text)) found.push(`${rel(f)}: 子 process を起こす部品（lib/proc）の読込み`);
+  }
+  // 外部 CLI: 束ねた成果物に child_process の語が無い（A-6）。
+  for (const f of dist) {
+    if (fs.readFileSync(f, 'utf8').includes('child_process')) found.push(`${rel(f)}: child_process の語`);
+  }
+  assert.deepEqual(found, [], 'npm の葉に、旧い .npmrc・host・外部 CLI への依存が残っている');
+});

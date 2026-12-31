@@ -392,3 +392,73 @@
 - Board（`bantou-board`、`l5xjc8hf`）へ、指示 `bb-njvghd` の報告を `order: reply` で 1 回送った。送信の結果は `Message sent to bantou-board (l5xjc8hf) (delivery: pull)`。内容は、固定の試験 `2c0c962` との差分（5 file）、合否（fixture 5/5、通す側 0/15、断る側 5/63、失敗 73 件は全て `ERR_ASSERTION`）、Green が未確認である事、判断を仰ぐ 3 点（`afa8637` が #106 の固定 SHA か、旧 file の `git rm` の可否、`publish.test.js` に残る偽の npm CLI の件）。
 - Board の返信は、この追記の時点で読んでいない。
 - この追記の commit は docs だけで、試験 file は `fe01848` と同じである。
+
+## 第 8 版（2026-12-31。Board の指示 bb-6s9cvg・bb-hltqep への対応。上の節より新しい状態）
+
+対象: worktree `repo/test-108-http`、枝 `test/108-npm-use-http`（upstream 無し。push していない）。
+
+### 実施内容
+
+- 旧 18 件（`2c0c962` の `npm-credential-use.test.js`）と新しい試験の対応表を作った（下）。
+- 対応表で欠けていた 2 点を `tests/npm-credential-use-http.test.js` へ足した: 「dir の `.npmrc` は変わらない」の assert（旧 304 行）、「起動の印が valid で正しい stdin なら publish する」の件（旧 430 行）。通す側は 15 件から 16 件になった。
+- `tests/static.test.js` の末尾へ、npm の葉（`src/npm/**/*.ts` と `tools/npm/dist/*.mjs`）だけを見る件を 1 つ足した。見るのは `.npmrc` を指す文字列、`:_authToken`、`userconfig`・`globalconfig`、`npm_config_`、`NPM_TOKEN`・`NODE_AUTH_TOKEN`、`homedir(`、`child_process`、`lib/proc` の読込み。既存の 3 件は変えていない。
+- #111 の枝の `static.test.js` への差分の案を作った（`.scratch/sb108-static-111.patch`。作業ディレクトリの直下で、この worktree の外）。名指しで許す行から `AUTH_KEY` の行を外して `NPMJS_REGISTRY` の 1 行だけにし、上の npm の葉の件を足す。#111 の製品 code と #111 の worktree には書いていない。
+- `publish.test.js` は変えていない（差分は提案だけ。下）。
+
+### 旧 18 件 → 新しい試験の対応表
+
+H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-refusals.test.js`（断る側）。旧の行は `2c0c962` の file。
+
+| # | 旧（行・番号） | 新しい試験 | 判定 |
+|---|---|---|---|
+| 1 | 264 package の credential で publish（K-01・K-10・K-15・K-16） | H「tarball を publish する」「lifecycle hook の無い dir を publish する」。token は Authorization 付きの PUT だけ、ping は token 無し | 偽の npm の argv・`--userconfig` の期待は撤回。private-registry の成功は包含。granular（npmjs 固定）の成功は loopback で受けられず、包含していない |
+| 2 | 284 scope の credential で publish（K-02） | H「--tag・--access … scope 付きの name は escape した path へ送る」 | `--@s:registry=` の argv は撤回。granular の scope の成功は包含していない（1 と同じ理由） |
+| 3 | 304 dir の `.npmrc`（3.6） | H の dir の件。archive に dir の `.npmrc` の値が無い事と、第 8 版で足した「dir の `.npmrc` が変わらない」 | 包含 |
+| 4 | 325 `--tag`・`--access`・`--dry-run`（K-14・K-17） | H「--tag・--access は PUT の body と結果に載る」「dry-run は ping の 1 件だけ」 | argv の期待は撤回、body と結果で包含 |
+| 5 | 341 空・不正な stdin で fallback しない（K-07・K-10） | R の資格情報の不足・不正の表 | 包含 |
+| 6 | 371 64 KiB 超（K-08） | R「stdin が上限を超える」（終了 code 2） | 包含 |
+| 7 | 393 印が在り stdin 無し | R の印の件（valid・missing・invalid × stdin 無し） | 包含 |
+| 8 | 406 印が在り不正な stdin | R の印の件（空・JSON で無い） | 包含 |
+| 9 | 430 印 valid + 正しい stdin で成功 | H「起動の印（SUPERBASH_PROJECT_STATE が valid）が在っても、正しい stdin なら同じ 2 件で publish する」（第 8 版で追加） | 包含 |
+| 10 | 441 対照: 印無し・stdin 無しは host の設定で publish | R「stdin 無し（直接の使用）」= 終了 code 1、HTTP 0 件、外部 CLI 0 件 | 期待が反転（仕様 1040 行の K-38）。旧の期待は撤回 |
+| 11 | 467 期限切れ（K-06・K-14） | R の表（`expiresAt` が 1 秒前）、granular の期限 | 包含 |
+| 12 | 484 read-write で無い（3.10） | R の granular の権限 | 包含 |
+| 13 | 493 対象の違う package（K-03・K-04） | R の granular の対象、「manifest を読めない tarball」 | 包含 |
+| 14 | 518 他の registry（K-08b・K-09） | R の `--registry <B>`・`publishConfig.registry: B`・userinfo | 包含 |
+| 15 | 543 publish の失敗・非露出（K-11・K-16） | R の PUT 401・403・409、応答の写し | 包含 |
+| 16 | 553 2FA（K-13） | R の PUT 401 と `www-authenticate: OTP`・`otp` | 包含 |
+| 17 | 573 npm を起動できない（K-12・S-3） | H「PATH が空の dir だけでも … publish が通る」 | CLI の期待は撤回。npm の時間切れに当たる HTTP の時間切れの件は書いていない（未包含） |
+| 18 | 591 使い方の誤り 2・npm 無し 4 | R の使い方の誤り（終了 code 2） | 終了 code 4 は仕様 1189・1547 行で「届かなくなる」。期待は撤回 |
+
+包含していない物: granular の成功側（1・2）、HTTP の時間切れ（17）。旧 file はこの枝で `git rm` 済みで、原本は `2c0c962` に残る。
+
+### `publish.test.js` の差分の提案（未適用）
+
+仕様 `npm-credential-use.md` の 1195 行が「手段が変わる既存の試験」として挙げるのは 207・222・239・255・269・324・385 行の試験（偽の npm の stub が受けた argv・env を確かめている）。
+
+- 207・222・239・255・324: 同じ公開の期待（結果の key、`registry`、`tag`・`access` の null、tarball）を合成の HTTP の受け口で確かめる形へ移す。argv・env の期待（`--registry` を渡さない、`--@scope:registry=`、`NPM_CONFIG_USERCONFIG` が渡る）は撤回。
+- 269: `pingSkipped` の key は残り、値は常に false。「ping を省く」の行の期待は撤回（仕様 1184 行）。
+- 385: 終了 code 4 は届かなくなる（仕様 1189 行）。この件は撤回の対象。
+- 302・339・373: 期待は変えない（仕様 1185・1186・1188・1180 行）。`H.readRecords(...)` で「npm を起動していない」を見る行だけが手段の変更に当たる。
+- github・gitea・build の試験は対象外。
+
+### 確認できた事実（実行結果）
+
+- #108 の木（葉は旧実装）: `static` 4 件中 成功 3・失敗 1（失敗は新しい件。`src/npm/lib/npm.ts` の `lib/proc` の読込み、`tools/npm/dist/cli.mjs`・`main.mjs` の `child_process` の語）。`npm-registry-fixture` 5 件中 成功 5。通す側 16 件中 成功 0・失敗 16。断る側 63 件中 成功 5・失敗 58。MODULE_NOT_FOUND・SyntaxError は 0。
+- #111 の写し（`/tmp/sb108-chk.Sd2Xbi` の `committed`・`working`）へ新しい試験と静的検査の案を当てた結果: `committed` は通す側 16 件中 成功 0、断る側 63 件中 成功 40、static 4 件中 成功 2。`working` は通す側 16 件中 成功 1、断る側 63 件中 成功 45、static 4 件中 成功 2。
+- 写しの static の失敗 2 件の中身: 「宛先を持たない」は `src/npm/lib/credential.ts` に `registry.npmjs.org`（17 行の `AUTH_KEY` の行が source に残る）。新しい npm の件は `credential.ts` の `.npmrc`・`:_authToken`・`userconfig`・`npm_config_`、`npm.ts` の `lib/proc` の読込み、dist の `child_process` の語。`working` の dist は `npmrc` の語が 0、`child_process` の語が 1。
+- `working` の写しで、印 valid の件の失敗の出力は「registry への送信（HTTP の経路）は未実装」。
+
+### 未実施・未確認
+
+- Green は未評価。直接 HTTP の送信を備えた製品実装は調べた範囲に無く、新しい試験が正しい実装で通る事は確かめていない。
+- 写しが #111 のどの worktree（`impl-111`・`impl-111-adr`・`impl-111-direct-api`）の何の commit から作られたかは、この版では読み直していない。
+- `packages/commands` の全試験、変異の試験は未実施。
+- push・PR は行っていない。
+
+### 次に再開する手順
+
+1. `check_messages` で Board の返信（対応表のレビュー、`publish.test.js` の差分の可否、#111 の static の案の可否）を読む。
+2. `cd repo/test-108-http/packages/commands && node --test tests/static.test.js tests/npm-registry-fixture.test.js tests/npm-credential-use-http.test.js tests/npm-credential-use-refusals.test.js` で上の件数を再現する。
+3. 可の返信が在れば `publish.test.js` の上の行を合成の受け口へ移す。granular の成功側と HTTP の時間切れの扱いは Board の判断を待つ。
+4. push・PR は Board の指示が在ってから行う。

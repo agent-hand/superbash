@@ -214,6 +214,14 @@ test('npm http: 完成済みの tarball は、package.json に lifecycle hook・
   published(ctx, await ctx.run([tgz]), 'hook 付きの tarball', { name: 'example-pkg', version: '1.2.3', pathOf: '/example-pkg' });
 });
 
+// 旧い試験（2c0c962 の 430 行）の「起動の印が valid で、正しい stdin なら publish する」を保つ。印の有無は結果を変えない（断る側は refusals の K-38）。
+test('npm http: 起動の印（SUPERBASH_PROJECT_STATE が valid）が在っても、正しい stdin なら同じ 2 件で publish する（A-2・K-42）', async (t) => {
+  const ctx = await setup(t);
+  const tgz = makeTgz(ctx, { name: 'example-pkg', version: '1.2.3' });
+  const r = await ctx.run([tgz], { env: { SUPERBASH_PROJECT_STATE: 'valid', SUPERBASH_PROJECT: 'synthetic-project-a' } });
+  published(ctx, r, '印 valid', { name: 'example-pkg', version: '1.2.3', pathOf: '/example-pkg' });
+});
+
 // ---- 組 B: dir ----
 
 test('npm http: lifecycle hook の無い dir を publish する。添付の archive の file の集合が固定の一覧と合う。他の script は妨げない（A-3）', async (t) => {
@@ -225,6 +233,8 @@ test('npm http: lifecycle hook の無い dir を publish する。添付の arch
   assert.equal(r.json.target, dir);
   assert.deepEqual(tarNames(bytes), DIR_EXPECT, 'archive の file の集合');
   assert.ok(!zlib.gunzipSync(bytes).includes(PKG_FILE_TOKEN), 'archive に dir の .npmrc の値がある');
+  // 旧い試験（2c0c962 の 304 行）の「package の .npmrc は変わらない」を保つ。
+  assert.equal(fs.readFileSync(path.join(dir, '.npmrc'), 'utf8'), DIR_FILES['.npmrc'], 'dir の .npmrc が変わった');
 });
 
 test('npm http: hook の値が空の文字列の dir、bundleDependencies が空の dir は断らない（A-4・S3・S4）', async (t) => {
