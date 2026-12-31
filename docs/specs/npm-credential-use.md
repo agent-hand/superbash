@@ -5,6 +5,7 @@
 - 状態: 第 4 版（Board の指示 `bb-jl9bgm`、送り主 sam-http）。ADR 0001 と `docs/specs/credential-key.md` 第 3 版（どちらも commit `0b8ae795` の物）を優先して、保存のキー・対象の解決・接続を通す試験の記述を改めた（10 章）。第 3 版と #111 の実装・#108 の独立試験との対応は 11 章に書いた。Sam のレビュー（Board の指示 `bb-87btgt`、送り主 sam-http）を受けて、葉の宣言と K-08b の記述を直した（10.3）。再レビュー（指示 `bb-nao5l7`）で `SUPERBASH_PROJECT_STATE` の説明を直した。レビューの状態: 承認済み。Sam が commit `fa829c0` の本文を再レビューして承認した（Board の指示 `bb-ruwa4f`、送り主 sam-http）。その後に変えたのは、この行と 8 章の E4 の行のレビューの状態だけで、仕様の内容は変えていない。10.2 の末尾と 10.3 の「Sam のレビューを受けていない」は、承認の前に書いた記述である。既存の他の registry の routing（3.7、10.2）は、全体の残件として未決のままである
 - 第 5 版の改訂案（未承認）: 12 章。Board の指示 `bb-xc8pmw`（送り主 sam-http）による、子 process（npm CLI・tar CLI・shell・lifecycle script）に依らない直接 API の案である。Sam のレビューを受けていない。1〜11 章の本文は変えていない
 - 第 5 版の改訂案への Sam のレビューによる修正（未承認）: 12.11 節。Board の指示 `bb-8ho51s`（送り主 sam-http）による。12.1〜12.10 と食い違う所は 12.11 が優先する
+- 本人の確定による改訂（Sam のレビュー前）: 12.12 節と ADR 0002（`docs/adr/0002-npm-no-host-information.md`）。Board の指示 `bb-lmitpo`（送り主 sam-http）による。マシン上の情報を使わず、登録済みの 1 件の資格情報とその registry だけを使う。食い違う所は 12.12 が優先する
 - 第 3 版までの状態: Sam のレビューの判断（Board の指示 `bb-ih28tb` と `bb-hqwhzq` の中継。`bb-hqwhzq` の対象は PR #120 の head `1ea2e36` の本文）を【決定】として反映した。反映した後の本文は Sam のレビューを受けていない。個別の仕様として決めた所と、共通の検討・実 Host の受入へ分けた所は、7 章と 9 章で分ける
 - 範囲: 既存の `npm publish` の葉が、共通管理の登録済み資格情報を実行の時に受け取って使う接合だけ。登録と Token の発行（#101・#49）、共通側の保管と受渡しの実装（#89）、新しい CI の機構は含めない
 - この作業では製品 code・試験 code を変えていない。実の registry・実の秘密・実の認可は使っていない。6 章の試験はどれも未実施である
@@ -763,3 +764,69 @@ file の選択と archive:
 - 実装、試験 code、試験の実行、build、push、PR、実の registry への操作、秘密を使う操作。
 - Node 18 での読込み。library の関数の呼出し。B の組の `auth.js`（registry ごとの認証の選び方）の読取り。engines の無い 26 個の確認。
 - 1〜11 章の本文と 12.1〜12.10 の本文の書換え。
+
+### 12.12 本人の確定による改訂（指示 `bb-lmitpo`、送り主 sam-http。ADR 0002）
+
+この節は 12.11 の後に書いた。食い違う所は、この節が 12.1〜12.11 と 1〜11 章に優先する。決定の正本は `docs/adr/0002-npm-no-host-information.md`（ADR 0002）である。この節の本文は Sam のレビューを受けていない。1〜11 章と 12.1〜12.11 の本文は書き換えていない（置き換える所は 12.12.2 に示す）。
+
+#### 12.12.1 確定した事【ADR 0002】
+
+本人の発言（10:21:48。指示 `bb-lmitpo` の引用）: 『マシン上の情報は一切使わない。private registory情報も、設定上で受付する方式』
+
+- host の上の設定・環境変数・credential helper を参照しない。host の認証へ fallback しない。package の内容の読取りは別である（D1）。
+- MCP 経由でも直接の使用でも、外部の CLI を起こさない（D2）。
+- 使うのは、登録済み（共通の stdin）の 1 件の資格情報と、その設定の registry だけである。registry の URL・接続の設定・資格情報は、設定・登録の共通の I/F から受ける（D3）。
+- 明示の registry の引数が在る時は、登録先との一致を検証する。不一致と未登録は、HTTP 0 件で拒否する（D4）。
+- ADR 0001 の、接続元キーと同じ command に 1 件、を維持する（D5）。
+- private registry の認証の取得の仕組みと入力のフィールドは #101 の仕様で決める。Token の手入力の禁止を無断で変えない（D6）。
+- proxy に env と host の設定を使わない。必要が在れば設定の提案だけを行う（D7）。
+- 「npmjs に限る」は「登録先との一致」へ改める（D8）。
+- 既存の公開の引数と結果は維持する。配布と pack の技術の課題は別に扱う。
+
+#### 12.12.2 撤回する所と、改める所
+
+| 所 | 旧い記述 | 扱い |
+|---|---|---|
+| 12.11.8、12.4.3 の (b) | C1（@npmcli/config を使う）・C2（葉が `.npmrc` と `npm_config_*` を読む）。直接の CLI の経路で host の設定を使う現行の動きを残す | 【撤回】。host の設定を読まない |
+| 12.11.7 の接合の案 1〜4 | 資格情報を「在れば渡す」。npmjs でない時は host の設定のその registry の項目で認証する | 【撤回】。資格情報は必須で、host の認証は使わない |
+| 12.11.6 | env の `HTTPS_PROXY`・`HTTP_PROXY`・`NO_PROXY` は既存と同じに効く | 【撤回】。proxy に env を使わない。library が env の proxy を読まないようにする手段は確かめていない（12.12.5） |
+| 12.11.9 の 1・4・5 | C1 か C2 か。「在れば渡す」と fail closed を npmjs に限る変更。`npm_config_proxy` などを葉が読むか | 問いで無くなった。2・3・6・7・8 は残る（配布と pack の課題として別に扱う） |
+| 3.2 | env `SUPERBASH_PROJECT_STATE` が無い起動（直接の CLI）は、host の npm の設定を使う現行の動きを維持する | 改める。直接の使用でも host の設定を使わず、登録済みの 1 件だけを使う。受ける手順は未決（12.12.5） |
+| 3.1、3.7、U-1 | 登録済みの資格情報の利用は npmjs（`https://registry.npmjs.org/`）に限る | 改める。登録先の registry との一致にする |
+| 3.4、3.5 の 3 | credential の `registry` は `https://registry.npmjs.org/` の固定 | 型と項目は #101 と共通の I/F で決める。この節は型を確定しない |
+| 3.7 | 既存の他の registry への publish（host の `npm login` に依る経路）を残す手段は【共通】routing | host の `npm login` に依る経路は使わない。他の registry は登録で受ける。3.7 の【決定】の文の改め方は未決（12.12.5） |
+
+#### 12.12.3 registry の選択と検証【提案】
+
+1. 葉は、共通の stdin から登録済みの資格情報を 1 件受ける。受けられない時（未登録を含む）は、HTTP 0 件で拒否する。
+2. 宛先は、受けた登録の registry（登録先）だけである。
+3. 明示の `--registry` が在る時は、登録先と比べる（既存の `sameRegistry` の比べ方）。合わない時は、HTTP 0 件で拒否する。
+4. `package.json` の `publishConfig.registry` が在る時も、同じに登録先と比べて、合わない時は拒否する【提案・未合意】。`--registry` と `publishConfig.registry` の食い違いの既存の確かめは保つ。
+5. ping と publish の HTTP は、登録先だけへ出す。資格情報は登録先だけへ送る。
+6. 読まない物: host の `.npmrc`（user・global）、`npm_config_*`、`NPM_TOKEN`、`NODE_AUTH_TOKEN`、proxy の env、credential helper。
+7. 読む物: 引数、共通の stdin、package の内容（`package.json`、tarball、dir の file）。
+8. 結果の key（name・version・registry・target・tag・access・dryRun・pingSkipped・ok・error）と、拒否の形（終了 code 1、既存の失敗の形）は変えない。
+
+#### 12.12.4 ADR 0001 から出る帰結
+
+- 同じ接続元キーと `npm` の資格情報は 1 件（ADR 0001 D3）なので、1 つの接続元キーから出せる registry は 1 つになる。同じ接続元キーで npmjs と private registry の両方へ出す手段は、この節では決めていない（12.12.5）。
+- 葉の宣言 `targetBinding: {credentialRef: "npm"}` による、未登録の時の `not_registered`（4.1）は、D4 の「未登録は拒否」と同じ向きである。12.11.7 が書いた「private registry への既存の使い方が止まる」は、登録で受ける事で解く。
+
+#### 12.12.5 未決の点
+
+1. private registry の認証の取得の仕組みと入力のフィールド（#101 の仕様で決める）。
+2. registry の URL と接続の設定を受ける共通の I/F の具体の形。credential の型の `registry` の固定の値を改める事を含む。
+3. proxy の設定を持つか、持つ時の項目。library が env の proxy を読まないようにする手段（確かめていない）。
+4. 直接の使用の時に、登録済みの資格情報を共通の stdin で受ける具体の手順。
+5. `publishConfig.registry` を一致の検証の対象にするか（12.12.3 の 4）。
+6. package の dir の中の `.npmrc` を、package の内容として読むか。12.12.3 は読まない側で書いたが、決まっていない。
+7. scope の registry（既存の `--@scope:registry=`）の扱い。host の設定からは読まない。登録先と同じ値にするかは決めていない。
+8. 同じ接続元キーから 2 つ以上の registry へ出す手段。
+9. 3.7 の【決定】「既存の他の registry への publish の機能は廃止しない」の文の改め方。
+10. 12.11.9 の 2・3・6・7・8（lifecycle script、dir の pack、拒否の文、配布の形、依存の固定）。
+
+#### 12.12.6 この節で行っていない事
+
+- 実装、試験 code、試験の実行、build、push、PR、実の registry への操作、秘密を使う操作。
+- 追加の source の照合。library の proxy の env の読み方の確かめ。
+- 1〜11 章と 12.1〜12.11 の本文の書換え。#101 の仕様の変更。
