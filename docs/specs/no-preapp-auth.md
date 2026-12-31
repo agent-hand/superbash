@@ -101,7 +101,7 @@ GM-1 を採る場合に限る案である。callback・redirect の URI の値�
 
 ### 3.1 公開 source・docs で読んだ事
 
-照合は独立の subagent（Sub-01、読取りだけ）が行った。参照は `go-gitea/gitea` の tag `v29.0.0`（subagent の申告）と、docs.gitea.com の `/next/`（開発版の page。v29.0.0 に固定した docs の URL は 404 だった）。作成者は、その後 tag `v29.0.0`（`git ls-remote` で commit `e6ebf1e`）の raw の file を取得し、T-1・T-2・T-4・T-5・T-6・T-8・T-10 の関数と行を `grep`・`awk` で読み直した（6 章）。T-6 の `rejectPublicOnly()` が applications の group に付く事（1211〜1219 行）も読んだ。T-3 の `tokenRequiresScopes` の中身と `restrictNewAccessToken` は、subagent の報告のままである。
+照合は独立の subagent（Sub-01、読取りだけ）が行った。参照は `go-gitea/gitea` の tag `v29.0.0`（subagent の申告）と、docs.gitea.com の `/next/`（開発版の page。v29.0.0 に固定した docs の URL は 404 だった）。作成者は、その後 tag `v29.0.0`（`git ls-remote` で commit `e6ebf1e`）の raw の file を取得し、T-1・T-2・T-4・T-5・T-6・T-8・T-10 の関数と行を `grep`・`awk` で読み直した（6 章）。T-6 の `rejectPublicOnly()` が applications の group に付く事（1211〜1219 行）も読んだ。T-3 の `tokenRequiresScopes` の中身（`routers/api/v1/api.go` 283〜314 行）は作成者が読んだ: token の scope が無い認証（`GetDoerTokenScope` が無しを返す時）は検査せずに通す。要求の method が POST・PUT・PATCH・DELETE なら write、他は read を要る水準とする。scope が足りなければ 403 を返す。`restrictNewAccessToken` は、取得した file の中に見つからず、subagent の報告のままである。`SkipTwoFactorForPasswordSignIn` は呼出し（`services/auth/basic.go` 146 行）だけを読み、定義は取得した file に無く、読んでいない。
 
 出典 E: <https://docs.gitea.com/next/development/api-usage/>
 出典 F: <https://docs.gitea.com/next/development/oauth2-provider/>

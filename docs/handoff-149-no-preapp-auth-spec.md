@@ -100,7 +100,7 @@ Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方�
 2. `check_messages` で Board・Sam の返事を読む。
 3. レビューと決定に合わせて ADR 0003 の 5 章・仕様の 3.3 を直し、同じ branch へ commit を積む。#99 の仕様の更新は指示の後。
 
-## 2026-12-31 追記 2（最新。ADR 0003 と #89 の P-13・P-31 の照合）
+## 2026-12-31 追記 2（追記 3 より古い。ADR 0003 と #89 の P-13・P-31 の照合）
 
 ### 実施した内容
 
@@ -128,3 +128,37 @@ Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方�
 ### 再開の手順
 
 追記 1 の手順と同じ。Board への固定 SHA の返信が済んだかは、`check_messages` と会話の記録で確かめる。
+
+## 2026-12-31 追記 3（最新。Board への返信の記録と `tokenRequiresScopes` の読取り）
+
+### 実施した内容
+
+- Board `bb-ggdzun` へ、固定 SHA `17f36dcc799f52041aafd228b867cb5f22268663` と、#89 の P-13・P-31 との食い違い（要判断）を返信した。道具の結果は `Message sent` だった。追記 2 の「返信が済んだかは確かめる」は、この件については済んでいる。
+- その後の `check_messages` は `No new messages` だった（Sam のレビューの返事は届いていない）。
+- `scratch-149/verify/` の取得済みの file で `tokenRequiresScopes`（`routers/api/v1/api.go` 283〜314 行、tag `v29.0.0`）を読み、仕様 6 章の文を直した。
+
+### 確認できた事実
+
+- `tokenRequiresScopes`: token の scope が無い認証は検査せずに通す。POST・PUT・PATCH・DELETE は write、他は read を要る。足りなければ 403。
+- `restrictNewAccessToken` は取得した 6 つの source の file に見つからなかった。`SkipTwoFactorForPasswordSignIn` は呼出し（`services/auth/basic.go` 146 行）だけが在り、定義は取得していない。この 2 つは未読のままである。
+
+### 変更した file
+
+- `docs/specs/no-preapp-auth.md`（6 章の 1 文）、この文書。ADR 0003、#89・#99 の仕様、製品、試験は変えていない。
+
+### 検証
+
+- 実施: 置換が 1 か所である事の確認、`git diff --cached --check`、grep での読み戻し。
+- 未実施: build、試験、実際の Token の発行・実認可・実 instance への接続、`restrictNewAccessToken`・`SkipTwoFactorForPasswordSignIn` の定義の読取り、Gitea の docs（1.26.4）と source（`v29.0.0`）の版の差、PAT の scope が効く版の下限、失敗の時の HTTP の status、push、PR。
+
+### 残作業・阻害要因
+
+- Sam のレビュー待ち。#89 の P-13・P-31 の【確定】を ADR 0003 の D1 に合わせてどう直すかは【未決】。
+- 製品実装・実認可・push・merge・close は禁止（`bb-ggdzun`）。
+- この追記の commit の SHA を Board へ通知したかは、この文書には書いていない。
+
+### 再開の手順
+
+1. `repo/spec-149-no-preapp` で `git status`・`git log --oneline -5`。
+2. `check_messages` で Board・Sam の返事を読む。
+3. レビューと決定に合わせて ADR 0003 の 5 章・仕様の 3.3 を直し、同じ branch へ commit を積む。#99・#89 の仕様の更新は指示の後。
