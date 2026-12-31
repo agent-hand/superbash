@@ -348,3 +348,42 @@
 
 1. Board 経由で Sam の返事を受ける。
 2. 決定に沿って 12 章を整理し、承認の後に 5〜7 章へ反映する。根拠の file は `.scratch/sb101-private/src/` の `v6pub/`、`m8/`、`a8/`、`c8/`、`p7/`。
+
+## 追記 6（2026-12-31、Board 指示 bb-04thso: 認証前の公開情報での自動選択の範囲）
+
+状態: 調査のみ。仕様本文は未変更。Sam の決定待ち。
+
+### 実施内容
+
+- 公開 npm から verdaccio 7.2.1 と `@verdaccio/{auth,middleware,config,server,core,api,web}` 9.0.0-next-9.53 の tarball を取得し、取得済みの 6.11.6（`v6pub`、`m8`、`a8`）と 7.0.0（`p7`）と読み比べた。置き場は `.scratch/sb101-private/src/p72/`（git 管理外）。
+- 実 registry への接続、実装、test の変更、push、PR は行っていない。
+
+### source で確認できた事実
+
+- 公開 Web UI 設定は `GET <base>/-/static/ui-options.js`。本文は `window.__VERDACCIO_BASENAME_UI_OPTIONS={...}` で、`version` を含む。6.x（middleware 8.x の render-web.js 70 行）、7.0.0、7.2.1（同 71 行）で同じ path。
+- 有効条件は Web UI が有効な時だけ。6.11.6 は `web.enable`（既定 true）、7.0.0 と 7.2.1 は `web.enabled`、無ければ `web.enable`（既定 true）。
+- `version` は `res.locals.app_version`、無ければ空文字。7.2.1 は `options.version`、package の version、空文字の順。
+- 認証方式を示す capability は公開されない。7.2.1 の `capabilities` は `provenance: true` だけ。
+- `X-Powered-By` は 6.11.6 では `user_agent` 設定時だけ付き、7.x は常に付く。値は `getUserAgent(config.user_agent)`。
+- token route `POST /-/npm/v1/tokens` は 7.0.0 と 7.2.1 で挙動差なし（差分は lodash 除去の 12 行）。
+- Basic の受付は 7.0.0 と 7.2.1 で同じ。`GET`/`PUT /-/user/org.couchdb.user:<name>` だけで、`security.api.basicLogin=false` で無効。
+- 7.2.1 の auth は、旧形式（sealed でない）legacy token の認証失敗を 401 に固定し、成功時に warn を出す。
+
+### 結論（Board へ返信済み）
+
+- 認証前の公開情報で確実に分かるのは、Web UI 有効時の版（6 系か 7 系か）まで。
+- legacy/JWT、basicLogin、2FA、auth plugin による middleware の差替えは公開されず、版だけでは方式を確定できない。
+- Web UI 無効の 6 は、認証前の公開情報では判定不可。
+
+### 未確認
+
+- 7.2.1 の Web login（`web/build/api/user.js`）の差分 81 行のうち、先頭 20 行より後。
+- `X-Powered-By` の値が版を含むか。
+- `url_prefix` や reverse proxy 配下での path。
+- 実機での挙動（全て source の読取りだけ）。
+
+### 残作業と再開手順
+
+1. Sam の決定を Board 経由で待つ: (a) 版で 6 系/7 系だけ自動判別し設定依存の項目は設定で明示、(b) 常に設定で明示。以前の Q-1〜Q-3、Q-B、Q-C、Q-F、Q-G も未回答。
+2. 決定の後、12 章の候補を整理し、5〜7 章へ反映する。
+3. 未確認の 4 点は、必要になった時に `.scratch/sb101-private/src/p72/` と `p7/` の読取りで埋める。
