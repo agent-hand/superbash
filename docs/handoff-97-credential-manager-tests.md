@@ -418,7 +418,7 @@
 2. `git -C repo/test-97-adr status --short` と `gh pr view 155 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences` で状態を確かめる。
 3. 製品の側が確定して全件の実行を指示された時は、その候補の tree に `packages/superbash/tests/credential_manager.rs`（PR #155 の head のもの）だけを置いて `cargo test -p superbash --test credential_manager` を実行する。期待値は弱めない。製品の code には触れない。
 
-### 16. 最新状態（2026-12-31 JST。指示 `bb-vhlsbh`。合成の fixture の最終補正。この節が最新。15 節はその前の状態）
+### 16. 合成の fixture の最終補正（2026-12-31 JST。指示 `bb-vhlsbh`。16.6・16.7 の最新は 17 節。15 節はその前の状態）
 
 対象: worktree `repo/test-97-fixture`、branch `test/97-validated-manifest-fixture`（`07163a33b3925a52a84ce54331f77d41c973380a` から作成）。旧い PR #116・#155 と、その branch・worktree（`repo/test-97`・`repo/test-97-adr`）は変えていない。
 
@@ -468,4 +468,38 @@
 1. agent-messenger の未読を読む。
 2. `git -C repo/test-97-fixture status -sb` と `gh pr list --repo agent-hand/superbash --head test/97-validated-manifest-fixture --state all --json number,state,headRefOid` で状態を確かめる。
 3. PR が無い時は作成する（base `integration/80-06-credential-manager`、本文に `Closes #97`）。Development の連結は `closingIssuesReferences` の読み戻しで確かめ、無い時は 15.1 と同じ方法で 1 回だけ連結する。
+4. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
+
+### 17. 最新状態（2026-12-31 JST。指示 `bb-vhlsbh`。PR #168 の作成・Development の連結・撤収の後。この節が最新）
+
+対象: worktree `repo/test-97-fixture`、branch `test/97-validated-manifest-fixture`。試験の code と 16.4 の検証の結果は 16 節のままで、変えていない。
+
+#### 17.1 実施内容と確認できた事実
+
+- branch `test/97-validated-manifest-fixture` を push した（新規の branch。16 節までの head は `8449493db1ba7f5d9288fc427fd11a7597381a85`、試験の commit は `4ac9e694f6201352f3814371b854fd38dc89c0ab`）。
+- PR #168 を作成した（https://github.com/agent-hand/superbash/pull/168 。base `integration/80-06-credential-manager`、本文に `Closes #97`、draft では無い）。作成の直後の読み戻し: OPEN、変更の file は `docs/handoff-97-credential-manager-tests.md` と `packages/superbash/tests/credential_manager.rs` の 2 つだけ。
+- 作成の直後、PR #168 の `closingIssuesReferences` は空だった。GraphQL の `addCloseIssueReferences`（`issueId` `I_kwDOV2rQLs8AAAABuG3Xlg`、`pullRequestIds` `PR_kwDOV2rQLs8AAAABbsiYdA`）を 1 回だけ実行した（2026-12-31T00:07:15Z、終了コード 0、応答 `{"data":{"addCloseIssueReferences":{"clientMutationId":null}}}`）。取り消しは `removeCloseIssueReferences`。
+- 読み戻し（mutation の後）: PR #168 の `closingIssuesReferences` に #97。Issue #97 の `closedByPullRequestsReferences` に #116（MERGED）・#155（MERGED）・#168（OPEN）。Issue #97 は OPEN。
+- 旧い PR: #116 は MERGED で head `32acb139630521a2af12bd28052f927cebfb35dc`、#155 は MERGED で head `88e896d738c5eb49ec9b73a3186969bd4db1cbeb`。この作業の前後で同じ。統合枝 `integration/80-06-credential-manager` の head は push の直後の `ls-remote` で `07163a33` のまま。
+- 撤収: 隔離の worktree `.scratch/t97-fixture-synth`（その中の `target` 約 1.4G を含む）を `git worktree remove --force` で消した。消した後、dir が無い事と `git worktree list` に載っていない事を確かめた。`/tmp` の `superbash-test-97*` は 0 個。
+- 残した物（作業 dir の `.scratch`、repo の外、未追跡、小さい text）: `t97-fixture-test.log`（19 件の実行の log）、`t97-fixture-clippy.log`、`t97-fixture-edit.py`、`t97-fixture-handoff16.py`、`t97-fixture-handoff17.py`、`t97-fixture-pr-body.md`。
+
+#### 17.2 変更ファイル
+
+- `packages/superbash/tests/credential_manager.rs`（commit `4ac9e69`）。
+- `docs/handoff-97-credential-manager-tests.md`（16 節の commit `8449493`、この 17 節の commit）。
+- 製品の code・他の試験・他の branch は変えていない。
+
+#### 17.3 未検証・未実施（完了として扱わない）
+
+- 16.5 のとおり（`07163a33` の製品 code の上・`193380b` の tree・Linux（bwrap）では未実行、実行は 1 回だけ）。
+- PR #168 の merge・Issue #97 の Close・E2〜E4 のチェックはしていない。GitHub Actions の結果は見ていない（使わない指示）。
+- この 17 節の push の後の PR #168 の head は、この文書には書けていない。`gh pr view 168 --repo agent-hand/superbash --json headRefOid` で確かめる。
+- Board（`l5xjc8hf`）への `bb-vhlsbh` の結果（固定 SHA・合否・終了）の返信は、この節の push の後に送る。送信の成否はこの文書には書けていないので、会話の履歴で確かめる。
+
+#### 17.4 次に再開する手順
+
+1. agent-messenger の未読を読む。Board・Sam からの追加の指示が無ければ、この担当の作業は無い。
+2. `gh pr view 168 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences` と `git -C repo/test-97-fixture status -sb` で状態を確かめる。
+3. 別の製品の候補の上での実行を指示された時は、その候補の tree を新しい隔離の worktree に作り、`packages/superbash/tests/credential_manager.rs`（PR #168 の head のもの）だけを置いて `cargo test -p superbash --test credential_manager` を実行する。終わったら worktree と `target` を撤収する。
 4. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
