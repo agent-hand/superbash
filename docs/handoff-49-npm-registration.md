@@ -1,6 +1,56 @@
 # 引継ぎ: #49 npm の資格情報登録・Granular Token 発行フローの実装
 
-## 2026-12-31 PR #131 の base を統合先へ合わせ、candidate で確定 schema と照合する（Board 指示 `bb-po48gz`。最新）
+## 2026-12-31 Private Registry の登録を既存の入口へ足す（Board 指示 `bb-77ism5`、送り主 sam-http。この節が最新）
+
+状態: 実装は local に commit 済み（`ce132f0205292361fa32c627a2ac323d35f6cd5d`）。push・PR・merge・Issue の close はしていない。Issue #49 は OPEN。C1 の初期画面の宣言（manifest）は未実装（下の「未達・阻害要因」）。実の registry での確認は 1 件もしていない。
+
+- 対象: Issue #49（既存の製品への Private Registry の登録の追加だけ）。task 名 `SB-49-npm-private-registry-impl`、peer 名も同じ名前にした（`set_name`）。
+- worktree `repo/impl-49-private`、branch `feat/49-npm-private-registry`（新規。起点は `1b24188`）。既存の `repo/impl-49`・branch `feat/49-npm-registration` は変えていない。取り消しは `git worktree remove repo/impl-49-private` と `git branch -D feat/49-npm-private-registry`。
+- 仕様: #101 の `docs/specs/npm-credential-registration.md` の 12 章・12.13（指示の固定 `25f291dc`。読んだ写しは repo の外の `.scratch/sb49-priv-t1/spec.md`）。12 章は「仕様候補」で、承認済みの決定では無い。
+- 独立試験: #104 の local の `c574550`。4 file（`tests/npm-private-register-success.test.js`、`tests/npm-private-register-negative.test.js`、`tests/helpers/npm-private-register.js`、`tests/helpers/npm-private-register-guard.mjs`）を repo の外の `.scratch/sb49-priv-t5/` へ取り出し、`git show c574550:<path>` との `diff -q` で 4 file とも一致を確かめた。この branch へ試験の file は入れていない。`repo/test-104-private-registry` の未 commit の変更（別担当の作業中）は読んでも使ってもいない。
+
+### 実施内容（T1〜T5）
+
+- T1: 仕様 12 章と既存の `register.ts`・`registry.ts`・`static.test.js`・独立試験の対応を読んだ。
+- T2: `begin` の `input` が空の時は既存の npmjs の経路のまま。`input` は `registryType`・`registry` の 2 key だけを受ける。`registryType: "npmjs"`（`registry` 無しか空）は既存の経路、`"private-registry"` は Private Registry の経路、他は `bad_request`。Private Registry の `begin` は URL を `<base>` にして公開設定から版を読み、読めた時だけ `kind: "input"`（`username` text・`password` password、必須）を返す。context は `phase`・`registry`・`version` だけで、password は入れない。
+- T3: 版は `6.11.6`・`7.0.0`・`7.2.1` だけを受ける。6 系は Basic で token の発行、7 系は Web login の後、その token の Bearer で token の発行。宛先はどれも `<base>` に相対の path を繋ぎ、origin と prefix が変わる時は要求しない。`redirect: 'manual'`。失敗から他の方式・再送へ進まない。
+- T4: 発行された token を `whoami` で 1 回確かめ、`username` が入力の ID と完全一致の時だけ `completed`（`target` は `<base>`、`credentials` は `kind: "private-registry"`・`registry`・`token`・`expiresAt: null`）。失敗の時に失効の要求は送らない。
+- T5: 下の「検証」。
+- 受ける URL は https と、loopback（`127.0.0.1`・`localhost`・`[::1]`）の http だけ。userinfo 付きは受けない。
+- 失敗の `reason` に足した 4 つ（`registry_invalid`・`version_unknown`・`auth_failed`・`verify_failed`）は、仕様 12.7 で値が未定のため、この実装の候補である。
+
+### 変更 file（`ce132f0`）
+
+- `packages/commands/src/npm/lib/private-registry.ts`（新規。相対の path、公開設定の接頭辞、版の一覧、`privateBase`・`privateUrl`・`publicVersion`）。
+- `packages/commands/src/npm/lib/register.ts`（`begin` の入力の分岐、`privateBegin`・`privateIssue`・`callPrivate`、`resume` の `phase: private-auth`）。
+- `packages/commands/tests/static.test.js`: 製品に固有の 2 つの文字列（公開設定の接頭辞、Web login の相対の path）の例外を、`src/npm/lib/private-registry.ts` と `tools/npm/dist/cli.mjs`・`main.mjs` の 3 file に限り、引用符付きの完全一致で足した。既存の試験の file を変えたのは、この 1 file だけである。
+- `packages/commands/tools/npm/dist/cli.mjs`・`main.mjs`（build の生成物）。
+- manifest（`.manifest/toolconfig.json`）と `toolconfig.schema.json` は変えていない。
+
+### 検証（2026-12-31、macOS、node v24.16.0、local。全て合成。`ce132f0` の commit の後に走らせた）
+
+- `cd packages/commands && node --test`: 158 件中 成功 157・skip 1・失敗 0。
+- `node --test tests/npm-register.test.js`（npmjs の独立試験）: 21 件中 成功 21・失敗 0。
+- #104 の `c574550` の 2 file（`.scratch/sb49-priv-t5/packages/commands` で、`SUPERBASH_TEST_NPM_CLI=<この worktree の tools/npm/dist/cli.mjs>` を付けて実行）: 23 件中 成功 23・失敗 0（P-S01〜P-S10、P-N01〜P-N13）。
+- `npm run build` のやり直しで `tools/npm/dist/cli.mjs`・`main.mjs` の shasum は変わらなかった（commit の前に確認）。
+
+### 未達・阻害要因（成功として扱わない）
+
+- C1 の初期画面の宣言: 仕様 12.13 は `registryType` を「既存 `select` 型」と書くが、`toolconfig.schema.json` の欄の型は `text`・`password` だけで、`HEAD`・`origin/develop`・`develop`・`origin/integration/80-09-npm-registration`・`docs/101-npm-private-registry-spec`・`25f291dc`・`c574550` の 7 つの ref で `"select"` は 0 件だった。このため manifest の `register.screen`（`fields: []`）は変えていない。葉は `begin(input={registryType, registry})` を受けるが、画面からこの 2 つを入れる経路は無い。schema と共通 App の側の判断が要る。
+- Issue の Development への紐付け: branch を push していないので行っていない（指示は push 無し）。Issue #49 の `closedByPullRequestsReferences` は PR #131 だけである。
+- 実の registry・実の認証・実の token の発行は 1 件もしていない。対応の宣言はできない。
+- 未実施: Linux での実行、Server 側との結合、`c574550` より後の #104 の試験（別担当が提出中の版）での実行、12.6 の明示の設定の I/F（未合意。実装していない）、loopback で無い http（未合意。受けない）。
+- 軽量の subagent への分担はしていない（読取りも実装も、この担当が行った）。
+
+### 再開の手順（この節が最新）
+
+1. `check_messages` で Board の返信を読む。
+2. `cd repo/impl-49-private && git log --oneline -3 && git status --short` で、`ce132f0` とこの文書の commit が在り、作業ツリーが clean である事を確かめる。
+3. `cd packages/commands && npm run build && node --test` と、上の「検証」の #104 の実行で 157・21・23 を確かめる。
+4. `select` 型の扱いが決まったら、要素 `npm` の `register.screen.fields` に `registryType`・`registry` を足し、`spec.test.js` と全体の試験を通す。
+5. push・PR・Development の紐付け・merge・close は、指示を受けてから行う。実装者は承認済みの独立試験を変えない。
+
+## 2026-12-31 PR #131 の base を統合先へ合わせ、candidate で確定 schema と照合する（Board 指示 `bb-po48gz`。上の節より前の記録）
 
 状態: 製品 code・manifest・dist・試験は変えていない。この節の作業で変えたのは、PR #131 の base（`develop` → `integration/80-09-npm-registration`）と、この文書だけである。追加の実装は不要と判断した（要素 `npm` の `register` 宣言は `42e886d` で実装済みで、#96 の schema に合う）。この節より下は、それより前の記録である。
 
