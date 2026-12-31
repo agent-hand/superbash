@@ -37,7 +37,7 @@
 
 ### 残作業・阻害要因（最新）
 
-- Board へ `bb-bcfqgf` の reply を送る（この版の追記時点では未送信）。
+- Board（`l5xjc8hf`）へ `bb-bcfqgf` の reply を 1 通送信した（2026-12-31、pull、送信の結果は「Message sent」）。内容は固定製品 SHA `e5df361`、Host の read-only 確認、未確認 3 点、残作業。返信はこの追記時点で未受領。引継ぎ文書の commit は `ce137ce` と、この追記の commit の 2 つ（どちらも文書だけ）。
 - clippy の失敗 1 件（`exec.rs:351`、差分の外）と全体試験の失敗 5 対象（基準 `c11f098` でも同じ 5 対象が失敗）の扱いは Sam の判断が要る。
 
 ### 再開の手順（最新）
