@@ -67,7 +67,9 @@ async fn register_screens_over_http() {
             "superbash-command",
             "tools_list",
             "register_tool",
-            "register_submit"
+            "register_submit",
+            // Issue #219: 設定メニューの入口
+            "open_settings"
         ]
     );
     let as_json: Vec<Value> = tools
@@ -86,9 +88,12 @@ async fn register_screens_over_http() {
     // resources/list は固定 URI だけ
     let resources = serde_json::to_value(c.list_all_resources().await.unwrap()).unwrap();
     let resources = resources.as_array().unwrap();
-    assert_eq!(resources.len(), 1, "{resources:?}");
+    // Issue #219: 設定メニューの App の URI が加わる
+    assert_eq!(resources.len(), 2, "{resources:?}");
     assert_eq!(resources[0]["uri"], REGISTER_URI);
     assert_eq!(resources[0]["mimeType"], APP_MIME);
+    assert_eq!(resources[1]["uri"], "ui://superbash/settings");
+    assert_eq!(resources[1]["mimeType"], APP_MIME);
 
     // 02: tools_list は宣言値どおり。URI は含めない。register の宣言の有無で絞らない
     // （仕様 docs/specs/tools-list.md の S-03・S-10・S-11。Issue #85）。

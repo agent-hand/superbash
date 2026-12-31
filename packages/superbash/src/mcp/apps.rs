@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 
 use super::registration::{FieldKind, Screen as StepScreen};
 use crate::config::{Command, FieldType, RegisterDef, Resolved, ScreenDef, resolve, split_seq};
+use crate::credential::{CredentialError, CredentialManager, ScopeId};
 
 pub const TOOLS_LIST: &str = "tools_list";
 pub const REGISTER_TOOL: &str = "register_tool";
@@ -27,6 +28,16 @@ pub const REGISTER_STATUS: &str = "register_status";
 pub const REGISTER_CANCEL: &str = "register_cancel";
 /// 共通 App の固定 URI。
 pub const REGISTER_URI: &str = "ui://superbash/register";
+/// 設定メニューを開く道具（Issue #219）。
+pub const OPEN_SETTINGS: &str = "open_settings";
+/// 設定メニュー（コマンド一覧）の App の固定 URI（Issue #219）。
+pub const SETTINGS_URI: &str = "ui://superbash/settings";
+/// `open_settings` の `credentialStatus` の値（Issue #219）。
+pub const CREDENTIAL_REGISTERED: &str = "registered";
+pub const CREDENTIAL_UNREGISTERED: &str = "unregistered";
+pub const CREDENTIAL_NOT_REQUIRED: &str = "not_required";
+/// 読取の失敗・接続元キー無しで、確かめられない（未登録としては扱わない）。
+pub const CREDENTIAL_UNKNOWN: &str = "unknown";
 /// MCP Apps の HTML の MIME。
 pub const APP_MIME: &str = "text/html;profile=mcp-app";
 const COMMAND_QUERY: &str = "?command=";
@@ -37,6 +48,8 @@ const APP_HTML: &str = include_str!("../../mcp-app/register.html");
 const APP_JS: &str = include_str!("../../mcp-app/register.js");
 /// 公式 App SDK（@modelcontextprotocol/ext-apps の dist/src/app-with-deps.js。版は mcp-app/vendor/README.md）
 const SDK_JS: &str = include_str!("../../mcp-app/vendor/ext-apps-app-with-deps.js");
+const SETTINGS_HTML: &str = include_str!("../../mcp-app/settings.html");
+const SETTINGS_JS: &str = include_str!("../../mcp-app/settings.js");
 
 // ---- 道具の定義 ----
 
@@ -101,6 +114,28 @@ pub fn register_submit_tool() -> Tool {
     )
     .with_meta(MetaObject(object(json!({
         "ui": { "resourceUri": REGISTER_URI, "visibility": ["app"] }
+    }))))
+}
+
+/// 設定メニュー（コマンド一覧の App）を開く道具（Issue #219）。
+/// `_meta.ui.entrypoints` の global は、Host が model を経ずに直接開ける事の宣言（MCP Apps の草案）。
+pub fn open_settings_tool() -> Tool {
+    Tool::new(
+        OPEN_SETTINGS,
+        "設定メニュー（コマンド一覧の画面）を開く。引数は無い。結果は structuredContent.tools で、各要素は tools_list と同じ name・description・available・unavailable_reason に、credentialStatus（最上位 command の資格情報の登録状態。registered・unregistered・not_required・unknown）を加えた物。資格情報の値・保存場所は返さない。登録・認証・実行はしない。",
+        Arc::new(object(json!({
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+        }))),
+    )
+    .with_meta(MetaObject(object(json!({
+        "ui": {
+            "resourceUri": SETTINGS_URI,
+            "entrypoints": [{ "type": "global" }]
+        },
+        // 旧い形の key（register_tool と同じ）
+        "ui/resourceUri": SETTINGS_URI
     }))))
 }
 
@@ -195,6 +230,77 @@ pub fn call_tools_list(commands: &[Command], args: &Map<String, Value>) -> CallT
         })
         .collect();
     let data = json!({ "tools": tools });
+    let mut result = CallToolResult::success(vec![ContentBlock::text(data.to_string())]);
+    result.structured_content = Some(data);
+    result
+}
+
+/// 最上位 command の資格情報の登録状態（Issue #219）。既存の保存の軸（接続元キー・最上位 command の名前）で読む。
+/// 保存が無い（manager 無し）・接続元キーが無い・読取の失敗は `unknown`（未登録としては扱わない）。
+/// 読んだ値は捨て、状態の名前だけを返す。
+pub fn credential_status(
+    manager: Option<&CredentialManager>,
+    project: Option<&str>,
+    top_command: &str,
+) -> &'static str {
+    let (Some(manager), Some(project)) = (manager, project) else {
+        return CREDENTIAL_UNKNOWN;
+    };
+    match manager.get(&ScopeId::Project(project.to_string()), top_command) {
+        Ok(_) => CREDENTIAL_REGISTERED,
+        Err(CredentialError::NotRegistered) => CREDENTIAL_UNREGISTERED,
+        Err(CredentialError::StoreFailed) => CREDENTIAL_UNKNOWN,
+    }
+}
+
+/// `open_settings` の処理（Issue #219）。既存の `call_tools_list` の結果に、各要素の `credentialStatus` を加える。
+/// `register.credentialRef` を宣言しない要素は `not_required`。`project` は接続元キー（project 名。無ければ None）。
+pub fn call_open_settings(
+    commands: &[Command],
+    args: &Map<String, Value>,
+    manager: Option<&CredentialManager>,
+    project: Option<&str>,
+) -> CallToolResult {
+    if !args.is_empty() {
+        return error_result("open_settings は引数を受け取らない");
+    }
+    let mut list = call_tools_list(commands, args);
+    let Some(mut data) = list.structured_content.take() else {
+        return list;
+    };
+    // 一覧と同じ並び（entries と同じ深さ優先）で、credentialRef を宣言した要素の最上位 command の名前を並べる
+    let mut tops: Vec<Option<&str>> = Vec::new();
+    for top in commands {
+        let mut under = Vec::new();
+        collect(top, "", &mut under);
+        tops.extend(under.into_iter().map(|(_, command)| {
+            command
+                .register
+                .as_ref()
+                .is_some_and(|register| register.credential_ref.is_some())
+                .then_some(top.name.as_str())
+        }));
+    }
+    // 同じ最上位 command は 1 度だけ読む
+    let mut known: Vec<(&str, &'static str)> = Vec::new();
+    if let Some(Value::Array(tools)) = data.get_mut("tools") {
+        for (tool, top) in tools.iter_mut().zip(tops) {
+            let status = match top {
+                None => CREDENTIAL_NOT_REQUIRED,
+                Some(top) => match known.iter().find(|(name, _)| *name == top) {
+                    Some((_, status)) => status,
+                    None => {
+                        let status = credential_status(manager, project, top);
+                        known.push((top, status));
+                        status
+                    }
+                },
+            };
+            if let Value::Object(tool) = tool {
+                tool.insert("credentialStatus".into(), json!(status));
+            }
+        }
+    }
     let mut result = CallToolResult::success(vec![ContentBlock::text(data.to_string())]);
     result.structured_content = Some(data);
     result
@@ -502,6 +608,9 @@ fn parse_uri(uri: &str) -> Option<Target> {
 
 /// `resources/read` の本体。URI が指す HTML を返す。知らない URI は None。
 pub fn read(commands: &[Command], uri: &str) -> Option<String> {
+    if uri == SETTINGS_URI {
+        return Some(settings_html().to_string());
+    }
     match parse_uri(uri)? {
         Target::App => Some(app_html().to_string()),
         Target::Screen(name) => {
@@ -548,6 +657,24 @@ fn build_app_html() -> String {
     // 共通 App の処理は block に入れ、SDK の（minify 後の）名前とぶつからないようにする
     let module = format!("{sdk}\n{{\nconst SuperbashSdkApp = {app_class};\n{js}}}\n");
     APP_HTML.replace("__SUPERBASH_APP_MODULE__", &module)
+}
+
+fn build_settings_html() -> String {
+    let (sdk, app_class) =
+        split_sdk_export(SDK_JS).expect("同梱した App SDK に App の export が無い");
+    let js = APP_JS.replace("__SUPERBASH_VERSION__", env!("CARGO_PKG_VERSION"));
+    // 外の block: 設定メニューの処理（SuperbashSdkApp を定義する）。
+    // 内の block: 共通 App の処理（register.js。変えずに置く。外の SuperbashSdkApp を使う）。
+    let module = format!(
+        "{sdk}\n{{\nconst SuperbashBaseApp = {app_class};\n{SETTINGS_JS}\n{{\n{js}}}\n}}\n"
+    );
+    SETTINGS_HTML.replace("__SUPERBASH_APP_MODULE__", &module)
+}
+
+/// 設定メニューの App の HTML（Issue #219。公式 SDK・設定メニューの処理・共通 App の処理を入れた 1 枚）。
+pub fn settings_html() -> &'static str {
+    static HTML: OnceLock<String> = OnceLock::new();
+    HTML.get_or_init(build_settings_html)
 }
 
 /// 共通 App の HTML（公式 SDK と共通の処理を inline の module に入れた 1 枚）。

@@ -430,6 +430,8 @@ async fn initial_select_html_and_submit_over_http() {
     assert_eq!(
         sorted,
         [
+            // Issue #219: 設定メニューの入口
+            "open_settings",
             "register_submit",
             "register_tool",
             "superbash-command",

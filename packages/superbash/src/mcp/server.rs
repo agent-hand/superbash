@@ -858,6 +858,9 @@ impl ServerHandler for SuperbashServer {
             Resource::new(apps::REGISTER_URI, "superbash-register")
                 .with_description("登録画面を表示する共通 App（MCP Apps）")
                 .with_mime_type(apps::APP_MIME),
+            Resource::new(apps::SETTINGS_URI, "superbash-settings")
+                .with_description("設定メニュー（コマンド一覧）を表示する App（MCP Apps）")
+                .with_mime_type(apps::APP_MIME),
         ]))
     }
 
@@ -896,6 +899,8 @@ impl ServerHandler for SuperbashServer {
             apps::tools_list_tool(),
             apps::register_tool(),
             apps::register_submit_tool(),
+            // 設定メニューを開く入口（Issue #219）
+            apps::open_settings_tool(),
         ];
         // 仮: 登録処理の道具は、credentialRef を宣言した command がある toolset の時だけ出す
         // （基点の 4 つだけを見る既存の試験と T-49 の両立。仕様の確認が要る）。
@@ -941,6 +946,20 @@ impl ServerHandler for SuperbashServer {
             }
             apps::TOOLS_LIST => Ok(apps::call_tools_list(&self.inner.commands, &args).into()),
             apps::REGISTER_TOOL => Ok(apps::call_register_tool(&self.inner.commands, &args).into()),
+            // 設定メニュー（Issue #219）: 一覧に、接続元キーの資格情報の登録状態を加える。読むだけで、登録・実行はしない
+            apps::OPEN_SETTINGS => {
+                let project = match project_scope(&context) {
+                    ProjectScope::Valid(name) => Some(name.to_string()),
+                    _ => None,
+                };
+                Ok(apps::call_open_settings(
+                    &self.inner.commands,
+                    &args,
+                    self.inner.runner.credentials().map(|manager| &**manager),
+                    project.as_deref(),
+                )
+                .into())
+            }
             _ => Err(McpError::invalid_params(
                 format!("道具が無い: {}", request.name),
                 None,
