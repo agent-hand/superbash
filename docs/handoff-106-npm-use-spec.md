@@ -832,3 +832,15 @@
 1. `cd repo/spec-106-npm-private-use` で `git status` と `git log -1` を確かめる（branch は `docs/106-npm-private-use-spec`）。
 2. Sam のレビューの結果（Board の中継）を受けて、13 章を直す。型の承認（Q-J・Q-K）の内容が候補と違う時は 13.2〜13.4 を直す。
 3. push・PR は、指示が在るまで行わない。
+
+### 2026-12-31T02:39Z（UTC） Board への終了報告の記録と、終了の状態（`bb-gfdp54`・`bb-yt9jr0`）
+
+最新の状態はこの節である。内容の正本は、上の節（02:38Z）である。
+
+- 実施した事: Board（bantou-board）へ、`bb-yt9jr0` への返信として終了報告を送った（`bb-gfdp54` の分を含む。broker の応答は「Message sent」）。報告の内容は、commit `d26aff9c9229522b5f3f28d53224898c7ca19da1`、13 章の 4 点（型の variant・期限・対象の区分、宛先は登録先だけ、library の採否と未証明の内部の spawn・env、独立試験の差分）、検証の実施と未実施、決めていない事、行っていない事である。
+- 確認できた事: `d26aff9` の commit の後、worktree は clean で、branch `docs/106-npm-private-use-spec` に upstream は無い（push していない）。
+- 変更 file: `docs/handoff-106-npm-use-spec.md` だけ（この節）。仕様書は `d26aff9` から変えていない。
+- 未実施・未検証、残作業、阻害要因は、上の節（02:38Z）のままである。Board・Sam の返信は、この節を書いた時点で未着である。
+- 行っていない事: push、PR、merge、close、Actions、実の publish、実の秘密を使う操作。
+
+再開の手順は、上の節（02:38Z）の 1〜3 と同じである。
