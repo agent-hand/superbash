@@ -1,0 +1,55 @@
+# #219 open_settings と設定メニュー MCP App 引継ぎ
+
+- worktree: `repo/sb-219-open-settings`、branch: `fix/219-open-settings`、起点: v0.7.0 `dce8efaa6f661508085a1239313252181f0b75c9`
+- Issue: https://github.com/agent-hand/superbash/issues/219 、PR: https://github.com/agent-hand/superbash/pull/220 （draft、base `develop`）
+- 指示: Board `bb-6wpfm5`（protocol `bantou-board`）。
+- 範囲外: 既存 `tools_list`・`register_tool` の変更、新しい登録・認証処理、v0.7.0 の上書き、Actions、無関係な全件再試験、Host 側の直接起動（unagents/bantou#261）。
+
+## 2026-12-31 実装・専用試験・draft PR #220 の提出（最新）
+
+### 実施した事（コマンドの結果で確認した物）
+
+- 実装 commit `db5bc91d2540aff79f7e94525633c0071abb6d92`（9 file、+1213/-4）。
+  - `src/mcp/apps.rs`（+127/-0）: 道具 `open_settings` の定義（`_meta.ui.resourceUri = ui://superbash/settings`、`_meta.ui.entrypoints = [{type: global}]`）、`call_open_settings`（既存 `call_tools_list` の結果の各要素へ `credentialStatus` を加える）、`ui://superbash/settings` の HTML の返却。
+  - `src/mcp/server.rs`（+19/-0）: `tools/list`・`call_tool`・`resources/list` への追加。
+  - `mcp-app/settings.html`・`mcp-app/settings.js`（新規）: 設定メニューの画面。
+  - `tests/open_settings_219.rs`（新規）: 専用試験 5 件。
+  - 既存試験の期待値は `open_settings` と設定 URI の追加分だけを変えた: 道具一覧の固定値（`tests/apps.rs`・`tests/common/mod.rs`・`tests/register_initial_select_183.rs`）、`resources/list` の件数 1→2（`tests/apps.rs`）、T-49 の許可名（`tests/register_v12_manifest.rs`）。
+- 起点との `src` の差分は追加行のみ（`git diff --numstat` で apps.rs 127/0、server.rs 19/0）。
+- Development: GraphQL `createLinkedBranch` で remote の枝を起点 `dce8efa` に作り Issue #219 へリンクした。`gh issue develop --list 219` と `linkedBranches` に `fix/219-open-settings` が出る。
+- 通常 push（force 無し）: `dce8efa..db5bc91`。
+- draft PR #220: base `develop`（`CONTRIBUTING.md` の定め）、OPEN・draft・`MERGEABLE` / `CLEAN`、9 file、本文 1 行目は `Closes #219`、check は 0 件（`.github/workflows` は無い）。
+- 作成の直後は `closingIssuesReferences` が空だった（base が既定 branch `main` で無い）。GraphQL `addCloseIssueReferences` を 1 回実行し、読み戻しで PR #220 の `closingIssuesReferences` に #219、Issue #219 の `closedByPullRequestsReferences` に #220 を確認した。
+- Issue #219 本文の T1〜T4 の checkbox を `[x]` にした（変更はその 4 行だけ。変更前の本文は作業ディレクトリの `.issue-219-body.before-check.md`）。
+- `develop` が起点以降に変えた file（docs 11 件）と本 branch の変更 file の重なりは 0 件（bash の `comm -12` で確認）。
+
+### 試験の結果（local、`db5bc91` の作業 tree と同じ内容で実行）
+
+- 専用 `tests/open_settings_219.rs`: 5 passed / 0 failed。
+  - `e1_tools_list_announces_open_settings_with_global_entrypoint`
+  - `e2_open_settings_matches_tools_list_and_follows_credential_key`
+  - `e3_settings_resource_returns_app_html`
+  - `e3_e4_settings_js_renders_states_and_routes_selection_to_register_tool`（画面 JS を node 上の最小 DOM で動かす）
+  - `e4_listed_name_reaches_existing_register_tool_and_direct_call_is_unchanged`
+- 関連: lib 180、`apps` 2、`tools_list` 15、`nested` 4、`register_v12_manifest` 6、`register_initial_select_183` 6、`static_checks` 2。失敗 0。
+- 専用試験の file は `rustfmt --edition 2024` で整形した後に 5 件を再実行して通過。関連試験の全体の実行は整形の前（整形は書式だけの変更）。
+
+### 未実施・未確認
+
+- 実 Host（Bantou）での設定メニューの表示と直接起動の確認（Host 側は unagents/bantou#261）。画面は node 上の最小 DOM での確認だけ。
+- 全件の試験（Issue の指定で禁止）。上に挙げた以外の test file は実行していない。
+- merge の時に #219 が自動で閉じるか（base が既定 branch で無い）。
+- レビュー（独立レビュー、Sam のレビュー）。
+- `cargo fmt --check` に残る差分は起点から在る `tests/gitea_use_server.rs` の 11 か所だけで、触っていない。
+
+### 経過で起きた事（記録）
+
+- push の直前の重なり確認は `sh` の構文エラー（process substitution）で実行されず、空の結果のまま push へ進んだ。push の後に bash でやり直して重なり 0 件を確認した。GitHub の判定も `MERGEABLE` / `CLEAN`。
+- この環境の git は `merge-tree --write-tree` に対応していない（exit 129）。
+
+### 残作業・次に再開する手順
+
+1. Board・Sam のレビュー結果を待つ。指摘があれば `repo/sb-219-open-settings` で修正し、`cd packages/superbash && cargo test --test open_settings_219 --test apps --test tools_list --test register_v12_manifest --test register_initial_select_183` を通してから通常 push する。
+2. draft の解除・merge・close は Board・Sam の判断で行う（こちらからは行っていない）。
+3. 取り消す時: PR #220 を close、`removeCloseIssueReferences`、Issue 本文は `.issue-219-body.before-check.md` で戻す。remote の枝の削除・force push は Board・Sam の判断で。
+- 作業ディレクトリ（repo の外）に `.issue-219-body.md`・`.issue-219-body.before-check.md`・`.issue-219-body.checked.md`・`.pr-219-body.md` が残っている。
