@@ -1,6 +1,6 @@
 // gitea の資格情報 provider と、project scope からの token の参照（#43）。
 // - token は scope × command の directory に、接続先（protocol と host）ごとの file で置く。
-// - Superbash の server が渡す SUPERBASH_PROJECT_STATE がある時だけ使う（呼び分けは gitea.ts の fetchToken）。
+// - Superbash の server が渡す SUPERBASH_PROJECT_STATE がある時だけ使う（葉の token の出所は stdin の資格情報だけで、gitea.ts の prepare はこの印で分けない）。
 // - 未登録・scope が未確定・型に合わない時は拒否する。git credential fill など host の既存認証へ fallback しない。
 
 import crypto from 'node:crypto';
