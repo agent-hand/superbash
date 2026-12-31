@@ -4,7 +4,49 @@
 - 変更は全て未 commit・未 push。push / merge / close は指示で禁止されている。
 - 指示: bantou-board（`l5xjc8hf`）の instruction `bb-y5fru1`（発信者は sam-http と記載、2026-12-31T03:29:04Z 受信）。範囲は #101 PR172 `d30f09cc` §12.14 の技術候補に限定。T1（実コードを読み最小差分を特定）と、T2/T3（初期 manifest の select options、HTML、候補値の検証）だけ先行可。multiselect・条件分岐・他コマンドの追加は範囲外。Host の別 repository は変更禁止。終了条件は #183 別担当の独立試験。
 
-## 2026-12-31 第 3 版（最新の状態）
+## 2026-12-31 第 4 版（最新の状態）
+
+第 3 版の「push・PR は未実施」は古い状態。push、draft PR、Development の連結まで済んだ。この節の commit は文書だけの変更で、製品は `e5df361` のまま。
+
+### 実施内容
+
+- 提出の前に `git fetch origin --prune` を行い、`origin/integration/80-06-credential-manager`（`c11f098`）との差分を確かめた。
+- `gh issue develop 182 --name feat/182-initial-select --base integration/80-06-credential-manager` で #182 の Development に枝を紐付けた（remote に `c11f098` の枝が出来た）。
+- `git push -u origin feat/182-initial-select:feat/182-initial-select`（force なし、`c11f098..8c19789` の fast-forward）。
+- draft PR #188 を作った: https://github.com/agent-hand/superbash/pull/188 （base `integration/80-06-credential-manager`、本文の 1 行目は `Closes #182`）。
+- 本文の `Closes #182` だけでは連結が付かなかったので、GraphQL の `addCloseIssueReferences`（入力は `issueId` と `pullRequestIds`。`docs/handoff.md` の PR #86 の記録と同じ方法）を 1 回実行した。
+- PR 本文の下書きに使った作業ディレクトリ直下の一時 file `.pr-182-body.md` は削除した。
+- merge・close・force・追加の製品変更・GitHub Actions の起動はしていない。
+
+### 確認できた事実（実測）
+
+- 提出の前: 基点との差は 0/4（`e5df361`・`ce137ce`・`aeee289`・`8c19789`）。`git diff --name-status origin/integration/80-06-credential-manager...HEAD` は 6 file（引継ぎ文書 1 と製品 5: `register.html`・`register.js`・`config.rs`・`mcp/apps.rs`・`toolconfig.schema.json`）、+460/-26。`e5df361` と HEAD の間で、引継ぎ文書を除く差分は空。
+- PR #188（連結の後の読み戻し）: OPEN、draft、base `integration/80-06-credential-manager`、head `8c197897de518a2af2e7e4b30f0e27a1abaa3cac`、changedFiles 6、+460/-26、`closingIssuesReferences` に #182。この節の commit の push で head は 1 つ進む（`gh pr view 188 --json headRefOid` で見る）。
+- Issue #182（同じ読み戻し）: OPEN、`linkedBranches` に `feat/182-initial-select`、`closedByPullRequestsReferences` に #188（draft、OPEN）、timeline に `ConnectedEvent`（2026-12-31T04:21:56Z、actor `tamamushi`、PR #188）。
+- 連結の前: PR #188 の `closingIssuesReferences` は 3 回の読み直しで空、#182 の timeline の #188 からの参照は `willCloseTarget: false` だった。repo の default branch は `main`。
+- `.github/workflows` の一覧は空、`gh pr checks` は「no checks reported」、`gh run list --branch feat/182-initial-select` の出力は空。
+- `git fetch` で `origin/test/183-initial-select-test` が新しく見えた（#183 側の push。この作業では触っていない）。
+
+### 未実施・未検証
+
+- 別 subagent（run 15043）の `e5df361` の read-only レビューの結果は、この節の commit の時点で未着。届いたら Board へ報告する。PR 本文の「結果は未着」もその時点の状態。
+- 既存ベース Red（clippy `exec.rs:351` の 1 件、全体試験 5 対象）の再実行はしていない。第 1 版の実測のまま。commit の後の fmt・test の再実行もしていない。
+- PR #188 を merge した時に #182 が自動で閉じるかは未確認（merge は行わない）。
+- 第 2 版の未実施・未検証（実物の Host、browser での動作など）は変わらず残る。
+
+### 残作業・阻害要因
+
+- Sam のレビュー待ち。merge・close、#80 項目 9（`integration/80-09-npm-registration`）への合流は親担当。80-09 へ載せると 3 file が競合し、select の前提も無い（第 3 版の実測）。
+- subagent のレビュー結果の受領と報告。
+
+### 再開の手順
+
+1. `cd /Users/koube/work/mcp-tools/superbash/repo/impl-182-initial-select`、`git status -sb` が空で origin と一致、`git log -6 --oneline` を見る。
+2. `gh pr view 188 --json state,isDraft,headRefOid,baseRefName,closingIssuesReferences,reviews,comments` で PR の状態とレビューを読む。
+3. `check_messages` で Board・Sam の返信を読む。subagent（run 15043）の結果が届いていれば Board へ報告し、この文書へ足す。
+4. 製品の変更・merge・close は指示が出るまで行わない。
+
+## 2026-12-31 第 3 版（古い状態。第 4 版で更新）
 
 第 2 版の「push・PR。指示が出るまで行わない」は指示 `bb-d6v74o`・`bb-irq15a` で更新された。この節の commit の時点では push・PR は未実施。結果は後の追記を見る。
 
