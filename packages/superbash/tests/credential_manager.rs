@@ -3,9 +3,21 @@
 //! T-31〜T-42・T-57・T-58 と、T-28 のうち T-05 の経路の分に対応する。9・10 章の【確定】を優先する。
 //! 実際の superbash（HTTP）と MCP client で確かめる。toolset は test の中で合成し、値は全て合成である。
 //! 合成の葉は、起きる度に記録の dir へ 1 行を足す。葉が起きたかは、その行数で見る。
-//! 登録（`probe-direct`・`probe-nofield` の `begin` → `completed`）は put の前提として使うだけで、
+//! 登録（`probe`・`probe-nf` の `begin` → `completed`）は put の前提として使うだけで、
 //! 登録の状態遷移そのものは判定しない（#82 の範囲）。
 //! T-28 の「server の log」は、共通ハーネスが server の stderr を取り込まないので、この file では見ていない。
+//!
+//! 保存の軸は、ADR 0001（`docs/adr/0001-credential-connection-source-key.md`）と
+//! `docs/specs/credential-key.md` 4.6・4.7 節に合わせてある。軸は接続元キー（`X-Superbash-Project`）と
+//! 最上位の command の名前だけで、同じ軸の資格情報は一件である。
+//! - 合成の toolset は、登録の送信先と利用の葉を同じ最上位の command の下に置く。
+//! - 撤回した旧い期待は 2 つだけである。対象（`target`）ごとの別の record（旧 T-34・T-57。D3）と、
+//!   header の無い接続の MCP セッション単位の保存（旧 T-36・T-37・T-38 の前半。D2）。
+//!   撤回の根拠は、それぞれの試験の説明に残す。
+//! - それ以外の期待（symlink・sandbox・値の非露出・拒否・期限・誤りの code）は変えていない。
+//! - 共通の合成の toolset は、製品の読込みの検査（`ToolConfig::load`）を通る形である。
+//!   `register.credentialRef` は toolset の中で重複しない（仕様 5.3）。
+//!   重複した宣言が読込みで誤りになる事は、別の合成の toolset で確かめる。
 
 mod common;
 
@@ -24,6 +36,7 @@ use rmcp::service::{RoleClient, RunningService};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use serde_json::{Value, json};
+use superbash::config::ToolConfig;
 use superbash::mcp::exec::credential_root_from;
 
 /// 登録コマンドが `credentials.secret` に入れて返す合成の値。
@@ -159,12 +172,12 @@ process.stdin.on('end', () => {
 });
 "#;
 
+/// 葉（最上位の command の下の要素）。最上位に `spec.subcommand` を置かないので、argv の先頭は葉の名前になる。
 fn leaf(name: &str, options: Value, binding: Option<Value>) -> Value {
     let mut c = json!({
         "name": name,
         "description": format!("合成の葉（{name}）。"),
-        "tool": "probe-cli",
-        "spec": { "subcommand": name, "usage": format!("probe-cli {name}"), "in": { "options": options } }
+        "spec": { "usage": format!("probe-cli {name}"), "in": { "options": options } }
     });
     if let Some(b) = binding {
         c["targetBinding"] = b;
@@ -172,19 +185,28 @@ fn leaf(name: &str, options: Value, binding: Option<Value>) -> Value {
     c
 }
 
-fn registrable(name: &str, credential_ref: &str, fields: Value, submit: &str) -> Value {
+/// 登録の宣言。`submit` は送信先の葉の並びの名前（最上位の名前から書く）。
+fn register_decl(title: &str, credential_ref: &str, fields: Value, submit: &str) -> Value {
     json!({
-        "name": name,
-        "description": format!("登録を宣言する合成の command（{name}）。"),
-        "tool": "probe-cli",
-        "spec": { "subcommand": name, "usage": format!("probe-cli {name}") },
-        "register": {
-            "available": true,
-            "credentialRef": credential_ref,
-            "screen": { "title": format!("{name} の登録"), "fields": fields },
-            "submit": { "command": submit, "args": { "stdinJson": true } }
-        }
+        "available": true,
+        "credentialRef": credential_ref,
+        "screen": { "title": format!("{title} の登録"), "fields": fields },
+        "submit": { "command": submit, "args": { "stdinJson": true } }
     })
+}
+
+/// 最上位の command（群）。共通の保存の軸は、接続元キーとこの名前である（ADR 0001）。
+fn top(name: &str, register: Option<Value>, leaves: Vec<Value>) -> Value {
+    let mut c = json!({
+        "name": name,
+        "description": format!("合成の最上位の command（{name}）。"),
+        "tool": "probe-cli",
+        "subcommands": leaves
+    });
+    if let Some(r) = register {
+        c["register"] = r;
+    }
+    c
 }
 
 /// 合成の toolset（仕様 8.2 のうち #97 で使う分）を `dir` に書く。
@@ -192,21 +214,58 @@ fn write_toolset(dir: &Path, record: &Path, root: &Path, try_root: bool) {
     let target =
         json!({ "target": { "flag": "--target", "type": "string", "description": "合成の対象" } });
     let stdin_json = json!({ "stdinJson": { "flag": "--stdin-json", "type": "boolean", "description": "stdin で JSON を受ける" } });
-    let bind = |r: &str| Some(json!({ "credentialRef": r, "targetArg": "target" }));
+    let bind = |r: &str| Some(json!({ "credentialRef": r }));
+    let target_field =
+        json!([{ "name": "target", "label": "対象", "type": "text", "required": true }]);
+    // 登録の送信先と利用の葉は、同じ最上位の command の下に置く（ADR 0001。保存の軸は最上位の名前）。
     let commands = vec![
-        registrable(
-            "probe-direct",
+        top(
             "probe",
-            json!([{ "name": "target", "label": "対象", "type": "text", "required": true }]),
-            "reg-direct",
+            Some(register_decl(
+                "probe",
+                "probe",
+                target_field.clone(),
+                "probe reg-direct",
+            )),
+            vec![
+                leaf("reg-direct", stdin_json.clone(), None),
+                leaf("probe-use", target.clone(), bind("probe")),
+                leaf("probe-use2", target.clone(), bind("probe")),
+                leaf("probe-none", json!({}), None),
+            ],
         ),
-        registrable("probe-nofield", "probe-nf", json!([]), "reg-nofield"),
-        leaf("reg-direct", stdin_json.clone(), None),
-        leaf("reg-nofield", stdin_json, None),
-        leaf("probe-use", target.clone(), bind("probe")),
-        leaf("probe-use2", target.clone(), bind("probe")),
-        leaf("probe-use-nofield", target, bind("probe-nf")),
-        leaf("probe-none", json!({}), None),
+        top(
+            "probe-nf",
+            Some(register_decl(
+                "probe-nf",
+                "probe-nf",
+                json!([]),
+                "probe-nf reg-nofield",
+            )),
+            vec![
+                leaf("reg-nofield", stdin_json, None),
+                leaf("probe-use-nofield", target.clone(), bind("probe-nf")),
+            ],
+        ),
+        // 別の最上位から、`probe` の credentialRef を名指しする葉（受け取れてはならない）
+        top(
+            "other",
+            None,
+            vec![leaf("probe-foreign", target, bind("probe"))],
+        ),
+        // 別の最上位の登録の宣言が、`probe` の登録コマンドへ送る（受けてはならない）。
+        // `credentialRef` は toolset の中で一意の値にする（重複は読込みで誤りになる。仕様 5.3）。
+        // 送信先は、別の最上位 `probe` の葉のままである。
+        top(
+            "cross",
+            Some(register_decl(
+                "cross",
+                "cross",
+                target_field,
+                "probe reg-direct",
+            )),
+            vec![leaf("cross-none", json!({}), None)],
+        ),
     ];
     let config = json!({
         "name": "credential-tools",
@@ -499,6 +558,20 @@ async fn register(c: &Conn, command: &str, values: Value) -> Out {
     .await
 }
 
+/// `uri_from` の接続で画面取得 URI を得て、`c` の接続で送信する。
+/// header の無い接続・型に合わない header の接続の、送信の拒否を確かめる時に使う。
+async fn submit_via(uri_from: &Conn, c: &Conn, command: &str, values: Value) -> Out {
+    let uri = register_uri(uri_from, command)
+        .await
+        .unwrap_or_else(|| panic!("{command} の画面取得 URI が得られない"));
+    tool(
+        c,
+        "register_submit",
+        json!({ "uri": uri, "values": values }),
+    )
+    .await
+}
+
 async fn register_ok(c: &Conn, command: &str, values: Value) -> Out {
     let r = register(c, command, values).await;
     assert!(
@@ -599,8 +672,8 @@ async fn t31_leaf_receives_credentials_on_stdin() {
     let p = prep("cm_t31", false);
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
-    register_ok(&a1, "probe-direct", json!({ "target": "t1" })).await;
-    let r = exec(&a1, "probe-use", json!({ "target": "t1" })).await;
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    let r = exec(&a1, "probe probe-use", json!({ "target": "t1" })).await;
     assert_received(&r, "probe", "T-31");
     assert_eq!(p.count("probe-use"), 1);
 }
@@ -612,8 +685,8 @@ async fn t32_same_project_other_session_shares() {
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
     let a2 = connect(&server, Some("proj-a")).await;
-    register_ok(&a1, "probe-direct", json!({ "target": "t1" })).await;
-    let r = exec(&a2, "probe-use", json!({ "target": "t1" })).await;
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    let r = exec(&a2, "probe probe-use", json!({ "target": "t1" })).await;
     assert_received(&r, "probe", "T-32");
 }
 
@@ -624,80 +697,106 @@ async fn t33_other_project_is_not_registered() {
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
     let b1 = connect(&server, Some("proj-b")).await;
-    register_ok(&a1, "probe-direct", json!({ "target": "t1" })).await;
-    let r = exec(&b1, "probe-use", json!({ "target": "t1" })).await;
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    let r = exec(&b1, "probe probe-use", json!({ "target": "t1" })).await;
     assert_code(&r, "not_registered", "T-33");
     assert_eq!(p.count("probe-use"), 0, "T-33: 葉が起きた");
 }
 
-/// T-34: 別の対象（t2）は `not_registered`。t1 の値は渡らない。
+/// T-34: 実行引数の対象（`target`）は保存の軸ではない。対象が違っても、同じ接続元キー・同じ最上位の
+/// command の一件の資格情報を受け取る（ADR 0001 D3）。
+/// 撤回: 旧い期待「別の対象（t2）は `not_registered`」は、対象ごとの別の record が前提で、D3 と矛盾する
+/// （credential-key.md 4.7）。対象が合わない時の失敗の形は使用時検証で、個別仕様の範囲である。
 #[tokio::test]
-async fn t34_other_target_is_not_registered() {
+async fn t34_target_arg_is_not_a_storage_axis() {
     let p = prep("cm_t34", false);
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
-    register_ok(&a1, "probe-direct", json!({ "target": "t1" })).await;
-    let r = exec(&a1, "probe-use", json!({ "target": "t2" })).await;
-    assert_code(&r, "not_registered", "T-34");
-    assert_eq!(p.count("probe-use"), 0, "T-34: 葉が起きた");
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    let r = exec(&a1, "probe probe-use", json!({ "target": "t2" })).await;
+    assert_received(&r, "probe", "T-34");
+    assert_eq!(p.count("probe-use"), 1);
 }
 
-/// T-35: 同じ `credentialRef` を使う別の葉は、同じ値を受け取る。
+/// T-35: 同じ最上位の command の中の葉どうしは、同じ資格情報を受け取る（管理キーが同じ）。
+/// 別の最上位の command の葉は受け取らない（credential-key.md 4.7 の再設定。単位は最上位の command 名）。
 #[tokio::test]
-async fn t35_unit_is_credential_ref() {
+async fn t35_unit_is_top_command() {
     let p = prep("cm_t35", false);
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
-    register_ok(&a1, "probe-direct", json!({ "target": "t1" })).await;
-    let r = exec(&a1, "probe-use2", json!({ "target": "t1" })).await;
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    let r = exec(&a1, "probe probe-use2", json!({ "target": "t1" })).await;
     assert_received(&r, "probe", "T-35");
     assert_eq!(p.count("probe-use2"), 1);
+    // 別の最上位（probe-nf）の葉には、probe の資格情報は渡らない
+    let r = exec(&a1, "probe-nf probe-use-nofield", json!({ "target": "t1" })).await;
+    assert_code(&r, "not_registered", "T-35 別の最上位");
+    assert_eq!(p.count("probe-use-nofield"), 0, "T-35: 葉が起きた");
 }
 
-/// T-36: header の無い接続の登録は、その MCP セッションだけが受け取る。
+/// T-36: header の無い接続は、登録も実行も `scope_unbound`。MCP セッションの ID を保存の軸にしない（ADR 0001 D2）。
+/// 撤回: 旧い期待「header の無い接続の登録は、その MCP セッションだけが受け取る」は、セッション単位の
+/// 保存の廃止（credential-key.md 4.6）で撤回した。
 #[tokio::test]
-async fn t36_session_scope_is_per_session() {
+async fn t36_no_header_is_scope_unbound_not_per_session() {
     let p = prep("cm_t36", false);
     let server = p.serve(&[]).await;
+    let a1 = connect(&server, Some("proj-a")).await;
     let n1 = connect(&server, None).await;
     let n2 = connect(&server, None).await;
-    register_ok(&n1, "probe-direct", json!({ "target": "t1" })).await;
-    let r = exec(&n1, "probe-use", json!({ "target": "t1" })).await;
-    assert_received(&r, "probe", "T-36 n1");
-    let r = exec(&n2, "probe-use", json!({ "target": "t1" })).await;
-    assert_code(&r, "not_registered", "T-36 n2");
-    assert_eq!(p.count("probe-use"), 1, "T-36: n2 で葉が起きた");
+    let r = submit_via(&a1, &n1, "probe", json!({ "target": "t1" })).await;
+    assert_code(&r, "scope_unbound", "T-36 n1 の登録");
+    assert_eq!(p.count("reg-direct"), 0, "T-36: 登録コマンドが起きた");
+    let r = exec(&n1, "probe probe-use", json!({ "target": "t1" })).await;
+    assert_code(&r, "scope_unbound", "T-36 n1");
+    let r = exec(&n2, "probe probe-use", json!({ "target": "t1" })).await;
+    assert_code(&r, "scope_unbound", "T-36 n2");
+    assert_eq!(p.count("probe-use"), 0, "T-36: 葉が起きた");
+    assert_eq!(
+        files_under(&p.root),
+        Vec::<PathBuf>::new(),
+        "T-36: 保存の根に file が作られた"
+    );
 }
 
-/// T-37: セッションの登録は project へ渡らず、project の登録はセッションへ渡らない。
+/// T-37: header の無い接続の登録は project へ渡らず、project の登録は header の無い接続へ渡らない。
+/// 撤回: 旧い版は header の無い接続の登録が completed になる事（セッション単位の保存）を前提にしていた。
+/// その前提だけを D2 で撤回し、「互いに渡らない」事と「葉が起きない」事はそのまま確かめる。
 #[tokio::test]
-async fn t37_session_and_project_do_not_cross() {
+async fn t37_no_header_and_project_do_not_cross() {
     let p = prep("cm_t37", false);
     let server = p.serve(&[]).await;
     let n1 = connect(&server, None).await;
     let a1 = connect(&server, Some("proj-a")).await;
-    register_ok(&n1, "probe-direct", json!({ "target": "t1" })).await;
-    let r = exec(&a1, "probe-use", json!({ "target": "t1" })).await;
-    assert_code(&r, "not_registered", "T-37 セッション → project");
-    // 逆向き: a1 が登録した後、登録をしていない別のセッション n2 で使う
-    register_ok(&a1, "probe-direct", json!({ "target": "t1" })).await;
+    let r = submit_via(&a1, &n1, "probe", json!({ "target": "t1" })).await;
+    assert_code(&r, "scope_unbound", "T-37 header の無い接続の登録");
+    let r = exec(&a1, "probe probe-use", json!({ "target": "t1" })).await;
+    assert_code(&r, "not_registered", "T-37 header の無い接続 → project");
+    // 逆向き: a1 が登録した後、header の無い別の接続 n2 で使う
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
     let n2 = connect(&server, None).await;
-    let r = exec(&n2, "probe-use", json!({ "target": "t1" })).await;
-    assert_code(&r, "not_registered", "T-37 project → セッション");
+    let r = exec(&n2, "probe probe-use", json!({ "target": "t1" })).await;
+    assert_code(&r, "scope_unbound", "T-37 project → header の無い接続");
     assert_eq!(p.count("probe-use"), 0, "T-37: 葉が起きた");
 }
 
-/// T-38: セッションの登録は繋ぎ直しで消え、保存の根に file が無い。project の登録は server の再起動の後も残る。
+/// T-38: header の無い接続の登録は保存の根に file を作らない。project の登録は server の再起動の後も残る。
+/// 撤回: 旧い版の前半「セッションの登録は繋ぎ直しで消える」は、セッション単位の保存が前提で、D2 で撤回した。
+/// 「保存の根に file が無い」事と、後半（再起動の後も残る）は変えていない。
 #[tokio::test]
-async fn t38_session_is_memory_only_and_project_survives_restart() {
+async fn t38_no_header_stores_nothing_and_project_survives_restart() {
     let p = prep("cm_t38", false);
     let server = p.serve(&[]).await;
+    let a0 = connect(&server, Some("proj-a")).await;
     let n1 = connect(&server, None).await;
-    register_ok(&n1, "probe-direct", json!({ "target": "t1" })).await;
+    let r = submit_via(&a0, &n1, "probe", json!({ "target": "t1" })).await;
+    assert_code(&r, "scope_unbound", "T-38 n1 の登録");
+    let _ = a0.cancel().await;
     let _ = n1.cancel().await;
     let n1 = connect(&server, None).await;
-    let r = exec(&n1, "probe-use", json!({ "target": "t1" })).await;
-    assert_code(&r, "not_registered", "T-38 繋ぎ直した n1");
+    let r = exec(&n1, "probe probe-use", json!({ "target": "t1" })).await;
+    assert_code(&r, "scope_unbound", "T-38 繋ぎ直した n1");
     assert_eq!(p.count("probe-use"), 0, "T-38: 葉が起きた");
     // この時点で project の登録は無いので、保存の根に record の file は 1 つも作られていてはならない
     assert_eq!(
@@ -709,18 +808,18 @@ async fn t38_session_is_memory_only_and_project_survives_restart() {
     assert_eq!(
         files_with_secret(&p.root),
         Vec::<PathBuf>::new(),
-        "T-38: セッションの値が保存の根にある"
+        "T-38: header の無い接続の値が保存の根にある"
     );
 
     let a1 = connect(&server, Some("proj-a")).await;
-    register_ok(&a1, "probe-direct", json!({ "target": "t1" })).await;
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
     let _ = a1.cancel().await;
     let _ = n1.cancel().await;
     server.stop().await;
 
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
-    let r = exec(&a1, "probe-use", json!({ "target": "t1" })).await;
+    let r = exec(&a1, "probe probe-use", json!({ "target": "t1" })).await;
     assert_received(&r, "probe", "T-38 再起動の後の a1");
 }
 
@@ -731,11 +830,11 @@ async fn t39_malformed_header_is_scope_invalid() {
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
     let x1 = connect(&server, Some("a/b")).await;
-    let uri = match register_uri(&x1, "probe-direct").await {
+    let uri = match register_uri(&x1, "probe").await {
         Some(u) => u,
-        None => register_uri(&a1, "probe-direct")
+        None => register_uri(&a1, "probe")
             .await
-            .expect("probe-direct の画面取得 URI が得られない"),
+            .expect("probe の画面取得 URI が得られない"),
     };
     let r = tool(
         &x1,
@@ -745,7 +844,7 @@ async fn t39_malformed_header_is_scope_invalid() {
     .await;
     assert_code(&r, "scope_invalid", "T-39 register_submit");
     assert_eq!(p.count("reg-direct"), 0, "T-39: 登録コマンドが起きた");
-    let r = exec(&x1, "probe-use", json!({ "target": "t1" })).await;
+    let r = exec(&x1, "probe probe-use", json!({ "target": "t1" })).await;
     assert_code(&r, "scope_invalid", "T-39 probe-use");
     assert_eq!(p.count("probe-use"), 0, "T-39: 葉が起きた");
 }
@@ -756,7 +855,7 @@ async fn t40_root_and_secret_are_not_in_env_or_argv() {
     let p = prep("cm_t40", false);
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
-    register_ok(&a1, "probe-direct", json!({ "target": "t1" })).await;
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
     let reg = p.records("reg-direct");
     assert_eq!(reg.len(), 1, "T-40: 登録コマンドは 1 回起きる");
     for key in [
@@ -772,7 +871,7 @@ async fn t40_root_and_secret_are_not_in_env_or_argv() {
             reg[0]
         );
     }
-    let r = exec(&a1, "probe-use", json!({ "target": "t1" })).await;
+    let r = exec(&a1, "probe probe-use", json!({ "target": "t1" })).await;
     assert_received(&r, "probe", "T-40");
     let out = r.probe().unwrap();
     for key in [
@@ -792,16 +891,29 @@ async fn t40_sandbox_denies_writes_to_the_root() {
     let p = prep("cm_t40_sandbox", true);
     let server = p.serve(&["--sandbox"]).await;
     let a1 = connect(&server, Some("proj-a")).await;
-    register_ok(&a1, "probe-direct", json!({ "target": "t1" })).await;
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
     // 読取りの試行が意味を持つように、保存の根に t1 の record が在る事を host の側で確かめる
     assert!(
         !files_under(&p.root).is_empty(),
         "T-40: project の登録の後、保存の根に record の file が無い"
     );
-    // 2 回目の登録コマンド（t2）は、t1 の record が在る状態で起きる
-    register_ok(&a1, "probe-direct", json!({ "target": "t2" })).await;
-    let reg = p.records("reg-direct");
-    assert_eq!(reg.len(), 2, "T-40: 登録コマンドの記録が 2 行ある");
+    // 2 回目の登録コマンドは、probe の record が在る状態で起きる。
+    // 同じ接続元キー・同じ最上位への再登録が置換か拒否かは未決定（ADR 0001 D4）なので、ここでは固定しない。
+    // 別の最上位（probe-nf。未登録）の正当な初回の登録を使う。
+    register_ok(&a1, "probe-nf", json!({})).await;
+    let first = p.records("reg-direct");
+    assert_eq!(
+        first.len(),
+        1,
+        "T-40: probe の登録コマンドの記録が 1 行ある"
+    );
+    let second = p.records("reg-nofield");
+    assert_eq!(
+        second.len(),
+        1,
+        "T-40: probe-nf の登録コマンドの記録が 1 行ある"
+    );
+    let reg: Vec<Value> = first.into_iter().chain(second).collect();
     for (i, rec) in reg.iter().enumerate() {
         assert_eq!(
             rec["rootWrite"],
@@ -819,7 +931,7 @@ async fn t40_sandbox_denies_writes_to_the_root() {
             "T-40 登録コマンド {i} 読取り: {rec}"
         );
     }
-    let r = exec(&a1, "probe-use", json!({ "target": "t1" })).await;
+    let r = exec(&a1, "probe probe-use", json!({ "target": "t1" })).await;
     assert_received(&r, "probe", "T-40 sandbox");
     let out = r.probe().unwrap();
     assert_eq!(out["rootWrite"], json!(false), "T-40 葉 書込み: {out}");
@@ -839,10 +951,10 @@ async fn t41_store_failure_leaves_nothing() {
     fs::set_permissions(&p.root, fs::Permissions::from_mode(0o500)).unwrap();
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
-    let r = register(&a1, "probe-direct", json!({ "target": "t4" })).await;
+    let r = register(&a1, "probe", json!({ "target": "t4" })).await;
     let reg_count = p.count("reg-direct");
     let left = files_under(&p.root);
-    let used = exec(&a1, "probe-use", json!({ "target": "t4" })).await;
+    let used = exec(&a1, "probe probe-use", json!({ "target": "t4" })).await;
     let use_count = p.count("probe-use");
     // 後片付け（次回の実行で dir を消せるように戻す）を、判定の前に行う
     fs::set_permissions(&p.root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -873,8 +985,8 @@ async fn t42_no_stdin_for_undeclared_leaf_and_background_receives() {
     let p = prep("cm_t42", false);
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
-    register_ok(&a1, "probe-direct", json!({ "target": "t1" })).await;
-    let r = exec(&a1, "probe-none", json!({})).await;
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    let r = exec(&a1, "probe probe-none", json!({})).await;
     assert!(!r.error, "T-42 probe-none: {}", r.json);
     let out = r.probe().expect("T-42: probe-none の出力が無い");
     assert_eq!(
@@ -882,22 +994,29 @@ async fn t42_no_stdin_for_undeclared_leaf_and_background_receives() {
         json!(0),
         "T-42: probe-none の stdin に入力がある"
     );
-    let (_, read) = exec_background(&a1, "probe-use", json!({ "target": "t1" })).await;
+    let (_, read) = exec_background(&a1, "probe probe-use", json!({ "target": "t1" })).await;
     assert_received(&read, "probe", "T-42 background");
 }
 
-/// T-57: 欄の無い定義でも、キーは登録コマンドが返した `target`（t7）から作られる。
+/// T-57: 欄の無い定義でも登録でき、登録コマンドが返した `target`（t7）は保存にも lookup にも使わない。
+/// 実行引数の対象が t7 でも t8 でも、同じ一件の資格情報を受け取る（ADR 0001 D3）。
+/// 撤回: 旧い期待「キーは返した `target` から作られ、t8 は `not_registered`」は、対象ごとの別の record が
+/// 前提で、D3 と矛盾する（credential-key.md 4.6「`completed.target` は認可対象の内容だけ」・4.7）。
 #[tokio::test]
-async fn t57_target_key_comes_from_the_returned_target() {
+async fn t57_returned_target_is_not_a_storage_axis() {
     let p = prep("cm_t57", false);
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
-    register_ok(&a1, "probe-nofield", json!({})).await;
-    let r = exec(&a1, "probe-use-nofield", json!({ "target": "t7" })).await;
+    register_ok(&a1, "probe-nf", json!({})).await;
+    let r = exec(&a1, "probe-nf probe-use-nofield", json!({ "target": "t7" })).await;
     assert_received(&r, "probe-nf", "T-57 t7");
-    let r = exec(&a1, "probe-use-nofield", json!({ "target": "t8" })).await;
-    assert_code(&r, "not_registered", "T-57 t8");
-    assert_eq!(p.count("probe-use-nofield"), 1, "T-57: t8 で葉が起きた");
+    let r = exec(&a1, "probe-nf probe-use-nofield", json!({ "target": "t8" })).await;
+    assert_received(&r, "probe-nf", "T-57 t8");
+    assert_eq!(p.count("probe-use-nofield"), 2);
+    // 別の最上位（probe）の葉には、probe-nf の資格情報は渡らない
+    let r = exec(&a1, "probe probe-use", json!({ "target": "t7" })).await;
+    assert_code(&r, "not_registered", "T-57 別の最上位");
+    assert_eq!(p.count("probe-use"), 0, "T-57: 葉が起きた");
 }
 
 /// T-58: header が無く、MCP セッションも無い HTTP の要求は、登録も実行も `scope_unbound`。
@@ -906,9 +1025,9 @@ async fn t58_no_header_and_no_session_is_scope_unbound() {
     let p = prep("cm_t58", false);
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
-    let uri = register_uri(&a1, "probe-direct")
+    let uri = register_uri(&a1, "probe")
         .await
-        .expect("probe-direct の画面取得 URI が得られない");
+        .expect("probe の画面取得 URI が得られない");
     let addr = server.addr;
     let call = |id: u32, name: &str, arguments: Value| {
         json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
@@ -928,7 +1047,7 @@ async fn t58_no_header_and_no_session_is_scope_unbound() {
             call(
                 2,
                 "superbash-command",
-                json!({ "action": "execute", "name": "probe-use", "args": { "target": "t1" } }),
+                json!({ "action": "execute", "name": "probe probe-use", "args": { "target": "t1" } }),
             ),
         ),
     ];
@@ -952,15 +1071,15 @@ async fn t28_tool_results_do_not_contain_the_secret() {
     let p = prep("cm_t28", false);
     let server = p.serve(&[]).await;
     let a1 = connect(&server, Some("proj-a")).await;
-    let reg = register_ok(&a1, "probe-direct", json!({ "target": "t1" })).await;
+    let reg = register_ok(&a1, "probe", json!({ "target": "t1" })).await;
     assert!(
         !reg.json.contains(SECRET),
         "T-28: register_submit の結果に合成の値がある"
     );
-    let r = exec(&a1, "probe-use", json!({ "target": "t1" })).await;
+    let r = exec(&a1, "probe probe-use", json!({ "target": "t1" })).await;
     assert_received(&r, "probe", "T-28");
     assert!(!r.json.contains(SECRET), "T-28: 実行の結果に合成の値がある");
-    let (started, read) = exec_background(&a1, "probe-use", json!({ "target": "t1" })).await;
+    let (started, read) = exec_background(&a1, "probe probe-use", json!({ "target": "t1" })).await;
     assert!(
         !started.json.contains(SECRET),
         "T-28: background の起動の結果に合成の値がある"
@@ -970,4 +1089,136 @@ async fn t28_tool_results_do_not_contain_the_secret() {
         "T-28: background の出力に合成の値がある"
     );
     let _ = p;
+}
+
+/// ADR 0001 D3・credential-key.md 4.6: 別の最上位の command からは、`credentialRef` を名指ししても
+/// 資格情報に届かない（登録の側も、利用の側も）。同じ最上位の葉は受け取る。
+#[tokio::test]
+async fn adr0001_other_top_command_cannot_reach_the_credential() {
+    let p = prep("cm_adr_other_top", false);
+    let server = p.serve(&[]).await;
+    let a1 = connect(&server, Some("proj-a")).await;
+    // 登録の側: 別の最上位（cross）の宣言から、probe の登録コマンドへは送れない
+    let r = register(&a1, "cross", json!({ "target": "t1" })).await;
+    assert!(
+        !r.transport,
+        "cross の登録: protocol の誤りで返った: {}",
+        r.json
+    );
+    assert!(r.error, "cross の登録が誤りにならない: {}", r.json);
+    assert_ne!(
+        r.status(),
+        "completed",
+        "cross の登録が completed: {}",
+        r.json
+    );
+    assert!(
+        !r.json.contains(SECRET),
+        "cross の登録の結果に合成の値がある"
+    );
+    assert_eq!(
+        p.count("reg-direct"),
+        0,
+        "cross の登録で登録コマンドが起きた"
+    );
+    assert_eq!(
+        files_under(&p.root),
+        Vec::<PathBuf>::new(),
+        "cross の登録で保存の根に file が作られた"
+    );
+    let r = exec(&a1, "probe probe-use", json!({ "target": "t1" })).await;
+    assert_code(&r, "not_registered", "cross の登録の後の probe");
+    assert_eq!(p.count("probe-use"), 0, "葉が起きた");
+
+    // 利用の側: probe を登録しても、別の最上位（other）の葉は、credentialRef が同じでも受け取らない
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    let r = exec(&a1, "other probe-foreign", json!({ "target": "t1" })).await;
+    assert_code(&r, "not_registered", "別の最上位の葉");
+    assert_eq!(p.count("probe-foreign"), 0, "別の最上位の葉が起きた");
+    // 同じ最上位の葉は受け取る
+    let r = exec(&a1, "probe probe-use", json!({ "target": "t1" })).await;
+    assert_received(&r, "probe", "同じ最上位の葉");
+}
+
+/// ADR 0001 D3: 同じ接続元キー・同じ最上位の command の資格情報は一件である。
+/// 2 つ目の登録（別の対象）が置換か拒否かは未決定（D4）なので、その結果は判定しない。
+/// どちらでも、record は増えず、別の session も同じ一件を受け取り、別の接続元キーには渡らない。
+#[tokio::test]
+async fn adr0001_one_record_per_key_and_command() {
+    let p = prep("cm_adr_one_record", false);
+    let server = p.serve(&[]).await;
+    let a1 = connect(&server, Some("proj-a")).await;
+    let a2 = connect(&server, Some("proj-a")).await;
+    let b1 = connect(&server, Some("proj-b")).await;
+    register_ok(&a1, "probe", json!({ "target": "t1" })).await;
+    let first = files_under(&p.root).len();
+    assert!(first > 0, "登録の後、保存の根に record の file が無い");
+    let r = register(&a1, "probe", json!({ "target": "t2" })).await;
+    assert!(
+        !r.transport,
+        "2 つ目の登録: protocol の誤りで返った: {}",
+        r.json
+    );
+    assert!(
+        !r.json.contains(SECRET),
+        "2 つ目の登録の結果に合成の値がある"
+    );
+    assert_eq!(
+        files_under(&p.root).len(),
+        first,
+        "2 つ目の登録で record の file が増えた（対象ごとの別の record）"
+    );
+    for (c, target, what) in [
+        (&a1, "t1", "a1 t1"),
+        (&a1, "t2", "a1 t2"),
+        (&a2, "t2", "a2 t2"),
+    ] {
+        let r = exec(c, "probe probe-use", json!({ "target": target })).await;
+        assert_received(&r, "probe", what);
+    }
+    assert_eq!(p.count("probe-use"), 3);
+    let r = exec(&b1, "probe probe-use", json!({ "target": "t1" })).await;
+    assert_code(&r, "not_registered", "別の接続元キー");
+    assert_eq!(p.count("probe-use"), 3, "別の接続元キーで葉が起きた");
+}
+
+/// 仕様 5.3（`register.credentialRef` は toolset の中で重複しない。検査は toolset の読込みの時）。
+/// 共通の合成の toolset は読込みの検査を通る。その `cross` の `credentialRef` だけを `probe` と
+/// 同じ値にした別の合成の toolset は、`ToolConfig::load` が誤りにする（server・登録・実行は使わない）。
+#[test]
+fn register_credential_ref_duplicate_is_rejected_at_load() {
+    let p = prep("cm_dup_register_ref", false);
+    if let Err(e) = ToolConfig::load(&p.dir) {
+        panic!("共通の合成の toolset が読込みで誤りになった: {e:#}");
+    }
+    let dup = p.sb.dir("credential-tools-dup");
+    write_toolset(&dup, &p.record, &p.root, false);
+    let path = dup.join(".manifest/toolconfig.json");
+    let mut cfg: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let cross = cfg["commands"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|c| c["name"] == "cross")
+        .expect("合成の toolset に cross が無い");
+    assert_eq!(
+        cross["register"]["credentialRef"],
+        json!("cross"),
+        "共通の合成の toolset の cross の credentialRef が一意の値で無い"
+    );
+    assert_eq!(
+        cross["register"]["submit"]["command"],
+        json!("probe reg-direct"),
+        "cross の送信先が別の最上位 probe の葉で無い"
+    );
+    cross["register"]["credentialRef"] = json!("probe");
+    fs::write(&path, serde_json::to_string_pretty(&cfg).unwrap()).unwrap();
+    let msg = match ToolConfig::load(&dup) {
+        Ok(_) => panic!("credentialRef の重複した宣言が読込みを通った"),
+        Err(e) => format!("{e:#}"),
+    };
+    assert!(
+        msg.contains("credentialRef"),
+        "読込みの誤りが credentialRef の検査の物で無い: {msg}"
+    );
 }
