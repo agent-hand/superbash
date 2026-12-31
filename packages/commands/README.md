@@ -179,7 +179,7 @@ command と toolset の host の設定は、ネットワークの宛先・アド
 
 - npm: host の npm の設定（`npm login`）をそのまま使う。wrapper は token を読まない・渡さない。`registry` を付けた時は scope の package に `--@scope:registry=` も付ける。
 - GitHub: stdin の 1 行の JSON（`{credentialRef, credentials}`）で受け取った資格情報だけを使う（host の gh は起動しない）。GitHub の REST API を node の fetch で呼ぶ。
-- Gitea: token は実行時に `git credential fill`（stdin に protocol・host を `url` から）で取り出して API の `Authorization` に渡す。host の git の credential helper に token が入っている必要がある。token は stdout・stderr・error message に出さない（`src/lib/secrets.ts` が値と形で伏せる）。API の redirect は追わない。
+- Gitea: token は、stdin の 1 行の JSON（`{"credentialRef":"gitea","credentials":{…}}`）で渡される登録済みの資格情報だけを使い、API の `Authorization` に渡す。Superbash の server から呼ぶ時も直接起動の時も同じで、`git credential fill`・環境変数・host の credential helper からは取らない（子 process を起こさない）。stdin が無い・端末・形式に合わない・`url` と対象が合わない・scope が足りない・期限が切れている時は、API を呼ばずに終了 code 4。token は stdout・stderr・error message に出さない（`src/lib/secrets.ts` が値と形で伏せる）。API の redirect は追わない。
 - 伏せ: 環境の名前が token・password・secret・credential・auth らしい変数の値、npm・GitHub の token の形、`_authToken=`、`Authorization:`、URL の `user:pass@`、取り出した Gitea の token。
 
 ### registry に届く事の確かめ・長い呼び出し（npm publish）
@@ -191,7 +191,7 @@ command と toolset の host の設定は、ネットワークの宛先・アド
 
 ### host の設定（公開操作）
 
-公開操作に host の設定は無い（設定の file・環境変数を読まない）。認証は、`npm`・`gitea` は host の npm・git の credential helper に任せ、`github` は stdin で受け取る資格情報を使う。
+公開操作に host の設定は無い（設定の file・環境変数を読まない）。認証は、`npm` は host の npm に任せ、`github` は stdin で受け取る資格情報を使う。Gitea は stdin で渡される登録済みの資格情報だけを使う（host の git の credential helper は使わない）。
 
 ### 既知の制限（公開操作）
 
@@ -199,7 +199,7 @@ command と toolset の host の設定は、ネットワークの宛先・アド
 - Gitea の asset は file 全体を memory に読んで送る。
 - tarball の `publishConfig.registry` の確かめは `tar` が PATH に有る時だけ（無ければ名前・版も空になる）。
 - Gitea の asset の添付が途中で失敗した時、release は作られたまま残る（`url`・`uploaded`・`failedAsset` を返す）。
-- Gitea の token は、URL の protocol と host（port 付き）だけで `git credential fill` を引く（path は渡さない）。`credential.useHttpPath` で path ごとに token を持つ構成では取れない。
+- Gitea の葉を直接起動する時も、資格情報の 1 行の JSON を stdin に渡す必要がある。git の credential helper に置いた token だけでは通らない（終了 code 4）。
 - Gitea の repo の owner が token の持ち主と違えば organization の repo として作る（`GET /user` が取れない時は失敗として返す）。
 
 ## sandbox（superbash 0.4.0 の `--sandbox`）
@@ -280,7 +280,7 @@ npm test
 
 node:test で、manifest（入れ子）と citty の定義の照合（`tests/citty.test.js`）・help の並びの整合、argv の組み立て（superbash の入れ子の規則と `--` → CLI）、宛先を持たない事（設定 key・環境変数・URL の定数・URL を組む code が `tools/` と manifest に無い事）、設定の読み込み（環境変数と file の優先・未知の key の警告）、排他の振る舞い（SIGKILL の後に取れる事を含む）、子の環境から秘密の変数を外す事と出力・log での伏せ（偽の identity と偽の `APPLE_*` の値で）、偽の Tauri の CLI と ad-hoc の codesign による build・署名の流れを確かめる。偽の identity では本物の codesign を呼ばない（keychain を引かせない）。一時の dir は `os.tmpdir()`（`TMPDIR`）の下に作って消す。
 
-公開操作の test（`tests/publish.test.js`）は、偽の npm・gh（PATH の先に置く stub。argv を記録する）、`127.0.0.1` に立てる偽の Gitea API server、偽の HOME の使い捨ての git 設定（偽の credential helper）で、組み立てた argv・API の要求（asset の multipart を含む）・出力・秘密の伏せを確かめる。実際の npmjs・GitHub・Gitea には何も書かない。test は HOME を偽にし、npm は使い捨ての cache・prefix・userconfig（`NPM_CONFIG_CACHE`・`NPM_CONFIG_PREFIX`・`NPM_CONFIG_USERCONFIG`）で回すと、host の npm の設定に触れない。
+公開操作の test（`tests/publish.test.js`）は、偽の npm・gh（PATH の先に置く stub。argv を記録する）、`127.0.0.1` に立てる偽の Gitea API server、偽の HOME の使い捨ての git 設定（偽の credential helper。Gitea の葉がこれを使わない事を見る罠）で、組み立てた argv・API の要求（asset の multipart を含む）・出力・秘密の伏せを確かめる。実際の npmjs・GitHub・Gitea には何も書かない。test は HOME を偽にし、npm は使い捨ての cache・prefix・userconfig（`NPM_CONFIG_CACHE`・`NPM_CONFIG_PREFIX`・`NPM_CONFIG_USERCONFIG`）で回すと、host の npm の設定に触れない。
 
 `tests/fixtures/tauri-min` は画面 1 つの Tauri の最小の雛形（実際の build の確かめ用。test からは使わない）。
 
