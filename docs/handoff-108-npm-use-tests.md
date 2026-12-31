@@ -748,3 +748,11 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
 - この追記の commit も同じ枝へ push する。push 後の PR #203 の head は、この追記の commit になる（試験 file は `6b29134` と同じ）。
 - 上の「未実施・未確認」の「push していない（origin は `fbdeb50`）」は古い状態。検証 worktree の合成を commit していない事、PR #203 が draft のままである事、merge・Close をしていない事は変わらない。
 - Board への結果報告（固定 SHA・件数・失敗位置、K-50 と K-08 の判断の依頼）は、この追記の時点では未送信。次の手順は、結果報告を 1 回送り、`check_messages` で返信を読む事。
+
+### 第 12 版の追記 2（Board への結果報告の送信。上の節より新しい状態）
+
+- Board へ `bb-w14fhn` の結果報告を `order: reply` で 1 回送った（送信の道具の結果は `Message sent to bantou-board`）。中身は、固定 SHA（製品 `46e445b`、試験 `6b29134`、報告の時点の PR #203 の head `b3705dc`）、6 対象 file の件数（128 件、成功 126、失敗 2）、失敗位置（K-50・K-08）、判断の依頼（K-08 の正しい終了 code、K-50 を #111 側の修正とするか）、未実施の項目。
+- 送信の直後の `check_messages` は `No new messages`。Board の返信はまだ無い。
+- 追記 1 の「結果報告は未送信」は古い状態。この追記の commit も同じ枝へ通常 push する（試験 file は `6b29134` のまま）。
+- 変わらない事: K-50・K-08 の 2 件は失敗のままで、試験は変えていない。K-08 の正しい終了 code は未確定。`packages/commands` の全試験と変異の試験は未実施。検証 worktree `repo/verify-108-on-111` の合成は commit していない。PR #203 は draft のままで、merge・Close はしていない。
+- 次に再開する手順: `check_messages` で Board の返信を読み、第 12 版の「次に再開する手順」の 2 以降へ進む。
