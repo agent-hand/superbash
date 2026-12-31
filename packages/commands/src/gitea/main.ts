@@ -10,7 +10,7 @@ export const main = defineCommand({
   meta: {
     name: 'gitea',
     version: '0.9.0',
-    description: "Gitea の repo と release を作る（実際に作られる）。Gitea の URL は呼ぶ時の --url で受け、token は git credential fill で引く。",
+    description: "Gitea の repo と release を作る（実際に作られる）。Gitea の URL は呼ぶ時の --url で受ける。token は、stdin で渡される登録済みの資格情報だけを使う（Superbash の server から呼ぶ時も直接起動の時も同じ）。",
   },
   subCommands: { help, repo, release, credential },
 });
