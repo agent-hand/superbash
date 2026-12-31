@@ -713,35 +713,29 @@
           "subcommands": [
             {
               "name": "register",
-              "description": "Gitea の token を project scope の資格情報に登録する（保存だけ。Gitea の API は呼ばない）。token は stdin で受け、argv・env・出力に載せない。保存先と project は Superbash の server が渡す env で決まり、無い時・型に合わない時は拒否する。",
+              "description": "Gitea の資格情報の登録の 1 step を進める（Superbash の server の登録の経路だけが使う）。stdin の 1 行の JSON（登録の要求）を受け、stdout に 1 行の JSON（次の step）を返す。token の手入力は受けない。保存・配置はしない。",
               "spec": {
-                "usage": "gitea credential register (--url <url> | --stdin-json)",
+                "usage": "gitea credential register --stdin-json",
                 "in": {
                   "options": {
-                    "url": {
-                      "flag": "--url",
-                      "type": "string",
-                      "description": "Gitea の URL（必須。http か https。認証情報を入れない）。protocol と host が登録の接続先になる"
-                    },
                     "stdinJson": {
                       "flag": "--stdin-json",
                       "type": "boolean",
-                      "description": "stdin を 1 行の JSON（{ url, token }）として読む（登録画面の送信の形）。この時は --url を付けない"
+                      "description": "stdin を 1 行の JSON（登録の要求。op は begin か resume）として読む（必須）"
                     }
                   },
                   "positionals": [],
-                  "stdin": "登録する token（1 行。末尾の改行 1 つは落とす。空白・改行・制御文字を含む値は受けない。端末からの入力は受けない）。--stdin-json の時は 1 行の JSON（{ url, token } だけ。他の key は受けない）"
+                  "stdin": "登録の要求（1 行の JSON。op は begin か resume。末尾の改行 1 つは落とす。端末からの入力は受けない）。url と token の組の形は受けない"
                 },
                 "out": {
                   "stdout": {
                     "format": "json",
-                    "description": "成功: { ok: true, protocol, host, state }（state は ready。token は出さない）。失敗: { ok: false, error }（error は秘密を伏せた message）。"
+                    "description": "1 行の JSON（次の step。kind は input・completed・failed のどれか）。completed の credentials は伏せずに出す（Superbash の server だけが受ける）。使い方の誤りの時は何も出さない。"
                   },
-                  "stderr": "失敗の message（伏せてある）",
+                  "stderr": "使い方の誤りの message（伏せてある）",
                   "exitCodes": {
-                    "0": "token を登録できた",
-                    "2": "使い方の誤り（--url が無い・不正、--stdin-json と --url の併用、stdin の JSON の形が不正、stdin の token が空・形が不正・大きすぎる、端末からの入力）",
-                    "4": "project scope の env（保存先・project）が無い・型に合わない、保存できない"
+                    "0": "次の step を stdout に返した（kind が failed の step を含む）",
+                    "2": "使い方の誤り（--stdin-json が無い、stdin が 1 行の JSON でない・登録の要求の形でない・大きすぎる、端末からの入力）"
                   }
                 }
               }
@@ -751,21 +745,17 @@
       ],
       "register": {
         "available": true,
+        "credentialRef": "gitea",
         "screen": {
-          "title": "Gitea の token の登録",
-          "description": "Gitea の URL と token を project scope の資格情報に登録する。入力値は command の stdin だけへ渡す。",
+          "title": "Gitea接続",
+          "description": "Gitea の URL を入れて接続を始める。ユーザー名・パスワードと許可する操作は、次の画面で入れる。",
           "fields": [
             {
               "name": "url",
-              "label": "Gitea の URL",
+              "label": "Gitea URL",
+              "type": "text",
               "required": true,
               "description": "http か https。認証情報を入れない"
-            },
-            {
-              "name": "token",
-              "label": "token",
-              "type": "password",
-              "required": true
             }
           ]
         },

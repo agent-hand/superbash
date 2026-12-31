@@ -14,7 +14,7 @@
   #screen label { display: block; font-weight: 600; margin-bottom: 4px; }
   #screen input, #screen select { box-sizing: border-box; width: 100%; padding: 6px; font-size: 14px; }
   #screen .hint { margin: 4px 0 0; color: #555; font-size: 12px; }
-  #submit { margin: 0 12px 12px; font-size: 14px; }
+  #submit, #cancel { margin: 0 0 12px 12px; font-size: 14px; }
   #result { margin: 0 12px 12px; white-space: pre-wrap; }
 </style>
 </head>
@@ -22,6 +22,7 @@
 <p id="status">画面を待っている</p>
 <div id="screen" hidden></div>
 <button id="submit" type="button" hidden>登録</button>
+<button id="cancel" type="button" hidden>取消</button>
 <p id="result" hidden></p>
 <script type="module">
 __SUPERBASH_APP_MODULE__
