@@ -205,3 +205,19 @@
 - Board へ確かめた事: PR を出す時、#100 GQ-4 の本文の訂正を同じ PR に入れるか。回答はこの追記の時点で受けていない。
 - 状態: #149 の設計（docs）は反映済み。実装・build・試験（T-1〜T-15）・実 App 作成・実認可・push・PR は行っていない。
 - 再開の手順: `mcp__agent-messenger__check_messages` で Board の回答を読む。push・PR の指示が在れば `git rev-parse HEAD` と `git status --short` を確かめてから行う。
+
+## 2026-12-31 bb-busate の反映と draft PR の提出（最新。これより上は古い状態）
+
+- 指示: Board `bb-busate`（from は `sam-http`。`f9eb4d07` の 6.4 の Sam レビュー）。受領は返信済み。
+- branch・worktree: local `docs/149-github-manifest-contract-local`（worktree `repo/spec-149-github-manifest`）。remote は `origin/docs/149-github-manifest-contract`（通常 push。force なし）。
+- 実施内容:
+  - `docs/specs/github-app-manifest-registration.md`: 欄名 `registration` を技術契約として採用（1 章・6.3・6.4）。App を作り直す選択の UI を取り下げ、既存の App の再認可を優先、失効は `exchange_failed`・破損は `invalid_input` で止める（4.2・6.4）。T-11・T-12 を合わせた。8 章に Sam レビューの要点、10 章に「bb-busate の反映」（明記した場所の表、共通 I/F の差分 I-1〜I-3）を足した。
+  - `docs/specs/github-credential-registration.md`（#100）: 10.1 の GQ-4 の「`client_secret` を資格情報に保存しない」だけを訂正。5.2 と 6 章の同じ点の 2 行に参照を足した。GQ-4 の他の記述は変えていない。
+  - commit `66c09527f69b4a50ad9280fa7293296c036680b1`（仕様の反映）。この追記の commit はその次。
+  - draft PR: https://github.com/agent-hand/superbash/pull/192 （base `develop`、head `docs/149-github-manifest-contract`）。
+- 確認できた事実（PR 作成の直後の `gh pr view`）: `isDraft` true、`state` OPEN、`mergeable` MERGEABLE、`mergeStateStatus` CLEAN、files は docs の 3 つだけ。
+- 確認できていない事: `closingIssuesReferences` は空だった。本文に `Closes #149` は在るが、GitHub の側で #149 と連結された事は確かめられていない。
+- 変更ファイル: 上の 2 つの仕様書と、この引継ぎ文書。製品 code は変えていない。
+- 未実施・未検証: 実装、build、試験（T-1〜T-15 は 1 つも未実行）。実 App 作成・実認可・GitHub への実際の要求（V-3〜V-9・V-12・V-16 と実 Host は未実証）。前回「code を読んでいない」とした 4 点（`screen` を HTML にする経路、`Events`・callback の route、`context` を記録に持つ箇所、`apps::plan_submit` の誤りの文）と、既存の record に最上位の `registration` 欄が無い事は、読み取りのコマンドが未実行のままで、確かめていない。
+- 行っていない事: merge、PR 173・150 と Gitea の確定分への変更、ADR 0001 の書き替え。
+- 残作業・次の手順: (1) Board へ head と mergeable を報告する。(2) #149 との連結が付いていなければ、Board に Development の連結の方法を仰ぐ。(3) PR 192 のレビューの指摘を待つ。失効・破損の後の回復の入り方は未合意で、仕様に固定していない。
