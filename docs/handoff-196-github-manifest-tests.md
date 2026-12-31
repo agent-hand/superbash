@@ -82,16 +82,17 @@
 
 未達（新試験に無い）:
 
-- 完成 record の credentials の欄の集合と kind（旧 helper 415〜416 行）。固定仕様 6.4（268〜316 行）に明記が無いので足していない。
-- 旧 9〜12 の K01（旧 test 97 行。正常の完走の後に保存の場所が空）。新試験の K01 は A35（CLI の begin の前後）だけ。指示 bb-a3qrv4 の範囲による。
-- 失敗系の process の stdout・stderr の検査。旧は `Flow.call`（旧 helper 311〜327 行）が全ての呼び出しで stdout・stderr を記録し、`assertNoLeak`（旧 helper 446〜459 行）を旧 test の 18 か所で掛けていた。新試験で process の出力を見るのは A35（CLI の begin）と A37（正常の walk 1 本）だけ。A の `assertHidden`（49〜64 行）は応答の step だけを見る。
-- 旧 36（T02）の reason の検査（旧 helper 404〜408 行の `assertFailed`: reason が空で無い、provider の応答の本文が無い）。A22 の 538〜539 行は kind が failed である事と credentials が無い事だけを見る。
-- 旧 42（T05、repository が減る）の completed の包括検査（旧 test 306 行の `assertCompleted`）。A25 の 578〜581 行は kind が completed である事と repositories の 1 件だけを見る。
+- 完成 record の credentials の欄の集合と kind（旧 helper 415〜416 行）。固定仕様 6.4（268〜316 行）に明記が無いので足していない。契約根拠の照合（指示 bb-j2s9q5）: kind は `docs/specs/github-credential-registration.md` の 251 行（80-07 の tip `9691d427` と `91bd16a4`）に「固定値 github-app-user-token」と在り（【提案】の印）、旧固有では無い。新試験に kind の検査は無い（未達のまま）。欄の集合は同 file の 6.1（`91bd16a4` の 247〜261 行、【提案】の印）の表が旧 `CREDENTIAL_KEYS` と同じ 11 欄だが、固定仕様 162 行・208 行で `credentials.registration` が加わるので、「11 欄ちょうど」は旧固有。
+- 旧 9〜12 の K01（旧 test 97 行。正常の完走の後に保存の場所が空）。commit `cd9ea24` の時点の K01 は A35（CLI の begin の前後）だけ（指示 bb-a3qrv4 の範囲）。commit `a69971f` で追加（指示 bb-j2s9q5）: A 751〜769 行（HOME・XDG_STATE_HOME を空の一時 dir へ差し替え、完走の後に空）。製品の `src/github` 配下に HOME・XDG・`process.env` を読む行は grep で一致が無く、この test は構造的な確認に留まる（動作での確認は未）。
+- 失敗系の process の stdout・stderr の検査。旧は `Flow.call`（旧 helper 311〜327 行）が全ての呼び出しで stdout・stderr を記録し、`assertNoLeak`（旧 helper 446〜459 行）を旧 test の 18 か所で掛けていた。commit `cd9ea24` の時点で process の出力を見るのは A35（CLI の begin）と A37（正常の walk 1 本）だけ。commit `a69971f` で追加（指示 bb-j2s9q5）: A 828〜989 行（失敗の 42 流れ: conversion の失敗 9、J04・J05 8、J06 4、X01 3、X02 6、T01 4、T02 1、T03 2、T05 の installation 消失・権限減少 2、T06 1、T07 2）と B 464〜547 行（再認可の失敗: T-12b の 10 形、T-12c の 3 形）。含めていない物: 旧 C05、J01〜J03、二重処理、begin の failed。捕捉が書き込みを記録する事は、A は空文字の write が 1 件記録される事、B は合成 stream で確かめる。秘密そのものを書いて検出できるかは A では未確認。A の `assertHidden`（49〜64 行）は応答の step だけを見る。
+- 旧 36（T02）の reason の検査（旧 helper 404〜408 行の `assertFailed`: reason が空で無い、provider の応答の本文が無い）。A22 の 538〜539 行は kind が failed である事と credentials が無い事だけを見る。契約根拠の照合（指示 bb-j2s9q5）: reason に応答の本文を入れない事は `docs/specs/github-credential-registration.md` の 340 行（X02、【提案】の印）に根拠が在る。reason が空で無い事の定めは、読んだ範囲では未確認。どちらも足していない（未達のまま）。
+- 旧 42（T05、repository が減る）の completed の包括検査（旧 test 306 行の `assertCompleted`）。A25 の 578〜581 行は kind が completed である事と repositories の 1 件だけを見る。commit `a69971f` で追加（指示 bb-j2s9q5）: A 772〜803 行（同じ入力の completed の record に、正常系と同じ内容の検査: target、accessToken・refreshToken、3 つの時刻、verifiedAt、account、installationId、repositorySelection、repositories、features、code・code_verifier・state が無い事）。credentials の欄の集合と kind は見ていない。
 
 未確認:
 
 - A の失敗系の test ごとに `assertHidden` が掛かっているかは、test 単位では照合していない。
-- `helpers/env.js` の `ROOT` の実パスは未読（A28〜A35 の入口。実測では A28〜A35 は pass）。
+- `helpers/env.js` の `ROOT` は 9 行の `path.resolve(__dirname, '..', '..')`（読んで確かめた。A28〜A35 の入口。実測では A28〜A35 は pass）。
+- commit `a69971f` の追加分（A 3 件・B 1 件）を含む A+B は、固定 `91bd16a4` の上で親が 1 回実行し、tests 50 / pass 50 / fail 0 / skipped 0（2026-12-31、stderr は空）。追加分の独立レビューは、この節を書いた時点で未完了。
 
 ## 新規（旧 #103 に対応の無い test）
 
