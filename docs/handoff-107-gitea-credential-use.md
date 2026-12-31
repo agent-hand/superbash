@@ -355,7 +355,7 @@
 - 未確定: 閉じられない pipe が stdin の時の扱い（10.10）。U-11、U-12、U-9 の案内。Server が葉へ stdin を渡す方法は、今回の照合では読んでいない。
 - push と draft PR の作成は、この追記の commit の後に行う。この追記には、その結果を書いていない。結果は次の追記に書く。
 
-### 2026-12-31 10:34 JST 追記（最新。`bb-xvdv8p`: push・draft PR #171・Issue #107 との連結まで）
+### 2026-12-31 10:34 JST 追記（`bb-xvdv8p`: push・draft PR #171・Issue #107 との連結まで）
 
 この追記が最新である。上の追記の「push と draft PR の作成は、この追記の commit の後に行う」は、この追記で済みになった。
 
@@ -371,7 +371,7 @@
 - 取り消す時: 連結は `removeCloseIssueReferences`（入力の型 `RemoveCloseIssueReferencesInput` に `issueId`・`pullRequestIds` が在る事だけを読んだ。実行はしていない）。PR は close し、branch は `git push origin --delete docs/107-gitea-no-helper-spec`。どれも Sam の判断を受けてから行う。
 - 再開の手順: `gh pr view 171 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences` で状態を読む。Sam のレビューの指摘が届いた時は、worktree `repo/spec-107-no-helper` で仕様書を直し、固定 SHA をこの文書と PR の本文に書き直して push する。承認の指示が届いた時は、仕様書のレビュー状態の記述と PR の本文を直し、指示が在る時だけ ready にする。merge はしない。
 
-### 2026-12-31 10:35 JST 追記（最新。`bb-xvdv8p`: 引継ぎの push の結果と、Board への結果報告の送信）
+### 2026-12-31 10:35 JST 追記（`bb-xvdv8p`: 引継ぎの push の結果と、Board への結果報告の送信）
 
 この追記が最新である。上の追記の「この追記の push の結果は、この追記には書いていない」は、この追記で済みになった。
 
@@ -384,3 +384,16 @@
 - していない事: merge、PR の ready 化、Issue の close、build、試験の実行、製品・試験コードの変更、Actions の起動、実物の Gitea への接続、実認可、秘密の操作。
 - 未確定・残作業: Sam のレビュー（未了）と、報告への Board・Sam の返信（未着）。他の未確定は上の追記のままである。
 - 再開の手順: `check_messages` で返信を読む。`gh pr view 171 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences` で状態を読む。以降は上の追記の再開の手順に従う。
+
+### 2026-12-31 10:37 JST 追記（最新。`bb-xvdv8p`: 最後の push の結果と `mergeable` の再読取り。Sam のレビュー待ち）
+
+この追記が最新である。上の 2 つの追記の見出しから「最新」の語を外した（本文は変えていない）。上の追記の本文に残る「この追記が最新である」は、その時点の記述である。
+
+- 実施した事: 上の追記の commit `c503e26` を remote へ push した（`880b772..c503e26`。force はしていない）。その後は読取りだけである。
+- 確認した事（コマンドの結果。2026-12-31T01:36:44Z の読み戻し。この追記の commit の前）: local の head と remote の branch は `c503e2621c3b43c32d4756f24c706fd4ccfed17e` で一致。PR #171 は OPEN・draft、base は `integration/80-12-2-gitea-use`、`closingIssuesReferences` は #107。`mergeable` は 3 回の読取りとも `MERGEABLE`、`mergeStateStatus` は `CLEAN`（前の 2 回の `UNKNOWN` は push の直後の読取りだった）。PR の review は 0 件、comment は 0 件。Issue #107 は OPEN。`gh run list --branch docs/107-gitea-no-helper-spec` は 0 件。`check_messages` は `No new messages.` で、Board・Sam の返信は届いていない。
+- Board へ送った結果報告には head を `880b772` と書き、引継ぎの追記で進む事を添えた。その後の head は `c503e26` で、この追記の commit でもう 1 つ進む。仕様書の第 5 版の固定 SHA は `2558db112bbc4b8dd4eded2b7bd55c6a6c38e691` のままである。
+- この追記の push: commit の後に push し、local の head と remote の branch の一致を読み戻しで確かめる。結果をこの文書へは追記しない（追記の度に head が進む為）。push が失敗した時だけ追記する。したがって、この文書の最後の追記がこれである時、remote の branch の head はこの追記の commit である想定で、再開の時に下の手順で確かめる。
+- 変更した file: この引継ぎ文書だけ。
+- していない事: merge、PR の ready 化、Issue の close、build、試験の実行、製品・試験コードの変更、Actions の起動、実物の Gitea への接続、実認可、秘密の操作。
+- 未確定・残作業: Sam のレビュー（未了）。報告への返信（未着）。閉じられない pipe が stdin の時の扱い（10.10）、U-11、U-12、U-9 の案内。#106 の ADR 0002 は未統合。
+- 再開の手順: `git -C repo/spec-107-no-helper rev-parse HEAD` と `git ls-remote --heads origin docs/107-gitea-no-helper-spec` が一致する事を読む。`check_messages` で返信を読む。`gh pr view 171 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences` で状態を読む。以降は 10:34 JST の追記の再開の手順に従う。
