@@ -1,6 +1,6 @@
 # ADR 0006: GitHub の対象一覧は、接続元ごとに 1 つの一覧用 App で取り、App の設定だけを残す
 
-- 状態: 方式は指示済み（bb-6iwbif）。実際の GitHub では未確認（7 章）。App は作っていない
+- 状態: 方式は本人と合意済み（2027-01-01、担当のセッション）。一覧のために増える GitHub の操作は、名前が入力済みの画面の「Create GitHub App」と「Authorize」を 1 回ずつ押す事だけ、が条件。実際の GitHub では未確認（7 章）。App は作っていない
 - 対象 Issue: #230
 - 記録日: 2027-01-01（同日に改訂。経緯は 8 章）
 - 関連: ADR 0001（保存キー）、`docs/specs/github-app-manifest-registration.md`（以下「登録仕様」）、`docs/specs/credential-interface.md` 5.4
@@ -79,7 +79,7 @@ GitHub で App が消された事を、葉が確実に知る公式の方法は�
 | 7 | Superbash | `confirm` | 対象を確かめて完了する |
 
 - 候補は id で見分ける。選んだ対象の id と、install 先の account の id が違えば登録しない。
-- App の作成の画面では、公式の仕様で利用者のクリックが要る。
+- App の作成の画面では、公式の仕様で利用者のクリックが要る。Manifest で開くので、出るのは App 名の欄だけで、名前は入力済みになる（公式の説明による。実際の画面は未確認）。
 - GitHub の画面の開き方は、今までの `interaction` のまま（ADR 0005）。
 
 再認可（`registration.app` が在る）は登録仕様 4.2 のままで、一覧にも一覧用の認可にも進まない。
@@ -133,7 +133,8 @@ GitHub で App が消された事を、葉が確実に知る公式の方法は�
 1. **App を install していない Organization が、一覧に全て出るか。** API の説明は「Lists all of the authenticated user's organization memberships」だが、別の資料には「The app can only access resources in an account where it is installed.」とある。
 2. 権限が空の Manifest を GitHub が受け付けるか。
 3. 認可を取り消した後、同じ App で認可し直せるか。
-4. 消された App の code の交換が、D4 の 2 つの応答のどちらかを返すか。他の応答なら `exchange_failed` で止まり、登録を始め直すと D4 の選択が出る。
+4. Manifest で開いた作成の画面に、App 名の他の入力が出ないか。
+5. 消された App の code の交換が、D4 の 2 つの応答のどちらかを返すか。他の応答なら `exchange_failed` で止まり、登録を始め直すと D4 の選択が出る。
 
 ## 8. 経緯（どれも採らない）
 
