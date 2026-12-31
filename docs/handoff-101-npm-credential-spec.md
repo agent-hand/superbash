@@ -436,3 +436,11 @@
 - 検証: docs だけの変更で、試験は無い。差分の読み戻しだけを行う。
 - 残作業: local commit の SHA と差分を Board へ報告する。push は Sam の確認の後。Q-E・Q-F・Q-H・Q-I・Q-J・Q-K は Sam の決定待ち。merge・close はしない。
 - 再開の手順: `git log -1` と `git status` で commit の有無を確かめる。未 commit なら docs 2 件だけを commit する。Sam の確認が在れば push する。
+
+### 2026-12-31 追記（bb-81wwkt の続き。上の節の「残作業」より新しい状態）
+
+- 12 章の修正は local commit `f1ae2f650aca841073e078705c50007a5e8af45a`（親 `5a8785b`）に在る。docs 2 件だけ。`git diff --check` は通過。
+- Board（`bantou-board`）へ、指示 `bb-81wwkt` の返信として、commit の SHA・4 点の内容・未確認・Q-J・Q-K を報告済み。push の可否の返事は、まだ受けていない。
+- 未 push。branch `docs/101-npm-private-registry-spec` は upstream より先（この追記の commit を含む）。merge・close はしていない。
+- 未検証: 実の registry での動作のすべて（上の節の「未確認」と同じ）。
+- 再開の手順: `check_messages` で Board・Sam の返事を読む。push の確認が在れば、この branch を push する。Q-J・Q-K の決定が在れば、12.5.3 と 6 章へ反映する。
