@@ -654,3 +654,19 @@
 - 確認: 修正の後、656 行より後の表の行の区切りの数を数え直す（結果は commit の時の出力で確かめる。この文書には書いていない）。
 - 変更 file: `docs/specs/npm-credential-use.md`（1 行）、この文書。
 - 未実施・未検証、残作業、再開の手順は、上の節（`bb-8ho51s` の修正）のままである。Board への報告は、この commit の後に送る。この節を書いた時点では未送信である。
+
+### 2026-12-31T01:16Z（UTC） `bb-8ho51s` の修正の提出を Board へ報告した
+
+この節が最新である。上の 2 つの節の「Board への報告は…未送信」は古くなった。
+
+- 実施: head `da386e6` の時点で、Board（bantou-board）へ `bb-8ho51s` の reply を 1 通送った。道具の結果は「Message sent」。Board が読んだか、返信が在るかは、この節を書いた時点では確かめていない。
+- 報告した内容: worktree・branch、head `da386e6`、`2e5e9be` からの差分（仕様書 +112 / -0、引継ぎ +29 / -0）、12.11 節の構成、照合で確かめた事、未実施・未検証、次に要る対応（12.11.9 の未合意点 8 件の判断）。
+- 確認できた事実: commit `da386e6` の後、仕様書の 656 行より後の表の行（662〜669、675〜681、717〜721）は、表ごとに区切りの数がそろった（4・5・4）。作業 tree は clean、remote に含む branch は 0。
+- この節の commit は引継ぎだけを変える。仕様書は `da386e6` のままである。この commit で head が進むので、新しい head は commit の後に Board へ知らせる（その送信の結果はこの文書に書いていない）。
+- 未実施・未検証、残作業は、上の節（`bb-8ho51s` の修正）のままである。push・PR はしていない。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+2. `git -C repo/spec-106-direct-api log --oneline -4` と `git -C repo/spec-106-direct-api diff da386e6 --stat` で、仕様書が `da386e6` から変わっていない事を確かめる。
+3. 判断が来たら 12.11 へ反映する。push・PR は指示が出てから。
