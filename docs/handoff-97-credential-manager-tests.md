@@ -371,7 +371,7 @@
 3. Board（`l5xjc8hf`）へ `bb-sqg8y9` の結果（全件の合否、PR、SHA）を返信する。
 4. 製品の側が変わった時は、新しい固定 candidate の上で全件を実行し直す。期待値は弱めない。製品の code には触れない。
 
-### 15. 最新状態（2026-12-31 JST。指示 `bb-dl799o`・`bb-p7v7av`。この節が最新。14 節はその前の状態）
+### 15. 旧: PR #155 の時点の状態（2026-12-31 JST。指示 `bb-dl799o`・`bb-p7v7av`。最新は 16 節。14 節はその前の状態）
 
 #### 15.1 実施内容
 
@@ -417,3 +417,89 @@
 1. agent-messenger の未読を読む。
 2. `git -C repo/test-97-adr status --short` と `gh pr view 155 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences` で状態を確かめる。
 3. 製品の側が確定して全件の実行を指示された時は、その候補の tree に `packages/superbash/tests/credential_manager.rs`（PR #155 の head のもの）だけを置いて `cargo test -p superbash --test credential_manager` を実行する。期待値は弱めない。製品の code には触れない。
+
+### 16. 合成の fixture の最終補正（2026-12-31 JST。指示 `bb-vhlsbh`。16.6・16.7 の最新は 17 節。15 節はその前の状態）
+
+対象: worktree `repo/test-97-fixture`、branch `test/97-validated-manifest-fixture`（`07163a33b3925a52a84ce54331f77d41c973380a` から作成）。旧い PR #116・#155 と、その branch・worktree（`repo/test-97`・`repo/test-97-adr`）は変えていない。
+
+#### 16.1 受けた指示（Board の instruction `bb-vhlsbh`、Sam 由来）
+
+- 共通の合成の fixture の `cross.register.credentialRef` を一意の値にする。`submit.command` は別の最上位の `probe reg-direct` のままにし、別の最上位の登録の拒否・実行の拒否・既存の 18 件の条件は保つ。
+- 重複した登録の宣言は、別の合成の fixture で `ToolConfig::load` の拒否を独立に assert する。
+- 製品・他の試験は変えない。専用の worktree・branch、隔離した合成の tree で 18+1 件を 1 回だけ実行する。試験だけの PR（既存の統合枝、`Closes #97`、正式の Development）。実 API・秘密・Actions は使わない。自分が生成した target は完了の時に撤収する。
+
+#### 16.2 確認できた事実（照合）
+
+- `origin/integration/80-06-credential-manager` の head は `07163a33`（PR #155 の merge）。試験 file の blob は `02a327b45ae050fd3dc4bc07bd1d51bf2635ea96`。
+- `193380b` の `packages/superbash/src/config.rs` 417–461 行の `validate_registration` は、`register.credentialRef` が toolset の中で重複すると読込み（`ToolConfig::load`）で誤りにする。`193380b` と `a3547e0b` の間で `config.rs` の差は無い。
+- `docs/specs/credential-interface.md`（`a3547e0b` の版）287 行: `register.credentialRef` は toolset の中で重複しない。検査は toolset の読込みの時に行う【提案】。
+- blob `02a327b` の共通の fixture は、`probe` と `cross` の両方が `credentialRef: "probe"` を宣言していた。
+- `07163a33` の `config.rs` には `validate_registration` が無い（`grep` で確かめた。在るのは `check_credentials`）。
+- `a3547e0b` の `packages/superbash/src/mcp/apps.rs` 293–300 行: `credentialRef` を宣言した登録は、宣言した要素と送信先が同じ最上位に属する時だけ受ける。
+
+#### 16.3 実施した事（commit `4ac9e694f6201352f3814371b854fd38dc89c0ab`。変えたのは `packages/superbash/tests/credential_manager.rs` だけ。blob `9b81a8adac243cff32a38c6d1df2b5c7b100b976`）
+
+- 共通の fixture の `cross` の `credentialRef` を `"probe"` から `"cross"` にした。`submit.command` は `probe reg-direct` のまま。
+- 試験 `register_credential_ref_duplicate_is_rejected_at_load` を 1 件足した（`#[test]`。server・登録・実行は使わない）。共通の fixture が `ToolConfig::load` を通る事、`cross` の `credentialRef` が `cross` で送信先が `probe reg-direct` である事を確かめ、`cross` の `credentialRef` だけを `probe` に戻した別の合成の toolset（`credential-tools-dup`）を `ToolConfig::load` が誤りにし、その文に `credentialRef` が在る事を assert する。
+- 冒頭の説明と `cross` の注釈に、上の事を書いた。`use superbash::config::ToolConfig;` を足した。
+- 既存の 18 件の本体と assert は変えていない。差分は `git diff 07163a33 4ac9e694f6201352f3814371b854fd38dc89c0ab -- packages/superbash/tests/credential_manager.rs`（49 行の追加、2 行の削除）。
+
+#### 16.4 検証の結果（ローカル、macOS の手元 1 台、sandbox-exec。GitHub Actions は使っていない）
+
+- 実測の tree: 新しく作った隔離の worktree `.scratch/t97-fixture-synth`（`a3547e0b42d07364f3b6741f815b2df6c1fc0b10` の detached HEAD）に、blob `9b81a8a` の試験 file だけを置いた。`CARGO_TARGET_DIR` はその worktree の中の `target`。#96 の実装者の worktree と `.scratch/sb96-fa-join` には触れていない。
+- `cargo test -p superbash --test credential_manager` を 1 回だけ実行した（2026-12-31T00:05:11Z〜00:05:17Z）。19 passed、0 failed、0 ignored、0 filtered out。既存の 18 件と追加の 1 件。log は作業 dir の `.scratch/t97-fixture-test.log`（repo の外、未追跡）。
+- 実行の前後とも `/tmp` の `superbash-test-97*` は 0 個。
+- `rustfmt --edition 2024 --check packages/superbash/tests/credential_manager.rs`: 終了コード 0。
+- `cargo clippy -p superbash --test credential_manager -- -D warnings`: 終了コード 101。指摘は製品の `packages/superbash/src/mcp/exec.rs:351`（`too_many_arguments`、`a3547e0b` の tree）の 1 件で、製品は変えていない。`-D warnings` を外した clippy は終了コード 0 で、指摘の場所は同じ 1 か所だけ（試験 file への指摘は出ていない）。
+
+#### 16.5 未検証・未実施（完了として扱わない）
+
+- 統合枝の head `07163a33` の製品 code の上では実行していない。`07163a33` の `config.rs` には `validate_registration` が無いので、追加の 1 件はそこでは通らない見込み（実測は無い）。
+- `193380b` の tree では実行していない（`config.rs` が `a3547e0b` と同じである事だけ確かめた）。
+- Linux（bwrap）では未実行。2 回目の実行はしていない（指示のとおり 1 回だけ）。
+- merge・Close・Actions・製品の変更はしていない。Issue #97 の E2・E3 のチェックと E4 の承認は、この担当では行っていない。
+
+#### 16.6 PR・連絡・撤収
+
+- PR の作成（base `integration/80-06-credential-manager`、`Closes #97`）、Development の連結、Board（`l5xjc8hf`）への結果の返信、`.scratch/t97-fixture-synth` と `target` の撤収は、この節の push の後に行う。結果は 17 節に追記する。17 節が無い時は、未実施として扱い、`gh pr list --repo agent-hand/superbash --head test/97-validated-manifest-fixture --state all` と会話の履歴で確かめる。
+
+#### 16.7 次に再開する手順
+
+1. agent-messenger の未読を読む。
+2. `git -C repo/test-97-fixture status -sb` と `gh pr list --repo agent-hand/superbash --head test/97-validated-manifest-fixture --state all --json number,state,headRefOid` で状態を確かめる。
+3. PR が無い時は作成する（base `integration/80-06-credential-manager`、本文に `Closes #97`）。Development の連結は `closingIssuesReferences` の読み戻しで確かめ、無い時は 15.1 と同じ方法で 1 回だけ連結する。
+4. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
+
+### 17. 最新状態（2026-12-31 JST。指示 `bb-vhlsbh`。PR #168 の作成・Development の連結・撤収の後。この節が最新）
+
+対象: worktree `repo/test-97-fixture`、branch `test/97-validated-manifest-fixture`。試験の code と 16.4 の検証の結果は 16 節のままで、変えていない。
+
+#### 17.1 実施内容と確認できた事実
+
+- branch `test/97-validated-manifest-fixture` を push した（新規の branch。16 節までの head は `8449493db1ba7f5d9288fc427fd11a7597381a85`、試験の commit は `4ac9e694f6201352f3814371b854fd38dc89c0ab`）。
+- PR #168 を作成した（https://github.com/agent-hand/superbash/pull/168 。base `integration/80-06-credential-manager`、本文に `Closes #97`、draft では無い）。作成の直後の読み戻し: OPEN、変更の file は `docs/handoff-97-credential-manager-tests.md` と `packages/superbash/tests/credential_manager.rs` の 2 つだけ。
+- 作成の直後、PR #168 の `closingIssuesReferences` は空だった。GraphQL の `addCloseIssueReferences`（`issueId` `I_kwDOV2rQLs8AAAABuG3Xlg`、`pullRequestIds` `PR_kwDOV2rQLs8AAAABbsiYdA`）を 1 回だけ実行した（2026-12-31T00:07:15Z、終了コード 0、応答 `{"data":{"addCloseIssueReferences":{"clientMutationId":null}}}`）。取り消しは `removeCloseIssueReferences`。
+- 読み戻し（mutation の後）: PR #168 の `closingIssuesReferences` に #97。Issue #97 の `closedByPullRequestsReferences` に #116（MERGED）・#155（MERGED）・#168（OPEN）。Issue #97 は OPEN。
+- 旧い PR: #116 は MERGED で head `32acb139630521a2af12bd28052f927cebfb35dc`、#155 は MERGED で head `88e896d738c5eb49ec9b73a3186969bd4db1cbeb`。この作業の前後で同じ。統合枝 `integration/80-06-credential-manager` の head は push の直後の `ls-remote` で `07163a33` のまま。
+- 撤収: 隔離の worktree `.scratch/t97-fixture-synth`（その中の `target` 約 1.4G を含む）を `git worktree remove --force` で消した。消した後、dir が無い事と `git worktree list` に載っていない事を確かめた。`/tmp` の `superbash-test-97*` は 0 個。
+- 残した物（作業 dir の `.scratch`、repo の外、未追跡、小さい text）: `t97-fixture-test.log`（19 件の実行の log）、`t97-fixture-clippy.log`、`t97-fixture-edit.py`、`t97-fixture-handoff16.py`、`t97-fixture-handoff17.py`、`t97-fixture-pr-body.md`。
+
+#### 17.2 変更ファイル
+
+- `packages/superbash/tests/credential_manager.rs`（commit `4ac9e69`）。
+- `docs/handoff-97-credential-manager-tests.md`（16 節の commit `8449493`、この 17 節の commit）。
+- 製品の code・他の試験・他の branch は変えていない。
+
+#### 17.3 未検証・未実施（完了として扱わない）
+
+- 16.5 のとおり（`07163a33` の製品 code の上・`193380b` の tree・Linux（bwrap）では未実行、実行は 1 回だけ）。
+- PR #168 の merge・Issue #97 の Close・E2〜E4 のチェックはしていない。GitHub Actions の結果は見ていない（使わない指示）。
+- この 17 節の push の後の PR #168 の head は、この文書には書けていない。`gh pr view 168 --repo agent-hand/superbash --json headRefOid` で確かめる。
+- Board（`l5xjc8hf`）への `bb-vhlsbh` の結果（固定 SHA・合否・終了）の返信は、この節の push の後に送る。送信の成否はこの文書には書けていないので、会話の履歴で確かめる。
+
+#### 17.4 次に再開する手順
+
+1. agent-messenger の未読を読む。Board・Sam からの追加の指示が無ければ、この担当の作業は無い。
+2. `gh pr view 168 --repo agent-hand/superbash --json state,headRefOid,closingIssuesReferences` と `git -C repo/test-97-fixture status -sb` で状態を確かめる。
+3. 別の製品の候補の上での実行を指示された時は、その候補の tree を新しい隔離の worktree に作り、`packages/superbash/tests/credential_manager.rs`（PR #168 の head のもの）だけを置いて `cargo test -p superbash --test credential_manager` を実行する。終わったら worktree と `target` を撤収する。
+4. 試験 code の側の誤りが出たら、この branch で直す。製品の code には触れない。期待値は弱めない。
