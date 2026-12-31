@@ -1,6 +1,6 @@
 # 論理 callback URI と Host 向け I/F の技術案（1 枚。proposal。未合意）
 
-> 2026-12-31、Board `bb-0i4i6w`（送り主 sam-http）、session `SB-144-callback-supply-spec`。`callback-url-realization-paths.md` の 9〜12 章（R2）の D-1・D-2 への技術案である。値・名前・採否は Sam の決定で、この文書は決めない（4 章）。実認可・App の作成・配備・製品の実装・試験の実行はしていない。
+> 2026-12-31、Board `bb-0i4i6w`（送り主 sam-http）、session `SB-144-callback-supply-spec`。`callback-url-realization-paths.md` の 9〜12 章（R2）の D-1・D-2 への技術案である。値・名前・採否は Sam の決定で、この文書は決めない（4 章）。対象は GitHub の callback の供給と、一般の共通イベントの機構に限る（Gitea は 2 章の末尾。`bb-hbw817`）。実認可・App の作成・配備・製品の実装・試験の実行はしていない。
 
 ## 1. 事実（この session で親が command の出力で見た物だけ）
 
@@ -32,7 +32,7 @@ L-1 を採る時の性質:
 
 - M-1 は「正式起動で `Events::new(Some(<製品の定数>))` を `ConnectionServer::with_events` へ渡す」に成る。待ち受けの host・port から推測しない（定数である）。#88 P-HK-14 の「既存の HTTP の設定の明示の値」の文言は、定数を許す形へ直す必要が在る。
 - 危険: 横取りしない user agent（既定の browser）で開くと、`code` と state を載せた要求が利用者の機械の `localhost:<port>` へ出て、そこで待つ別の process が受け取り得る。したがって L-1 は「認可の URL は認可用 WebView でだけ開く」事と組でだけ成立する。`impl-48` の `register.js` は既に `openLink` を送らない（F-5）。
-- Gitea: 認可の方式は #149 の側で決まる。この案は Gitea の経路を主張しない。
+- Gitea: この案の対象の外である。Board `bb-hbw817`（送り主 sam-http）の伝達では、本人が 2026-12-31 11:13:40 に、Gitea の登録を「共通登録画面の ID/PW → 公式の PAT 発行 API」へ変える事を明示して承認した。したがって Gitea の登録は callback に依らない（#149 の ADR 0003 は作成中。#99・#45・#102 は別）。この文書は Gitea の旧 OAuth の経路を正式の必要として扱わない。
 
 ## 3. D-2 の案: Host 向けの最小の追加 I/F
 
@@ -70,6 +70,5 @@ L-1 を採る時の性質:
 - Manifest の `redirect_url`・`callback_urls` が `http://localhost:<port>/…` を受理するか（F-1 は登録済みの App の設定の例で、Manifest の検査の記載ではない）。
 - 認可用 WebView（Tauri）で、読込みの前に navigation を横取りできるか。実装も試作もしていない。
 - Center から本体の `/credential/callback` への GET の到達（読解だけ）。
-- Gitea の経路（#149）。
 
-#95 の外の 4 Red と #47/#82 の外の 5 Red は、S-1・S-2 が決まり M-1 が実装されるまで Red のままである。
+#95 の外の 4 Red と #47/#82 の外の 5 Red は、S-1・S-2 が決まり M-1 が実装されるまで Red のままである。これらの合成の外部の試験は、共通機構の履歴と GitHub の用途として維持する（`bb-hbw817`）。Gitea の旧 OAuth の必要を示す物としては扱わない。

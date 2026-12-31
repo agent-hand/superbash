@@ -135,3 +135,11 @@
 - 試験・検証: 試験は実行していない。Manifest での受理、WebView の横取り、Center からの GET の到達は未実証。
 - 残作業: T2/E2 は S-1・S-2 の決定待ち。T3/E3（Sam のレビュー）は未実施。push・PR はしていない。
 - 再開の手順: `git -C repo/spec-144-r2 log --oneline -4` で状態を確かめ、S-1〜S-6 の決定を受けて 2 つの仕様書を決定へ書き換える。#183 への連絡と push・PR は指示が出てから。
+
+### 追補 3（2026-12-31、Board `bb-hbw817`、送り主 sam-http。前提の更新。この段が最新）
+
+- 指示: Gitea の登録は callback 非依存に成った（本人の 11:13:40 の承認の伝達）。#144 は GitHub の callback の供給と一般の共通イベントに限る。R2 の論理 URL 案の docs をこの事実で調整するだけで、設計の変更は無し。
+- 実施: `docs/specs/callback-logical-uri-proposal.md` の冒頭・2 章の Gitea の行・5 章・末尾を直し、`docs/specs/callback-url-realization-paths.md` に 13 章を足した。未実証は 3 点（Manifest での受理、WebView の横取り、Center からの GET の到達）に成った。
+- 確認していない事: 本人の承認の原文、#149 の ADR 0003。Board の伝達だけに拠る。
+- 変更ファイル: 上の 2 つとこの文書。local commit だけ。push・PR・試験の実行はしていない。
+- 残作業と再開の手順は追補 2 と同じ（S-1〜S-6 の決定待ち。T2/E2 未達、T3/E3 未実施）。
