@@ -101,12 +101,12 @@ process.stdin.on('end', () => {
 });
 "#;
 
+/// 登録葉。ADR 0001 に合わせ、登録を宣言した最上位 command の `subcommands` に置く（argv の頭は葉の名前）。
 fn leaf(name: &str) -> Value {
     json!({
         "name": name,
         "description": format!("合成の登録コマンド（{name}）。"),
-        "tool": "probe-cli",
-        "spec": { "subcommand": name, "usage": format!("probe-cli {name}") }
+        "spec": { "usage": format!("probe-cli {name}") }
     })
 }
 
@@ -115,13 +115,13 @@ fn probe(name: &str, credential_ref: &str, fields: Value, submit: &str) -> Value
         "name": name,
         "description": format!("登録を宣言する合成の command（{name}）。"),
         "tool": "probe-cli",
-        "spec": { "subcommand": name, "usage": format!("probe-cli {name}") },
         "register": {
             "available": true,
             "credentialRef": credential_ref,
             "screen": { "title": format!("{name} の登録"), "fields": fields },
-            "submit": { "command": submit }
-        }
+            "submit": { "command": format!("{name} {submit}") }
+        },
+        "subcommands": [leaf(submit)]
     })
 }
 
@@ -135,10 +135,7 @@ fn write_toolset(dir: &Path, record: &Path) {
         "commands": [
             probe("probe-cb", "probe-c", json!([{ "name": "target", "label": "対象", "required": true }]), "reg-cb"),
             probe("probe-cb2", "probe-c2", json!([]), "reg-cb2"),
-            leaf("reg-cb"),
-            probe("probe-poll", "probe-p", json!([]), "reg-poll"),
-            leaf("reg-cb2"),
-            leaf("reg-poll")
+            probe("probe-poll", "probe-p", json!([]), "reg-poll")
         ]
     });
     fs::create_dir_all(dir.join(".manifest")).unwrap();

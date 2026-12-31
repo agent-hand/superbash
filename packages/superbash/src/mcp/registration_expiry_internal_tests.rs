@@ -73,7 +73,6 @@ fn write_toolset(dir: &Path, record: &Path) {
                 "name": "probe-cb",
                 "description": "登録を宣言する合成の command（probe-cb）。",
                 "tool": "reg-cli",
-                "spec": { "subcommand": "probe-cb", "usage": "reg-cli probe-cb" },
                 "register": {
                     "available": true,
                     "credentialRef": "probe-c",
@@ -81,18 +80,13 @@ fn write_toolset(dir: &Path, record: &Path) {
                         "title": "probe-cb の登録",
                         "fields": [{ "name": "target", "label": "対象", "required": true }]
                     },
-                    "submit": { "command": "probe-cb-reg" }
-                }
-            },
-            {
-                "name": "probe-cb-reg",
-                "description": "合成の登録コマンド（probe-cb-reg）。",
-                "tool": "reg-cli",
-                "spec": {
-                    "subcommand": "probe-cb-reg",
-                    "usage": "reg-cli probe-cb-reg",
-                    "in": { "options": {} }
-                }
+                    "submit": { "command": "probe-cb probe-cb-reg" }
+                },
+                "subcommands": [{
+                    "name": "probe-cb-reg",
+                    "description": "合成の登録コマンド（probe-cb-reg）。",
+                    "spec": { "usage": "reg-cli probe-cb-reg", "in": { "options": {} } }
+                }]
             }
         ]
     });
