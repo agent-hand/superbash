@@ -304,3 +304,10 @@ push と PR128 の本文の更新は、この追記の commit の後に行う。
 2. #103・#196 の独立試験の側が新しい契約（Manifest flow、MANIFEST_HOME の行の例外）へ直された後、その SHA の tests を worktree の外の写しへ重ねて合成を実測し直す。
 3. 共通側 #193・#194 の確定の後、post・existing の結合と Rust の試験を実測する。
 4. 実際の GitHub での確認は、Sam の明示の指示が在る時だけ行う。
+
+### bb-gw8o4v の追記: Development が空の理由と残り（2026-12-31。上の「結果」の節への補足）
+
+- PR128 の本文の先頭行は `Closes #46` だが、`gh pr view 128 --json closingIssuesReferences` は本文の更新の後も空だった（2 回の照会で同じ）。
+- 実測: PR128 の base は `develop`、repo の default branch は `main`。GitHub は default branch 向けの PR でだけ closing keyword を解釈するので、これが原因と見ている（推定。GitHub の画面では確かめていない）。
+- Development への #46 の紐付けは未達。base を変える事と、画面からの手動の紐付けはしていない（指示の範囲の外。Sam の判断を待つ）。
+- 引継ぎの commit `9060bdc` の push の直後の照会は mergeable=UNKNOWN（GitHub の再計算中）。その前の head `ff395b0` の時点では MERGEABLE・CLEAN だった。最新の値は `gh pr view 128 --repo agent-hand/superbash --json mergeable,mergeStateStatus,headRefOid` で確かめる。
