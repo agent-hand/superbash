@@ -173,3 +173,32 @@
 1. `repo/test-195` で `git status --short`・`git log -3 --oneline`・`git branch -vv` を見る（作業ツリーは clean、upstream と同じ位置の筈）。
 2. `gh pr view 201 --repo agent-hand/superbash --json isDraft,state,headRefOid` で PR の状態を見る。
 3. 以降は追記 2 の再開の手順 2〜4。
+
+## 2026-12-31 追記: 実時間の期限切れ試験（Board 指示 bb-3kjae8 / bb-nb7uly / bb-sc2a22）
+
+この節が最新。上の節は PR201 `bdefb6a` 時点の記録で、期限切れは「未試験」としていた。
+
+### 実施内容
+- 試験 file を 1 つ追加: `packages/superbash/tests/registration_expiry_real_ttl_195.rs`（`#[ignore]` の専用 target。通常の `cargo test` では待たない）。
+  - 既存 record 付きの登録、未消費の POST 中継 id、実 10 分の経過後に旧 record の bytes がそのまま、葉の追加起動なし、失効 id が未知 id と同じ 400、非露出。
+  - 未知 id の比較は 2 種: 実際に発行された id と同じ形・同じ長さの合成未登録値（`same_shape_unknown`）と、固定の値。
+- worktree `repo/test-195-expiry`（branch はこの worktree の物、PR201 `bdefb6a` の上）に local commit 2 つ: `636f3f6`（試験の追加）、`9578569`（未知 id を同形・同長にする）。push していない。
+- 正式の合成: detached worktree `repo/join-195-expiry`、HEAD `01c7e7f5b7472742e6255c949c76491bd1b700b1`、tree `6c2faa7c28b391c079183cd3e199ccd175dea376`。Sam 固定の候補 `24f395b6910ddc8a1d9bfe1d04cd29a5773d4d1d`（tree `37c21524`、`.scratch/sb-join-193-194-195`）へ上の 2 commit を cherry-pick した物。候補との差分は試験 file 1 つ（478 行の追加）だけ。製品の変更なし。
+
+### 検証の結果
+- 合格（実測 1 回）: `cargo test --test registration_expiry_real_ttl_195 -- --ignored --nocapture` を `repo/join-195-expiry/packages/superbash` で実行。`1 passed; 0 failed`、`finished in 604.77s`、終了 status 0。開始 2026-12-31T06:40:42Z、終了 06:50:47Z。
+- 測定の後: join worktree は clean で HEAD `01c7e7f`、固定候補の worktree は HEAD `24f395b` のまま clean、試験由来の process の残りなし。
+- 注意: 測定の途中（06:47〜06:48 頃、期限の到達より前）に、ハーネスが優先入力の処理のため process group を SIGSTOP で一時停止し、同じ process を再開した。停止の正確な長さは未計測（数十秒）。試験の所要は 604.77s で延びておらず、合格した。停止の無い測定は行っていない。
+- build は `CARGO_TARGET_DIR=repo/compose-195-expiry/target` を再利用した（binary の path が compose 側に見えるのはこのため。source は join worktree）。
+- 証拠 log: `.scratch/evidence-195-expiry/`（job の stdout・status・started、build log の複製）。元は `.jai-command-runs/1798699234879-3807-219/`。
+
+### 未実施・測定値の無い物
+- 既存 21 件の再実行はしていない（指示どおり）。
+- 旧い予備実測（独自合成 `repo/compose-195-expiry` detached `4f3b12d`、tree `328e1b7f`）は 10 分の経過前に中止し、測定値は無い。`4f3b12d` と `01c7e7f` の tree の差は試験 file 1 つ（+18/-1、未知 id の変更）で、製品 src の差は 0 行。
+- PR201 への push、PR の更新はしていない。
+- assert にしていない物（試験 file の頭に記載）: 実 Host が `action.url` を model へ展開しない事、期限の後に同じ接続元で登録をやり直す経路。
+
+### 残作業・再開の手順
+1. Sam / Board の判断を待つ: 試験 commit `636f3f6`・`9578569` を PR201 へ push するか。push は未承認なので行っていない。
+2. 撤収（判断の後。どれも未実施）: `repo/compose-195-expiry`（旧い予備合成の worktree と、今回の build を置いた `target`）、`repo/join-195-expiry`。証拠 log は `.scratch/evidence-195-expiry/` に複製済みなので、`target` を消しても log は残る。消す時は `git worktree remove --force <path>`。
+3. 再測定が要る時: `repo/join-195-expiry/packages/superbash` で上の command を 1 回（10 分強）。
