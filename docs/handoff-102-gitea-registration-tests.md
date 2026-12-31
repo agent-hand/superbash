@@ -257,3 +257,19 @@
 - skipped 1 は `upload/release: darwin 以外では終了 4、受け口と一時保存を作らない`。
 - 旧試験の fail 53 件を先頭の ID で機械的に分類した結果: 9.2 に同じ ID が残る 32、置き換え 7、外した 14、分類できない物 0（上の対応表の件数と一致）。
 - この追記の後に試験 file は変えていない。依存を入れた `npm test` と実機の Gitea は、変わらず未実施。
+
+### 提出（Board の指示 `bb-tziz1y`、追記、2026-12-31 12:12 JST）
+
+- 指示の送り主は bantou-board（sam-http の中継）。内容: 9.2 の 51 条件と assert の照合、必須の不足だけの補正、旧試験の保全、`d146a54` での 1 回の完走、正式 branch への ff push と test-only の draft PR。merge・close はしない。
+- 照合の結果、試験 file は補正していない。根拠:
+  - 9.2 の表の 51 行の ID は新 3 file に全て在る。reason を持つ行は、その reason を名前に持つ test が在る（機械照合。各行の期待の全項目を 1 つずつ照合した物ではない）。
+  - G-23・G-58 は test 名に ID が無く、共通の検査（`assertNoSecretLeak`・`assertNoWrites`）で掛けている。
+  - failed の終了 code、`kind`・`reason` 以外の key、GP-09 の時間の長さは、仕様に該当する文が無いので判定を足していない。
+  - G-25・G-26・G-34・G-46 の https 側は、合成の Gitea が loopback の http の為、`begin` の `context.base` を直接は観測していない（未検証のまま）。GP-14 の「どの host へも」は合成の Gitea への要求 0 だけを見ている。
+- head `f305933` の試験 4 file を製品 `d146a54` の detached worktree に複製（`cmp` で一致）して 1 回流した: tests 86、pass 86、fail 0。旧 OAuth 試験の fail 53 は残存（無変更）。
+- push: `f305933` を `origin/test/102-gitea-registration` へ通常の fast-forward（`8a1c005..f305933`、force 無し）。`git ls-remote` で読み戻し済み。
+- draft PR: https://github.com/agent-hand/superbash/pull/179 （base `integration/80-08-gitea-registration`、head `test/102-gitea-registration`、draft、OPEN、MERGEABLE、変更 5 file: この引継ぎと `packages/commands/tests/` の新 4 file、+1079 −2）。PR #123 は merge 済みの為、新しい PR とした。
+- Development: Issue #102 には branch `test/102-gitea-registration` が紐付いている（`gh issue develop --list 102` で確認）。PR #179 の本文の先頭は `Closes #102` だが、作成直後の読み戻しで PR の `closingIssuesReferences` は空だった。PR 側の紐付けは未成立として扱う。
+- Issue #102 は OPEN のまま。merge・close はしていない。
+- 残り: PR 側の Development の紐付けの扱い（Board・Sam の判断）、旧 OAuth 試験 53 件の扱い（削除・skip は未実施）、依存を入れた `npm test`、実機の Gitea。
+- 再開の手順: `repo/test-102-direct-pat`（branch `test/102-gitea-direct-pat-local`）で作業し、`git push origin HEAD:refs/heads/test/102-gitea-registration` で PR #179 を更新する。製品での再実測は `.scratch/sb102-pat-on-d146/packages/commands` へ試験 4 file を複製して `node --test` を流す。
