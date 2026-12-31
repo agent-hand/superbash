@@ -1,6 +1,6 @@
 # npm 個別資格情報登録と Granular Token 発行 詳細仕様書
 
-> **改訂案（2026-12-31、未承認）**: 12 章は、区分 Private Registry の登録の仕様候補である（Sam 技術案の具体化。Board の指示 `bb-i7x5qo`、送り主 sam-http。以前の指示 `bb-d7lctt`・`bb-rossry`・`bb-3sfbb5`・`bb-9d26m7`・`bb-x4ls8e`・`bb-04thso` の調査を根拠に含む）。Sam のレビューを受けていない。1〜11 章の本文は変えていない。食い違う所の扱いは 12.1 に示す。
+> **改訂案（2026-12-31、未承認）**: 12 章は、区分 Private Registry の登録の仕様候補である（Sam 技術案の具体化。Board の指示 `bb-i7x5qo`、送り主 sam-http。以前の指示 `bb-d7lctt`・`bb-rossry`・`bb-3sfbb5`・`bb-9d26m7`・`bb-x4ls8e`・`bb-04thso` の調査を根拠に含む）。Sam のレビューを受けていない。1〜11 章の本文は変えていない。現行の読み方（既決・既存実装との対応・未合意・履歴の区分）は 12.0 に示す。「未承認」は 12 章の技術候補についてで、本人の既決（12.0.1）には掛からない。
 
 > **優先（2026-12-31、#145）**: 資格情報の管理キーは、[ADR 0001](../adr/0001-credential-connection-source-key.md) と [credential-key.md](./credential-key.md) を優先する。この文書に次の記述が在る場合、それは決定の前の履歴であり、現行の契約ではない。(1) 保存キーに対象の軸を足す記述（`targetKey`、`targetBinding` の `targetArg` による保存先の選択、`(scopeId, credentialRef, targetKey)` の 3 軸）。(2) header が無い時に MCP セッション単位の scope（`session:<MCP セッション ID>`）へ fallback する記述。該当する行は credential-key.md の 4.1 節の一覧に在る。この注記の他に、この文書の本文は変えていない。
 
@@ -36,7 +36,7 @@
 ### 1.2 対象外
 
 - 共通側（Server・共通 App・Host・CredentialManager）の I/F そのもの（#89・#88）。
-- npmjs.com 以外の registry。現行の `npm publish` の、他の registry への実行仕様は変えない（図 6.1）。
+- npmjs.com 以外の registry。現行の `npm publish` の、他の registry への実行仕様は変えない（図 6.1）。注記（指示 `bb-qkrhdk` の照合）: この行は、区分 npmjs だけを扱った初版の範囲である。区分 Private Registry の登録は、ADR 0002 の D3・D10（PR #170 に在る。未 merge）に基づいて 12 章で扱う。 この記述は、区分 Private Registry については履歴で、現行の契約では無い（12.0.4）。
 - staged publish・stage-only Token・Trusted Publishing・CI からの publish（図 6.4「公開運用の制約」。追加しない）。
 - 2FA の省略・迂回（`bypass_2fa`）、Token の手入力、password の永続保存、新しい認証 server。
 - 通常のコマンドでの利用（登録した資格情報を使う publish。#106）。
@@ -113,6 +113,7 @@
 
 - 初期画面に欄は無い。password・Token の欄を初期画面に置かない（#89 P-13）。
 - 【提案】登録コマンドの接続先は `https://registry.npmjs.org/` に固定し、入力・env・npm の設定 file から変えられないようにする。host の `.npmrc` の認証情報は読まない。
+  - 注記（指示 `bb-qkrhdk` の照合）: 上の宣言と「初期画面に欄は無い」「接続先の固定」は、区分 npmjs だけの初版の形である。区分 Private Registry の時の接続先は、初期の入力の `registry` で受ける（12.13・12.14）。PR #184（`89c60b0`）の manifest は、title が「npm レジストリ接続」で、`fields` に `registryType`（select）と `registry`（型の指定なし。schema の既定は text）を持つ。env・npm の設定 file・host の `.npmrc` を読まない点は、どちらの区分でも同じである（ADR 0002 の D1）。 この記述は、区分 Private Registry については履歴で、現行の契約では無い（12.0.4）。
 - 【提案】登録コマンドは、npm CLI を起こさず、registry の HTTP の API を直接呼ぶ（CLI は password と OTP を端末で尋ねるため。O-1・O-2）。利用する library の選定は #49 で決める。
 
 ## 5. 登録の手順（T2）
@@ -368,18 +369,78 @@ type NpmCredentials = {
 
 > 状態: 仕様候補（2026-12-31）。Board の指示 `bb-i7x5qo`（送り主 sam-http）の Sam 技術案を具体化した物で、Sam のレビューを受けていない。1〜11 章の本文は変えていない。この章の以前の版（経路 A・B の比較、Web token を保存する案、認証方式を常に設定で指定する案）は、この版が置き換える。以前の本文は commit `7635708` に在る。根拠は公開 npm の tarball と公式の source・文書の読取りだけで、実の registry への要求、ログイン、token の発行は 1 件も行っていない。
 
+### 12.0 現行の読み方（既決・既存実装との対応・未合意）
+
+> 指示 `bb-8z6xq0`（送り主 sam-http）の整理である。12 章を 1 つの候補として読む為の区分で、新しい決定は足していない。12.1 より後の節は根拠と細目である。この節と食い違う所は、この節が優先する。
+
+#### 12.0.1 既決（本人の決定。この章の承認を待たない。提案では無い）
+
+| # | 既決 | この章の該当 |
+|---|---|---|
+| K1 | npm の登録は、区分 npmjs と区分 Private Registry を扱う | 12.13・12.14 |
+| K2 | どちらの区分を使うかは、設定で指定する | 12.14 の `registryType` |
+| K3 | マシン上の情報・`.npmrc`・環境変数・CLI を使わない | 12.13 |
+| K4 | 利用者による Token の手入力は禁止 | 12.10・12.13 |
+| K5 | 既存の登録の UI と共通 I/F を使う | 12.13 |
+| K6 | Private Registry は URL を入力で受ける | 12.3 の P1・12.13 |
+| K7 | 資格情報の保存のキーは、接続元のキーと最上位の command 名だけ | 12.0.2 の「保存」 |
+
+出所: K1〜K6 は Board の指示 `bb-qkrhdk` の確定事項と ADR 0002（PR #170 に在り、未 merge）。K7 は ADR 0001 と `credential-key.md`。
+
+#### 12.0.2 既存実装との対応（技術候補。検証は合成の範囲だけ。本人の決定では無い）
+
+照合の対象は、PR #184 の head `89c60b0`（`packages/commands/src` と `.manifest` は、固定候補 `45e28026` と差が無い）と、#104 の試験 `2726b50` である。実の registry では 1 件も確かめていない。
+
+| 項目 | 現行の技術候補 | 節 |
+|---|---|---|
+| 入口 | 既存の `npm credential register` の `begin`・`resume` | 12.13 |
+| 区分の指定 | 初期の画面の select `registryType`（`npmjs`・`private-registry`）と、text `registry` | 12.14 |
+| 区分 npmjs で URL が在る時 | `bad_request` で断る | 12.14 |
+| URL の受理 | https と、host が `127.0.0.1`・`localhost`・`[::1]` の http だけ。他の http と、2048 文字を超える URL は断る | 12.13 |
+| 対応する版 | `version` が 6.11.6・7.0.0・7.2.1 のどれかと完全に一致する時だけ。他は版が不明で失敗。6 系・7 系の全体への対応は謳わない | 12.3・12.4・12.8 |
+| 認証の入力 | 追加入力の `username`（text）と `password`（password）。Token・OTP の欄は無い | 12.13 |
+| 手順 | 版の読取り → 標準の処理を 1 回 → whoami の検査。他の方式へ切り替えない。別の origin への redirect に従わない | 12.3〜12.5 |
+| 結果の型 | `kind: "private-registry"`、`registry`、opaque な `token`、`expiresAt: null` | 12.5.3 |
+| 保存 | 共通側が `put(scope, command_name, credentials)` で保存し、`get(scope, command_name)` で引く。`command_name` は最上位の `npm`。`completed` の `target`（registry の URL）と区分は、保存のキーに入らない | ADR 0001、`credential-key.md` |
+| 失敗の `reason` | 12.7 の「現行の技術的挙動」。2FA の要求は `issue_failed` | 12.7 |
+| token の扱い | 発行元の opaque な token のまま。復号しない。平文を取り出さない | 12.11 の Q-E |
+
+- 保存の照合で読んだ物: `credential-key.md`（`origin/develop`）の「保存キーの command 名」と、`origin/integration/80-09-npm-registration` の `packages/superbash/src/credential.rs` の `put`（97 行）・`get`（118 行。引数は `scope` と `command_name`）。
+- 保存の帰結（この文書の読みで、試験では確かめていない）: 同じ接続元で区分 npmjs と区分 Private Registry の両方を登録する時、キーは同じ `(scope, npm)` になる。2 つを同時に保持する形は、今の I/F に無い。
+
+#### 12.0.3 未合意（決めていない。この改訂で足していない）
+
+- 対応の範囲を 3 つの版より広げるか（Q-H）。
+- 明示の設定・方式の選択の I/F（12.6、Q-I）。
+- 登録の解除・失効（Q-F）。この作業の範囲の外で、保留である。
+- 個別の製品名を設定・型・表示に入れる事。入れていない（ADR 0002 の D10）。
+- 2FA の `reason` を 5.8 へどう反映するか。5.8 に無い 4 語を足すか（12.7）。
+- 非 loopback の http の拒否と、2048 文字の上限を、本人の決定として固定するか（12.13）。
+- legacy の token を opaque として保存して良いかの、本人の確認（Q-E）。
+- 型を 6 章と PR #170 へ反映する時期（Q-J）、`expiresAt: null`（Q-K）、Q-B・Q-C（引継ぎ文書）。
+- 同じ接続元での 2 つの区分の併存（12.0.2 の保存の帰結）。
+
+#### 12.0.4 履歴として読む記述（現行の契約では無い）
+
+- 1.2 の「npmjs.com 以外の registry」を対象外とする行と、4 章の、初期の画面に欄が無い・接続先を固定する記述: 区分 npmjs だけの初版の記述である。区分 Private Registry については履歴である。
+- 12.2・12.5 の「6 系・7 系」: 処理の呼び名である。「先頭の数で処理を選ぶ」は以前の案である。
+- 12.6 の明示の設定: 未合意の候補で、現行の手順に入っていない。
+- 12.7 の以前の表の「5.5 の `otp_unsupported` に合わせる」: 12.7 の照合で置き換えた。
+- 12.12 の「行っていない事」と、12.13・12.14 の作業の割当ての文（#104・#49・#182・#183 が何を作るか）: 各指示の時点の記録である。
+- 冒頭と 12 章の状態の「未承認」: 技術候補（12.0.2）についてで、既決（12.0.1）には掛からない。
+
 ### 12.1 範囲と位置づけ
 
 - 区分 Private Registry の登録で、ID と password を受けて、server の発行した token を得る手順の候補である。最初の検証の対象は Verdaccio である（ADR 0002 の D10。公開の設定・型・表示に製品名は入れない）。
 - この章は候補で、決定では無い。ADR には書いていない。
 - 改訂（指示 `bb-81wwkt`、送り主 sam-http。レビューの指摘の 4 点だけ）: token 発行の成功応答の key と型（12.5.1）、成功した token の whoami の検査（12.5.2）、Private Registry の credential の型の案（12.5.3）、registry の base path からの URL の解決（12.4.1）。この 4 点の他は変えていない。
 - 明示の設定の I/F（12.6）は未合意で、候補として書いている。
-- 1〜11 章は npmjs の登録の仕様である。この章が承認されるまで、食い違う所は 1〜11 章が優先する。承認の後に 5〜7 章へ反映する。
+- 1〜11 章は区分 npmjs の登録の仕様である。区分 Private Registry については、既決（12.0.1）が 1〜11 章の古い記述より優先し、その古い記述は履歴である（12.0.4）。この章の技術候補（12.0.2）は、承認の後に 5〜7 章へ反映する。それまで、区分 npmjs の契約は 1〜11 章のままである。
 
 ### 12.2 Sam 技術案の要点（指示 `bb-i7x5qo`）
 
 - 通常は、Registry URL と同じ origin の公開の `GET /-/static/ui-options.js` から `version` をデータとして読む。JS として実行しない。
-- 読んだ版で、標準の 6 系・7 系の処理を内部で選ぶ。根拠は、読取りで確かめた 6.11.6・7.0.0・7.2.1 である。
+- 読んだ版で、標準の 6 系・7 系の処理を内部で選ぶ。根拠は、読取りで確かめた 6.11.6・7.0.0・7.2.1 である。 現行の技術候補は、この 3 つの版と完全に一致する時だけ処理を選ぶ（12.0.2）。「系」は処理の呼び名で、6 系・7 系の全体への対応を意味しない。
 - 明示の設定が要るのは、Web UI が無効、版が不明、非標準の構成の時だけである。
 - 認証の失敗から他の方式を試さない。
 - ID と password を入力で受ける。server の発行した token を自動で取得する。
@@ -394,8 +455,8 @@ type NpmCredentials = {
 | 段階 | 内容 | 失敗の時 |
 |---|---|---|
 | P1 | registry の URL（設定のフローで受ける。ADR 0002 の D3・D10）、ID、password を受ける | — |
-| P2 | 版を読む（12.4）。明示の設定（12.6）が在る時は、この段階を行わず、設定の方式を使う | 版を読めない時は `failed`。認証の要求は 1 件も送らない |
-| P3 | 版の系で、標準の処理を 1 つ選ぶ（12.5） | 6 系・7 系のどちらでも無い時は `failed` |
+| P2 | 版を読む（12.4）。明示の設定（12.6）は未合意で、現行の技術候補には無い | 版を読めない時は `failed`。認証の要求は 1 件も送らない |
+| P3 | 読んだ `version` が 6.11.6・7.0.0・7.2.1 のどれかと完全に一致する時だけ、標準の処理を 1 つ選ぶ（12.5。6.11.6 は 6 系の処理、7.0.0・7.2.1 は 7 系の処理） | 一致しない時は `failed`（版が不明） |
 | P4 | 選んだ処理を 1 回だけ行う | `failed`。他の方式を試さない（12.7） |
 | P5 | token 発行の route が返した token（12.5.1）を Bearer に付けて、whoami の検査（12.5.2）を 1 回行う。通った時だけ、その token を登録の資格情報（12.5.3）にする | `failed`。何も保存しない |
 | P6 | password と Web token を破棄する。失敗の時も同じである | — |
@@ -404,7 +465,7 @@ type NpmCredentials = {
 
 - 要求: `GET <base>-/static/ui-options.js`。`<base>` は registry の base の URL である（12.4.1）。registry の URL の path の prefix を捨てない。`Authorization` を付けない。ID・password を送らない。
 - 本文の扱い: 文字列として読む。`window.__VERDACCIO_BASENAME_UI_OPTIONS=` で始まり `;` で終わる形の時だけ、間の部分を JSON として解析し、`version` の文字列を取り出す。script として評価しない。
-- 版が不明と扱う時: 200 で無い、形が合わない、JSON として解析できない、`version` が文字列で無い、空文字、先頭の数が 6 でも 7 でも無い。
+- 版が不明と扱う時: 200 で無い、形が合わない、JSON として解析できない、`version` が文字列で無い、空文字、6.11.6・7.0.0・7.2.1 のどれとも完全には一致しない（12.0.2。以前の文は「先頭の数が 6 でも 7 でも無い」で、履歴である）。
 - 別の origin への redirect には従わない（12.4.1）。
 - `X-Powered-By` は、版の判別の根拠にしない。設定で任意の文字列・`hidden` になる（12.9）。
 
@@ -426,6 +487,7 @@ type NpmCredentials = {
 | 6 系 | `Authorization: Basic`（ID と password）を付けて、`POST /-/npm/v1/tokens` へ `{password, readonly:false, cidr_whitelist:[]}` を 1 回送る | 6.11.6 は、legacy の設定でも JWT の設定でも、Basic で `remote_user` が立つ。token の route は `remote_user.name` と body の `password` で `authenticate` を呼ぶ |
 | 7 系 | `POST /-/verdaccio/sec/login` へ `{username, password}` を 1 回送る。返った Web token を Bearer に付けて、`POST /-/npm/v1/tokens` へ同じ body を 1 回送る。Web token は、その後に破棄する | 7.0.0 は、token の route への Basic が 401 になり、Web token の Bearer は既定でも JWT の設定でも受ける。7.2.1 の token の route は 7.0.0 と挙動の差が無い（差分は 12 行で、lodash の除去） |
 
+- 表の「6 系」は 6.11.6、「7 系」は 7.0.0・7.2.1 を指す。他の版には、どちらの処理も行わない（12.0.2）。
 - どちらの処理も `PUT /-/user/org.couchdb.user:<name>` と signup の route を呼ばない（12.10）。読んだ token の route と Web login の route に、`add_user` の呼出しは無い。
 - token の route の成功応答の key と型は 12.5.1 に固定する。
 - 登録コマンドは、失効の要求（`DELETE`）を自動では送らない（5.6 の N-9 と同じ扱い）。whoami の検査（12.5.2）で失敗した時も同じである。
@@ -495,23 +557,33 @@ type NpmCredentials = NpmjsGranularCredentials | PrivateRegistryCredentials;  //
 - 要る時: Web UI が無効、版が不明、非標準の構成（12.2）。
 - 候補: registry の登録情報に「token 発行の認証方式」を 1 項目持つ。値は `basic`（6 系の処理）と `web-login`（7 系の処理）。指定が在る時は、版を読まずに、その方式だけを 1 回行う。
 - 決まっていない事: 項目の名前・値・置き場、設定のフローでの聞き方、指定と読んだ版が食い違う時の扱い。
+- 現行の技術候補（PR #184）に、この設定は無い。版が不明の時は失敗とし、別の方式へ切り替えない（12.13）。方式の選択の項目は、合意が在るまで足さない。
 
 ### 12.7 失敗の扱い
 
 | 状況 | 扱い |
 |---|---|
-| 版を読めない（Web UI が無効、形が合わない、6・7 の他） | `failed`。明示の設定が要る事を示す。認証の要求は送らない |
+| 版を読めない（Web UI が無効、形が合わない、3 つの版と一致しない） | `failed`（版が不明）。認証の要求は送らない |
 | 401・403、その他の認証の失敗 | `failed`。他の方式を試さない。何も保存しない |
-| 401 と `WWW-Authenticate: otp`（2FA の要求） | `failed`（5.5 の `otp_unsupported` に合わせる）。OTP の入力の欄は足さない |
+| 401 と `WWW-Authenticate: otp`（2FA の要求） | `failed`。OTP の入力の欄は足さない。`reason` は下の「2FA の `reason`」 |
 | 非標準の構成（auth plugin の差替えなど）で、標準の処理が通らない | `failed`。版からは事前に判別できない |
 
 `reason` の値は、承認の後に 5.8 へ反映する時に決める。
 
+現行の技術的挙動（PR #184 `89c60b0` の `register.ts`。検証は合成の試験の範囲。本人の決定では無い）: URL を受理できない時は `registry_invalid`、版を読めない時は `version_unknown`、7 系の Web login が通らない時と 6 系で ID に `:` が在る時は `auth_failed`、token の発行が 2xx で無い時と応答に `token` の文字列が無い時は `issue_failed`、whoami が通らない時は `verify_failed`。6 系の password の誤りと 2FA の要求は、token の発行の失敗として `issue_failed` になる。`registry_invalid`・`version_unknown`・`auth_failed`・`verify_failed` は 5.8 の 9 語に無く、5.8 へ足すかは未合意である。
+
+2FA の `reason`（指示 `bb-8z6xq0` の照合。製品は変えていない）:
+
+- 既存の公開の語（区分 npmjs。`register.ts` @ `89c60b0`）: `otp_unsupported` は、発行が OTP を求めた応答に `authUrl`・`doneUrl` の文字列が無い時に返る（222 行）。`otp_failed` は、OTP を付けた再送が再び OTP を求めた時に返る（220 行。5.5）。422 行も `otp_failed` を返す。
+- 固定の期待値（`packages/commands/tests/npm-register.test.js` @ `45e28026`）: 12 行の `REASONS` は 5.8 の 9 語で、89 行が `failed` の `reason` をこの 9 語に限る。394 行が `otp_failed`、412 行が `otp_unsupported` を期待値にしている。どれも区分 npmjs の試験である。
+- 区分 Private Registry の試験（#104。`npm-private-register-*.test.js` と helper の C4）は、`reason` の値を期待値にしていない。2FA の場合（P-N13）は、`failed` である事と、秘密を出力・file に残さない事を見る。
+- 絞った候補: 製品を変えない条件では `issue_failed`（現行の挙動。既存の語を、発行の失敗として使う）。`otp_unsupported` を区分 Private Registry に使うと、既存の意味（OTP を求めた応答に Web の認証の URL が無い）を広げ、製品の変更も要るので、この改訂では採らない。`otp_failed` は OTP を送った後の失敗の語で、OTP を送らないこの経路には当たらない。これは候補の絞込みで、決定では無い。
+
 ### 12.8 対応の宣言
 
 - 宣言できる範囲は、実証した範囲に限る（指示 `bb-i7x5qo`）。
-- 現在の根拠は、6.11.6・7.0.0・7.2.1 の source の読取りだけである。実の registry での動作は 1 件も確かめていないので、今は対応版を宣言しない。
-- 版の系（先頭の数）で処理を選ぶ時、読んだ 3 つの版の他の版の挙動は確かめていない（12.11 の Q-H）。
+- 現在の根拠は、6.11.6・7.0.0・7.2.1 の source の読取りだけである。実の registry での動作は 1 件も確かめていないので、今は対応版を宣言しない。 合成の fixture の試験（#104）は、`version` がこの 3 つと完全に一致する場合を対象にしている。
+- 6 系・7 系の全体への対応は謳わない。3 つの版の他の版は、版が不明として失敗にする（12.0.2）。範囲を広げるかは未合意である（12.11 の Q-H）。
 
 ### 12.9 根拠（読取り。実動作は未確認）
 
@@ -572,10 +644,10 @@ type NpmCredentials = NpmjsGranularCredentials | PrivateRegistryCredentials;  //
 
 Sam の決定が要る事:
 
-- Q-E: 6.x の legacy の token は、name・password を AES で暗号化して含む（12.9）。指示の文言は「opaque token 保存」である。この token を opaque として保存して良いか、明示の確認が要る。
-- Q-F: 登録の解除の時も失効の要求を送らない、で良いか。
-- Q-H: 版の系（先頭の数が 6 か 7 か）で処理を選ぶか、読取りで確かめた 3 つの版だけに限るか。
-- Q-I: 明示の設定の I/F（12.6）の名前・値・置き場と、指定と読んだ版が食い違う時の扱い。
+- Q-E: 6.x の legacy の token は、name・password を AES で暗号化して含む（12.9）。【技術方針】（指示 `bb-8z6xq0`、送り主 sam-http。本人の決定では無い）: 発行元の opaque な token のまま扱う。登録の側は、token を復号しない、token から平文（name・password）を取り出さない、平文を得る為の再取得をしない。保存するのは token の文字列だけである。この扱いで保存して良いかの本人の確認は、まだ無い。
+- Q-F: 登録の解除の時に失効の要求を送るか。この文書の範囲は登録だけで（冒頭の「範囲」）、登録の手順は失効の要求を送らない（12.5）。解除はこの作業に要らないので、未決のまま保留する。解除・失効の I/F は足していない。
+- Q-H: 対応の範囲を、読取りで確かめた 3 つの版より広げるか（先頭の数が 6 か 7 の版の全体など）。現行の技術候補・PR #184（`89c60b0`）の実装・#104 の試験（`2726b50`）は、6.11.6・7.0.0・7.2.1 と完全に一致する時だけで、他は版が不明である（12.0.2）。広げる事は未合意で、広げていない。
+- Q-I: 明示の設定の I/F（12.6）の名前・値・置き場と、指定と読んだ版が食い違う時の扱い。 現行の技術候補には無く、足していない。
 - Q-J: Private Registry の credential の型（12.5.3）。【技術案】（指示 `bb-5z9lcy`）: `kind` は `"private-registry"`、`completed` の `target` は正規化済みの registry の URL（対象の内容としてだけ。保存のキーと lookup に使わない。ADR 0001）。6 章と PR #170 の 3.4 の本文へ反映する時期は決まっていない。
 - Q-K: 応答が期限を返さない時の `expiresAt`（12.5.1・12.5.3）。【技術案】（指示 `bb-5z9lcy`）: `expiresAt: null` とし、意味は「期限不明」である。無期限の保証では無い。npmjs の GAT の期限を必須とする決まりは変えない。
 
@@ -597,7 +669,7 @@ Sam の決定が要る事:
 - 既存の `npm credential register` と `RegistrationRequest` の `op: begin/resume`、`RegistrationStep` を使う。別の公開コマンド、別の内部関数名を試験契約にしない。
 - 初期画面の通常値は既存npmjs。区分選択は既存 `select` 型の `registryType`（値 `npmjs` / `private-registry`）、Private Registry URL は既存 `text` 型の `registry`。入力は `begin(input={registryType:"private-registry",registry:"https://registry.example/npm/"})`。npmjsの既存 `begin(input={})` を互換維持し、明示 `registryType:"npmjs"` は既存npmjs経路。Private RegistryのみURL必須、初期画面へのpassword/Tokenの追加禁止。条件付き画面の新I/Fは足さない。
 - Private Registryのbeginは登録URLの正規化及び既存候補の公開バージョン確認を先行、対応経路が判別できた場合だけ既存 `kind:"input"` で `username`(text) と `password`(password) の必須欄を返す。最初の追加inputで個別の認証を受けるための限定例外はGiteaと同じ既存password型の技術候補とし、他providerや全入力欄へ拡張しない。passwordはcontextへ入れず、resume(input) の秘密経路から受ける。個別コマンドが12.5の候補に従うHTTP手順を実施し、whoami照合成功時だけcompletedで12.5.3の型を返す。保存は共通側。認証失敗による別方式へのfallback・Token入力・OTP入力・host認証・外部CLIは禁止のまま。
-- URLは12.4.1を維持し、userinfoは拒否、同origin・base pathを保持、redirectは追わない。非loopbackのHTTPで実passwordを送る方針は未合意のため、合成試験はloopbackだけ、実HTTPは許可とみなさない。
+- URLは12.4.1を維持し、userinfoは拒否、同origin・base pathを保持、redirectは追わない。非loopbackのHTTPで実passwordを送る方針は未合意のため、合成試験はloopbackだけ、実HTTPは許可とみなさない。現在の技術的挙動（PR #184 `89c60b0` の `private-registry.ts` の `privateBase`。本人の決定では無い）: https と、host が `127.0.0.1`・`localhost`・`[::1]` の http だけを受け、他の http は `registry_invalid` で断る。長さが 2048 文字を超える URL も断る。この 2 つを本人の決定として固定するかは未合意である。
 - 公開版の6.11.6・7.0.0・7.2.1の合成fixtureを対象に、12.5.3のkind private-registry、opaque token、expiresAt:null（期限不明）、正規化registry、completed.targetは保存キーに不使用を技術候補として固定し、npmjs GATの期限必須を維持する。版不明・非標準の任意設定I/Fは未決で、今は別方式に切り替えず失敗とする。実対応範囲は実測後にのみ宣言。
 
 #104は新しい公開/内部I/Fではなく、この既存葉のbegin/resumeの実入口に対して独立試験を作る。#49は別担当で合成実装候補を作る。既存npmjs独立21条件を維持し、実provider認証は未実証。
@@ -608,6 +680,6 @@ Sam の決定が要る事:
 §12.13の「既存select型」は後続の `RegistrationStep.screen` の型に限る。正式 c11f098 の `toolconfig.schema.json:175`、`config.rs FieldType` の初期manifestでは text/password のみ。`mcp/apps.rs` の初期 `screen_html_with` / `validate_submit` と後続画面のレンダリング・検証は別。後続 `registration.rs FieldKind::Select` は既に options の value/label と単一文字列選択を扱う。本人が決定した npmjs / Private Registry 区分の実入力を成立させるため、既存の単一選択契約を初期定義でも扱えるようにする。新しい本人ADR決定としては扱わない。
 
 - #182 共通側、#183 別担当試験。初期 `register.screen.fields` の `type:"select"` に、既存後続画面と同じ `options:[{value,label}]` を宣言できる。空/不正な候補・重複値・候補外の入力は既存後続selectとの意味整合を確認した上で拒否。既存 text/password と初期 URI / submit I/F、CSP、文字列escape、秘密経路は変えない。初期multiselectや条件付き項目表示、独自Host専用手段、新MCP toolは追加しない。
-- #49 manifest の区分は `registryType`、選択肢は npmjs（既定の最初の選択肢）と private-registry（表示名 Private Registry）。`registry` は任意の text 欄として表示し、説明で Private Registry 時だけ必要と示す。既存フォーム送信を維持し、private のURL未入力を個別のbeginで拒否。npmjsを選ぶ場合にはprivate URLを使用しない、空inputの既存経路は必ず維持する。password/Tokenを初期欄へ載せない。
+- #49 manifest の区分は `registryType`、選択肢は npmjs（既定の最初の選択肢）と private-registry（表示名 Private Registry）。`registry` は任意の text 欄として表示し、説明で Private Registry 時だけ必要と示す。既存フォーム送信を維持し、private のURL未入力を個別のbeginで拒否。npmjsを選ぶ場合にはprivate URLを使用しない、空inputの既存経路は必ず維持する。現在の技術的挙動（PR #184 `89c60b0` の `register.ts`。Issue #49 の本文は Sam の技術判断として記している。本人の決定では無い）: `registryType` が `npmjs` で `registry` が空で無い時は、URL を無視せず `bad_request` で断る（`registry` が無い時と空文字の時は既存の npmjs の経路）。`registryType` と `registry` の他の key が在る入力と、2 つの値の他の `registryType` も `bad_request` である。上の「使用しない」は、この拒否を指す。password/Tokenを初期欄へ載せない。
 - Hostが通常の単一select値を既存submit経路で渡せるかは実コード・合成受入で確認する。Host未検証を完了扱いしない。必要なHost作業が見つかった場合は既存Host契約との食い違いとして別途明記し、この候補で勝手に実装範囲を拡大しない。
 - 初期manifest→HTML→register_submit(values)→既存葉begin、選択肢の候補外拒否、既存フォーム回帰を#183が独立検証し、#182は承認済み試験で受入。#49は実manifestと葉の通常/Private Registry両経路を完成させる。実認証・外部CLI・ホスト認証利用なし。

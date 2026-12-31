@@ -455,3 +455,91 @@
 - 検証: `git diff --check` の通過と差分の読み戻しだけ。試験は無い。
 - push: この追記を含む commit を、通常の ff push で `docs/101-npm-private-registry-spec` へ送る。この文書は push の前に書いているので、push の結果はここに無い。結果は Board への最終報告に在る。
 - 再開の手順: `git fetch origin` の後、`git rev-list --left-right --count @{u}...HEAD` が `0 0` なら push 済み。`gh pr view 172 --json headRefOid,isDraft,state` で PR の head と draft を確かめる。merge・close はしない。未決の決定が在れば 12 章へ反映する。
+
+## 2026-12-31 追記: 指示 bb-qkrhdk（PR #172 の正式レビュー対応。上のどの節よりも新しい状態）
+
+担当は SB-101-npm-registration-spec。worktree は `repo/sb-101-npm-registration-spec`、local の枝は `docs/101-npm-registration-spec-review-local`（基点は PR #172 の head `d30f09cc6feeee2081ee3d6d66cd6e237f092918`）。
+
+### 実施内容
+
+- 確定事項（npmjs と Private Registry の区分、設定で指定、マシン上の情報・`.npmrc`・env・CLI の不使用、Token の手入力の禁止、既存の登録の入口と共通 I/F、Private Registry の URL の入力）と、仕様、PR #184 の head `89c60b0`、固定候補 `45e28026`、#104 の試験 `2726b50` を照合した。
+- サブエージェントは 2 本。①（仕様と ADR・Issue）は照合の結果を返さずに終わったので、親が ADR 0002（PR #170 の head `ee1087ee`）、Issue #101・#49 の本文、仕様を直接読んで行った。②（試験・実装）は結果を返し、未確認とされた点（begin の分岐、初期欄の型の既定、試験 file の同一）は親が原文で確かめた。
+- 仕様 `docs/specs/npm-credential-registration.md` に、注記を 7 か所足した。既存の本文は消していない。未合意の値は決めていない。
+  1. 1.2: 「npmjs.com 以外の registry」は初版（区分 npmjs）の範囲である事。
+  2. 4 章: 宣言・欄なし・接続先の固定は区分 npmjs の形で、PR #184 の manifest とは違う事。
+  3. 12.1: 「1〜11 章が優先」は候補についての物で、ADR 0002 の決定は承認を待たない事。
+  4. 12.7: 実装の `reason` の候補の値と、表の `otp_unsupported` との差（選択肢 3 つ。未合意）。
+  5. 12.11 Q-H: 実装と試験は 3 つの版の完全一致だけで作っている事（未合意）。
+  6. 12.13: 非 loopback の http の拒否と、URL の長さの上限 2048（選択肢 3 つ。未合意）。
+  7. 12.14: 区分 npmjs で URL が空で無い時、実装は `bad_request` で断る事（Sam の技術判断。本人の決定では無い）。
+
+### 確認できた事実
+
+- PR #172: OPEN、draft、head `d30f09cc`、base `integration/80-09-npm-registration`、Development の紐付けは #101 の 1 件、reviewDecision は空。
+- `89c60b0` と `45e28026` の間で、`packages/commands/src` と `.manifest` の差は無い。#104 の試験 5 file は `45e28026` と `2726b50` で同じ blob である。
+- `toolconfig.schema.json` の初期欄の型は、`89c60b0` が text・password、`45e28026` が text・password・select で、既定はどちらも text である。
+- `packages/commands/src/npm` と manifest に、`process.env`・`child_process`・hostname の使用は無い（②の grep。該当はコメントの 1 行だけ）。初期の画面と追加入力に token の欄は無い。
+
+### 変更ファイル
+
+- `docs/specs/npm-credential-registration.md`（注記 7 か所）
+- `docs/handoff-101-npm-credential-spec.md`（この節）
+
+### 検証と未実施
+
+- 実施: `git diff --stat` と差分の読み戻し。
+- 未実施: commit、push、PR・Issue への書込み、build・test、実の registry への要求。Issue #80・#104・#106 のコメントの本文は読んでいない。保存の層が `target` を保存のキーに使わない事は確かめていない。
+
+### 残作業と阻害要因
+
+- 変更は未 commit である。commit と push は指示を待つ。
+- 未合意のまま: `reason` の値（12.7）、Q-E、Q-F、Q-H、Q-I、Q-J、Q-K、Q-B、Q-C、非 loopback の http、URL の長さの上限、区分 npmjs で URL が在る時の扱いの書き方。
+- ADR 0002 は PR #170 に在り、未 merge である。仕様の注記はこの ADR を参照している。
+
+### 再開の手順
+
+1. `cd repo/sb-101-npm-registration-spec && git status --short && git diff` で注記の 7 か所を確かめる。
+2. Board の判断を受けて、commit（docs だけ）と PR #172 の枝 `docs/101-npm-private-registry-spec` への push を行う。取り消す時は `git checkout -- docs/`。
+3. 未合意の点が決まったら、該当の注記を本文へ反映する。
+
+## 2026-12-31 追記: 指示 bb-8z6xq0（12 章を 1 つの候補へ整理。上のどの節よりも新しい状態）
+
+担当は SB-101-npm-registration-spec。worktree は `repo/sb-101-npm-registration-spec`、local の枝は `docs/101-npm-registration-spec-review-local`（基点は PR #172 の head `d30f09cc6feeee2081ee3d6d66cd6e237f092918`）。上の `bb-qkrhdk` の節の「未 commit」「commit と push は指示を待つ」は古い状態である。
+
+### 実施内容
+
+- 仕様 `docs/specs/npm-credential-registration.md` に 12.0（現行の読み方）を足した。12.0.1 既決、12.0.2 既存実装との対応、12.0.3 未合意、12.0.4 履歴として読む記述、の 4 つである。
+- `bb-qkrhdk` の注記 7 か所は、12.0 と本文へ統合した。12.1 の注記は消し、12.7・12.13・12.14 の注記は「現在の技術的挙動」へ書き改め、Q-H は本文にした。1.2 と 4 章の注記は残し、履歴である事を足した。
+- 12.3 の P2・P3、12.4、12.5、12.8 を、3 つの版（6.11.6・7.0.0・7.2.1）の完全一致だけの記述にした。6 系・7 系の全体への対応は謳っていない。
+- 12.7 に 2FA の `reason` の照合を書いた。製品を変えない条件の候補は `issue_failed` である。決定では無い。
+- 12.11 の Q-E に、opaque のまま扱い復号・平文の取出しをしない技術方針を書いた。Q-F は、この作業に要らないので保留にした。
+- 明示の設定、方式の選択、解除・失効、個別の製品名の設定は足していない。
+
+### 確認できた事実
+
+- 既存の公開の `reason`（`register.ts` @ `89c60b0`）: 222 行が `otp_unsupported`、220・422 行が `otp_failed`。
+- `packages/commands/tests/npm-register.test.js` @ `45e28026`: 12 行の `REASONS` は 9 語、89 行が 9 語に限り、394 行が `otp_failed`、412 行が `otp_unsupported`。区分 Private Registry の試験は `reason` の値を期待値にしていない。
+- 保存: `credential-key.md`（`origin/develop`）は `put(scope, command_name, credentials)`・`get(scope, command_name)`。`origin/integration/80-09-npm-registration` の `credential.rs` は `put` が 97 行、`get` が 118 行（`scope`・`command_name`）。
+- 禁止の経路の grep（親が再実行。`89c60b0` と `45e28026` の `packages/commands/src/npm` と manifest）: `process.env`・`child_process`・hostname・`.npmrc` の使用は無い。該当は `npm.ts` の `node:fs` の import と `package.json` の読取り（5・39 行）と、`register.ts` のコメント 1 行だけである。
+- ADR 0001 と docs に「F6」の語は無い。指示の「F6」は機能 6（credential manager）と読んだ。
+
+### 変更ファイル
+
+- `docs/specs/npm-credential-registration.md`
+- `docs/handoff-101-npm-credential-spec.md`（この節と、上の `bb-qkrhdk` の節）
+
+### 検証と未実施
+
+- 実施: `git diff --check`、差分の読み戻し。
+- 未実施: build・test、実の registry への要求、製品・試験・ADR の変更、merge。Issue #80・#104・#106 のコメントの本文は読んでいない。同じ接続元で 2 つの区分を登録した時の挙動は、試験で確かめていない。
+
+### 残作業と阻害要因
+
+- この節を含む docs の commit を、PR #172 の枝 `docs/101-npm-private-registry-spec` へ通常の FF push で出す。push の成否は、`git rev-parse HEAD` と `git rev-parse origin/docs/101-npm-private-registry-spec` の一致で確かめる。一致しない時は、push は済んでいない。
+- 未合意は、仕様の 12.0.3 に在る。
+
+### 再開の手順
+
+1. `cd repo/sb-101-npm-registration-spec && git fetch origin && git status --short --branch && git log --oneline -3`。
+2. `git rev-parse HEAD origin/docs/101-npm-private-registry-spec` が違う時は、remote の head が `d30f09cc` のままである事を確かめてから `git push origin HEAD:docs/101-npm-private-registry-spec`（force は使わない）。remote が進んでいる時は止めて、Board へ報告する。
+3. 未合意の点が決まったら、12.0.3 から 12.0.1 か 12.0.2 へ移し、該当の節の本文を直す。
