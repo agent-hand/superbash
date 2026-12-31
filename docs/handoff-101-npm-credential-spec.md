@@ -130,3 +130,62 @@
 1. Sam の返事（Q-1〜Q-3）を Board 経由で受ける。
 2. 取得済みの source は `.scratch/sb101-private/src/` に在る（6.x の `@verdaccio/auth` は `a8/package/build/`）。U-3 は `a8/package/build/utils.js` の `getMiddlewareCredentials` と `auth.js` 314〜355 行から読む。U-2 は master の `packages/api/src/user.ts` の route の path の定義から読む。
 3. 決定に沿って 12 章を改め、承認の後に 5〜7 章へ反映する。
+
+## 2026-12-31 追記 2: bb-lts9m0（Web UI login 案の絞り込み。最新）
+
+この節が最新。上の「追記」の U-3（6.x での Web UI token の受入れ）、U-4（期限）、U-5（2FA）、U-6（whoami）は、この節の読取り結果で置き換える。仕様の 12 章の本文はまだ改めていない。
+
+### 実施内容
+
+- Board 指示 `bb-lts9m0`（Sam 由来）を受け、公開 npm tarball と GitHub source を読んだ。実の registry への要求は 0 件。
+- 対象: v7.0.0 の `@verdaccio/*` build（`.scratch/sb101-private/src/p7/`）、6.x branch 54f38c6 の source と `@verdaccio/auth` 8.1.11（`a8/`）、`@verdaccio/config` 8.4.3（`c8/`）。
+- 結果の表と仕様案の候補を Board へ返信した。
+
+### 確認できた事実（source の読取りだけ。実動作は未確認）
+
+| 項目 | 6.x | v7.0.0 |
+| --- | --- | --- |
+| Web login route | `POST /sec/login` を web endpoints 配下に mount。`authenticate` だけを呼ぶ（`src/api/web/api/user.ts` 18〜52 行） | `/-/verdaccio/` + `/sec/` + `/login`。`authenticate` だけを呼ぶ（`web/api/user.js` 13〜32 行）。`add_user` は `flags.createUser === true` の時の別 route |
+| 有効条件 | `web.enable` 既定 true、`web.login` 未設定か true | `web.enabled` / `web.enable` 既定 true、`web.login` 未設定か true |
+| `flags.webLogin` | Web login route は参照しない | 参照は `api/index.js` 80 行（npm の v1 login）と config 既定値だけ |
+| Bearer 受理（既定 `api.legacy: true`） | 不可。AES 復号に失敗した Bearer は 403（`auth.js` 355〜405 行） | 可。AES 復号失敗時に JWT を検証する（`auth.js` 427〜451 行） |
+| Bearer 受理（`security.api.jwt` 設定時） | 可（`auth.js` 314〜354 行、`utils.js` 58〜60 行）。API 全体で Basic も受ける | 可（`auth.js` 371〜382 行）。Basic は login route だけ素通し |
+| 期限 | `security.web.sign.expiresIn` 既定 1h。期限切れは匿名扱い | 同じ |
+| 2FA | 読んだ範囲に記述無し | `flags.tfa` 既定 false。Web login route に OTP の記述無し。write は `auth-only` 以外で `npm-otp` が要る |
+| whoami | `remote_user.name` が無ければ 401 | `remote_user.name` を見る。無い時の応答本文は未読 |
+
+### 未確認（未対応として扱う）
+
+- 6.x の `@verdaccio/middleware` の endpoints の値（file を読めていない）。
+- auth plugin が `apiJWTmiddleware` を差し替える構成。
+- 6.x の JWT 設定で `security.api.jwt.verify` の条件が Web token を弾く場合。
+- v7.0.0 の read 系 route への OTP の適用範囲。
+- 6.x branch の未取得 file に `webLogin` や 2FA の参照が在る可能性。
+
+### 仕様案の候補（確定ではない）
+
+1. Private Registry だけ username / password を受ける。token の手入力なし。
+2. `POST {registry}/-/verdaccio/sec/login` を 1 回送る。`PUT /-/user` と signup route は使わない。
+3. 返った token で `GET {registry}/-/whoami` を呼び、username が一致した時だけ登録する。
+4. login の 404、whoami の 401 / 403、username の不一致は未対応として止め、他の経路へ fallback しない。
+5. password は保存しない。
+
+### 変更ファイル
+
+- `docs/handoff-101-npm-credential-spec.md`（この追記だけ）
+
+### 検証
+
+- 実施: 追記の読み戻し。
+- 未実施: 実の registry での動作確認。試験は無い（docs だけ）。
+
+### 残作業・阻害要因
+
+- Sam の決定待ち: Q-A（Web token の既定期限 1h の扱い）、Q-B（2FA 有効時の publish の OTP）、Q-C（6.x 既定設定を未対応とするか）。前の追記の Q-1〜Q-3 も未回答。
+- 仕様 12 章への反映は未着手。push と PR は行っていない。
+
+### 再開の手順
+
+1. Board 経由で Sam の返事を受ける。
+2. 決定に沿って `docs/specs/npm-credential-registration.md` の 12 章を改める。根拠の file は `.scratch/sb101-private/src/` の `p7/`、`a8/`、`c8/`、`6x__*`、`v6-*`。
+3. 承認の後に 5〜7 章へ反映する。
