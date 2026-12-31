@@ -625,3 +625,14 @@
 - 現行の blob `a88d298c68de` での実走は 0 件（compile だけ）。24 件の合格は `86aa4ef`（blob `6664b5de05c8`）の時点の実測で、`769ca3b` では走らせ直していない。
 - この追記 3 の commit は、この後に同じ枝へ通常 push する（handoff だけ）。push の後、PR の本文の head の SHA の行を新しい SHA に書き換える。その結果と Board・Sam への報告は、この追記の時点では未実施。
 - 未実施のまま: 10 件の一度の実走（#111 の固定 commit 待ち。`feat/111-npm-use-direct-api` は `624e476`）、足した 3 つの検査の実行での確認、レビュー。CI の check は 0 件。
+
+### 第 11 版の追記 4（追記 3 の push と本文の head の行。追記 3 より新しい状態）
+
+- 追記 3 の commit は `7fc2d2bc252dbdb0d64193da36ee23d30dcf0949`。origin の `test/165-npm-use-server-test` へ通常 push した（force なし。`232e29f..7fc2d2b` の FF、push exit 0）。上の「その push は未実施」はこの行で置き換える。
+- push の後の読み戻し: PR #167 は state=OPEN、draft=true、base=`2c309d0`、head=`7fc2d2b`、changedFiles=2（handoff +627、試験 file +2051）、mergeable=MERGEABLE、statusCheckRollup 0 件、closingIssuesReferences 1 件。
+- PR #167 の本文の head の SHA の 1 行を `7fc2d2b` に書き換えた（`gh pr edit`、exit 0）。読み戻した本文は書いた物と一致した（末尾の改行と CR を揃えた比較）。追記 3 の本文の一致の確認の結果も yes だった。
+- その時点の `check_messages` は未読 0 件。`feat/111-npm-use-direct-api` は `624e476` のまま、`repo/impl-111-direct-api` の未 commit は 11 行（写していない）。
+- この追記 4 の commit は、この後に同じ枝へ通常 push し（handoff だけ）、本文の head の行をその SHA に合わせる。その後に Board（`bb-61khtg` への reply）と Sam へ報告を送る。この追記の時点では、その push・本文の書き換え・報告は未実施で、成否は未確認。次の再開で、`git ls-remote origin refs/heads/test/165-npm-use-server-test`、`gh pr view 167 --json headRefOid,body`、`check_messages` で確かめる。
+- PR #167 の head は、この後も handoff だけの commit で進む事がある。試験 file の固定は blob `a88d298c68de`（commit `769ca3b` の物）で見る。
+- 未実施のまま: 10 件の一度の実走（#111 の固定 commit 待ち）、足した 3 つの検査の実行での確認、現行の blob での 24 件の走らせ直し、レビュー。CI の check は 0 件。
+- 次に再開する手順は、第 11 版の「次に再開する手順」の 1〜3 のまま。
