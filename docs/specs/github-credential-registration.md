@@ -197,7 +197,7 @@ G-1 と G-3 は 2026-12-30T16:03:37Z にも、G-4・G-5・G-10・G-14 は 2026-1
 - callback URL の wildcard matching は無効にする（G-13 が、不要なら無効を勧めている）。callback URL と `redirect_uri` に fragment を入れない。
 - **Expire user authorization tokens** は選んだままにする（G-12 が強く勧めている。7 章）。
 - App の秘密鍵（JWT 用）は、この登録の流れでは使わない。【図】5.3 は user access token の案で、installation access token の方式と自動的に混ぜない。
-- `client_secret` は credential（6 章）に入れない。App の設定として、資格情報の保存先とは別に持つ（【図】・【#89】U-12）。
+- `client_secret` は credential（6 章）に入れない。App の設定として、資格情報の保存先とは別に持つ（【図】・【#89】U-12）。（#149 の訂正: この点は 10.1 の GQ-4 の訂正に従う。`github-app-manifest-registration.md` 6.4）
 
 【未確定】（第 1 版の記述。10.1 に【決定】がある項目は 10.1 に従う）
 
@@ -262,7 +262,7 @@ G-1 と G-3 は 2026-12-30T16:03:37Z にも、G-4・G-5・G-10・G-14 は 2026-1
 | `features` | 文字列の配列 | いいえ | 5.3 の順 1・2 で選び、権限を確かめた機能 |
 | `verifiedAt` | 時刻（UTC、RFC 3339） | いいえ | 順 4 の照合の時刻 |
 
-- `client_secret`・`code`・`code_verifier`・`state` は入れない。
+- `client_secret`・`code`・`code_verifier`・`state` は入れない。（#149 の訂正: `client_secret` は、この表の欄とは別の最上位の欄 `registration` にだけ保存する。`github-app-manifest-registration.md` 6.4）
 - `repositorySelection`・`repositories`・`features` は登録の時点の写しで、GitHub の側の現在の状態を保証しない。実行の時の対象確認にどう使うかは #105 が決める。
 
 ### 6.2 対象キー
@@ -392,7 +392,7 @@ G-1 と G-3 は 2026-12-30T16:03:37Z にも、G-4・G-5・G-10・G-14 は 2026-1
 | 記号 | 決定 | 未実証・未確定のまま残る事 | 引き渡し先 |
 |---|---|---|---|
 | GQ-1・2・3・9 | 公式の権限を確かめられた機能だけを、選択でき、登録に成功する機能とする | 実証が足りない点（2 つの見出しに載る endpoint の権限、asset のアップロードの権限、個人アカウントでの installation access token、Only select repositories と新しい repository）は未確定のまま。各機能がこの条件を満たすかの当てはめは、この文書では行っていない | asset のアップロードと API の利用の詳細は #105 |
-| GQ-4 | App の slug・`client_id`・callback・権限構成は、provider 個別の既存の設定の経路に置く。`client_secret` の実値は manifest にも資格情報にも保存しない | 実際の設定の経路は未実証。実装は typed resolver と合成の fixture で行う。本番での利用は未確認 | 登録の実装 |
+| GQ-4 | App の slug・`client_id`・callback・権限構成は、provider 個別の既存の設定の経路に置く。`client_secret` の実値は manifest に保存しない。資格情報の record（接続元キーと最上位 command `github` の 1 件）の `registration` 欄にだけ保存し、通常の実行の葉へは渡さない（#149 の訂正。規則は `github-app-manifest-registration.md` 6.4。訂正の前は「manifest にも資格情報にも保存しない」） | 実際の設定の経路は未実証。実装は typed resolver と合成の fixture で行う。本番での利用は未確認 | 登録の実装 |
 | GQ-5 | 設定の宣言だけで、付与済みの権限を信頼しない。installation の応答の `permissions`・`account`（id）・`suspended_at` を照合する | `permissions` の値の形と 4.1 の見出しとの対応は確かめていない（5.3） | 登録の実装 |
 | GQ-6・10 | setup callback も OAuth の callback も、共通の既存の HTTP の `/credential/callback` で受ける。段階（phase）は個別の `context` で区別する | — | 登録の実装 |
 | GQ-7 | setup callback で `state` が無い物・合わない物は受け入れない | インストール URL の `state` が実際の callback で返る事は未実証。合成の実装を先行し、実証による受入れを必須とする | 登録の試験・実装 |
