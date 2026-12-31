@@ -26,7 +26,7 @@
 ### 検証の結果（実測）
 
 - 新しい GitHub の試験 4 file: 28 件中 28 件成功（登録の 3 file が 26 件、T-15 の `github-usage.test.js` が 2 件）。
-- T-15 を足した後の `node --test tests/*.test.js`: 148 件、成功 142、失敗 5、skip 1（失敗は下と同じ 5 件。skip の 1 件がどの試験かは確かめていない）。
+- T-15 を足した後の `node --test tests/*.test.js`: 148 件、成功 142、失敗 5、skip 1（失敗は下と同じ 5 件。skip の 1 件は `upload/release: darwin 以外では終了 4、受け口と一時保存を作らない` で、GitHub の登録とは別の試験）。
 - `node --test tests/*.test.js`（build の前）: 146 件、成功 140、失敗 5。
 - 失敗 5 件は基点 `ee6d8ca` の写し（`git archive`）でも同じ 5 件で失敗する（基点: 120 件、成功 114、失敗 5）。内訳は葉の一覧の期待値 4 件（`exitcodes.test.js` 2・`publish.test.js` 1・`spec.test.js` 1）と、`static.test.js`「宛先を持たない」1 件（`register.ts` の `GITHUB_ENDPOINTS` の行）。今回の変更で増えた失敗は無い。
 - `npm run build`: 成功。`tools/github/dist/cli.mjs credential register` へ `{"op":"begin","input":{},"context":{}}` → `{"kind":"failed","reason":"app_config_missing"}` で終了 0。JSON でない stdin → 終了 2、stdout は空。
