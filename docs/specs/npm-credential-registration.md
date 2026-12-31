@@ -589,3 +589,15 @@ Sam の決定が要る事:
 - 既存の token の手入力の追加。自動の失効の追加。認証の fallback の追加。
 - PR #172 に含まれる、本書の他の文書（指示 `bb-81wwkt` の言う他の 8 docs）の変更。それらは #145 の確定済みの内容に依存する物で、指示 `bb-81wwkt` の改訂では変えていない。
 - remote への push。
+
+### 12.13 共通登録I/Fへの接合（Sam技術レビューの合成実装候補）
+
+11:50以降の独立試験#104で、既存入口を使わず別のprivate登録関数を仮定した差異を解消する。ここは本人の新決定・ADRではなく、本人の既決方針（同じnpmコマンドの設定、npmjs/Private Registry、registry URL指定、ホスト情報不使用）を満たす最小の技術候補である。
+
+- 既存の `npm credential register` と `RegistrationRequest` の `op: begin/resume`、`RegistrationStep` を使う。別の公開コマンド、別の内部関数名を試験契約にしない。
+- 初期画面の通常値は既存npmjs。区分選択は既存 `select` 型の `registryType`（値 `npmjs` / `private-registry`）、Private Registry URL は既存 `text` 型の `registry`。入力は `begin(input={registryType:"private-registry",registry:"https://registry.example/npm/"})`。npmjsの既存 `begin(input={})` を互換維持し、明示 `registryType:"npmjs"` は既存npmjs経路。Private RegistryのみURL必須、初期画面へのpassword/Tokenの追加禁止。条件付き画面の新I/Fは足さない。
+- Private Registryのbeginは登録URLの正規化及び既存候補の公開バージョン確認を先行、対応経路が判別できた場合だけ既存 `kind:"input"` で `username`(text) と `password`(password) の必須欄を返す。最初の追加inputで個別の認証を受けるための限定例外はGiteaと同じ既存password型の技術候補とし、他providerや全入力欄へ拡張しない。passwordはcontextへ入れず、resume(input) の秘密経路から受ける。個別コマンドが12.5の候補に従うHTTP手順を実施し、whoami照合成功時だけcompletedで12.5.3の型を返す。保存は共通側。認証失敗による別方式へのfallback・Token入力・OTP入力・host認証・外部CLIは禁止のまま。
+- URLは12.4.1を維持し、userinfoは拒否、同origin・base pathを保持、redirectは追わない。非loopbackのHTTPで実passwordを送る方針は未合意のため、合成試験はloopbackだけ、実HTTPは許可とみなさない。
+- 公開版の6.11.6・7.0.0・7.2.1の合成fixtureを対象に、12.5.3のkind private-registry、opaque token、expiresAt:null（期限不明）、正規化registry、completed.targetは保存キーに不使用を技術候補として固定し、npmjs GATの期限必須を維持する。版不明・非標準の任意設定I/Fは未決で、今は別方式に切り替えず失敗とする。実対応範囲は実測後にのみ宣言。
+
+#104は新しい公開/内部I/Fではなく、この既存葉のbegin/resumeの実入口に対して独立試験を作る。#49は別担当で合成実装候補を作る。既存npmjs独立21条件を維持し、実provider認証は未実証。
