@@ -69,6 +69,13 @@ pub struct Command {
     /// `tools_list` は宣言の有無で絞らず、宣言の無い要素の利用可否・不可理由を null で返す（Issue #83）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub register: Option<RegisterDef>,
+    /// 実行する側の宣言（credential-interface.md 5.3、P-12）。葉だけが持つ。
+    #[serde(
+        default,
+        rename = "targetBinding",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub target_binding: Option<TargetBinding>,
 }
 
 /// 登録画面の宣言。利用可否と理由は宣言値で、superbash は判定しない。
@@ -80,6 +87,13 @@ pub struct RegisterDef {
     /// 利用できない理由（宣言値）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<String>,
+    /// 共通管理で参照する資格情報の識別子。`available` が true の時は必須で、toolset 内で重複しない（5.3）。
+    #[serde(
+        default,
+        rename = "credentialRef",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub credential_ref: Option<String>,
     pub screen: ScreenDef,
     /// 画面の送信の宣言。ある時だけ、画面の入力値を `register_submit` で command へ渡せる
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -95,6 +109,17 @@ pub struct SubmitDef {
     /// 葉へ渡す固定の引数（宣言値。入力値は入れない）
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub args: serde_json::Map<String, serde_json::Value>,
+}
+
+/// 実行する葉が参照する資格情報と、対象を指す実行引数（P-12）。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TargetBinding {
+    #[serde(rename = "credentialRef")]
+    pub credential_ref: String,
+    /// 書かないのは、対象を持たない credential だけ（要否の印は仕様に無い。検査は空文字だけ）。
+    #[serde(default, rename = "targetArg", skip_serializing_if = "Option::is_none")]
+    pub target_arg: Option<String>,
 }
 
 /// 画面定義。superbash がここから HTML を作る。
@@ -150,8 +175,10 @@ pub fn split_seq(name: &str) -> Vec<&str> {
 /// 並びの名前を引いた結果。
 #[derive(Debug)]
 pub enum Resolved<'a> {
-    /// 葉。`head` は argv の頭（上の要素の `spec.subcommand` と、上の要素より下の名前）
+    /// 葉。`top` は解決で実際に通った最上位の要素。
+    /// `head` は argv の頭（上の要素の `spec.subcommand` と、上の要素より下の名前）
     Leaf {
+        top: &'a Command,
         node: &'a Command,
         head: Vec<&'a str>,
     },
@@ -185,7 +212,7 @@ pub fn resolve<'a>(commands: &'a [Command], words: &[&str]) -> Resolved<'a> {
     if node.is_group() {
         Resolved::Group(node)
     } else {
-        Resolved::Leaf { node, head }
+        Resolved::Leaf { top, node, head }
     }
 }
 
@@ -349,6 +376,7 @@ impl ToolConfig {
             }
         }
         check_siblings(&self.commands, "")?;
+        check_credentials(&self.commands)?;
         for c in &self.commands {
             let Some(tool) = &c.tool else {
                 bail!("command {} に tool が無い", c.name);
@@ -373,12 +401,88 @@ impl ToolConfig {
                 }
             }
         }
+        validate_registration(self)?;
         Ok(())
     }
 }
 
 /// bin の直後の予約の語（設計 3.4・6.9）。
 const HELP: &str = "help";
+
+/// 登録の宣言の検査（credential-interface.md 5.3、P-12）。
+/// `register.credentialRef` は、書いてあれば空で無く、toolset の中で重複しない。
+/// `targetBinding` は葉だけが持ち、`credentialRef`・`targetArg` は空で無い。
+/// `available: true` の時の `credentialRef`・`submit` の必須は、ここでは検査しない
+/// （基点の fixture に、どちらも無い `available: true` の宣言がある。登録の開始の時に断る）。
+fn validate_registration(cfg: &ToolConfig) -> Result<()> {
+    fn walk<'a>(nodes: &'a [Command], path: &str, refs: &mut Vec<(&'a str, String)>) -> Result<()> {
+        for c in nodes {
+            let here = if path.is_empty() {
+                c.name.clone()
+            } else {
+                format!("{path} {}", c.name)
+            };
+            if let Some(cr) = c
+                .register
+                .as_ref()
+                .and_then(|r| r.credential_ref.as_deref())
+            {
+                if cr.trim().is_empty() {
+                    bail!("command {here} の register.credentialRef が空");
+                }
+                if let Some((_, other)) = refs.iter().find(|(x, _)| *x == cr) {
+                    bail!(
+                        "command {here} の register.credentialRef {cr} が command {other} と重複"
+                    );
+                }
+                refs.push((cr, here.clone()));
+            }
+            if let Some(tb) = &c.target_binding {
+                if c.is_group() {
+                    bail!("command {here} は群なので targetBinding を持てない");
+                }
+                if tb.credential_ref.trim().is_empty() {
+                    bail!("command {here} の targetBinding.credentialRef が空");
+                }
+                if tb
+                    .target_arg
+                    .as_deref()
+                    .is_some_and(|a| a.trim().is_empty())
+                {
+                    bail!("command {here} の targetBinding.targetArg が空");
+                }
+            }
+            walk(&c.subcommands, &here, refs)?;
+        }
+        Ok(())
+    }
+    let mut refs = Vec::new();
+    walk(&cfg.commands, "", &mut refs)
+}
+
+/// 資格情報の宣言（`register.credentialRef`・`targetBinding`）の形を確かめる。
+fn check_credentials(commands: &[Command]) -> Result<()> {
+    for c in commands {
+        if let Some(r) = &c.register
+            && r.credential_ref.as_deref() == Some("")
+        {
+            bail!("command {} の register.credentialRef が空", c.name);
+        }
+        if let Some(b) = &c.target_binding {
+            if b.credential_ref.is_empty() {
+                bail!("command {} の targetBinding.credentialRef が空", c.name);
+            }
+            if b.target_arg.as_deref() == Some("") {
+                bail!("command {} の targetBinding.targetArg が空", c.name);
+            }
+            if !c.subcommands.is_empty() {
+                bail!("command {} の targetBinding は葉だけに書ける", c.name);
+            }
+        }
+        check_credentials(&c.subcommands)?;
+    }
+    Ok(())
+}
 
 fn check_siblings(siblings: &[Command], path: &str) -> Result<()> {
     let mut seen = std::collections::BTreeSet::new();
