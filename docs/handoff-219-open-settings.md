@@ -79,3 +79,33 @@
 - この追記も文書だけの commit で、PR #220 の head は進む。実装と試験の固定 SHA は `db5bc91` のまま。試験を最後に実行したのは head `bf6bae7` で、それ以降の commit は本書 1 file だけ。
 - 予定（この追記の時点では未実施）: この commit の head の SHA を Board へ 1 回だけ通知する。通知の後は、文書だけの commit を理由にした追報と追記は行わない。
 - 未実施・未確認と、次に再開する手順は上の節から変わらない。
+
+## 2026-12-31 追記 4: develop への統合・Issue の close・枝の撤収（最新。上の 4 節より後の状態）
+
+対象の指示は Board 経由の `bb-etmgu8`（送り主 `sam-http`。PR #220 の draft 解除と `develop` への統合の承認）。この節は統合の後に、`origin/develop`（`ed3bbf4`）起点の枝 `docs/219-handoff-after-merge` で書いた。
+
+### 実施内容と確認できた事実
+
+- 追記 3 で「予定」としていた Board への head の通知（追報 3、head `e9e0ab0`）は送信した。追記 3 の「未実施」は古い状態。
+- 統合の前の読み戻し: PR #220 は OPEN・draft・base `develop`・head `e9e0ab0855a75d963a87fcdd727ee7ab6372debc`・`MERGEABLE` / `CLEAN`・check 0 件・review 0 件。`db5bc91` から `e9e0ab0` までの差分は本書 1 file だけ。
+- draft を解除し、merge commit 方式（head を `e9e0ab0` に固定）で `develop` へ統合した。PR #220 は `MERGED`（`mergedAt` 2026-12-31T13:27:42Z）、merge commit は `ed3bbf4e8e3926b168316a37ac039e0449bfecf4`（親は `55aa54c` と `e9e0ab0`）。`develop` の head は `ed3bbf4`。
+- Issue #219 は統合の後も OPEN だった（自動では閉じなかった）。指示に従い、merge SHA を書いた comment を付けて close した。読み戻しは `CLOSED` / `COMPLETED`（`closedAt` 2026-12-31T13:28:22Z）、T1〜T5 の 5 行は `[x]`、`closedByPullRequestsReferences` は #220（`MERGED`）。
+- 撤収の前の確認: 専用 worktree は未 commit 0 行、stash 0、未 push 0、`origin/develop` に無い commit 0。PR の 10 file は worktree の head と `origin/develop` で同じ内容。
+- 枝 `fix/219-open-settings` を local（`git branch -d`）と remote の両方から消した。読み戻しは local 0 件、remote 0 件。`e9e0ab0` は `origin/develop` に含まれたまま。PR #220 は `MERGED` のままで、commit 5 件の履歴が残っている。Issue #219 の `linkedBranches` は 0 件になった（PR #220 の紐付けは残る）。
+- `main` は `c58b0d250ca9915b8a6f44b130d87ca8d44ab0b1` で、統合の後と枝の削除の後の 2 回の読み取りで同じだった。`main`・tag・npm 公開・203 切替は指示の対象外で、触っていない。
+
+### 変更ファイル
+
+- この追記は本書 1 file だけ。枝は `docs/219-handoff-after-merge`。
+
+### 試験・検証
+
+- 指示のとおり、試験は再実行していない。最後に実行したのは head `bf6bae7` での関連試験の全体（failed 0）。merge commit `ed3bbf4` の上では試験を実行していない。
+- 未実施・未確認: 実 Host（Bantou）での表示と直接起動、全件試験、レビューの記録（GitHub 上の review は 0 件。レビュー済みという事は指示の本文で受けた）。
+
+### 残作業・次に再開する手順
+
+- この追記は `develop` へまだ入っていない。枝 `docs/219-handoff-after-merge` を push し、`develop` 向けの PR を作る。その PR の merge は指示 `bb-etmgu8` の承認の範囲に無いので、Board・Sam の判断を受けてから行う。
+- 専用 worktree `repo/sb-219-open-settings` は、この commit の push の後に外す（この追記の時点では未実施。結果は上の PR の本文と Board への報告に書く）。
+- 作業ディレクトリの直下に、Issue 本文の控え `.issue-219-body*.md` と追記の下書き `.handoff-219-append*.md` が残っている（git の管理外。消していない）。
+- 再開する時は、`develop` の最新から新しい worktree を作る。実 Host での表示確認を行う場合は、最初の節の「残作業・次に再開する手順」を見る。
