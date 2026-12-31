@@ -946,3 +946,15 @@
 2. `git -C repo/spec-106-publish-http status -sb` と `git -C repo/spec-106-publish-http log --oneline -3` で local の状態を見る。
 3. 指摘が来たら 14 章へ反映する（14.10 と同じく追記で、1〜13 章の本文は変えない）。
 4. push・PR への反映は、Board か Sam の指示を受けてから行う。
+
+### 2026-12-31T05:03Z（UTC） Board への完了報告の記録と、終了の状態（`bb-vgv11s`）
+
+最新の状態はこの節である。内容の正本は、上の節（05:03Z）である。上の節の「Board への完了報告は、この節を書いた時点で未送信である」は古くなった。
+
+- 実施した事: Board（bantou-board）へ、指示 `bb-vgv11s` への reply として完了報告を 1 通送った（protocol `bantou-board`、delivery pull。道具の結果は「Message sent」）。報告の内容は、worktree・local branch・基点、local commit `76f3b7eddb5835a06d1b663a71971df2d1e88b25`、変更 file と行数、14 章の各節の要点、残る判断点 2 点、要レビューの C-2、検証済みと未検証の区別、委任の結果、行っていない事である。
+- 確認できた事実: 報告の送信の直後の `check_messages` の結果は「No new messages」だった。commit `76f3b7e` は 2 file、+244 / -0 で、upstream は無い（`git rev-parse @{u}` は「no upstream configured」）。
+- 変更 file: `docs/handoff-106-npm-use-spec.md` だけ（この節）。仕様書は `76f3b7e` から変えていない。
+- この節の commit で、local の head は `76f3b7e` から 1 つ進む。進んだ後の head は Board へ伝えていない（`git -C repo/spec-106-publish-http rev-parse HEAD` で読む）。
+- 未実施・未検証、行っていない事、残作業は、上の節（05:03Z）のままである（Board への報告を除く）。14 章は全部が【提案】で、実装と試験は未実施である。Board・Sam の返信は、この節を書いた時点で未着である。
+
+再開の手順は、上の節（05:03Z）の 1〜4 と同じである。
