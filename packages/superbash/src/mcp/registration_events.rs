@@ -11,9 +11,10 @@
 //!    callback を待つ時だけ、その起動で渡した state が有効になる。他の時、呼ぶ側は state を捨てる。
 //! 3. `register_status` の先頭で `take_due` を呼ぶ。`Resume` は 1 つの呼出しだけが得る。
 //! 4. `finish_resume` が `Err(Cancelled)` を返したら、呼ぶ側は保管（put）をしない。
+//! 5. callback 待ちの間だけ `attach_form` で中継の form を結び、`take_form` で 1 回だけ取り出す。
 //!
 //! 時刻は全て引数で受ける（この module は `Instant::now()` を呼ばない）。
-//! state・callback の値は、`Debug` と誤りの文に出さない。
+//! state・callback の値・中継 form の id と fields は、`Debug` と誤りの文に出さない。
 
 use std::collections::HashMap;
 use std::fmt;
@@ -34,8 +35,25 @@ pub const CALLBACK_HTML_OK: &str = "<!doctype html><html><head><meta charset=\"u
 pub const CALLBACK_HTML_REJECTED: &str = "<!doctype html><html><head><meta charset=\"utf-8\"><title>superbash</title></head><body><p>This authorization link is not valid.</p></body></html>";
 /// callback の query の長さの上限（bytes）。超えれば受けない。
 pub const MAX_CALLBACK_QUERY: usize = 8192;
+/// 中継 page の path の前置（`GET`。後ろに 1 回用 id が続く）
+pub const FORM_PATH_PREFIX: &str = "/credential/form/";
+/// `post.fields` の名前と値の bytes の合計の上限
+pub const MAX_POST_FIELDS_BYTES: usize = 16384;
 
 const STATE_BYTES: usize = 32;
+
+/// 中継する form。`action` は送り先、`fields` は名前と値。値は `Debug` に出さない。
+#[derive(Clone, PartialEq, Eq)]
+pub struct PostForm {
+    pub action: String,
+    pub fields: Vec<(String, String)>,
+}
+
+impl fmt::Debug for PostForm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PostForm({} fields)", self.fields.len())
+    }
+}
 
 /// step が返した待ち方。
 #[derive(Clone, PartialEq, Eq)]
@@ -149,6 +167,8 @@ enum End {
 enum Phase {
     AwaitCallback {
         state: String,
+        /// 中継 form。1 回用 id と組。最初の取出しで `None` に戻す。phase が替わると無効。
+        form: Option<(String, PostForm)>,
     },
     CallbackReady {
         params: Vec<(String, String)>,
@@ -296,7 +316,7 @@ impl Events {
                 if state.is_empty() {
                     return Err(EventError::Internal);
                 }
-                Ok(Phase::AwaitCallback { state })
+                Ok(Phase::AwaitCallback { state, form: None })
             }
             Wait::Poll { retry_after_ms } => {
                 if !(POLL_MIN_MS..=POLL_MAX_MS).contains(&retry_after_ms) {
@@ -370,7 +390,7 @@ impl Events {
         let mut recs = self.lock();
         let found = recs
             .values_mut()
-            .find(|r| matches!(&r.phase, Phase::AwaitCallback { state: s } if same(s, state)));
+            .find(|r| matches!(&r.phase, Phase::AwaitCallback { state: s, .. } if same(s, state)));
         let Some(rec) = found else {
             return Delivered::Ignored;
         };
@@ -478,6 +498,49 @@ impl Events {
                 Cancel::Cancelled
             }
         }
+    }
+
+    /// callback を待つ登録（`Phase::AwaitCallback`）に form を結び付け、新しい 1 回用 id を返す。
+    /// id は callback の state とは別の乱数。同じ待ちに再度呼ぶと、前の id は無効になる。
+    pub fn attach_form(
+        &self,
+        registration_id: &str,
+        owner: &str,
+        form: PostForm,
+        now: Instant,
+    ) -> Result<String, EventError> {
+        let mut recs = self.lock();
+        let Some(rec) = recs.get_mut(registration_id).filter(|r| r.owner == owner) else {
+            return Err(EventError::NotFound);
+        };
+        self.expire(rec, now);
+        if let Phase::Ended { end, .. } = rec.phase {
+            return Err(end_error(end));
+        }
+        let Phase::AwaitCallback { form: slot, .. } = &mut rec.phase else {
+            return Err(EventError::OutOfOrder);
+        };
+        let id = random_state()?;
+        *slot = Some((id.clone(), form));
+        Ok(id)
+    }
+
+    /// 1 回用 id で form を取り出す。待ちが有効な間の最初の 1 回だけ `Some`。
+    /// state と callback 待ちは残す。合わない id では何も変えない。
+    pub fn take_form(&self, id: &str, now: Instant) -> Option<PostForm> {
+        if id.is_empty() {
+            return None;
+        }
+        let mut recs = self.lock();
+        let found = recs.values_mut().find(|r| {
+            matches!(&r.phase, Phase::AwaitCallback { form: Some((fid, _)), .. } if same(fid, id))
+        });
+        let rec = found?;
+        self.expire(rec, now);
+        let Phase::AwaitCallback { form: slot, .. } = &mut rec.phase else {
+            return None;
+        };
+        slot.take().map(|(_, form)| form)
     }
 }
 
@@ -1058,5 +1121,151 @@ mod tests {
         }
         let long = format!("state=s&x={}", "a".repeat(MAX_CALLBACK_QUERY));
         assert_eq!(parse_callback_query(&long), None);
+    }
+
+    fn post_form() -> PostForm {
+        PostForm {
+            action: "https://login.example/submit".to_string(),
+            fields: vec![
+                ("login".to_string(), "SECRET-FIELD".to_string()),
+                ("token".to_string(), "SECRET-VALUE".to_string()),
+            ],
+        }
+    }
+
+    #[test]
+    fn form_is_taken_once_and_id_differs_from_state() {
+        let ev = events();
+        let t = Instant::now();
+        let state = open_callback(&ev, t);
+        let id = ev.attach_form(ID, OWNER, post_form(), t).unwrap();
+        assert_ne!(id, state);
+        assert_eq!(id.len(), STATE_BYTES * 2);
+        assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(ev.take_form(&id, t), Some(post_form()));
+        assert_eq!(ev.take_form(&id, t), None);
+    }
+
+    #[test]
+    fn second_attach_replaces_the_form_id() {
+        let ev = events();
+        let t = Instant::now();
+        open_callback(&ev, t);
+        let first = ev.attach_form(ID, OWNER, post_form(), t).unwrap();
+        let second = ev.attach_form(ID, OWNER, post_form(), t).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(ev.take_form(&first, t), None);
+        assert_eq!(ev.take_form(&second, t), Some(post_form()));
+    }
+
+    #[test]
+    fn unknown_form_id_is_none() {
+        let ev = events();
+        let t = Instant::now();
+        open_callback(&ev, t);
+        let id = ev.attach_form(ID, OWNER, post_form(), t).unwrap();
+        assert_eq!(ev.take_form("nope", t), None);
+        assert_eq!(ev.take_form("", t), None);
+        // 合わない id では消費しない
+        assert_eq!(ev.take_form(&id, t), Some(post_form()));
+    }
+
+    #[test]
+    fn cancel_drops_form() {
+        let ev = events();
+        let t = Instant::now();
+        open_callback(&ev, t);
+        let id = ev.attach_form(ID, OWNER, post_form(), t).unwrap();
+        assert_eq!(ev.cancel(ID, OWNER, t), Cancel::Cancelled);
+        assert_eq!(ev.take_form(&id, t), None);
+    }
+
+    #[test]
+    fn deadline_drops_form() {
+        let ev = events().with_deadline(ms(100));
+        let t = Instant::now();
+        open_callback(&ev, t);
+        let id = ev.attach_form(ID, OWNER, post_form(), t).unwrap();
+        assert_eq!(ev.take_form(&id, t + ms(100)), None);
+    }
+
+    #[test]
+    fn callback_drops_form() {
+        let ev = events();
+        let t = Instant::now();
+        let state = open_callback(&ev, t);
+        let id = ev.attach_form(ID, OWNER, post_form(), t).unwrap();
+        assert_eq!(ev.deliver_callback(&state, code(), t), Delivered::Accepted);
+        assert_eq!(ev.take_form(&id, t), None);
+    }
+
+    #[test]
+    fn replaced_wait_drops_form() {
+        let ev = events();
+        let t = Instant::now();
+        let state = open_callback(&ev, t);
+        let id = ev.attach_form(ID, OWNER, post_form(), t).unwrap();
+        ev.deliver_callback(&state, code(), t);
+        assert!(matches!(ev.take_due(ID, OWNER, t), Due::Resume(_)));
+        let next = ev.prepare_state().unwrap().unwrap();
+        ev.finish_resume(ID, Next::Wait(Wait::Callback { state: next }), t)
+            .unwrap();
+        assert_eq!(ev.take_form(&id, t), None);
+    }
+
+    #[test]
+    fn take_form_leaves_callback_accepted() {
+        let ev = events();
+        let t = Instant::now();
+        let state = open_callback(&ev, t);
+        let id = ev.attach_form(ID, OWNER, post_form(), t).unwrap();
+        assert_eq!(ev.take_form(&id, t), Some(post_form()));
+        assert_eq!(ev.deliver_callback(&state, code(), t), Delivered::Accepted);
+        assert!(matches!(
+            ev.take_due(ID, OWNER, t),
+            Due::Resume(Event::Callback { .. })
+        ));
+    }
+
+    #[test]
+    fn other_owner_cannot_attach_form() {
+        let ev = events();
+        let t = Instant::now();
+        open_callback(&ev, t);
+        assert_eq!(
+            ev.attach_form(ID, "conn-b", post_form(), t),
+            Err(EventError::NotFound)
+        );
+        assert_eq!(
+            ev.attach_form("unknown", OWNER, post_form(), t),
+            Err(EventError::NotFound)
+        );
+    }
+
+    #[test]
+    fn attach_form_on_poll_is_out_of_order() {
+        let ev = events();
+        let t = Instant::now();
+        ev.open(
+            ID,
+            OWNER,
+            Wait::Poll {
+                retry_after_ms: 1000,
+            },
+            t,
+        )
+        .unwrap();
+        assert_eq!(
+            ev.attach_form(ID, OWNER, post_form(), t),
+            Err(EventError::OutOfOrder)
+        );
+    }
+
+    #[test]
+    fn post_form_debug_hides_values() {
+        let text = format!("{:?}", post_form());
+        assert_eq!(text, "PostForm(2 fields)");
+        assert!(!text.contains("SECRET"), "{text}");
+        assert!(!text.contains("login.example"), "{text}");
     }
 }

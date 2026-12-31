@@ -5,4 +5,5 @@ pub mod exec;
 pub mod http;
 pub mod registration;
 pub mod registration_events;
+pub mod relay_form;
 pub mod server;

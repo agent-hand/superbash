@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 
 use crate::mcp::exec::BoundedOutcome;
-use crate::mcp::registration_events::{Due, Event, EventError, Events, Next, Wait};
+use crate::mcp::registration_events::{
+    Due, Event, EventError, Events, FORM_PATH_PREFIX, MAX_POST_FIELDS_BYTES, Next, PostForm, Wait,
+};
 
 /// 登録 step の stdout の JSON 全体の上限（改行を含む）。
 pub const STEP_STDOUT_LIMIT: usize = 65536;
@@ -276,6 +278,8 @@ pub enum Step {
         url: String,
         wait: StepWait,
         context: Value,
+        /// 中継する form の名前と値。無い時は None（従来の open action）。
+        post: Option<Vec<(String, String)>>,
     },
     Pending {
         retry_after_ms: u64,
@@ -304,6 +308,64 @@ pub enum StepError {
     Credentials,
     RetryAfter,
     ContextTooLarge,
+    /// `post` の形・件数・合計・待ち方・`https` 以外。値は持たない。
+    Post,
+}
+
+/// `post.fields`。無い時は None。在る時は object で、値は全部文字列、名前は空でない。
+fn take_post(
+    o: &Map<String, Value>,
+    url: &str,
+    wait: StepWait,
+) -> Result<Option<Vec<(String, String)>>, StepError> {
+    let Some(post) = o.get("post") else {
+        return Ok(None);
+    };
+    let Some(post) = post.as_object() else {
+        return Err(StepError::Post);
+    };
+    if post.len() != 1 || !post.contains_key("fields") {
+        return Err(StepError::Post);
+    }
+    let Some(fields) = post.get("fields").and_then(Value::as_object) else {
+        return Err(StepError::Post);
+    };
+    if fields.len() > MAX_FIELDS {
+        return Err(StepError::Post);
+    }
+    if !matches!(wait, StepWait::Callback) || !url.starts_with("https://") {
+        return Err(StepError::Post);
+    }
+    let mut out = Vec::with_capacity(fields.len());
+    let mut bytes = 0usize;
+    for (name, value) in fields {
+        if name.is_empty() {
+            return Err(StepError::Post);
+        }
+        let Some(s) = value.as_str() else {
+            return Err(StepError::Post);
+        };
+        bytes = bytes.saturating_add(name.len()).saturating_add(s.len());
+        if bytes > MAX_POST_FIELDS_BYTES {
+            return Err(StepError::Post);
+        }
+        out.push((name.clone(), s.to_string()));
+    }
+    Ok(Some(out))
+}
+
+/// callback URL から `scheme://authority` だけを切る。path・query・fragment は捨てる。
+fn callback_origin(url: &str) -> Option<String> {
+    let (scheme, rest) = if let Some(rest) = url.strip_prefix("https://") {
+        ("https", rest)
+    } else {
+        ("http", url.strip_prefix("http://")?)
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    Some(format!("{scheme}://{authority}"))
 }
 
 fn valid_url(u: &str) -> bool {
@@ -394,10 +456,12 @@ pub fn parse_step(o: &BoundedOutcome) -> Result<Step, StepError> {
                 },
                 _ => return Err(StepError::Shape),
             };
+            let post = take_post(obj, url, wait)?;
             Ok(Step::Interaction {
                 url: url.to_string(),
                 wait,
                 context: take_context(obj)?,
+                post,
             })
         }
         "pending" => Ok(Step::Pending {
@@ -714,6 +778,16 @@ impl Registry {
     /// 登録処理を作り、`begin` の起動を返す。state と callback URL は `Events` だけから取る
     /// （state は必ず渡す。callback URL は設定が在る時だけ渡す）。
     pub fn create(&self, new: NewRegistration) -> io::Result<Job> {
+        self.create_with_existing(new, None)
+    }
+
+    /// `create` と同じ。`registration` が在る時だけ、`begin` の要求に `existing: { registration }` を足す
+    /// （Issue #194、仕様 6.4 規則 2）。値の中身は解釈しない。記録には残さず、`resume` の要求には出ない。
+    pub fn create_with_existing(
+        &self,
+        new: NewRegistration,
+        registration: Option<Value>,
+    ) -> io::Result<Job> {
         let id = random_hex()?;
         let state = self
             .events
@@ -733,7 +807,10 @@ impl Registry {
         if let Some(url) = &callback_url {
             start.insert("callbackUrl".into(), json!(url));
         }
-        let request = json!({ "op": "begin", "input": new.input, "context": start });
+        let mut request = json!({ "op": "begin", "input": new.input, "context": start });
+        if let Some(registration) = registration {
+            request["existing"] = json!({ "registration": registration });
+        }
         let job = Job {
             registration_id: id.clone(),
             command: new.command.clone(),
@@ -766,6 +843,33 @@ impl Registry {
         records.retain(|_, r| !(r.status.is_terminal() && now >= r.expires_at + ttl));
         records.insert(id, record);
         Ok(job)
+    }
+
+    /// callback 待ちへ入れた後に中継 form を結び、画面の action を中継 URL に差し替える。
+    /// 失敗した時は待ちを消し、action は残さない（呼ぶ側が終端にする）。
+    fn bind_form(
+        &self,
+        id: &str,
+        owner: &str,
+        rec: &mut Record,
+        form: PostForm,
+        resumed: bool,
+        now: Instant,
+    ) -> Result<(), EventError> {
+        let Some(origin) = rec.callback_url.as_deref().and_then(callback_origin) else {
+            return self
+                .close_events(id, owner, resumed, now)
+                .and(Err(EventError::Internal));
+        };
+        match self.events.attach_form(id, owner, form, now) {
+            Ok(form_id) => {
+                rec.action_url = Some(format!("{origin}{FORM_PATH_PREFIX}{form_id}"));
+                Ok(())
+            }
+            Err(_) => self
+                .close_events(id, owner, resumed, now)
+                .and(Err(EventError::Internal)),
+        }
     }
 
     /// step が待ちを返した時。`take_due` の再開なら `finish_resume`、他は `open`。
@@ -839,17 +943,44 @@ impl Registry {
                     .close_events(id, &owner, resumed, now)
                     .and(Err(EventError::Internal)),
             },
-            Ok(Step::Interaction { url, wait, context }) => {
+            Ok(Step::Interaction {
+                url,
+                wait,
+                context,
+                post,
+            }) => {
                 rec.context = context;
                 rec.status = Status::Waiting;
-                rec.action_url = Some(url);
+                // 中継する時は、元の url を記録へ残さない。成功した時だけ中継 URL を入れる。
+                rec.action_url = if post.is_none() {
+                    Some(url.clone())
+                } else {
+                    None
+                };
                 match wait {
                     StepWait::Callback => {
                         rec.waiting = Waiting::Callback;
                         // callback 待ちへ入れるのは、callback URL を固定した登録だけ。
                         match state.filter(|_| rec.callback_url.is_some()) {
                             Some(state) => {
-                                self.enter_wait(id, &owner, resumed, Wait::Callback { state }, now)
+                                let entered = self.enter_wait(
+                                    id,
+                                    &owner,
+                                    resumed,
+                                    Wait::Callback { state },
+                                    now,
+                                );
+                                match (entered, post) {
+                                    (Ok(()), None) => Ok(()),
+                                    (Ok(()), Some(fields)) => {
+                                        let form = PostForm {
+                                            action: url,
+                                            fields,
+                                        };
+                                        self.bind_form(id, &owner, rec, form, resumed, now)
+                                    }
+                                    (Err(e), _) => Err(e),
+                                }
                             }
                             // callback URL が無い登録（無設定、または Host から作れなかった）。callback 型は登録失敗。
                             None => self
@@ -860,6 +991,7 @@ impl Registry {
                     StepWait::Poll { retry_after_ms } => {
                         rec.retry_after_ms = Some(retry_after_ms);
                         rec.waiting = Waiting::Poll;
+                        rec.action_url = Some(url);
                         self.enter_wait(id, &owner, resumed, Wait::Poll { retry_after_ms }, now)
                     }
                 }
@@ -1348,5 +1480,222 @@ mod tests {
         assert!(job.request.get("start").is_none());
         // 起動中の二重の送信は通らない。
         assert!(reg.resume_input(&id, "conn-a", &step_id, &values).is_err());
+    }
+
+    #[test]
+    fn interaction_without_post_is_unchanged() {
+        let step = parse_step(&outcome(
+            r#"{"kind":"interaction","url":"http://127.0.0.1:9/a","wait":{"type":"callback"},"context":{}}"#,
+        ))
+        .unwrap();
+        let Step::Interaction {
+            url, wait, post, ..
+        } = step
+        else {
+            panic!("interaction で無い");
+        };
+        assert_eq!(url, "http://127.0.0.1:9/a");
+        assert_eq!(wait, StepWait::Callback);
+        assert_eq!(post, None);
+    }
+
+    #[test]
+    fn interaction_post_is_read_in_order() {
+        let step = parse_step(&outcome(
+            r#"{"kind":"interaction","url":"https://login.example/submit","wait":{"type":"callback"},"context":{},"post":{"fields":{"login":"a","token":"b"}}}"#,
+        ))
+        .unwrap();
+        let Step::Interaction {
+            post: Some(fields), ..
+        } = step
+        else {
+            panic!("post が無い");
+        };
+        assert_eq!(
+            fields,
+            vec![
+                ("login".to_string(), "a".to_string()),
+                ("token".to_string(), "b".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn interaction_post_rejects_bad_shapes() {
+        fn err(body: &str) -> StepError {
+            parse_step(&outcome(body)).unwrap_err()
+        }
+        assert_eq!(
+            err(
+                r#"{"kind":"interaction","url":"ftp://h/x","wait":{"type":"callback"},"context":{},"post":{"fields":{"a":"b"}}}"#
+            ),
+            StepError::Url
+        );
+        for body in [
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"callback"},"context":{},"post":{"fields":{"a":1}}}"#,
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"callback"},"context":{},"post":{"fields":{"":"x"}}}"#,
+            r#"{"kind":"interaction","url":"http://login.example/s","wait":{"type":"callback"},"context":{},"post":{"fields":{"a":"b"}}}"#,
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"poll","retryAfterMs":1000},"context":{},"post":{"fields":{"a":"b"}}}"#,
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"callback"},"context":{},"post":[]}"#,
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"callback"},"context":{},"post":{}}"#,
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"callback"},"context":{},"post":{"fields":{"a":"b"},"extra":1}}"#,
+        ] {
+            assert_eq!(err(body), StepError::Post, "{body}");
+        }
+        let mut fields = String::from("{");
+        for i in 0..65 {
+            if i > 0 {
+                fields.push(',');
+            }
+            fields.push_str(&format!(r#""f{i}":"x""#));
+        }
+        fields.push('}');
+        let too_many = format!(
+            r#"{{"kind":"interaction","url":"https://login.example/s","wait":{{"type":"callback"}},"context":{{}},"post":{{"fields":{fields}}}}}"#
+        );
+        assert_eq!(err(&too_many), StepError::Post);
+        let big = "a".repeat(MAX_POST_FIELDS_BYTES);
+        let too_big = format!(
+            r#"{{"kind":"interaction","url":"https://login.example/s","wait":{{"type":"callback"}},"context":{{}},"post":{{"fields":{{"n":"{big}"}}}}}}"#
+        );
+        assert_eq!(err(&too_big), StepError::Post);
+    }
+
+    #[test]
+    fn post_rewrites_action_and_hides_fields() {
+        const SECRET: &str = "SYNTH-POST-VALUE";
+        const ACTION: &str = "https://login.example/submit";
+        let step = parse_step(&outcome(&format!(
+            r#"{{"kind":"interaction","url":"{ACTION}","wait":{{"type":"callback"}},"context":{{"m":1}},"post":{{"fields":{{"login":"{SECRET}"}}}}}}"#
+        )));
+        let events = Events::new(Some("http://127.0.0.1:1/credential/callback".to_string()));
+        let reg = Registry::default().with_events(events);
+        let job = reg.create(new_reg()).unwrap();
+        let id = job.registration_id.clone();
+        let Applied::View(v) = reg.apply(&id, step) else {
+            panic!("view で無い");
+        };
+        assert_eq!(v.status, Status::Waiting);
+        let action = v.action_url.clone().unwrap();
+        let form_id = action
+            .strip_prefix("http://127.0.0.1:1/credential/form/")
+            .unwrap();
+        assert_eq!(form_id.len(), 64);
+        assert!(form_id.chars().all(|c| c.is_ascii_hexdigit()));
+        let text = v.to_json().to_string();
+        assert!(!text.contains(SECRET), "{text}");
+        assert!(!text.contains(ACTION), "{text}");
+        assert!(!text.contains("login"), "{text}");
+        assert!(!format!("{v:?}").contains(SECRET));
+        let got = reg.events().take_form(form_id, Instant::now()).unwrap();
+        assert_eq!(got.action, ACTION);
+        assert_eq!(got.fields, vec![("login".to_string(), SECRET.to_string())]);
+        assert_eq!(reg.events().take_form(form_id, Instant::now()), None);
+    }
+
+    #[test]
+    fn post_without_callback_url_fails_registration() {
+        let step = parse_step(&outcome(
+            r#"{"kind":"interaction","url":"https://login.example/s","wait":{"type":"callback"},"context":{},"post":{"fields":{"a":"b"}}}"#,
+        ));
+        let reg = Registry::default();
+        let job = reg.create(new_reg()).unwrap();
+        let Applied::View(v) = reg.apply(&job.registration_id, step) else {
+            panic!("view で無い");
+        };
+        assert_eq!(v.status, Status::Failed);
+        assert_eq!(v.code, Some(code::REGISTRATION_FAILED));
+        assert!(v.action_url.is_none());
+    }
+
+    fn begin_keys(request: &Value) -> Vec<String> {
+        let mut keys: Vec<String> = request.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        keys
+    }
+
+    /// `begin` だけが `existing` を受け、`resume` の要求には出ない（Issue #194）。
+    #[test]
+    fn begin_existing_is_stdin_only_and_resume_has_none() {
+        let reg = Registry::default();
+        let plain = reg.create(new_reg()).unwrap();
+        assert_eq!(
+            begin_keys(&plain.request),
+            vec!["context".to_string(), "input".to_string(), "op".to_string()]
+        );
+        assert!(plain.request.get("existing").is_none());
+        assert_eq!(plain.request["op"], "begin");
+        let stdin = String::from_utf8(plain.stdin()).unwrap();
+        assert!(stdin.ends_with('\n'));
+        assert!(stdin.trim_end().find("existing").is_none());
+
+        let reg = Registry::default();
+        let none = reg.create_with_existing(new_reg(), None).unwrap();
+        assert_eq!(begin_keys(&none.request), begin_keys(&plain.request));
+        assert!(none.request.get("existing").is_none());
+
+        let registration = json!({
+            "opaque": [1, { "k": "v" }, null],
+            "nested": { "registration": "inner-is-not-lifted" }
+        });
+        let reg = Registry::default();
+        let job = reg
+            .create_with_existing(new_reg(), Some(registration.clone()))
+            .unwrap();
+        assert_eq!(job.request["op"], "begin");
+        assert_eq!(
+            begin_keys(&job.request),
+            vec![
+                "context".to_string(),
+                "existing".to_string(),
+                "input".to_string(),
+                "op".to_string()
+            ]
+        );
+        let existing = job.request.get("existing").unwrap().as_object().unwrap();
+        assert_eq!(existing.len(), 1);
+        assert_eq!(existing.get("registration"), Some(&registration));
+        // 中身は解釈しない。内側の registration を持ち上げない。
+        assert_eq!(
+            job.request["existing"]["registration"]["nested"]["registration"],
+            "inner-is-not-lifted"
+        );
+        let view = job.request.to_string();
+        assert!(!view.contains("SYNTH-should-not-appear-in-view"));
+
+        // resume は existing を引数に持たず、begin で渡した値も要求に残さない。
+        let step = parse_step(&outcome(
+            r#"{"kind":"input","screen":{"title":"t","fields":[{"name":"perm","label":"p","type":"select","required":true,"options":[{"value":"ro","label":"RO"}]}]},"context":{"m":1}}"#,
+        ));
+        let id = job.registration_id.clone();
+        let Applied::View(v) = reg.apply(&id, step) else {
+            panic!("view で無い");
+        };
+        assert!(!v.to_json().to_string().contains("opaque"));
+        assert!(!v.to_json().to_string().contains("existing"));
+        let mut values = Map::new();
+        values.insert("perm".into(), json!("ro"));
+        let resumed = reg
+            .resume_input(&id, "conn-a", v.step_id.as_deref().unwrap(), &values)
+            .unwrap();
+        assert_eq!(resumed.request["op"], "resume");
+        assert!(resumed.request.get("existing").is_none());
+        let mut resume_keys: Vec<_> = resumed
+            .request
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        resume_keys.sort();
+        assert_eq!(
+            resume_keys,
+            vec!["context".to_string(), "event".to_string(), "op".to_string()]
+        );
+        assert!(
+            !String::from_utf8(resumed.stdin())
+                .unwrap()
+                .contains("existing")
+        );
     }
 }

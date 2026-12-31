@@ -23,7 +23,7 @@ use super::registration::{
 };
 use super::registration_events::Events;
 use crate::config::{Command, PositionalDef, Resolved, resolve, split_seq};
-use crate::credential::ScopeId as Scope;
+use crate::credential::{ScopeId as Scope, registration_of, without_registration};
 
 pub const TOOL_NAME: &str = "superbash-command";
 
@@ -236,6 +236,12 @@ impl SuperbashServer {
             Err(message) => return rejected(code::INVALID_INPUT, &message),
         };
         if let Some(credential_ref) = plan.credential_ref.clone() {
+            // 仕様 6.4 規則 2（Issue #194）: 葉を起こす前に既存の record を読み、`registration` だけを渡す。
+            // record 無し以外の読取りの失敗は、登録の開始を失敗にする（葉を起こさない）。
+            let existing = match self.existing_registration(&caller.scope_id, &plan.top_command) {
+                Ok(existing) => existing,
+                Err(code) => return code_result(code),
+            };
             let new = NewRegistration {
                 owner: caller.owner.clone(),
                 scope_id: caller.scope_id.clone(),
@@ -251,13 +257,35 @@ impl SuperbashServer {
                         .and_then(|host| super::http::host_callback_url(host, port))
                 }),
             };
-            return match registry.create(new) {
+            return match registry.create_with_existing(new, existing) {
                 Ok(job) => self.run_step(job, project).await,
                 Err(_) => code_result(code::REGISTRATION_FAILED),
             };
         }
         // credentialRef の宣言が無い画面は、従来の送信（成否だけを返す）のまま。
         self.submit_plain(&plan, project).await
+    }
+
+    /// 登録の開始で葉へ渡す、既存の record の最上位の `registration`（Issue #194、仕様 6.4 規則 2）。
+    /// record 無し・`registration` の無い旧 record は None（現行の `begin`）。token 等の他の欄は返さない。
+    /// record 無し以外の読取りの失敗（壊れた file 等）は誤りの code を返す。
+    /// 保存の実体・接続元キーが無い時は None のまま進める（保存の段で従来どおり `store_failed` になる）。
+    fn existing_registration(
+        &self,
+        scope_id: &str,
+        top_command: &str,
+    ) -> Result<Option<Value>, &'static str> {
+        let (Some(manager), Some(name)) = (
+            self.inner.runner.credentials(),
+            scope_id.strip_prefix("project:"),
+        ) else {
+            return Ok(None);
+        };
+        match manager.get(&Scope::Project(name.to_string()), top_command) {
+            Ok(record) => Ok(registration_of(&record)),
+            Err(crate::credential::CredentialError::NotRegistered) => Ok(None),
+            Err(e) => Err(e.code()),
+        }
     }
 
     /// 接続元キー（header）が無い接続からの `register_submit`。
@@ -467,7 +495,8 @@ impl SuperbashServer {
                     Ok(credentials) => {
                         let mut bytes = json!({
                             "credentialRef": b.credential_ref,
-                            "credentials": credentials,
+                            // 登録専用の欄（最上位の `registration`）は通常の実行の葉へ渡さない（Issue #194、仕様 6.4 規則 1）。
+                            "credentials": without_registration(credentials),
                         })
                         .to_string()
                         .into_bytes();
