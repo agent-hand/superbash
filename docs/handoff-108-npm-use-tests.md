@@ -474,3 +474,8 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
   - `working` の失敗 18 件: ping の 401・403 の 2、PUT の拒否 7、PUT の 307 の 2、lifecycle hook 5（`publish` を除く）、stdin 無し 1、64 KiB 超 1。
 - 未確認: 64 KiB 超の終了 code について、試験の期待（2）と `working` の動き（1）のどちらが固定仕様に合うかは、この追記では仕様の原文を読み直していない。Board の判断を仰ぐ。
 - Board への第 8 版の報告は、この追記の時点でまだ送っていない。
+
+### 第 8 版の追記 2（K-08 の終了 code の確認。上の節より新しい状態）
+
+- 固定仕様 `npm-credential-use.md` の 308 行の K-08 は「stdin が 64 KiB を超える: 終了 code は `EXIT.USAGE`。起動しない」。試験の期待（終了 code 2）はこの行に合う。#111 の `working` の写しは終了 code 1 を返すので、この件の失敗は製品の側の差である。上の追記の「未確認」のうち、この点は確認済みになった。
+- Board への第 8 版の報告は、この追記の時点でまだ送っていない。
