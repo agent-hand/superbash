@@ -124,7 +124,7 @@
 3. 使い捨て worktree `.scratch/sb178-green-check`（`a340ba6` + 試験 file の複写）と `.scratch/sb178-compose`（`9a66a3d`）は残っている。要らなければ `git worktree remove --force` で除く。
 4. 再実測は、合成の worktree で `cargo test -p superbash --test callback_url_supply_178` と `cargo test -p superbash --test register_v12_state callback_wait_without_callback_url_fails_t26`。
 
-## 2026-12-31 追記 3: 訂正仕様（ADR 0004・8 章）と #177 の技術 I/F への訂正（Board `bb-4ojdli`・`bb-j04gnv`）。この節が最新
+## 2026-12-31 追記 3: 訂正仕様（ADR 0004・8 章）と #177 の技術 I/F への訂正（Board `bb-4ojdli`・`bb-j04gnv`）。旧い状態（最新は末尾の「追記 4」）
 
 追記 2 までの期待（「bind した loopback の address だけから URL を作る」「`--host` が CIDR なら未供給」）は、仕様の訂正で撤回した。追記 2 の「実測」「未検証」のうち、この 2 つを前提にした記述は旧い。
 
@@ -185,3 +185,25 @@
 
 - Board（`bantou-board`）へ `bb-j04gnv` の中間結果を送った（送信は成功。固定 SHA `eab67bf`、旧製品での実測、未検証の一覧、次に要る物）。Board からの返信はまだ無い（送信の直前の `check_messages` は新着 0 件）。
 - 待ちは 2 つ: #177 の製品の固定 SHA、push と PR #185 の更新の可否の指示。届くまで試験 file は変えない。
+
+## 2026-12-31 追記 4: Board `bb-qaci0d` への対応（PR #185 の通常 push と本文の置換）。この節が最新
+
+### 実施した事
+
+- 受領を Board へ返した（送信は成功）。
+- push（force 無し）: remote の旧 head `05f8ad68` が local HEAD の祖先である事、作業 tree が clean である事、差分が試験 file 2 つ（`callback_url_supply_178.rs`・`register_v12_state.rs`）とこの文書だけである事（`src/` は 0 file）を確かめてから `05f8ad6..86355e4` を push した。push の直後の `git ls-remote` は `86355e4`。
+- PR #185 の本文を置き換えた: ADR 0004・訂正仕様 8 章（実 HTTP Host 基準・登録単位の固定・任意の `--callback-base-url`）、未供給の T-26 の期待、旧製品での Red（8 件中 6 failed）、Green は未測定。置換前の本文は作業機の `.scratch/logs-178/pr-body-before-qaci0d.md`、置換後は `.scratch/logs-178/pr-body-qaci0d.md`。
+- この追記の commit も同じ条件（remote head が `86355e4`、差分はこの文書だけ）で push する。PR の head はこの追記の commit（`git log -1` と `git ls-remote origin refs/heads/test/178-callback-url-test` で見る）。試験の固定 SHA は `eab67bf5be6672d54a37aa5fcfc03ac271537684` のまま。
+
+### 未検証・未実施（最新）
+
+- 訂正後の製品（#177）での Green は測っていない。製品の固定 SHA を待つ。
+- `0895646`..`eab67bf` の差分の読むだけのレビュー（別 subagent、run 17448）は、この追記の時点で結果が届いていない。試験 file は変えていない。
+- 追記 3 の未検証の項目（LAN authority、port 省略、不正な authority、固定 port の競合、全試験・clippy・Actions）は変わらない。
+- merge・close・製品変更・追加試験・実認可は行っていない。
+
+### 再開の手順
+
+1. `repo/test-178` で `git status`・`git log -3`、`gh pr view 185 --repo agent-hand/superbash --json headRefOid,isDraft,closingIssuesReferences` を見る。
+2. run 17448 のレビュー結果が届いていれば、重大の指摘だけを Board へ報告する。試験 file の変更は Board の指示の後（`bb-qaci0d` は追加の試験変更を認めていない）。
+3. #177 の製品の固定 SHA が届いたら、追記 3 の手順 2 のとおりに測る。
