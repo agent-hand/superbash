@@ -15,7 +15,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use common::{Sandbox, Server, is_error, start_server_with, text};
+use common::{Sandbox, Server, is_error, start_server, text};
 use rmcp::ServiceExt;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{RoleClient, RunningService};
@@ -309,6 +309,11 @@ fn assert_scope_code(what: &str, all: &str, want: &str) {
 }
 
 async fn connect(server: &Server, project: Option<&'static str>) -> Conn {
+    connect_url(server.url(), project).await
+}
+
+/// `connect` と同じ接続を、`url` へ行う（T-26 が中継の address へ繋ぐ為）。
+async fn connect_url(url: String, project: Option<&'static str>) -> Conn {
     let mut headers = HashMap::new();
     if let Some(p) = project {
         headers.insert(
@@ -316,8 +321,7 @@ async fn connect(server: &Server, project: Option<&'static str>) -> Conn {
             http::HeaderValue::from_static(p),
         );
     }
-    let config =
-        StreamableHttpClientTransportConfig::with_uri(server.url()).custom_headers(headers);
+    let config = StreamableHttpClientTransportConfig::with_uri(url).custom_headers(headers);
     ().serve(StreamableHttpClientTransport::from_config(config))
         .await
         .expect("initialize")
@@ -402,11 +406,6 @@ struct Env {
 
 impl Env {
     async fn new(name: &str) -> Env {
-        Env::start(name, &[]).await
-    }
-
-    /// `new` と同じ fixture を、既存の起動の option（`extra`。例 `--host`）を足して起こす。新しい引数・env は足さない。
-    async fn start(name: &str, extra: &[&str]) -> Env {
         let sb = Sandbox::new(name);
         let record = sb.root.join("v12-record");
         let toolset = sb.root.join("v12-toolset");
@@ -414,7 +413,7 @@ impl Env {
         fs::create_dir_all(&record).unwrap();
         fs::create_dir_all(&toolset).unwrap();
         write_toolset(&toolset, &record, &config);
-        let server = start_server_with(&sb, &toolset, None, extra).await;
+        let server = start_server(&sb, &toolset, None).await;
         let a1 = connect(&server, Some("proj-a")).await;
         let b1 = connect(&server, Some("proj-b")).await;
         let x1 = connect(&server, Some(BAD_HEADER)).await;
@@ -524,15 +523,54 @@ async fn cancel_after_callback_wait_is_cancelled_t23() {
     env.close().await;
 }
 
+/// 試験の中の TCP の中継（合成の fixture）。loopback の空き port で受け、本体（`to`。loopback）へそのまま流す。中身は替えない。
+/// client がこの address へ繋ぐと、要求の Host は `127.0.0.1:<中継の port>` に成る（許可済みの Host で、port だけが
+/// 本体の bind と違う）。本体の起動・設定は変えない。loopback の外では待ち受けない。
+async fn forward(to: SocketAddr) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                if let Ok(mut upstream) = tokio::net::TcpStream::connect(to).await {
+                    let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+                }
+            });
+        }
+    });
+    (addr, task)
+}
+
 /// T-26: callback URL を渡していない登録処理で、登録コマンドが `wait: callback` を返すと `failed`。
 #[tokio::test]
 async fn callback_wait_without_callback_url_fails_t26() {
-    // callback URL が渡らない既存の構成で起こす: `--host` が CIDR（`127.0.0.1/32`。loopback の 1 address だけで待ち受ける）。
-    // 直接の loopback 起動は、#177 から callback URL を bind した address で渡すので、T-26 の前提（URL 無し）に成らない（#178）。
-    // 新しい引数・env は足さない。失敗の期待（起動 1 回・`startHasCallbackUrl` が false・failed・action 無し）は変えない。
+    // callback URL が実際に渡らない条件で `begin` を呼ぶ: 許可済みの Host（`127.0.0.1`）だが、port が本体の bind と違う
+    // （loopback の中継を通す。#177 の技術 I/F、Board bb-j04gnv。本人の ADR が port の細目まで決めたという意味では無い）。
+    // 直接の接続は、#177 から接続先の Host で callback URL を渡すので、T-26 の前提（URL 無し）に成らない（#178）。
+    // 起動の引数・env は足さない。失敗の期待（起動 1 回・`startHasCallbackUrl` が false・failed・action 無し）は変えない。
     // `callbackUrl` が渡っていない事は仮定せず、登録コマンドが受けた `begin` の記録（`startHasCallbackUrl`）で確かめる。
-    let env = Env::start("v12-state-t26", &["--host", "127.0.0.1/32"]).await;
-    let r = begin(&env, "probe-cb").await;
+    let env = Env::new("v12-state-t26").await;
+    let (via, relay) = forward(env.server.addr).await;
+    assert_ne!(
+        via.port(),
+        env.server.addr.port(),
+        "T-26: 中継の port が本体と同じ"
+    );
+    let url = env
+        .server
+        .url()
+        .replace(&env.server.addr.to_string(), &via.to_string());
+    assert!(
+        url.contains(&via.to_string()),
+        "T-26: 中継の URL を作れていない: {url}"
+    );
+    let c = connect_url(url, Some("proj-a")).await;
+    let uri = screen_uri(&c, "probe-cb").await;
+    let r = submit(
+        &c,
+        json!({ "uri": uri, "values": { "target": SYNTH_TARGET } }),
+    )
+    .await;
     let rec = records(&env.record, "probe-cb-reg");
     assert_eq!(rec.len(), 1, "T-26: 登録コマンドの起動が 1 回で無い");
     assert_eq!(
@@ -547,6 +585,8 @@ async fn callback_wait_without_callback_url_fails_t26() {
         sc(&r)
     );
     // `put` の呼出し回数（期待 0 回・T-26）は crate 内試験（src/mcp/register_v12_internal_tests.rs）が確かめる。
+    let _ = c.cancel().await;
+    relay.abort();
     env.close().await;
 }
 

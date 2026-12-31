@@ -12,15 +12,16 @@
 //! - 許可されていない Host の要求は今までどおり拒否され、登録コマンドは起きない（既存の Host の許可範囲は変えない）。
 //! - Forwarded・X-Forwarded-* の値は URL に入らない。
 //!
-//! 技術候補（8.3。本人が細目まで確定していない）なので、期待を 1 つに固定しない事:
-//! - Host の port と bind した port の照合。この file は「拒否」「未供給で失敗」「Host どおりの供給」のどれも通し、
-//!   bind した address や偽の header から作った URL だけを落とす。
+//! #177 の技術 I/F（Board bb-j04gnv で共有。本人の ADR が port の細目まで決めたという意味では無い）として確かめる事:
+//! - Host の port が実際に bind した port と違う時は、callback URL を渡さない（接続は成立し、callback 待ちは失敗で終わる）。
+//!
+//! 技術候補（8.3）のままで、試験にしない事:
 //! - 明示値の正規化（userinfo・query・fragment・末尾の `/`）と、不正な値の時の起動の失敗の形。試験にしない。
 //! - `--host` が CIDR の時に URL を渡すか。試験にしない（旧版の CIDR の試験は除いた）。
 //!
 //! この file で確かめられない事: 許可済みの LAN の authority（例 `192.168.1.203:3000`）での供給。本体の許可 Host は
-//! loopback の名前と `--host` の値だけで、LAN の address を実際に bind しない限り外側からは届かない（実ネットワークでの
-//! 待ち受けは行わない）。`localhost`（bind の IP と違う名前）の試験が、Host を基準にする事だけを代わりに確かめる。
+//! loopback の名前と `--host` の値だけ。LAN の address を許可に載せるには `--host` をその値にする必要が在り、それはその address の
+//! bind を伴う（実ネットワークでの待ち受けは行わない）。`localhost`（bind の IP と違う名前）の試験が、Host を基準にする事だけを代わりに確かめる。
 //!
 //! #95 の試験（state 照合・再開の結果・期限・取消・owner・漏れ）とは重ねない。外部への通信・実際の認可・実際の秘密は使わない。
 //! toolset・登録コマンド・値は全て合成。登録コマンドは、受けた op と callback URL・state の文字列だけを記録に 1 行で書く。
@@ -346,6 +347,27 @@ fn rewrite_host(buf: &[u8], host: &str) -> (Vec<u8>, usize) {
     (out, hits)
 }
 
+/// 要求の header（`head`。末尾の空行まで）から body の長さ（Content-Length）を返す。無ければ 0。
+/// chunked の要求は中継が body の終わりを追えないので、明示の失敗にする（この file の client は使わない）。
+fn content_length(head: &[u8]) -> usize {
+    let text = String::from_utf8_lossy(head);
+    let mut len = 0;
+    for line in text.split("\r\n").skip(1) {
+        let Some((k, v)) = line.split_once(':') else {
+            continue;
+        };
+        let k = k.trim();
+        assert!(
+            !k.eq_ignore_ascii_case("transfer-encoding"),
+            "中継: transfer-encoding の要求は扱わない: {line}"
+        );
+        if k.eq_ignore_ascii_case("content-length") {
+            len = v.trim().parse().expect("中継: content-length が数で無い");
+        }
+    }
+    len
+}
+
 /// 試験の中の TCP の中継（合成の fixture）。loopback の空き port で受け、本体（`to`。loopback）へ流す。
 /// client → 本体の向きだけ、要求の Host の行を、試験が決めた値に替える。本体の起動・設定は変えない
 /// （本体から見ると、接続元が loopback で、Host がその値の普通の要求）。loopback の外では待ち受けない。
@@ -376,17 +398,42 @@ impl Relay {
                         let _ = tokio::io::copy(&mut ur, &mut cw).await;
                         let _ = cw.shutdown().await;
                     });
+                    // 要求の header の終わり（空行）まで溜めてから、Host の行を 1 回だけ替える。body は Content-Length の分をそのまま流す。
+                    // read の境界で割れた Host の行や、body の中の `host:` を誤って扱わない為。
+                    let mut pending: Vec<u8> = Vec::new();
+                    let mut body_left = 0usize;
                     let mut buf = vec![0u8; 16 * 1024];
-                    loop {
+                    'conn: loop {
                         let k = match cr.read(&mut buf).await {
                             Ok(0) | Err(_) => break,
                             Ok(k) => k,
                         };
-                        let now = h.lock().unwrap().clone();
-                        let (out, hits) = rewrite_host(&buf[..k], &now);
-                        n.fetch_add(hits, Ordering::SeqCst);
-                        if uw.write_all(&out).await.is_err() {
-                            break;
+                        pending.extend_from_slice(&buf[..k]);
+                        loop {
+                            if body_left > 0 {
+                                let take = body_left.min(pending.len());
+                                if take == 0 {
+                                    break;
+                                }
+                                if uw.write_all(&pending[..take]).await.is_err() {
+                                    break 'conn;
+                                }
+                                pending.drain(..take);
+                                body_left -= take;
+                                continue;
+                            }
+                            let Some(end) = pending.windows(4).position(|w| w == b"\r\n\r\n")
+                            else {
+                                break;
+                            };
+                            let head: Vec<u8> = pending.drain(..end + 4).collect();
+                            let now = h.lock().unwrap().clone();
+                            let (out, hits) = rewrite_host(&head, &now);
+                            n.fetch_add(hits, Ordering::SeqCst);
+                            body_left = content_length(&head);
+                            if uw.write_all(&out).await.is_err() {
+                                break 'conn;
+                            }
                         }
                     }
                     let _ = uw.shutdown().await;
@@ -412,7 +459,7 @@ impl Relay {
         *self.host.lock().unwrap() = host;
     }
 
-    /// Host の行を替えた回数（偽の Host が実際に本体へ届いた事の根拠）。
+    /// Host の行を替えた回数（要求 1 つにつき 1。header だけを見るので body は数えない）。
     fn rewrites(&self) -> usize {
         self.rewrites.load(Ordering::SeqCst)
     }
@@ -561,15 +608,17 @@ async fn callback_url_is_fixed_for_the_registration_across_host_change() {
         code, 200,
         "{what}: 既存の route が callback を受けない: {body}"
     );
-    let mut recs = records(&st.record);
     for _ in 0..60 {
         let _ = call(&c, "register_status", json!({ "registrationId": id })).await;
-        recs = records(&st.record);
-        if recs.len() >= 2 {
+        if records(&st.record).len() >= 2 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
+    // 遅れて記録される 2 回目の resume を見逃さない為、少し待ち、`register_status` をもう 1 回呼んでから数える。
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let _ = call(&c, "register_status", json!({ "registrationId": id })).await;
+    let recs = records(&st.record);
     assert!(
         relay.rewrites() > before,
         "{what}: Host を替えた後の要求が中継を通っていない（試験の前提が成り立っていない）"
@@ -620,67 +669,53 @@ async fn unpermitted_host_is_rejected_and_launches_nothing() {
     st.server.stop().await;
 }
 
-/// Host の port が bind した port と違う時（許可済みの名前 `localhost` + 中継の port）。port の照合は技術候補（8.3）で、
-/// 未確定。この試験は期待を 1 つに固定しない: 接続の拒否・未供給での失敗・Host どおりの供給のどれも通す。
-/// 落とすのは、Host に無い値（待ち受けの address・偽の header の値）から URL を作った時だけ。
+/// Host の port が実際に bind した port と違う時（許可済みの名前 `localhost` + 中継の port）は、callback URL を渡さない。
+/// 期待は #177 の技術 I/F（Board bb-j04gnv）に合わせた物で、本人の ADR が port の細目まで決めたという意味では無い。
+/// 既存の Host の許可範囲は変えないので、MCP の接続は成立する。登録コマンドは URL 無しで 1 回起き、callback 待ちは失敗で終わる。
+/// X-Forwarded-Port に実際の bind の port を入れても、URL は渡らない（Forwarded 系は見ない）。
+/// 注意: この試験は callback URL をどの起動でも渡さない旧い本体でも通る。供給の試験と組で読む。
 #[tokio::test]
-async fn host_port_mismatch_never_yields_a_url_from_other_sources() {
+async fn host_port_mismatch_supplies_no_callback_url_and_fails() {
     let what = "#178 Host の port 不一致";
     let st = boot("cb178-port-mismatch", &[]).await;
     let relay = Relay::start(st.server.addr, String::new()).await;
     assert_ne!(relay.addr.port(), st.server.addr.port());
-    let authority = format!("localhost:{}", relay.addr.port());
-    relay.set_host(authority.clone());
-    let got = try_connect(
+    relay.set_host(format!("localhost:{}", relay.addr.port()));
+    let bind_port = st.server.addr.port().to_string();
+    let c = connect(
         relay.url(),
         &[
             ("x-forwarded-host", SPOOF_HOST),
             ("x-forwarded-proto", "https"),
+            ("x-forwarded-port", bind_port.as_str()),
         ],
     )
     .await;
+    let r = begin(&c).await;
     assert!(
         relay.rewrites() > 0,
-        "{what}: 中継が Host を 1 度も替えていない"
+        "{what}: 中継が Host を 1 度も替えていない（試験の前提が成り立っていない）"
     );
-    match got {
-        // 接続ごと拒否（Host の検査に port の照合を足す案）。
-        Err(_) => {
-            assert!(
-                records(&st.record).is_empty(),
-                "{what}: 拒否したのに登録コマンドが起きている"
-            );
-            st.server.stop().await;
-        }
-        Ok(c) => {
-            let r = begin(&c).await;
-            let (url, _) = begin_record(what, &st.record);
-            match url {
-                // 未供給（導出しない案）。callback 待ちは失敗で終わり、action も出ない。
-                None => {
-                    assert_eq!(
-                        sc(&r)["status"],
-                        "failed",
-                        "{what}: URL 無しなのに failed で無い: {} {}",
-                        sc(&r),
-                        text(&r)
-                    );
-                    assert!(
-                        sc(&r)["action"].is_null(),
-                        "{what}: action が在る: {}",
-                        sc(&r)
-                    );
-                }
-                // 供給するなら、Host どおり（port を照合しない案）。他の出どころの値は不可。
-                Some(u) => assert_eq!(
-                    u,
-                    url_for(&authority),
-                    "{what}: callback URL が Host 以外の値から作られている"
-                ),
-            }
-            close(st, c).await;
-        }
-    }
+    let (url, _) = begin_record(what, &st.record);
+    assert_eq!(
+        url,
+        None,
+        "{what}: port が違う Host なのに callback URL が渡っている（結果: {}）",
+        sc(&r)
+    );
+    assert_eq!(
+        sc(&r)["status"],
+        "failed",
+        "{what}: URL 無しなのに failed で無い: {} {}",
+        sc(&r),
+        text(&r)
+    );
+    assert!(
+        sc(&r)["action"].is_null(),
+        "{what}: action が在る: {}",
+        sc(&r)
+    );
+    close(st, c).await;
 }
 
 /// 任意の上書き（ADR 0004 の 4、8.1）: `--callback-base-url https://<名前>/tools` を渡すと、callback URL は
@@ -724,5 +759,5 @@ async fn override_base_url_keeps_origin_and_prefix_and_route_accepts() {
 //   Forwarded 系を信頼しない事は、上の Host 基準・port 不一致・上書きの試験が確かめる。
 // - `cidr_host_supplies_no_callback_url_and_fails_closed`: 「`--host` が CIDR なら未供給」の期待。訂正仕様は CIDR の時の扱いを
 //   定めていない（導出できない条件の細目は未確定）。固定しない。
-// 外側 T-26（`tests/register_v12_state.rs`。CIDR の起動で URL 無しを前提にする）は、この commit では変えていない。
-// 訂正仕様で URL が渡らない起動の条件が決まるまで、T-26 の起動の条件は未決（Sam・Board の判断）。
+// 外側 T-26（`tests/register_v12_state.rs`）は、起動の条件だけを「許可済みの Host だが port が bind と違う」へ替えた
+// （Board bb-j04gnv。失敗の assert は元のまま）。
