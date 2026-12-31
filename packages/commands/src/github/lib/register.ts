@@ -1,18 +1,13 @@
 // github の資格情報の登録の葉の入口（#46）。登録専用プロトコル（docs/specs/credential-interface.md 5.4）だけを受ける。
 // - stdin の 1 行の JSON（RegistrationRequest）を読み、stdout へ 1 行の JSON（RegistrationStep）を返す。
 // - stdin に検査に通る RegistrationRequest が無い時は、context・credentials を出さずに使い方の誤りで終わる（通常の実行との境界）。
-// - 保存・配置をしない。引数・env から値を受けない。token・PAT の入力を受けない。
+// - 保存・配置をしない。引数・env・file から値を受けない。token・PAT の入力を受けない。
+// - App の設定は持たない。初回は GitHub App Manifest flow で作り、再認可は要求の existing.registration.app だけから受ける。
 // - completed の credentials は Server へ渡す値なので、stdout では伏せない。stderr と誤りの message には値を出さない。
 
 import { EXIT, UsageError } from '../../lib/errors.ts';
 import { readStdinText } from '../../lib/stdin.ts';
-import { handleRegistration, isRegistrationRequest, type AppConfigResolver, type Deps, type Endpoints, type Step } from './registration.ts';
-
-/**
- * App の設定の既定の resolver。本番の値の置き場は未確定（個別仕様 10.1 GQ-4）なので、設定なしを返す。
- * この時 begin は failed（app_config_missing）になる。他の取得方法（env・host の認証）へ fallback しない。
- */
-export const unsetAppConfig: AppConfigResolver = () => undefined;
+import { handleRegistration, isRegistrationRequest, type Deps, type Endpoints, type Step } from './registration.ts';
 
 /**
  * 公式の GitHub の宛先（provider 固有の固定 URL）。葉の本番の経路だけが既定として使う。
@@ -21,11 +16,11 @@ export const unsetAppConfig: AppConfigResolver = () => undefined;
 export const GITHUB_ENDPOINTS: Endpoints = { web: 'https://github.com', api: 'https://api.github.com' };
 
 export interface RegistrationOptions {
-  resolveAppConfig: AppConfigResolver;
   /** GitHub の宛先の基点（web・api）。 */
   endpoints?: Endpoints;
   now?: () => number;
   fetch?: typeof fetch;
+  random?: () => Buffer;
   addSecret?: (v: unknown) => void;
 }
 
@@ -33,20 +28,23 @@ const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typ
 
 /**
  * 登録の関数の組を作る（共通 I/F の名前: beginRegistration・completeRegistration）。
- * App の設定は resolver、宛先は endpoints、時刻は now で外から受ける。
+ * 宛先は endpoints、時刻は now で外から受ける。
  */
 export function createGithubRegistration(opts: RegistrationOptions) {
   const deps: Deps = {
-    resolveAppConfig: opts.resolveAppConfig,
     ...(opts.endpoints ? { endpoints: opts.endpoints } : {}),
     ...(opts.now ? { now: opts.now } : {}),
     ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    ...(opts.random ? { random: opts.random } : {}),
     ...(opts.addSecret ? { addSecret: opts.addSecret } : {}),
   };
   return {
-    /** 順 1。start は共通側が渡す開始の情報（registrationId・state・callbackUrl）。 */
-    beginRegistration(input: unknown, start: unknown): Promise<Step> {
-      return handleRegistration({ op: 'begin', input, context: start }, deps);
+    /**
+     * 順 1。start は共通側が渡す開始の情報（registrationId・state・callbackUrl）。
+     * 第 3 引数は要求の existing（在る時だけ渡す。渡した時は値が何であっても「existing が在る」扱い）。
+     */
+    beginRegistration(input: unknown, start: unknown, ...existing: [unknown?]): Promise<Step> {
+      return handleRegistration({ op: 'begin', input, context: start, ...(existing.length > 0 ? { existing: existing[0] } : {}) }, deps);
     },
     /** 順 2 以降。req は { op: 'resume', event, context, start }。 */
     completeRegistration(req: unknown): Promise<Step> {
@@ -58,10 +56,10 @@ export function createGithubRegistration(opts: RegistrationOptions) {
 export interface RegisterIo {
   addSecret(v: unknown): void;
   readInput?: () => Promise<string>;
-  resolveAppConfig?: AppConfigResolver;
   endpoints?: Endpoints;
   fetch?: typeof fetch;
   now?: () => number;
+  random?: () => Buffer;
 }
 
 /** stdin の内容から要求を取り出す。誤りの message に入力の内容は入れない。 */
@@ -82,12 +80,15 @@ export async function credentialRegister(io: RegisterIo): Promise<{ exitCode: nu
   const text = await (io.readInput ?? (() => readStdinText()))();
   const req = requestOf(text);
   const reg = createGithubRegistration({
-    resolveAppConfig: io.resolveAppConfig ?? unsetAppConfig,
     addSecret: io.addSecret,
     endpoints: io.endpoints ?? GITHUB_ENDPOINTS,
     ...(io.fetch ? { fetch: io.fetch } : {}),
     ...(io.now ? { now: io.now } : {}),
+    ...(io.random ? { random: io.random } : {}),
   });
-  const step = req.op === 'begin' ? await reg.beginRegistration(req.input, req.context) : await reg.completeRegistration(req);
+  let step: Step;
+  if (req.op !== 'begin') step = await reg.completeRegistration(req);
+  else if (Object.hasOwn(req, 'existing')) step = await reg.beginRegistration(req.input, req.context, req.existing);
+  else step = await reg.beginRegistration(req.input, req.context);
   return { exitCode: EXIT.OK, step };
 }

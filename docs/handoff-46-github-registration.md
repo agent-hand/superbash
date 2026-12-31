@@ -4,7 +4,52 @@
 - 仕様: `docs/specs/github-credential-registration.md`（#100）、`docs/specs/credential-interface.md`（#89）
 - 状態: **未完了**（draft PR #128 を出した。develop へは merge していない。残りは下の「最新状態」の節）
 
-## 最新状態（2026-12-31、公式の GitHub の固定 URL を葉へ配線した後）
+## 最新状態（2026-12-31、App Manifest flow への改訂。Board 指示 `bb-zo7yh1`）
+
+この節が最新。下の節（「旧: 固定 URL を葉へ配線した後」以降）は全て古い状態で、食い違う所はこの節が正しい。
+
+- worktree: `repo/impl-46-manifest`、branch: `feat/46-github-manifest-registration`、基点: `ee6d8ca`（旧 branch `feat/46-github-registration` と draft PR #128 は触っていない）
+- 正本: PR192 固定 `0622e5bc20ef1a3c36161f72aa597a32bdd5fb1b` の `docs/specs/github-app-manifest-registration.md` 3〜6 章（作業用の写しは repo の外の `.scratch/sb46-manifest-ctx/spec.md`）
+- 状態: **未完了**。葉の実装と合成試験まで。push・PR・merge はしていない（Sam の指示後）。
+
+### 実施内容
+
+- `src/github/lib/manifest.ts`（新規）: 初回の経路の部品。`manifestName`・`ownerOf`・`buildManifest`・`manifestAction`・`installUrl`・`convertManifest`。conversion の応答の `pem`・`webhook_secret` は戻り値に入れず保持しない。
+- `src/github/lib/app.ts`（新規）: `existing.registration.app` の型と検査。`appOf`・`existingOf`・`registrationOf`・`installationFor`・`ownerMatches`・`holds`。
+- `src/github/lib/registration.ts`（書替え）: 初回は manifest → conversion → install → authorize → 確認 → completed。`existing.registration.app` が正しい形なら同じ App の認可から始める。形の違う `existing` は `invalid_input`、再認可の code 交換の失敗は `exchange_failed` で止まり、初回の経路へ移らない（App を自動で作り直さない）。`Deps.resolveAppConfig` は除いた。`interaction` に `post: { fields }` を足した。
+- `src/github/lib/register.ts`（書替え）: resolver を除き、stdin の要求の `existing` を渡す。`GITHUB_ENDPOINTS` は基点 `ee6d8ca` から在る物をそのまま残した。
+- `tests/github-manifest.test.js`・`tests/github-app.test.js`・`tests/github-registration.test.js`（新規、全て合成 fixture）。
+- `tools/github/dist/{cli,main}.mjs` を build し直した。
+- 分担: 初回の部品と再認可の部品を subagent 2 つへ file 境界で分けた。再認可側（`app.ts`）は完了、初回側（`manifest.ts`）の subagent は完了しなかったので親が書いた。統合は親。
+
+### 検証の結果（実測）
+
+- 新しい GitHub の試験 3 file: 26 件中 26 件成功。
+- `node --test tests/*.test.js`（build の前）: 146 件、成功 140、失敗 5。
+- 失敗 5 件は基点 `ee6d8ca` の写し（`git archive`）でも同じ 5 件で失敗する（基点: 120 件、成功 114、失敗 5）。内訳は葉の一覧の期待値 4 件（`exitcodes.test.js` 2・`publish.test.js` 1・`spec.test.js` 1）と、`static.test.js`「宛先を持たない」1 件（`register.ts` の `GITHUB_ENDPOINTS` の行）。今回の変更で増えた失敗は無い。
+- `npm run build`: 成功。`tools/github/dist/cli.mjs credential register` へ `{"op":"begin","input":{},"context":{}}` → `{"kind":"failed","reason":"app_config_missing"}` で終了 0。JSON でない stdin → 終了 2、stdout は空。
+
+### 未実施・未検証
+
+- 実際の GitHub との通信・App 作成・conversion・install・認可は一切していない（不許可）。試験は全て合成 fixture で、実 provider の応答の形（V4・V5）は確かめていない。
+- 共通側（#193・#194）との結合。`interaction.post`（form の中継 page）と begin の `existing` は葉の側だけの実装で、共通側が受ける事は確かめていない。Rust の試験は実行していない。
+- 仕様の T-15 と、T5・T6 の #46 追加分に名前で対応する試験は書いていない（試験名に付けたのは T-11・T-12a/b/c・T-13・T-14）。充足の確認は未実施。
+- #196 の独立試験・#103 の試験との合成は実行していない。
+
+### Sam への確認事項（仕様に明記が無く、実装者の解釈で置いた所）
+
+1. manifest の `url` 欄の値。URL の定数は足さず、`endpoints.home` で外から受け、無い時は web の基点を入れている（仮置き）。
+2. 再認可の時の利用機能。入力画面を通らないので、installation の実際の権限が満たす機能を採っている。
+
+### 残作業・再開の手順
+
+1. `cd repo/impl-46-manifest/packages/commands && node --test tests/github-*.test.js` で 26 件成功を再現する。全体は `node --test tests/*.test.js`（失敗は上の 5 件だけのはず）。
+2. agent-messenger の `check_messages` で、上の確認事項 2 点への Board・Sam の回答を確かめ、反映する。
+3. T-15・T5・T6 の #46 追加分を仕様で読み、足りない合成試験を足す。
+4. #193・#194 の確定 I/F と突き合わせ、`post`・`existing` の形を合わせる。
+5. push・PR・merge・close は Sam の指示を受けてから。
+
+## 旧: 公式の GitHub の固定 URL を葉へ配線した後（2026-12-31、worktree `repo/impl-46`）
 
 下の 3 つの「旧」の節より新しい。食い違う所はこの節が正しい。
 
