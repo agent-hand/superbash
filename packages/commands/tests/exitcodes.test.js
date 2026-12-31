@@ -15,6 +15,7 @@ const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
 // 並びの名前 → 終了 code 4（道具・認証の不足）で名前を挙げてよい道具、かつ挙げるべき道具。
 const TOOLS_OF = {
   'npm publish': ['npm'],
+  'npm credential register': [],
   'github repo create': [],
   'github release create': [],
   'gitea repo create': [],
