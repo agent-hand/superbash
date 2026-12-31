@@ -6,7 +6,7 @@
 - 固定仕様: 作業機の `.scratch/spec-195-github-app-manifest-registration.md`（3.2・3.3・6.2〜6.4）
 - 指示: Board `bb-wxpisl`（受領は返信済み）
 
-## 2026-12-31 追記 1: 試験 4 file の作成と基点の製品での実測（旧い状態。最新は追記 2）
+## 2026-12-31 追記 1: 試験 4 file の作成と基点の製品での実測（旧い状態。最新は追記 3）
 
 ### 実施した事
 
@@ -64,7 +64,7 @@
 3. commit・push・PR は Board の指示に従う。
 4. #193・#194 の製品の固定 SHA が届いたら、その上で 2 を測り直す。Red が残れば、試験の誤りか製品の差かを分けて Board へ報告する。試験を製品に合わせて弱めない。
 
-## 2026-12-31 追記 2: Board `bb-4rjkc8` の対応（T-8 の補完・commit・push・draft PR）。この節が最新
+## 2026-12-31 追記 2: Board `bb-4rjkc8` の対応（T-8 の補完・commit・push・draft PR）（push・PR の結果は追記 3。他の内容は有効）
 
 追記 1 のうち「T-8 の保存の失敗は試験から外した」「`holds_secret` は合成できない」「commit・push はしていない」は旧い状態。下が最新。
 
@@ -149,3 +149,27 @@
 2. `packages/superbash` で 3 本（`reg195_fixture_smoke`・`registration_existing_record_195`・`registration_form_relay_195`）を実行し、上の表と比べる。
 3. #193・#194 の固定 SHA が届いたら、その上で 2 を測り直す。Red が残れば、試験の誤りか製品の差かを分けて Board へ報告する。試験を製品に合わせて弱めない。
 4. 期限切れの扱いは Board の回答に従う。
+
+## 2026-12-31 追記 3: push・Issue への紐付け・draft PR の結果。この節が最新
+
+試験の内容・対応表・残る assert の到達の条件は追記 2 のまま有効。この節は外部への操作の結果だけを書く。
+
+### 実施した事と確認できた事実
+
+- commit `7f16dd5`（5 file、2254 行の追加。既存 file・製品の変更は無い）。
+- `gh issue develop 195 --name test/195-registration-common-test --base integration/80-02-registration` で、Issue #195 の Development に紐付いた remote branch を `9c3ed66` から作った。`gh issue develop --list 195` に branch が出る事を確認した。
+- その branch へ通常の push（`9c3ed66..7f16dd5`。force push はしていない）。
+- draft PR #201（https://github.com/agent-hand/superbash/pull/201）。base は `integration/80-02-registration`、本文の先頭は `Closes #195`。
+- PR の `closingIssuesReferences` は空だった（作成の直後の観測）。repository の default branch は `main` で、PR の base はそれと違う。Issue との紐付けは Development の linked branch で確認できているが、merge で Issue が自動で閉じるかは未確認。
+- この追記は、上の commit の後の文書だけの commit として同じ branch へ push する。
+
+### 未検証・未実施（追記 2 に加えて）
+
+- PR #201 の CI の結果は確認していない。Actions の手動実行はしていない。
+- 別 subagent による読むだけのレビュー。レビューの対象は PR #201 の diff（`9c3ed66..HEAD`）。
+
+### 再開の手順
+
+1. `repo/test-195` で `git status --short`・`git log -3 --oneline`・`git branch -vv` を見る（作業ツリーは clean、upstream と同じ位置の筈）。
+2. `gh pr view 201 --repo agent-hand/superbash --json isDraft,state,headRefOid` で PR の状態を見る。
+3. 以降は追記 2 の再開の手順 2〜4。
