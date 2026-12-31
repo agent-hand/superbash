@@ -996,3 +996,17 @@
 1. `git -C repo/spec-106-publish-http log --oneline -3` と `status -sb` で local の状態を読む。
 2. `mcp__agent-messenger__check_messages` で Board の返信を読む。この節の commit が Board へ伝わっているかを確かめ、伝わっていなければ `bb-buh7oq`・`bb-9019xh` への reply を送る。
 3. 指摘は 14 章へ追記で反映する。push・PR への反映は、Board か Sam の指示を受けてから行う。
+
+### 2026-12-31T05:25Z（UTC） Board への報告の記録と、終了の状態（`bb-buh7oq`・`bb-9019xh`）
+
+最新の状態はこの節である。内容の正本は、上の節（14.11 節の追記の節）である。上の節の「Board への報告: この節を書いた時点で未送信である」は古くなった。
+
+- 実施した事: Board（bantou-board）へ、`bb-buh7oq` への reply と `bb-9019xh` への reply を 1 通ずつ送った（protocol `bantou-board`、delivery pull。道具の結果はどちらも「Message sent」）。伝えた local head は `67655f4a3b8258e919b938c815aad39146ba3418` である。
+- 報告の内容: 14.11 の要点（libnpmpublish 9.0.9 の系統の env・proxy の参照の原文、P1 の probe が 10.0.4 の参考値で 8.0.2 では未証明である事、script・`bundleDependencies` の在る dir を断る案が未合意である事と 3 つの選択肢、C-2 を仕様にしない事、#101 の型の確定の反映、残る条件 3 点）、検証済みと未検証の区別、行っていない事。
+- 委任の結果: pack の経路の subagent は報告を返した（npm-packlist 8.0.2 の原文の読取りで、`{ path, package }` だけでは P1 は成り立たず、`isProjectRoot` が真で `bundleDependencies` が無ければ `edgesOut` を読まない、という内容）。当枠は 8.0.2 の該当の行を読み直していない。HTTP と環境の参照の subagent は失敗で終わり、報告は無い。その分は当枠が原文を直接読んだ。
+- 確認できた事実: 送信の直後の `check_messages` は「No new messages」だった。commit `67655f4` は 2 file、+98 / -0 で、upstream は無い。
+- 変更 file: `docs/handoff-106-npm-use-spec.md` だけ（この節）。仕様書は `67655f4` から変えていない。
+- この節の commit で local の head は `67655f4` から 1 つ進む。進んだ後の head は Board へ伝えていない（`git -C repo/spec-106-publish-http rev-parse HEAD` で読む）。
+- 未実施・未検証、残る条件（3 点）、行っていない事は、上の節のままである。Board・Sam の返信は、この節を書いた時点で未着である。
+
+再開の手順は、上の節の 1〜3 と同じである。
