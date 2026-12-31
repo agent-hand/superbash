@@ -1,18 +1,17 @@
-//! 通しの確認（#43・#137 の独立試験）: 実際の MCP client → server → 実物の wrapper → 実物の gitea（packages/commands の dist）。
+//! 通しの確認（#43・#137・#197 の独立試験）: 実際の MCP client → server → 実物の wrapper → 実物の gitea（packages/commands の dist）。
 //! - header `X-Superbash-Project` の有無・値で、gitea の資格情報の解決が変わる。拒否の時は API を呼ばない。
-//! - 登録は承認済みの新しい経路だけで行う: `register_submit`（url）→ 追加入力（features）→ 認可の callback →
-//!   `register_status` → server の共通の `CredentialManager` へ保存。Token の手入力・直接の保存はしない。
+//! - 登録は承認済みの直接 PAT の経路（#45）だけで行う: `register_submit`（url）→ 追加入力（username・password・features）→
+//!   登録の葉が Token 発行 API（`POST /api/v1/users/<name>/tokens`）を呼ぶ → server の共通の `CredentialManager` へ保存。
+//!   OAuth（認可 URL・callback・code の交換・client の設定）は使わない。Token の手入力・直接の保存はしない。
 //! - 利用: 登録した接続元（project）の `gitea repo create` だけが、保存した token で API を呼ぶ。
 //!   別の接続元・別の top command には渡らない。秘密は結果・実行の記録に出ない。host の認証（git credential fill）へ進まない。
-//! - 値は全て合成。Gitea と認可先の代わりは、この file の中の listener（実 provider・実秘密・実環境は使わない）。
-//! - client の設定は、既存の仮の口（env `SUPERBASH_GITEA_OAUTH_CLIENTS_FILE`。#102 の合成 fixture 用）で渡す。
-//!   callback URL は既存の in-process の `Events` の注入で渡す。どちらも本番の供給（#144・#149）は未確定で、ここでは足さない。
+//! - 値は全て合成。Gitea の代わりは、この file の中の listener（実 provider・実秘密・実環境は使わない）。
 
 mod common;
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -35,14 +34,14 @@ use superbash::prepared::{Prepare, PreparedToolset, ToolsetRef};
 
 type Client = RunningService<RoleClient, ()>;
 
-/// 合成の認可先が返す access token
-const TOKEN: &str = "synthetic-access-token-137-reg-use-7c2b";
-/// 合成の認可 code
-const CODE: &str = "synthetic-code-137-41aa";
+/// 合成の Gitea が発行する PAT（応答の `sha1`）
+const TOKEN: &str = "synthetic-pat-197-reg-use-7c2b5f3a9c1d";
+/// 合成の Gitea の利用者名
+const USERNAME: &str = "example-user";
+/// 合成の password（登録の追加入力で送る）
+const PASSWORD: &str = "synthetic-password-197-4c8e1f07a9d3";
 /// 合成の git が返す password（host の認証の代わり）
 const HOST_SECRET: &str = "synthetic-host-secret-137-reg-use-e90d";
-const CLIENT_ID: &str = "synthetic-client-137";
-const CLIENTS_ENV: &str = "SUPERBASH_GITEA_OAUTH_CLIENTS_FILE";
 const SCREEN: &str = "ui://superbash/register?command=gitea";
 
 fn real_node() -> PathBuf {
@@ -52,11 +51,33 @@ fn real_node() -> PathBuf {
         .expect("node が PATH に無い")
 }
 
+/// `Authorization: Basic` の値の照合に使う base64（標準の字種、padding 有り）。
+fn base64(input: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in input.chunks(3) {
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
 /// この file の test が共有する、process の env の仕掛け（1 回だけ作る）。
 /// - PATH の先頭に合成の git（呼ばれたら記録を残し、合成の password を返す）。
-/// - client の設定の file を指す env（既存の仮の口）。
 struct Shared {
-    clients: PathBuf,
     git_log: PathBuf,
 }
 
@@ -80,17 +101,14 @@ fn shared() -> &'static Shared {
         )
         .unwrap();
         std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let clients = dir.join("clients.json");
-        std::fs::write(&clients, "[]").unwrap();
         let mut paths = vec![bin];
         paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
         // 子 process を起こす前（各 test の先頭）に 1 回だけ変える。
         #[allow(unused_unsafe)]
         unsafe {
             std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
-            std::env::set_var(CLIENTS_ENV, &clients);
         }
-        Shared { clients, git_log }
+        Shared { git_log }
     })
 }
 
@@ -124,11 +142,10 @@ struct Server {
     addr: SocketAddr,
     runs: PathBuf,
     manager: Arc<CredentialManager>,
-    callback_url: String,
 }
 
 /// 実物の commands の toolset で server を立てる。資格情報は server の共通の `CredentialManager`。
-/// callback の route と登録の記録は、同じ `Events`（callback URL はこの待ち受けの address）を共有する。
+/// callback の route と登録の記録は、同じ `Events` を共有する（直接 PAT の登録は callback を使わない）。
 async fn start_server(sb: &Sandbox) -> Server {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let commands = manifest.join("../commands");
@@ -160,8 +177,7 @@ async fn start_server(sb: &Sandbox) -> Server {
     });
     let bound = bind("127.0.0.1", 0).await.unwrap();
     let addr = bound.addr;
-    let callback_url = format!("http://{addr}{CALLBACK_PATH}");
-    let events = Events::new(Some(callback_url.clone()));
+    let events = Events::new(Some(format!("http://{addr}{CALLBACK_PATH}")));
     let server = ConnectionServer::new(Arc::new(CommandsPrepare { root }), factory)
         .with_events(events.clone());
     let bound = bound.with_events(events);
@@ -172,7 +188,6 @@ async fn start_server(sb: &Sandbox) -> Server {
         addr,
         runs: runs_dir,
         manager,
-        callback_url,
     }
 }
 
@@ -216,21 +231,26 @@ fn find_in_files(dir: &Path, needle: &str) -> Option<PathBuf> {
     None
 }
 
-/// 合成の Gitea（認可先と API）へ届いた request。head は小文字にしてある。
+/// 合成の Gitea へ届いた request。head は小文字にしてある。auth は `Authorization` の値（元の字のまま）。
 #[derive(Clone, Debug)]
 struct Seen {
     method: String,
     path: String,
     head: String,
+    auth: String,
     body: String,
 }
 
-/// 合成の Gitea。version・token の交換・GET /user は 200、repo の作成（POST /user/repos）は 201 で答え、他は 500。
+/// 合成の Gitea（直接 PAT）。version は 200、Token の発行（POST /users/<name>/tokens）は 201 で `sha1` と要求の scopes を返す。
+/// GET /user は `Authorization: token <発行した値>` の時だけ 200、他は 401。repo の作成（POST /user/repos）は 201。他は 500。
+/// `/login/oauth/` の経路は持たない（届いた要求は記録し、0 件である事を試験の側で確かめる）。
 fn start_gitea() -> (String, Arc<Mutex<Vec<Seen>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen: Arc<Mutex<Vec<Seen>>> = Arc::new(Mutex::new(Vec::new()));
     let record = seen.clone();
+    let issue_path = format!("/api/v1/users/{USERNAME}/tokens");
+    let token_auth = format!("token {TOKEN}");
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut s) = stream else { continue };
@@ -261,17 +281,39 @@ fn start_gitea() -> (String, Arc<Mutex<Vec<Seen>>>) {
                 }
             }
             let body = String::from_utf8_lossy(&buf[head_end..]).to_string();
+            let auth = head
+                .lines()
+                .find_map(|l| {
+                    let (k, v) = l.split_once(':')?;
+                    k.eq_ignore_ascii_case("authorization")
+                        .then(|| v.trim().to_string())
+                })
+                .unwrap_or_default();
             let mut first = head.lines().next().unwrap_or("").split(' ');
             let method = first.next().unwrap_or("").to_string();
             let target = first.next().unwrap_or("");
             let path = target.split('?').next().unwrap_or("").to_string();
             let (status, answer) = match (method.as_str(), path.as_str()) {
                 ("GET", "/api/v1/version") => ("200 OK", json!({ "version": "1.23.0" })),
-                ("POST", "/login/oauth/access_token") => (
-                    "200 OK",
-                    json!({ "access_token": TOKEN, "token_type": "bearer" }),
-                ),
-                ("GET", "/api/v1/user") => ("200 OK", json!({ "id": 1, "login": "example-user" })),
+                ("POST", p) if p == issue_path => {
+                    let req: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+                    (
+                        "201 Created",
+                        json!({
+                            "id": 1,
+                            "name": req["name"],
+                            "sha1": TOKEN,
+                            "token_last_eight": &TOKEN[TOKEN.len() - 8..],
+                            "scopes": req["scopes"]
+                        }),
+                    )
+                }
+                ("GET", "/api/v1/user") if auth == token_auth => {
+                    ("200 OK", json!({ "id": 1, "login": USERNAME }))
+                }
+                ("GET", "/api/v1/user") => {
+                    ("401 Unauthorized", json!({ "message": "unauthorized" }))
+                }
                 ("POST", "/api/v1/user/repos") => (
                     "201 Created",
                     json!({
@@ -288,6 +330,7 @@ fn start_gitea() -> (String, Arc<Mutex<Vec<Seen>>>) {
                 method,
                 path,
                 head: lower,
+                auth,
                 body,
             });
             let text = answer.to_string();
@@ -301,36 +344,6 @@ fn start_gitea() -> (String, Arc<Mutex<Vec<Seen>>>) {
         }
     });
     (url, seen)
-}
-
-/// URL の query から、名前の値（符号化されたまま）を取る。
-fn raw_query(url: &str, name: &str) -> Option<String> {
-    let query = url.split_once('?')?.1;
-    query
-        .split('&')
-        .filter_map(|kv| kv.split_once('='))
-        .find(|(k, _)| *k == name)
-        .map(|(_, v)| v.to_string())
-}
-
-/// 認可先からの戻り（callback）の代わりに、server の callback の route を GET する。応答の全体を返す。
-async fn get_callback(addr: SocketAddr, query: String) -> String {
-    tokio::task::spawn_blocking(move || {
-        let mut s = TcpStream::connect(addr).unwrap();
-        let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
-        s.write_all(
-            format!(
-                "GET {CALLBACK_PATH}?{query} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
-            )
-            .as_bytes(),
-        )
-        .unwrap();
-        let mut out = Vec::new();
-        let _ = s.read_to_end(&mut out);
-        String::from_utf8_lossy(&out).to_string()
-    })
-    .await
-    .unwrap()
 }
 
 #[tokio::test]
@@ -377,20 +390,22 @@ async fn project_header_decides_gitea_credential_scope_end_to_end() {
     assert_no_host_auth();
 }
 
-/// 新しい登録の経路（画面の送信 → 追加入力 → callback → 状態の確認）で gitea の資格情報を登録し、
-/// 登録した接続元の実物の葉だけが、その token で API を呼ぶ。
+/// 直接 PAT の登録の経路（画面の送信 → 追加入力（username・password・features）→ Token の発行 → 保存）で
+/// gitea の資格情報を登録し、登録した接続元の実物の葉だけが、その token で API を呼ぶ。
 #[tokio::test]
 async fn registration_then_use_of_gitea_credential_end_to_end() {
-    let env = shared();
+    shared();
     let sb = Sandbox::new("gitea_register_use_e2e");
     let server = start_server(&sb).await;
     let (api_url, seen) = start_gitea();
-    std::fs::write(
-        &env.clients,
-        json!([{ "instance": api_url, "client_id": CLIENT_ID, "redirect_uri": server.callback_url }])
-            .to_string(),
-    )
-    .unwrap();
+    let basic = base64(format!("{USERNAME}:{PASSWORD}").as_bytes());
+    let paths = |seen: &Arc<Mutex<Vec<Seen>>>| {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .map(|s| format!("{} {}", s.method, s.path))
+            .collect::<Vec<_>>()
+    };
 
     let url = format!("http://{}/mcp?repo=acme@one", server.addr);
     let begin = json!({ "uri": SCREEN, "values": { "url": api_url } });
@@ -406,7 +421,7 @@ async fn registration_then_use_of_gitea_credential_end_to_end() {
     );
     let _ = c.cancel().await;
 
-    // proj-a で登録を始める → 追加入力（使う操作の選択）を求められる。
+    // proj-a で登録を始める → 追加入力（ログインと、使う操作の選択）を求められる。
     let a = connect(&url, Some("proj-a")).await;
     let r = call_json(&a, "register_submit", begin).await;
     let sc = &r["structuredContent"];
@@ -417,37 +432,18 @@ async fn registration_then_use_of_gitea_credential_end_to_end() {
         .to_string();
     let step = sc["stepId"].as_str().expect("stepId").to_string();
 
-    // 操作を選ぶ → 認可の画面を開く action と、callback の待ち。
-    let r = call_json(
-        &a,
-        "register_submit",
-        json!({ "registrationId": id, "stepId": step, "values": { "features": ["repo_user"] } }),
-    )
-    .await;
-    let sc = &r["structuredContent"];
-    assert_eq!(sc["status"], json!("waiting"), "{r}");
-    let open = sc["action"]["url"]
-        .as_str()
-        .expect("action.url")
-        .to_string();
-    assert!(
-        open.starts_with(&format!("{api_url}/login/oauth/authorize?")),
-        "{open}"
-    );
-    assert_eq!(
-        raw_query(&open, "client_id").as_deref(),
-        Some(CLIENT_ID),
-        "{open}"
-    );
-    let state = raw_query(&open, "state").expect("state");
-
-    // callback の前は、保存されていない。別の接続から状態は見えない。
+    // 追加入力の前は、保存されていない。Token の発行も呼ばれていない。別の接続から状態は見えない。
     assert!(
         server
             .manager
             .get(&ScopeId::Project("proj-a".into()), "gitea")
             .is_err(),
-        "callback の前に保存されている"
+        "追加入力の前に保存されている"
+    );
+    assert!(
+        seen.lock().unwrap().iter().all(|s| s.method != "POST"),
+        "追加入力の前に POST が届いた: {:?}",
+        paths(&seen)
     );
     let b = connect(&url, Some("proj-b")).await;
     let r = call_json(&b, "register_status", json!({ "registrationId": id })).await;
@@ -457,57 +453,89 @@ async fn registration_then_use_of_gitea_credential_end_to_end() {
         "別の接続が登録の状態を見られる: {r}"
     );
 
-    // 認可先からの戻り（合成）。
-    let answer = get_callback(server.addr, format!("state={state}&code={CODE}")).await;
+    // username・password・features を送る → 葉が PAT を発行し、server が保存して completed に成る（callback・poll は無い）。
+    let r = call_json(
+        &a,
+        "register_submit",
+        json!({
+            "registrationId": id,
+            "stepId": step,
+            "values": { "username": USERNAME, "password": PASSWORD, "features": ["repo_user"] }
+        }),
+    )
+    .await;
+    let j = r.to_string();
+    assert!(!j.contains(TOKEN), "登録の結果に token が出ている: {j}");
     assert!(
-        answer.starts_with("HTTP/1.1 2") || answer.starts_with("HTTP/1.1 3"),
-        "callback の応答: {answer}"
+        !j.contains(PASSWORD) && !j.contains(&basic),
+        "登録の結果に password が出ている"
+    );
+    assert_eq!(
+        r["structuredContent"]["status"],
+        json!("completed"),
+        "登録が completed に成らない: {j} / Gitea への request: {:?}",
+        paths(&seen)
     );
     assert!(
-        !answer.contains(CODE),
-        "callback の応答に code が出ている: {answer}"
+        r["structuredContent"].get("action").is_none(),
+        "直接 PAT の登録が認可の action を返した: {j}"
     );
-
-    // 状態の確認で登録が進み、completed に成る。
-    let mut last = Value::Null;
-    for _ in 0..50 {
-        last = call_json(&a, "register_status", json!({ "registrationId": id })).await;
-        if last["structuredContent"]["status"] != json!("waiting") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
+    let last = call_json(&a, "register_status", json!({ "registrationId": id })).await;
     assert_eq!(
         last["structuredContent"]["status"],
         json!("completed"),
-        "登録が completed に成らない: {last} / Gitea への request: {:?}",
-        seen.lock()
-            .unwrap()
-            .iter()
-            .map(|s| format!("{} {}", s.method, s.path))
-            .collect::<Vec<_>>()
+        "{last}"
     );
     assert!(!last.to_string().contains(TOKEN), "{last}");
+    assert!(
+        !last.to_string().contains(PASSWORD),
+        "状態の結果に password が出ている"
+    );
 
-    // 登録の葉は、合成の認可先で code を交換し、token の持ち主を確かめた。
+    // 登録の葉は、Basic の認証で Token を 1 回だけ発行し、発行した token の持ち主を確かめた。OAuth の経路は呼ばない。
     {
         let reqs = seen.lock().unwrap().clone();
-        let exchange = reqs
-            .iter()
-            .find(|s| s.method == "POST" && s.path == "/login/oauth/access_token")
-            .expect("code の交換が届いていない");
-        assert!(exchange.body.contains(CODE), "交換に code が無い");
-        assert!(exchange.body.contains(CLIENT_ID), "交換に client_id が無い");
         assert!(
-            exchange.body.contains("code_verifier"),
-            "交換に code_verifier が無い"
+            reqs.iter().all(|s| !s.path.starts_with("/login/oauth")),
+            "OAuth の経路が呼ばれた: {:?}",
+            paths(&seen)
+        );
+        let issues: Vec<&Seen> = reqs
+            .iter()
+            .filter(|s| s.method == "POST" && s.path == format!("/api/v1/users/{USERNAME}/tokens"))
+            .collect();
+        assert_eq!(
+            issues.len(),
+            1,
+            "Token の発行が 1 回でない: {:?}",
+            paths(&seen)
+        );
+        assert_eq!(
+            issues[0].auth,
+            format!("Basic {basic}"),
+            "発行の認証が Basic（username:password）でない"
+        );
+        let sent: Value = serde_json::from_str(&issues[0].body).unwrap_or(Value::Null);
+        assert_eq!(
+            sent["scopes"],
+            json!(["write:repository", "write:user"]),
+            "発行で要求した scope が違う"
+        );
+        assert!(
+            sent["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("superbash-")),
+            "発行の name が違う"
+        );
+        assert!(
+            !issues[0].body.contains(PASSWORD),
+            "発行の body に password が在る"
         );
         assert!(
             reqs.iter().any(|s| s.method == "GET"
                 && s.path == "/api/v1/user"
-                && s.head
-                    .contains(&format!("authorization: bearer {TOKEN}").to_lowercase())),
-            "登録の時の GET /user が届いていない"
+                && s.auth == format!("token {TOKEN}")),
+            "登録の時の GET /user が発行した token で届いていない"
         );
     }
 
@@ -582,6 +610,10 @@ async fn registration_then_use_of_gitea_credential_end_to_end() {
     assert!(!j.contains("not_registered"), "{j}");
     assert!(!j.contains(TOKEN), "道具の結果に token が出ている: {j}");
     assert!(!j.contains(HOST_SECRET), "{j}");
+    assert!(
+        !j.contains(PASSWORD) && !j.contains(&basic),
+        "道具の結果に password が出ている"
+    );
     let used: Vec<Seen> = seen.lock().unwrap()[before..].to_vec();
     let want = format!("authorization: token {TOKEN}").to_lowercase();
     assert!(
@@ -610,10 +642,20 @@ async fn registration_then_use_of_gitea_credential_end_to_end() {
     );
     let sent: Value = serde_json::from_str(&posts[0].body).unwrap_or(Value::Null);
     assert_eq!(sent["name"], json!("x"), "作成の POST の body が違う");
+    // 利用の時に password・Basic の値は送られない。Token の発行も増えない。
+    assert!(
+        used.iter()
+            .all(|s| !s.auth.starts_with("Basic") && !s.body.contains(PASSWORD)),
+        "利用の request に password が載った"
+    );
+    assert!(
+        used.iter().all(|s| !s.path.ends_with("/tokens")),
+        "利用の時に Token の発行が呼ばれた"
+    );
     let _ = a.cancel().await;
 
     // 秘密は実行の記録に残らず、host の認証の値はどの request にも載らない。host の認証は呼ばれていない。
-    for secret in [TOKEN, HOST_SECRET, CODE] {
+    for secret in [TOKEN, HOST_SECRET, PASSWORD, basic.as_str()] {
         if let Some(p) = find_in_files(&server.runs, secret) {
             panic!("runs の file に秘密がある: {}", p.display());
         }
@@ -622,6 +664,13 @@ async fn registration_then_use_of_gitea_credential_end_to_end() {
     assert!(
         seen.lock().unwrap().iter().all(|s| !s.head.contains(&host)),
         "host の認証の値が request に載った"
+    );
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .all(|s| !s.path.starts_with("/login/oauth")),
+        "OAuth の経路が呼ばれた"
     );
     assert_no_host_auth();
 }
