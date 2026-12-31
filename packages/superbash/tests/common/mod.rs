@@ -462,7 +462,9 @@ pub async fn description(c: &Client) -> String {
             "superbash-command",
             "tools_list",
             "register_tool",
-            "register_submit"
+            "register_submit",
+            // Issue #219: 設定メニューの入口
+            "open_settings"
         ]
     );
     tools[0].description.clone().unwrap().to_string()

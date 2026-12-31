@@ -487,7 +487,10 @@ async fn added_tools_are_app_only_t49() {
     }
     for n in &names {
         assert!(
-            BASE_TOOLS.contains(&n.as_str()) || ADDED_TOOLS.contains(&n.as_str()),
+            // open_settings は Issue #219 で足した設定メニューの入口（v12 の範囲の外）
+            BASE_TOOLS.contains(&n.as_str())
+                || ADDED_TOOLS.contains(&n.as_str())
+                || n == "open_settings",
             "T-49: 道具が増えている: {n}"
         );
     }
