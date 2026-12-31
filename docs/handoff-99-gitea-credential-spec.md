@@ -70,7 +70,7 @@
 - 状態: Sam のレビュー待ち。仕様書は `658bc42` から変えていない。これより後の commit は引継ぎ文書だけである。
 - 次の手順: `check_messages` で Sam・Board の返信を読む。指摘があれば仕様書を直して版を上げ、新しい固定 SHA を報告する。承認されたら、固定 SHA を登録の試験・実装と #107 へ渡す（E4）。
 
-## 2026-12-31 01:14 JST 時点（最新。第 3 版）
+## 2026-12-31 01:14 JST 時点（旧。第 3 版。最新は末尾の第 4 版の節）
 
 - branch・worktree: `docs/99-gitea-credential-spec`、`repo/spec-99`。PR は [#113](https://github.com/agent-hand/superbash/pull/113)。
 - 受けた指示: Board の指示 `bb-39yiyk`（送り主 sam-http）。Sam が第 1 版 `ea1db52` の本文をレビューし、登録の流れ（begin / resume / input → OAuth + PKCE → callback / 交換 / GET user → completed）と、target・credential の型と分離を承認した。Q1〜Q9 の決定を 1 回で反映し、#99 の T/E のチェック、固定 SHA、draft の解除、PR head を報告する事。受領は Board へ返信済み（送信は成功）。
@@ -102,3 +102,51 @@
 - 2026-12-31 01:16 JST: 上の報告を送った。Board（`bantou-board`、`bb-39yiyk` への reply）と Sam（peer `sam`）のどちらも送信は成功した。報告に書いた PR head は `8d40a6bc3a83e5edfd567fb6271a2aa5556a49f2` で、この追記の commit で head はもう 1 つ進む（その事は報告に書いた）。Sam へは、第 3 版で足した 3 つの規定（scope の照合と `scopes_verified`・`scope_mismatch`、`resolveClientConfig`、callback の時の `client_config_missing`）への可否を依頼した。返信はまだ受けていない。
 - 状態: 第 3 版で足した規定への Sam の確認待ち。PR の merge・後片付けは Sam が行う（#99 の作業規約）。
 - 次の手順: `check_messages` で Sam・Board の返信を読む。指摘があれば仕様書を直して版を上げ、新しい固定 SHA を PR #113・#107・#45・#102・Sam・Board へ伝え直す。指摘が無く承認されたら、追加の作業は無い。
+
+## 2026-12-31 11:31 JST 時点（最新。第 4 版。直接 PAT の方式への改訂）
+
+この節が最新である。上の第 1〜3 版の節（OAuth の方式、branch `docs/99-gitea-credential-spec`、PR #113）は古い状態の記録で、消していない。
+
+### 指示
+
+- Board の `bb-1ajvu3`（送り主 sam-http）: #99 の仕様を、共通の登録画面の ID・password から Gitea 公式の Token 発行 API で Token を得る方式へ差分改訂する。docs だけ。実認可・秘密・製品・test・Actions・push・merge・close はしない。
+- Board の `bb-p4d3cu`（補足）、`bb-kjbf4d`（進捗の報告の要求）。3 件とも受領を返信した（送信は成功）。
+
+### 対象
+
+- worktree `repo/spec-99-direct-pat`、branch `docs/99-gitea-direct-pat-spec`（起点 `origin/develop` の `0b8ae79`）。第 3 版の branch・PR #113 と、#149 の worktree `repo/spec-149-no-preapp` は変えていない（#149 は読取りだけ）。
+
+### 実施した内容
+
+- `docs/specs/gitea-credential-registration.md` を第 4 版にした。仕様の固定 commit は `2285aa37f1be637e0ef1d3f022bcc40013a7542a`（local だけ。push していない）。
+- 変更の量: 1 file changed, 327 insertions(+), 250 deletions(-)。
+- 3.4 を「第 4 版で外した」とし、3.5（Token 発行 API の事実）を足した。4〜11 章を直接 PAT の方式で書き直した。6.1（URL の正規化）は 1 行だけ変えた。付録 A は変えていない。
+- ADR 0003 の参照を PR #173 の head `9507cd5` に合わせた（冒頭、5.7、6.3 の `target` の注記）。
+
+### 確認できた事実と、確認していない事
+
+- 公式 source は、go-gitea/gitea の tag `v1.22.6`・`v1.23.0`・`v1.26.0`・`v29.0.0` の file を raw.githubusercontent.com から読んだ（作業用 `scratch-99/src`）。実機の Gitea では何も確かめていない。中間の版は読んでいない。
+- 公式 source の照合を頼んだサブエージェント（run 14029）は、完了の報告を受けていない。3.5 の内容は作成者が直接読んだ結果に依る。独立した照合は無い。
+- ADR 0003 は `9507cd5` で、4.1 と 6 章の全文、他の章の password・target を含む行を読んだ。
+- 共通の実装（#47・#48）が、初回の登録の `input` の `password` 型を断る guard を持つかは確かめていない（仕様の 10 章 U-9）。
+
+### 検証
+
+- 実施: 試験条件の ID（50 行）の重複が無い事、表の列数、`failed` の `reason` の語（8 種）が 5.6 に在る事、`git diff --check`。どれも不一致は無かった。
+- 未実施: build・test（文書だけの変更）、実機、mermaid の描画、第 4 版の独立した点検、Sam のレビュー、9.3 の #45 の行番号と `impl-45`（`0a0a151`）の再照合。
+
+### 未決（仕様の 10.3 に在る。この改訂は決めていない）
+
+- OTP（2FA）の入力の扱い、organization・repository への制限、Token の期限、`http` の instance への password の送信、対応する版の下限、Token の名前、発行の後に断った時に残る Token の削除、PAT である事の印、scope の組。
+
+### 残作業・阻害要因
+
+- push・PR は指示で禁じられているので、していない。Sam・Board の指示を待つ。
+- 第 4 版の【提案】は、本人の合意も Sam のレビューも無い。
+- #107・#45・#102 への固定 SHA の引渡しはしていない。
+
+### 再開の手順
+
+1. `cd repo/spec-99-direct-pat && git status -sb && git log --oneline -3` で、`2285aa3` とこの追記の commit が在る事を確かめる。
+2. `check_messages` で Board・Sam の返信を読む。指摘が在れば仕様を直して版を上げる。
+3. push と PR の指示が来たら、ADR 0003（PR #173）が `develop` に入ったかを確かめ、冒頭の「ADR 0003 は … `origin/develop` には無い」の文を現状に合わせてから出す。
