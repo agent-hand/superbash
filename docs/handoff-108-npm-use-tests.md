@@ -697,3 +697,47 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
 - 報告に書いた事: 9 分の assert の有無（読み取りの結果）、PUT の時間切れの 2 件の保留、差分案（未実装・未実行）、保全（試験の固定 SHA `5fa43b1`、origin は `fbdeb50`、第 11 版は local commit `e059419` で push していない）、未達（第 11 版の「未実施・未確認」と同じ）、ここで作業を終了する事。
 - この追記も docs だけの local commit で、push していない。枝は origin より 2 つ先になる。
 - Board の返信は、この追記の時点で読んでいない。再開の時は、最初に `check_messages` で返信を読み、第 11 版の「次に再開する手順」へ進む。
+
+## 第 12 版（2026-12-31。Board の指示 `bb-w14fhn` への対応。最新の状態はこの節。上の節は古い状態）
+
+対象: worktree `repo/test-108-http`、枝 `test/108-npm-use-http`。試験の SHA は `6b29134`（その前は `d43c897`）。origin の枝は `fbdeb50` のままで、それより後の local commit は push していない。
+検証用: worktree `repo/verify-108-on-111`、枝 `verify/108-on-111`。HEAD は製品 `46e445b30604517f4b353ab6dc3a0066221a4537`、そこへ試験 `d43c897` を合成した状態（MERGE_HEAD が在り、commit していない）で、`tests/static.test.js` だけ `6b29134` の版へ置き換えた。未追跡の `packages/commands/node_modules` が在る。
+
+### 実施内容
+
+- `bb-w14fhn` を受領し、Board へ受領を返した。
+- commit `d43c897`: PUT の上限の固定の指定（9 分）を外し、実製品の値を timer 短縮の対象指定だけに使う形にした。`static.test.js` は `NPMJS_REGISTRY` の固定値の 1 行だけを名指しで許す（旧 AUTH_KEY の例外は入れていない）。
+- commit `6b29134`: `static.test.js` の「.npmrc を指す文字列」の検査から、束ねた npm-packlist の除外 pattern の行（`"**/.npmrc"`・`".npmrc"`）と、葉 publish の meta の説明文だけを名指しで外し、自己試験 1 件を足した（6 件から 7 件）。実製品との合成で当たったのはこの 2 種だけで、製品が `.npmrc` を読み書きする code では無かった。
+- 製品 `46e445b` と試験を合成し、6 対象 file を実行した。
+
+### 確認できた事実（実行結果。node v24。製品 `46e445b` + 試験 `6b29134`。試験 8 file は `6b29134` と差分 0、製品の `src`・`tools`・`.manifest`・`package.json` は `46e445b` と差分 0）
+
+| file | 件数 | 成功 | 失敗 |
+|---|---|---|---|
+| `static.test.js` | 7 | 7 | 0 |
+| `npm-registry-fixture.test.js` | 5 | 5 | 0 |
+| `npm-credential-use-http.test.js` | 16 | 15 | 1 |
+| `npm-credential-use-refusals.test.js` | 63 | 62 | 1 |
+| `npm-credential-use-npmjs.test.js` | 8 | 8 | 0 |
+| `publish.test.js` | 29 | 29 | 0 |
+
+- 計 128 件、成功 126、失敗 2。読込みの失敗・例外は 0 件。
+- 旧実装の worktree（`repo/test-108-http`）での `static.test.js` は 7 件中 1 件失敗のままで、旧実装は今も落ちる。
+
+### 残る失敗 2 件（試験は変えていない）
+
+- K-50（`npm-credential-use-http.test.js`）: name `../escape` で `GET /a/b/-/ping` が 1 件出た（期待は HTTP 0 件）。固定仕様（`spec-106-publish-http` の `2f3722f`）の 1137 行は K-50 を HTTP 0 件とし、14.3 は URL の検査（8）を ping（9）より先に置く。製品 `46e445b` は name を繋ぐ `resolveDestination` を `putPackage` の中（`http.ts` 241 行）で呼び、`npm.ts` では ping の後になる。製品の差と判断した。
+- K-08（`npm-credential-use-refusals.test.js`）: 64 KiB を超える stdin で終了 code 1（期待は `EXIT.USAGE`＝2）。固定仕様の 186・272・308 行は `EXIT.USAGE`、製品は `too_large` を終了 code 1 で断る。一方で 14.3 の 2 段は stdin の受取りの失敗を「終了 code 1」と書いていて、仕様の中で食い違う。どちらを正とするかは Board・Sam の判断が要る（未確定）。
+
+### 未実施・未確認
+
+- `packages/commands` の全試験と変異の試験は未実施。
+- 検証 worktree の合成は commit していない。push していない（origin は `fbdeb50`）。PR #203 は draft のままで、完成と扱っていない。
+- K-08 の正しい終了 code は未確定。
+
+### 次に再開する手順
+
+1. `check_messages` で Board の返信を読む（K-50・K-08 の判断、push の可否）。
+2. 製品の新しい固定 SHA が出たら、`repo/verify-108-on-111` を作り直すか製品側を更新し、`cd packages/commands && for f in static npm-registry-fixture npm-credential-use-http npm-credential-use-refusals npm-credential-use-npmjs publish; do node --test tests/$f.test.js; done` を実行する。
+3. K-08 が終了 code 1 と決まった時だけ、`npm-credential-use-refusals.test.js` の 218 行の期待を直す。
+4. 結果をこの文書へ追記する。
