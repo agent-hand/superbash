@@ -238,3 +238,18 @@
   - Issue #107 の T4/E4 のチェックは付けていない（`bb-fbkf0n` に指示が無い為。Board へ報告した後の判断による）。
   - 同じ接続元キーと `gitea` への 2 回目の登録の扱い、異なる command 間の共有は未決定である（ADR 0001 D4。仕様書の U-7）。
 - 再開の手順: `gh pr view 151 --json state,isDraft,headRefOid,closingIssuesReferences` で状態を読む。新しい指示が無ければ、この作業に残りは無い。T4/E4 のチェックの指示が届いた時は、Issue #107 の本文の該当の行だけを直す。
+
+## 2026-12-31 10:11 JST 時点（最新。第 5 版の改訂案・直接起動から外部 process を除く）
+
+この節が最新である。上の全ての節は、この節より前の状態である。PR #151（第 4 版）の状態は、この作業では読み直しておらず、変えていない。
+
+- 指示: Board の指示 `bb-apq0vn`（送り主 sam-http）。セッション名 `SB-107-gitea-no-helper-spec`。本人の判断「内部でコマンドを実行する前提は禁止」により、#112（PR #138、`683c3aa`）に残る直接起動の `git credential fill` を外部 process なしにする仕様の改訂案だけを書く。docs-only。push・PR は Sam のレビューの後。受領は返信した。
+- branch・worktree: local の branch `docs/107-gitea-no-helper-spec`（起点 `f85629e`）、worktree `repo/spec-107-no-helper`。push していない。
+- 実施した事: `docs/specs/gitea-credential-use.md` の冒頭に第 5 版の案の 1 行を足し、末尾に 10 章（10.1〜10.8）を足した。1〜9 章の本文は変えていない。仕様書の commit は `483e7d7d02de59e4602fcd9fe0108297b8905cd1`。
+- 確認できた事実（読取り。実行はしていない）: `683c3aa` の `gitea.ts:30`・`:34` が `git` を探して `git credential fill` を子 process として起こす。読んだ範囲に、直接起動で token を env・引数・設定 file から受ける既存の所は無い。公式の資料（git-credential、gitcredentials、git-credential-store、Gitea API Usage）は 10.2 に書いた。
+- 案の要点: 真に衝突するのは直接起動の token の出所だけである。最小案は A（直接起動も既存の stdin の 1 行の JSON）・B（env の `GITEA_TOKEN`）・C（`store` の file を葉が読む。推奨しない）・D（直接起動の廃止。採らない）。この文書の推奨は A。#110 の更新条件は 10.5 の対応表。
+- 変更した file: `docs/specs/gitea-credential-use.md`、この引継ぎ文書。製品・試験のコードは変えていない。
+- 未実施: build、試験の実行、Actions、実物の Gitea への接続、実物の秘密の読取り、push、PR の作成。
+- 未合意（Sam の判断待ち）: 仕様書の 10.7 の U-8〜U-12（token の出所の案、helper の token での直接起動が通らなくなる事、案 A の必須の項目、error と manifest の文、他の葉への適用）。
+- 残作業: Sam のレビュー。承認の後に、10 章を本文（0.1・0.3・4.3・4.9・5 章・6 章・9 章）へ反映した第 5 版にし、push と PR を行う。#112 の実装と #110 の試験の更新は、それぞれの担当の作業である。
+- 再開の手順: `git -C repo/spec-107-no-helper status` と `git -C repo/spec-107-no-helper log --oneline -3` で状態を読む。Sam の判断（U-8）が届いたら、10.6 の表の所を本文で直し、固定 SHA をこの文書に書く。
