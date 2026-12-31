@@ -66,3 +66,52 @@
 2. Bantou/HTTP の境界の確認をやり直すか、子の報告の本文を取り直し、仕様書の 2.1・2.2・2.4 と突き合わせて【未統合】の段を直す。
 3. Sam のレビューの決定を受けたら、6 章の未確定を決定に置き換え、版を上げる。
 4. 合意の後、#88 P-HK-14 の文言の修正（U-7）、実装 Issue、独立試験 Issue を別に切る。
+
+## 根拠調査の追記（2026-12-31、Board `bb-3okazw`、送り主 sam-http、session `SB-144-callback-evidence`。調査の記録としてはこの節が最新。上の「停止の指示」は有効なまま）
+
+- 指示: #144 の仕様調査だけ。GitHub App と Gitea の callback URL の条件、LAN の IP・port の登録可否、WebView から直接戻る経路、Device Flow の版と org・repo の選択、#45/#46 との比較、推奨を 1 つ。config の追加・app の作成・認可・秘密の表示・実装・PR・push は禁止。
+- 実施: 読取りだけ。GitHub の資料（`github/docs` の `main` の Markdown 6 本と reusable 3 本）、Gitea の `v1.23.0`〜`v29.0.0` の source、`repo/impl-45`（`0a0a151`）、`repo/impl-46`（`ee6d8ca`）、`origin/feat/50-registration-events`（`e53cfa5`）の `http.rs`、#89 の 244 行を読んだ。
+- 成果物: 作業ディレクトリ直下の `.report-144-callback-evidence.md`（repo の外。根拠 URL・該当コード・実測していない事・比較と推奨）。
+- 確認できた事: GitHub の `redirect_uri` は登録値と完全一致（wildcard matching が有効なら host・port 一致と下位の path）。Gitea の照合は小文字化と末尾の `/` の除去の後の完全一致で、`v1.23.0` の登録の検査は http/https と port だけを見る。Gitea の Device Flow の識別子は `v29.0.0` で初めて `models/auth/oauth2.go` に在る。#45/#46 の照合は文字列の一致。
+- 推奨（未承認の案）: 現行の callback 型のまま、`http://<本体の LAN の IP>:<port>/credential/callback` を provider に登録し、同じ値を #144 の案 A で本体へ渡す。Device Flow へは替えない。
+- 変更ファイル: この引継ぎ文書への追記と、repo の外の報告書だけ。仕様書 `docs/specs/callback-url-supply.md` は変えていない。commit・push はしていない（この追記は未 commit）。
+- 試験・検証: 実施していない（調査だけ）。
+- 未実測: GitHub の画面が http の LAN の address を受け付けるか。対象の Gitea の host と版。既存の App の登録値。Gitea `v29.0.0` の `DetectInvalidOAuth2ApplicationRedirectURI` の本体。実 Bantou Host の WebView から本体の LAN の address への到達。`/credential/callback` が Host・Origin の確かめに入るか。Device Flow の scope と setup の戻り。http の平文の受容。
+- 再開の手順: Sam・Board の判断を待つ。推奨が採られたら、仕様書の 2.3 と 6 章（U-2・U-6）へ報告書の G1〜G9・T1〜T5 を根拠として入れ、未実測の 1・4・5・6 を実証の条件に足す。push と PR #146 の merge は指示が出るまでしない。
+
+## 独立確認の追記（2026-12-31、Board `bb-idce3p`、送り主 sam-http、session `SB-144-callback-evidence-review`。調査の記録としてはこの節が最新。上の「停止の指示」は有効なまま）
+
+- 指示: #144 T1 の未確認点だけを読取りで独立に確認する。登録・設定変更・secret/token の読取り・実認可・公開 URL の新設・ネットワーク変更・PR・push・製品変更・Actions・重い試験は禁止。PR #146 を書き直さない。
+- 成果物: 作業ディレクトリ直下の `.report-144-callback-evidence-review.md`（repo の外。実測・読解・未実証の区分と行番号）。
+- 実測した事: PR #146 は OPEN で head は `59be7ad`（handoff の 2 行だけの commit）。`feat/50` の `http.rs`（`e53cfa5` と同じ）は、`bind` が `Events::new(None)`（250 行）、route は `ENDPOINT` と `GET /credential/callback`（291〜298 行）、共通の layer は peer の範囲と `repo` の検査だけ（299〜311 行）。Bantou（`unagents/bantou` の `main` `4580997`、PR #212 `6c1e280`）の `src-tauri` に `on_navigation`・`on_new_window`・callback の受け口は無く、link は `plugin:shell|open` で既定の browser に開く。`gitea.grrow.app` は認証無しの GET が全部 Cloudflare Access の login へ 302。Gitea `v1.23.0`・`v29.0.0` の登録の検査は http/https と port だけ（`DetectInvalidOAuth2ApplicationRedirectURI` は `IsValidURL` か custom scheme）。`gh` では既存の GitHub App の設定を読めない（401・403）。
+- 読解に留まる事: callback の route は Host・Origin の確かめの外。CIDR で無い `--host` は接続元を絞らない。provider からの redirect を出すのは Bantou desktop の機械の既定の browser。本体から Gitea への token の交換は Cloudflare Access に止められる見込み。
+- 未実証: `gitea.grrow.app` の実版。実 instance・GitHub の画面での LAN の http の URL の登録。既存の App の設定。既定の browser から本体の LAN の address への到達。Access の policy。詳しくは報告書の 6 章。
+- 変更ファイル: この引継ぎ文書への追記（未 commit）と、repo の外の報告書だけ。仕様書・製品 code は変えていない。commit・push・PR の操作はしていない。
+- 試験・検証: 試験は実行していない。読取りの command（`git`・`grep`・`curl` の GET・`gh api` の GET）だけ。
+- 再開の手順: Sam・Board の判断を待つ。版の確認が要る時は、Cloudflare Access を通れる人が `https://gitea.grrow.app/api/v1/version` を読む。仕様書へ入れる時は、2.4 に報告書の H1〜H8、2.1 に S6〜S9、2.3 に T8〜T12 を根拠として足し、「認可用 WebView」と既定の browser の食い違いを 6 章の未確定に足す。
+
+## 実現経路の整理の追記（2026-12-31、Board `bb-ngo0zy`、送り主 sam-http、session `SB-144-callback-url-contract`。記録としてはこの節が最新。上の「停止の指示」は有効なまま）
+
+- 指示: #144 の仕様未確定の残件だけ。正式起動の `Events(None)` を解消する実現経路の具体案を、外部公開と事前の App 登録を前提にせずに 1 枚へ整理する。未合意の公開 I/F・環境変数・新しい global endpoint・外部 browser を決めない。旧 PR #146 の契約をそのまま流用しない。docs-only の local 差分。実認可・設定変更・実 App 登録・秘密・実 API・製品と test の変更・push・merge・Actions は禁止。
+- 実施: 読取りだけ。`.scratch/sb50-cb-harness` の `registration_events.rs`・`registration.rs`・`server.rs`・`http.rs`・`main.rs` の該当行、#88 の 6.10.12、`github/docs` の `registering-a-github-app-from-a-manifest.md`（`curl` の GET と grep。本文の全部は読んでいない）、前の 2 つの報告書。Bantou の source はこの session では読み直していない。
+- 成果物: `docs/specs/callback-url-realization-paths.md`（新規。未 commit。案で、未合意）。
+- 書いた事: 現行の確定・供給・受領・相関の型とメソッドと path。Host から本体への callback の既存の経路は読んだ範囲に無い事（#183 の未実装として分けた）。GitHub は Manifest flow で `context.callbackUrl` を manifest に書く案。Gitea は #149 まで保留。npm は poll で分離。経路の候補 R1〜R3 と最小案（相関は変えず、製品の差分は `Events::new(Some(url))` を `ConnectionServer::with_events` へ渡す 1 点。値の供給口は決めていない）。
+- 変更ファイル: 上の新規 file と、この引継ぎ文書への追記だけ。どちらも未 commit。`callback-url-supply.md`・製品 code・試験は変えていない。commit・push・PR の操作はしていない。
+- 試験・検証: 実行していない。文書の内容に、別の者による確認は付いていない。
+- 未検証: 新規 file の 7 章の 1〜9（manifest の URL の制約、form の POST を出す経路、conversions の応答と秘密の置き場、install・認可の戻りの接合、Gitea の #149、#183 の WebView、遠隔の到達、harness の worktree の commit）。
+- 残作業・阻害要因: 値の供給口と、redirect を誰が出すか（R1 か R2 か）は Sam の判断待ち。
+- 再開の手順: `git -C repo/spec-144 status --short` で未 commit の 2 file を確かめる。Sam・Board の判断が出たら、新規 file の 4・5 章を決定に置き換え、7 章の 1〜4 を読取りで埋める。commit・push・PR #146 の扱いは指示が出るまでしない。
+- 補足（同じ session、終了報告の後の裏取り。読取りだけ）: `.scratch/sb50-cb-harness` の HEAD は `cd593a0`（試験専用の別 package を足した commit。commit の文は製品の source を無変更と書く）で、未 commit の変更は無い。新規 file の 1 章の行番号（`main.rs` 84・86、`server.rs` 1047〜1054、`http.rs` 394、`registration.rs` 527〜539・708〜722、`server.rs` 1060 の `ConnectionServer::with_events`）は `sed`・`grep` の出力と一致した。新規 file の前書きと 7 章の 8 をこの事実に直した。上の「未検証」のうち「harness の worktree の commit」は解消、`develop`・PR #126 の head との差は未検証のまま。
+
+## 1 案への絞り込みの追記（2026-12-31、Board `bb-q0r5mf`、送り主 sam-http、session `SB-144-callback-supply-spec`。記録としてはこの節が最新）
+
+- 対象: worktree `repo/spec-144-r2`、branch `docs/144-callback-supply-spec-r2`（起点 `e343dc3`。local だけ。push していない）。旧担当の `repo/spec-144` には書いていない。PR #146（OPEN、head `59be7ad`）には触れていない。
+- 保全: `repo/spec-144` の未 commit の変更（この文書への 36 行の追記と、未追跡の `docs/specs/callback-url-realization-paths.md`）を、作業ディレクトリ直下の `.scratch/144-preserve-bbq0r5mf/` へ写した（`a11-uncommitted.diff` の shasum `6c38088a…`、新規 file `3fec1ca8…`、`HEAD.txt`）。同じ内容をこの worktree へ再現し、shasum の一致を見た。
+- 実施: 読取りだけ。Issue #144・#149・#95・#47 の本文、PR #146 の仕様書、前の 2 つの報告書、`github/docs` の Manifest flow の資料の 36〜90・156〜195 行。Host の側（`unagents/bantou` の `main` `4580997`、PR #212 `6c1e280`、Issue #183）は読取りだけの子 1 件に分担し、親は行を読み直していない。
+- 変更ファイル: `docs/specs/callback-url-realization-paths.md`（前書きの注記 1 段と 8〜11 章の追加。1〜7 章の本文は変えていない）、この引継ぎ文書。製品・試験・設定・`callback-url-supply.md` は変えていない。
+- 書いた事: Host に認可用 WebView・navigation の横取り・接続先への GET の既存の I/F は無い（8 章）。提案は R2 の 1 案（9 章）。最小の必要変更 M-1〜M-3（10 章）。Sam の判断が要る D-1〜D-4（11 章）。
+- 結論: 現状の code と I/F だけでは `Events(None)` は解消できない。`url` の値の供給（D-1）は決めていない。
+- 試験・検証: 試験は実行していない（既知の Red の再実行は不要の指示）。文書の 8 章は子の報告で、親と別の者による 2 度目の確認は付いていない。
+- 未実証: GitHub が manifest の URL に http・公開の DNS に無い host を受理するか。Center から本体の `/credential/callback` への GET の到達（読解だけ）。Gitea の事前登録無しの経路（#149）。子が読んでいない範囲（仕様書の 8 章の末尾に列挙）。
+- 残作業・阻害要因: T2/E2 は D-1 が未決のため未達。T3/E3（Sam のレビュー）は未実施。PR は出していない（push 禁止）。
+- 再開の手順: `git -C repo/spec-144-r2 log --oneline -3` と `git status --short` で状態を確かめる。Sam・Board の D-1〜D-4 の判断を受けたら、9〜11 章を決定に置き換え、#183 へ M-2・M-3 を伝える。push・PR・PR #146 の扱いは指示が出るまでしない。
