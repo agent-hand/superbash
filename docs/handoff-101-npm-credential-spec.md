@@ -387,3 +387,41 @@
 1. Sam の決定を Board 経由で待つ: (a) 版で 6 系/7 系だけ自動判別し設定依存の項目は設定で明示、(b) 常に設定で明示。以前の Q-1〜Q-3、Q-B、Q-C、Q-F、Q-G も未回答。
 2. 決定の後、12 章の候補を整理し、5〜7 章へ反映する。
 3. 未確認の 4 点は、必要になった時に `.scratch/sb101-private/src/p72/` と `p7/` の読取りで埋める。
+
+## 追記 7（2026-12-31、Board 指示 bb-i7x5qo: 12 章を Sam 技術案の候補へ整理）
+
+状態: docs だけの local commit。未 push。Sam のレビュー待ち。この追記が最新で、追記 1〜6 の「12.x」の節番号は、整理の前の版（commit `7635708`）の番号である。
+
+### 実施内容
+
+- `docs/specs/npm-credential-registration.md` の 12 章を、Sam 技術案（Registry URL と同じ origin の `GET /-/static/ui-options.js` の `version` をデータとして読み、標準の 6 系・7 系の処理を内部で選ぶ）の候補へ書き換えた。
+- 以前の 12.1〜12.9（経路 A・B の比較、Web token を保存する案、認証方式を常に設定で指定する案）の重複と古い提案を畳んだ。根拠の表は 12.9、使わない経路は 12.10 へまとめた。
+- 明示の設定の I/F は、未合意の候補として 12.6 に書いた。
+- 冒頭 3 行目の改訂案の注記を、新しい 12 章の内容と節番号（12.1）に合わせた。
+- 1〜11 章の本文と ADR は変えていない。
+
+### 確認できた事実
+
+- 新しい調査は無い。根拠は追記 1〜6 の読取りの結果である。
+
+### 変更ファイル
+
+- `docs/specs/npm-credential-registration.md`（12 章と、冒頭 3 行目の改訂案の注記）
+- `docs/handoff-101-npm-credential-spec.md`（この追記）
+
+### 検証
+
+- 実施: 書込みの後の章立ての読み戻し、`git diff --stat`。
+- 未実施: build・test（docs だけの変更）、実の registry での動作の確認、第三者の突き合わせ。
+
+### 残作業と阻害要因
+
+- Sam のレビューと、12.11 の Q-E・Q-F・Q-H・Q-I の決定。Q-B・Q-C も未回答。
+- remote への push と draft PR の作成は、指示で止められている。PR の本文の案は `.scratch/sb101-private/pr-draft-101.md`（git 管理外）に在る。
+- 承認の後に、5〜7 章と 8 章の試験条件へ反映する。
+
+### 再開の手順
+
+1. worktree `repo/spec-101-private-registry`、branch `docs/101-npm-private-registry-spec` で `git log --oneline -3` を見て、この追記の commit が HEAD である事を確かめる。
+2. Board 経由の Sam の返事を読む。
+3. push の指示が在れば、branch を push して draft PR を作る。承認が在れば、5〜7 章へ反映する。

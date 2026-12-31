@@ -1,6 +1,6 @@
 # npm 個別資格情報登録と Granular Token 発行 詳細仕様書
 
-> **改訂案（2026-12-31、未承認）**: 12 章に、区分 Private Registry の登録の経路の比較を足した（Board の指示 `bb-d7lctt`・`bb-rossry`・`bb-3sfbb5`、送り主 sam-http）。Sam のレビューを受けていない。1〜11 章の本文は変えていない。食い違う所の扱いは 12.7 に示す。
+> **改訂案（2026-12-31、未承認）**: 12 章は、区分 Private Registry の登録の仕様候補である（Sam 技術案の具体化。Board の指示 `bb-i7x5qo`、送り主 sam-http。以前の指示 `bb-d7lctt`・`bb-rossry`・`bb-3sfbb5`・`bb-9d26m7`・`bb-x4ls8e`・`bb-04thso` の調査を根拠に含む）。Sam のレビューを受けていない。1〜11 章の本文は変えていない。食い違う所の扱いは 12.1 に示す。
 
 > **優先（2026-12-31、#145）**: 資格情報の管理キーは、[ADR 0001](../adr/0001-credential-connection-source-key.md) と [credential-key.md](./credential-key.md) を優先する。この文書に次の記述が在る場合、それは決定の前の履歴であり、現行の契約ではない。(1) 保存キーに対象の軸を足す記述（`targetKey`、`targetBinding` の `targetArg` による保存先の選択、`(scopeId, credentialRef, targetKey)` の 3 軸）。(2) header が無い時に MCP セッション単位の scope（`session:<MCP セッション ID>`）へ fallback する記述。該当する行は credential-key.md の 4.1 節の一覧に在る。この注記の他に、この文書の本文は変えていない。
 
@@ -364,162 +364,154 @@ type NpmCredentials = {
 - 実施していない物: build・test、試験条件 N-T01〜N-T19 の実行、実の npm へのログイン・Token の発行・publish、第三者の突き合わせ。
 - 決定の反映（2026-12-30、Board の指示 `bb-4v8ejq`）: 9 章の N-2〜N-10・N-14・N-15 と、本文の該当の行（冒頭、5.2〜5.6、6、7.1、8.1、N-T04、N-T12、10 章）を書き換えた。この反映で、追加の調査・実測・実装はしていない。
 
-## 12. 第 2 版の改訂案: Private Registry の登録の経路の比較（未承認）
+## 12. 第 3 版の改訂案: Private Registry の登録（Sam 技術案の具体化。未承認）
 
-> 状態: 改訂案（2026-12-31）。Sam のレビューを受けていない。Board の指示 `bb-d7lctt`・`bb-rossry`・`bb-3sfbb5`（送り主 sam-http）による。1〜11 章の本文は変えていない。
+> 状態: 仕様候補（2026-12-31）。Board の指示 `bb-i7x5qo`（送り主 sam-http）の Sam 技術案を具体化した物で、Sam のレビューを受けていない。1〜11 章の本文は変えていない。この章の以前の版（経路 A・B の比較、Web token を保存する案、認証方式を常に設定で指定する案）は、この版が置き換える。以前の本文は commit `7635708` に在る。根拠は公開 npm の tarball と公式の source・文書の読取りだけで、実の registry への要求、ログイン、token の発行は 1 件も行っていない。
 
-### 12.1 範囲と前提
+### 12.1 範囲と位置づけ
 
-- 区分 Private Registry の登録で、ID と password を受けて token を得る経路を比べる。最初の検証の対象は Verdaccio である（ADR 0002 の D10。公開の設定・型・表示に製品名は入れない）。
-- `webLogin` の feature flag が off の時に使える 2 経路だけを比べる（指示 `bb-rossry`）。
-- 既存の token の手入力は未合意で、この章は足していない。
-- 根拠は公式の source と文書の読取りだけである。実の registry への要求、ログイン、認可は 1 件も行っていない。
+- 区分 Private Registry の登録で、ID と password を受けて、server の発行した token を得る手順の候補である。最初の検証の対象は Verdaccio である（ADR 0002 の D10。公開の設定・型・表示に製品名は入れない）。
+- この章は候補で、決定では無い。ADR には書いていない。
+- 明示の設定の I/F（12.6）は未合意で、候補として書いている。
+- 1〜11 章は npmjs の登録の仕様である。この章が承認されるまで、食い違う所は 1〜11 章が優先する。承認の後に 5〜7 章へ反映する。
 
-### 12.2 照合した source と版
+### 12.2 Sam 技術案の要点（指示 `bb-i7x5qo`）
 
-| 呼び名 | 固定した commit | 読んだ物 |
+- 通常は、Registry URL と同じ origin の公開の `GET /-/static/ui-options.js` から `version` をデータとして読む。JS として実行しない。
+- 読んだ版で、標準の 6 系・7 系の処理を内部で選ぶ。根拠は、読取りで確かめた 6.11.6・7.0.0・7.2.1 である。
+- 明示の設定が要るのは、Web UI が無効、版が不明、非標準の構成の時だけである。
+- 認証の失敗から他の方式を試さない。
+- ID と password を入力で受ける。server の発行した token を自動で取得する。
+- 既存の OTP の手入力は禁止。
+- Web token と password は破棄する。保存するのは opaque な token だけである。
+- 既存のアカウントだけを対象にする。利用者を作らない。
+- 版から設定までは判別できないので、非標準の構成・2FA などは失敗を明示する。
+- 対応の宣言は、実証した範囲に限る。
+
+### 12.3 手順の候補
+
+| 段階 | 内容 | 失敗の時 |
 |---|---|---|
-| 6.x | `54f38c67ff8a0dc534c795c7894090300e63810c` | API の user route、Web UI の user route、npm の `@verdaccio/auth` 8.1.11 の `build/auth.js` |
-| 7.x | `398531020f84d57b60a72634c3659397c290ba21` | `package.json`（`@verdaccio/auth` 9.0.0-next-9.53 に依存）。`src/lib/auth*.ts` は 3〜12 行で、実体は packages 側に在ると見た |
-| master | `77c62a4099c572ebc2dbe6045483e16533b1a139` | `packages/api/src/user.ts`、`packages/web/src/api/user.ts`、`packages/auth/src/auth.ts`・`utils.ts`、`packages/middleware/src/middlewares/web/web-urls.ts`、`packages/api/src/require-otp.ts` |
+| P1 | registry の URL（設定のフローで受ける。ADR 0002 の D3・D10）、ID、password を受ける | — |
+| P2 | 版を読む（12.4）。明示の設定（12.6）が在る時は、この段階を行わず、設定の方式を使う | 版を読めない時は `failed`。認証の要求は 1 件も送らない |
+| P3 | 版の系で、標準の処理を 1 つ選ぶ（12.5） | 6 系・7 系のどちらでも無い時は `failed` |
+| P4 | 選んだ処理を 1 回だけ行う | `failed`。他の方式を試さない（12.7） |
+| P5 | token 発行の route が返した token だけを、登録の資格情報にする | — |
+| P6 | password と Web token を破棄する。失敗の時も同じである | — |
 
-文書: 公式の 6→7 の移行の記事、`webLogin` の文書、2FA の文書、設定の文書（どれも 2026-12-31 に取得）。
+### 12.4 版の読取り（P2）の候補
 
-7.x の挙動の根拠に master の packages の source を使っている。7.x の公開版が読んだ master の commit と同じ source である事は、照合していない（12.6 の U-1）。
+- 要求: `GET <registry の URL の origin>/-/static/ui-options.js`。`Authorization` を付けない。ID・password を送らない。
+- 本文の扱い: 文字列として読む。`window.__VERDACCIO_BASENAME_UI_OPTIONS=` で始まり `;` で終わる形の時だけ、間の部分を JSON として解析し、`version` の文字列を取り出す。script として評価しない。
+- 版が不明と扱う時: 200 で無い、形が合わない、JSON として解析できない、`version` が文字列で無い、空文字、先頭の数が 6 でも 7 でも無い。
+- 別の origin への redirect には従わない（「同じ origin」の条件による候補）。
+- `X-Powered-By` は、版の判別の根拠にしない。設定で任意の文字列・`hidden` になる（12.9）。
+- `url_prefix`・reverse proxy の配下での path は未確認である（12.11）。
 
-### 12.3 経路 A: `PUT /-/user/org.couchdb.user:<name>`（npm の legacy login）
+### 12.5 標準の処理（P3・P4）
 
-判定: **既存ユーザー専用の経路としては不採用**。
+| 系 | 処理 | 読取りの根拠 |
+|---|---|---|
+| 6 系 | `Authorization: Basic`（ID と password）を付けて、`POST /-/npm/v1/tokens` へ `{password, readonly:false, cidr_whitelist:[]}` を 1 回送る | 6.11.6 は、legacy の設定でも JWT の設定でも、Basic で `remote_user` が立つ。token の route は `remote_user.name` と body の `password` で `authenticate` を呼ぶ |
+| 7 系 | `POST /-/verdaccio/sec/login` へ `{username, password}` を 1 回送る。返った Web token を Bearer に付けて、`POST /-/npm/v1/tokens` へ同じ body を 1 回送る。Web token は、その後に破棄する | 7.0.0 は、token の route への Basic が 401 になり、Web token の Bearer は既定でも JWT の設定でも受ける。7.2.1 の token の route は 7.0.0 と挙動の差が無い（差分は 12 行で、lodash の除去） |
 
-- 6.x: 認証済みの `remote_user.name` が body の `name` と一致する時だけ、`authenticate` を通して token を返す（201）。それ以外は `auth.add_user` へ進む（API の user route の 45〜109 行）。`@verdaccio/auth` 8.1.11 は、JWT の設定の時に API 全体で `Authorization: Basic` を受けて `authenticate` を呼ぶ（`build/auth.js` 317〜341 行）。
-- master: 同じ形である。`remoteName` が body の `name` と一致した時だけ `issueLoginToken`（`packages/api/src/user.ts` 148〜181 行）、それ以外は `auth.add_user`（197 行〜）。Sam の独立の読取り（指示 `bb-3sfbb5`）も同じ結果である。
-- 移行の記事: 7 は package の API で Basic を受けず、`GET` と `PUT` の `/-/user/org.couchdb.user:<name>` の login route だけ Basic を受ける（`security.api.basicLogin`、既定 true）。
-- 帰結: 認証が失敗した時、または未確定の時、この PUT は新規作成の側へ進む。登録が開いている registry では、ID の打ち間違いで利用者が作られ得る。
-- 存在確認の `GET` を先に置く案: `GET` 自体は作成しない。しかし `GET` と `PUT` は別の要求で、`PUT` の条件は変わらない。作成の側へ進む可能性を排除できないので、無条件には採らない（指示 `bb-3sfbb5` と同じ判断）。
-- `-rev/<rev>` の付いた PUT: 読んだ範囲で route の定義を確認できていない（12.6 の U-2）。採否を判定していない。
+- どちらの処理も `PUT /-/user/org.couchdb.user:<name>` と signup の route を呼ばない（12.10）。読んだ token の route と Web login の route に、`add_user` の呼出しは無い。
+- token の route の応答の key は、実装の時に source で固定する（この章では確かめていない）。
+- 登録コマンドは、失効の要求（`DELETE`）を自動では送らない（5.6 の N-9 と同じ扱い）。
 
-### 12.4 経路 B: `POST /-/verdaccio/sec/login`（Web UI 専用の login）
+### 12.6 明示の設定（未合意の候補）
 
-判定: **7.x では採用の候補**。**6.x は未確認のため、採否を決めない**。
+> この節は候補である。I/F は合意されていない。
 
-- 作成しない事: 6.x・master とも、この route は body の `username` と `password` で `auth.authenticate` だけを呼ぶ。route の中に `add_user` の呼出しは無い（master `packages/web/src/api/user.ts` 29〜67 行、6.x の Web UI の user route 18〜52 行）。
-- 応答: 成功は `{ token, username }`。token は `security.web.sign` の設定で `jwtEncrypt` した JWT である。認証の失敗は 401、`username`・`password` の型が合わない時は 400。
-- master には `PUT /signup` が別に在り、`add_user` を呼ぶ。`flags.createUser` が true の時だけ登録される別の route で、この経路では呼ばない。
-- path: `WebUrls.user_login` は `/login`、namespace は `/-/verdaccio/` と `/sec/`（`web-urls.ts` 12・25・28 行）。完全な path は、公式の文書（dev/plugin-theme）の記載による。
-- 利用の側で使えるか:
-  - 7.x: 移行の記事に、Web UI の session token を package の API の Bearer token として受ける、と在る（#6354。7.0.0 に含まれ、最初は 7.0.0-next-7.31）。
-  - 6.x: 文書に記載を見つけていない。source でも確認できていない（12.6 の U-3）。
+- 要る時: Web UI が無効、版が不明、非標準の構成（12.2）。
+- 候補: registry の登録情報に「token 発行の認証方式」を 1 項目持つ。値は `basic`（6 系の処理）と `web-login`（7 系の処理）。指定が在る時は、版を読まずに、その方式だけを 1 回行う。
+- 決まっていない事: 項目の名前・値・置き場、設定のフローでの聞き方、指定と読んだ版が食い違う時の扱い。
 
-### 12.5 docs 案: 初期 URL・次の段階・対応版
+### 12.7 失敗の扱い
 
-| 項目 | 案 |
+| 状況 | 扱い |
 |---|---|
-| 受ける入力 | registry の URL（設定のフローで受ける。ADR 0002 の D3・D10）、ID、password。password は保存しない |
-| 初期 URL | `<registry の URL>/-/verdaccio/sec/login` へ `POST`、body は JSON の `{ username, password }` |
-| 次の段階 | 応答の `token` を登録の資格情報にする。保存の前に、その token を Bearer に付けた読取りだけの要求（`GET /-/whoami`）で、利用者名が入力の ID と一致する事を確かめる案。401・400・それ以外は `failed` にして、何も保存しない |
-| 対応版 | 7.0.0 以上（Web UI の token を API が受けるのは 7.0.0-next-7.31 から、と文書に在る）。6.x は未確認で、対応版に入れない |
-| 使わない経路 | 経路 A（`PUT /-/user/...`）。作成の副作用を排除できない |
+| 版を読めない（Web UI が無効、形が合わない、6・7 の他） | `failed`。明示の設定が要る事を示す。認証の要求は送らない |
+| 401・403、その他の認証の失敗 | `failed`。他の方式を試さない。何も保存しない |
+| 401 と `WWW-Authenticate: otp`（2FA の要求） | `failed`（5.5 の `otp_unsupported` に合わせる）。OTP の入力の欄は足さない |
+| 非標準の構成（auth plugin の差替えなど）で、標準の処理が通らない | `failed`。版からは事前に判別できない |
 
-この案は、ID と password を受ける入力を足す。採るかどうかは Sam の決定である（12.6 の Q-1）。
+`reason` の値は、承認の後に 5.8 へ反映する時に決める。
 
-### 12.6 未確認の事と、Sam の決定が要る事
+### 12.8 対応の宣言
 
-未確認（source・文書で確かめていない）:
+- 宣言できる範囲は、実証した範囲に限る（指示 `bb-i7x5qo`）。
+- 現在の根拠は、6.11.6・7.0.0・7.2.1 の source の読取りだけである。実の registry での動作は 1 件も確かめていないので、今は対応版を宣言しない。
+- 版の系（先頭の数）で処理を選ぶ時、読んだ 3 つの版の他の版の挙動は確かめていない（12.11 の Q-H）。
 
-- U-1: 7.x の公開版の source が、読んだ master の commit と同じ挙動である事。
-- U-2: `PUT /-/user/.../-rev/<rev>` の route の定義と条件（6.x・7.x）。
-- U-3: 6.x で、Web UI の token を package の API が Bearer として受けるか。API の設定（JWT か legacy）で変わると見ているが、読んでいない。
-- U-4: Web UI の token の期限（`security.web.sign` の既定値）。短い時は、登録した資格情報が早く切れる。6 章の期限の扱いとの整合は未検討である。
-- U-5: 2FA が有効な利用者の時の経路 B の挙動。読んだ route の範囲（29〜67 行）に OTP の検査は無いが、別の層で掛かるかは読んでいない。
-- U-6: `GET /-/whoami` が Web UI の token で利用者名を返す事。
-- U-7: 認証の plugin を差し替えた registry での挙動。
-- 実の registry での動作は、どれも確かめていない。
+### 12.9 根拠（読取り。実動作は未確認）
 
-Sam の決定が要る事:
-
-- Q-1: ID と password を受ける登録の入力を、区分 Private Registry に足すか。
-- Q-2: 対応版を 7.0.0 以上に限るか。6.x を対象にするなら、U-3 の確認が先に要る。
-- Q-3: 期限の短い token（U-4）を登録の資格情報として認めるか。
-
-### 12.7 1〜11 章との関係
-
-1〜11 章は npmjs の登録の仕様で、この章は区分 Private Registry の経路の比較だけを足す。1〜11 章の手順・型・試験条件は変えていない。この章の案が承認されるまで、1〜11 章と食い違う所は 1〜11 章が優先する。
-
-### 12.8 この章で行っていない事
-
-- 実の registry への要求、ログイン、token の発行。
-- 製品の code、試験の code、設定の変更。
-- 既存の token の手入力の追加。
-- push と PR。
-
-### 12.9 追補: token 発行 API を優先する候補（未承認。指示 `bb-9d26m7`・`bb-x4ls8e`）
-
-> 状態: 候補（2026-12-31）。Sam のレビューを受けていない。12.5 の「応答の `token` を登録の資格情報にする」案は、Sam の方針（Web の 1h token は保存しない）で採らない方向であり、この節の候補が置き換える。12.3（経路 A の不採用）は変えていない。根拠は公開 tarball の読取りだけで、実の registry への要求、token の発行は 1 件も行っていない。
-
-#### 12.9.1 Sam の方針（指示 `bb-x4ls8e`）
-
-- Web の 1h token は保存しない。`POST /-/npm/v1/tokens` で発行した token を登録する案を優先する。
-- 認証試行の fallback は禁止。認証方式は事前に判別するか、設定項目で指定する。
-- 2FA は回避せず、公式の要求に従う。
-- 保存するのは server 発行の token だけ。raw password と Web token は保持しない。
-- 自動失効の操作は勝手に追加しない。
-
-#### 12.9.2 読んだ版
+読んだ物:
 
 | 呼び名 | 読んだ物 |
 |---|---|
-| 6.x 公開版 | 公開 npm の `verdaccio` 6.11.6（dist-tag `latest-6`）の tarball、`@verdaccio/auth` 8.1.11、`@verdaccio/config` 8.4.3、`@verdaccio/middleware` 8.2.5 |
-| 7.x | v7.0.0 の `@verdaccio/*` の build。公開 npm の dist-tag `latest` は 7.2.1 で、7.2.1 は読んでいない |
+| 6.11.6 | 公開 npm の `verdaccio` 6.11.6（dist-tag `latest-6`）の tarball、`@verdaccio/auth` 8.1.11、`@verdaccio/config` 8.4.3、`@verdaccio/middleware` 8.2.5 |
+| 7.0.0 | v7.0.0 の `@verdaccio/*` の build |
+| 7.2.1 | 公開 npm の `verdaccio` 7.2.1（dist-tag `latest`）と `@verdaccio/{api,auth,config,core,middleware,server,web}` 9.0.0-next-9.53 の tarball |
+| source | 6.x `54f38c67ff8a0dc534c795c7894090300e63810c`、7.x `398531020f84d57b60a72634c3659397c290ba21`、master `77c62a4099c572ebc2dbe6045483e16533b1a139` の user route・auth |
+| 文書 | 公式の 6→7 の移行の記事、`webLogin`・2FA・設定の文書（2026-12-31 に取得） |
 
-#### 12.9.3 読取りで確かめた事（実動作は未確認）
+確かめた事:
 
-| 項目 | 6.11.6 | v7.0.0 |
-|---|---|---|
-| token 発行 | `POST /-/npm/v1/tokens`。`req.remote_user.name` と body の `password` で `auth.authenticate`、`storage.saveToken`（`build/api/endpoint/api/v1/token.js` 53〜86 行）。route に `add_user` は無い | 同じ path。`remote_user.name` と body の `password`（`api/build/v1/token.js` 42〜53 行） |
-| Basic で token route を呼ぶ | `remote_user` が立つ（`@verdaccio/auth` 8.1.11。legacy は `auth.js` 359〜398 行、JWT 設定は 317〜341 行） | 401 になる（`auth.js` 371〜381、427〜435 行）。Basic の素通しは login の path だけ |
-| Web UI の token で token route を呼ぶ | 既定（legacy）では 403。`security.api.jwt` の設定の時は受ける | 既定でも JWT 設定でも Bearer で受ける |
-| token route の 2FA | route に OTP の処理は見当たらない | scope `auth` の `requireOtp` が掛かる（`api/build/index.js` 48〜52、76 行）。`flags.tfa` の既定は false |
-| Web login route の 2FA | 読んだ範囲に記述無し | `web/build/api/user.js` に OTP の処理は見当たらない |
-| `X-Powered-By` | `config.user_agent` が在る時だけ `getUserAgent` の値（`build/api/index.js` 42〜46 行）。無い時は header を出さない | `getUserAgent(config.user_agent)` の値（`middleware` の `user-agent.js` 6 行） |
-| Web UI の公開設定 | `ui-options.js` と HTML に `version`・`flags`・`login` を載せる（`middleware` 8.2.5 の `ui-options.js` 24、40〜42、65〜70 行、`render-web.js` 70〜84 行）。`web.enable` が false の時は配線されない（`build/api/index.js` 65 行） | `ui-options.js` と HTML に載せる（`render-web.js` 71〜85 行）。`version`（`ui-options.js` 39 行）と `login`（24 行）は読んだ。`flags` の行は読んでいない |
-| 公開設定を匿名で取れるか | `Authorization` が無い要求を `webUIJWTmiddleware` は止めない（`auth.js` 490 行） | 同じ。匿名の `remote_user` を立てて通す（`auth.js` 530〜533 行） |
+| 項目 | 6.11.6 | 7.0.0 | 7.2.1 |
+|---|---|---|---|
+| 公開設定の path | `/-/static/ui-options.js`（`render-web.js` 70 行）。本文に `version` | 同じ path（71〜85 行） | 同じ path（71 行） |
+| 有効の条件 | `web.enable`（既定 true。`build/api/index.js` 65 行） | `web.enabled`、無ければ `web.enable`（既定 true） | 同左（`server.js` 81 行） |
+| `version` の値 | `res.locals.app_version`、無ければ空文字 | 同左 | `options.version`、package の version、空文字の順（`server.js` 29 行） |
+| 匿名での取得 | `Authorization` の無い要求を止めない（`auth.js` 490 行） | 匿名の `remote_user` で通す（`auth.js` 530〜533 行） | 7.0.0 との差分の該当の行は `isNil` の置換えだけ |
+| 認証方式の公開 | 無い | 無い | `capabilities` は `provenance: true` だけ |
+| token の発行 | `POST /-/npm/v1/tokens`（`token.js` 53〜86 行） | 同じ path（42〜53 行） | 同じ path（41〜52 行） |
+| token の route への Basic | `remote_user` が立つ（legacy は `auth.js` 359〜398 行、JWT は 317〜341 行） | 401（`auth.js` 371〜381、427〜435 行） | 7.0.0 と同じ |
+| token の route への Web token | 既定（legacy）は 403。`security.api.jwt` の設定の時は受ける | 既定でも JWT の設定でも Bearer で受ける | legacy の handler に JWT の Bearer を受ける分岐が在る（`auth.js` 431〜436 行） |
+| token の route の 2FA | OTP の処理は見当たらない | scope `auth` の `requireOtp`（`api/build/index.js` 48〜52、76 行）。`flags.tfa` の既定は false | 同じ（49〜52、77 行） |
+| Web login の 2FA | 読んだ範囲に記述無し | OTP の処理は見当たらない | grep で該当無し |
+| `X-Powered-By` | `user_agent` の設定の時だけ付く | 常に付く | 同左 |
 
-- `getUserAgent` は、設定が `true` か未指定の時 `name/version`、文字列の時その文字列、`false` の時 `hidden` を返す（`@verdaccio/config` の `agent.js`）。config の constructor は、`user_agent` が未定義の時 `getUserAgent(false)` を入れる（8.4.3 の `config.js` 79〜81 行、v7.0.0 の `config.js` 68〜70 行）。
-- v7.0.0 の `requireOtp`: `flags.tfa` が off、利用者が未設定、登録が pending の時は何も求めない。求める時は `npm-otp` header。無い・誤りの時は 401、`WWW-Authenticate: otp`、`npm-notice`（`require-otp.js` 37〜66 行）。
+- `getUserAgent` は、設定が `true` か未指定の時 `name/version`、文字列の時その文字列、`false` の時 `hidden` を返す（`@verdaccio/config` の `agent.js`）。
+- 7.0.0 の `requireOtp` は、`flags.tfa` が off、利用者が未設定、登録が pending の時は何も求めない。求める時は `npm-otp` header で、無い・誤りの時は 401 と `WWW-Authenticate: otp` を返す（`require-otp.js` 37〜66 行）。
+- 7.2.1 の auth は、旧い形式（sealed で無い）の legacy token の認証の失敗を 401 に固定する（`auth.js` 408〜411 行）。
+- 6.x の legacy の token は、name・password を AES で暗号化して含む（`@verdaccio/auth` 8.1.11 の `utils.js` 66〜84 行）。
 
-#### 12.9.4 事前の判別についての帰結
+### 12.10 使わない経路と、採らなかった案
 
-- `X-Powered-By` は設定で任意の文字列・`hidden` になるので、版の判別の根拠にしない。
-- Web UI の公開設定の `version` は、Web UI が有効な時だけ取れる。API の認証の設定（legacy か JWT か）は、読んだ範囲の公開設定に載らない。
-- 読んだ範囲では、token 発行の認証方式を確実に判別できる公開の endpoint は見つかっていない。
+- `PUT /-/user/org.couchdb.user:<name>`（npm の legacy login）: 使わない。6.x・master とも、認証済みの利用者名が body の `name` と一致する時だけ token を返し、それ以外は `add_user` へ進む（6.x の user route 45〜109 行、master `packages/api/src/user.ts` 148〜181、197 行〜）。先に `GET` を置いても `PUT` の条件は変わらない（指示 `bb-3sfbb5` と同じ判断）。
+- signup の route: 使わない。
+- Web token を登録の資格情報として保存する案: 採らない（Sam の方針。指示 `bb-x4ls8e`）。
+- 認証方式を常に設定で指定する案: Sam 技術案で、版の読取りによる内部の選択に置き換えた。明示の設定は 12.6 の時だけである。
+- 既存の token の手入力: 未合意で、足していない。
 
-#### 12.9.5 候補
-
-| 項目 | 候補 |
-|---|---|
-| 認証方式の指定 | registry の登録情報に「token 発行の認証方式」を 1 項目持つ。値は `basic` と `web-login`。指定した方式だけを 1 回試す。失敗しても他の方式を試さない |
-| `basic`（6.x） | `Authorization: Basic` を付けて `POST /-/npm/v1/tokens` へ `{password, readonly:false, cidr_whitelist:[]}` を 1 回送る |
-| `web-login`（7.x） | `POST /-/verdaccio/sec/login` → 返った Web token を Bearer に付けて `POST /-/npm/v1/tokens`。Web token は発行の後に捨てる |
-| 保存する物 | token route が返した token だけ。password と Web token は保存しない |
-| 使わない経路 | `PUT /-/user/...`（12.3）、signup の route |
-| 失効 | 登録コマンドは失効の要求（`DELETE`）を自動では送らない（5.6 の N-9 と同じ扱い） |
-| 2FA | 401 と `WWW-Authenticate: otp` を受けた時は、5.5 に合わせて `failed`（`otp_unsupported`）にする。OTP の手入力の欄は足さない。Sam の方針「公式の要求に従う」が `npm-otp` の入力を足す意味なら 5.5 を変える必要が在り、Sam の決定が要る（Q-G） |
-
-#### 12.9.6 未確認と、Sam の決定が要る事
+### 12.11 未確認と、Sam の決定が要る事
 
 未確認:
 
-- 7.2.1 の挙動。
-- v7.0.0 の公開設定に `flags` が載るか。static の namespace の完全な path。
-- `remote_user` が匿名のまま token route へ POST した時の結果。
+- 実の registry での動作（どれも確かめていない）。
+- 6.11.6・7.0.0・7.2.1 の他の版の挙動。
+- `url_prefix`・reverse proxy の配下での公開設定の path。
+- 7.2.1 の Web login（`web/build/api/user.js`）の差分 81 行のうち、先頭 20 行より後。
+- token の route の応答の key。`remote_user` が匿名のまま token の route へ POST した時の結果。
 - legacy の token が password の変更の後に使えるか。`security.api.jwt.sign` の期限の既定値。
 - auth plugin を差し替えた registry での挙動。
-- auth-and-writes の利用者の publish 時の OTP。利用の側（#106 3.9 の U-4）は「OTP の中継を足さない」と決めているので、2FA の要求が返る利用者の publish は失敗になると見るが、実の registry で確かめていない。
-- 実の registry での動作は、どれも確かめていない。
+- auth-and-writes の利用者の publish の時の OTP（利用の側は #106）。
+- `PUT /-/user/.../-rev/<rev>` の route の定義（使わない経路なので、採否に影響しない）。
 
 Sam の決定が要る事:
 
-- Q-D: 認証方式を設定項目で指定する候補を採るか。Web UI の公開設定の `version` を補助に使うか。
-- Q-E: 6.x の legacy の token は name・password を AES で暗号化して含む（`@verdaccio/auth` 8.1.11 の `utils.js` 66〜84 行）。「raw password を保持しない」の方針に合うと扱うか。
+- Q-E: 6.x の legacy の token は、name・password を AES で暗号化して含む（12.9）。指示の文言は「opaque token 保存」である。この token を opaque として保存して良いか、明示の確認が要る。
 - Q-F: 登録の解除の時も失効の要求を送らない、で良いか。
-- Q-G: token 発行で OTP を求められた時、`failed` にするか、OTP の入力を足して 5.5 を変えるか。
+- Q-H: 版の系（先頭の数が 6 か 7 か）で処理を選ぶか、読取りで確かめた 3 つの版だけに限るか。
+- Q-I: 明示の設定の I/F（12.6）の名前・値・置き場と、指定と読んだ版が食い違う時の扱い。
+
+以前の版の問いの扱い: Q-1（ID と password の入力）・Q-D（認証方式の指定）・Q-G（OTP の扱い）は、Sam 技術案（12.2）の内容に置き換わった。Q-2・Q-3 は、Web token を保存しない方針で無くなった。Q-B・Q-C は引継ぎ文書に在り、未回答である。
+
+### 12.12 この章で行っていない事
+
+- 実の registry への要求、ログイン、token の発行、認可。
+- 製品の code、試験の code、設定の変更。
+- ADR の変更。
+- 既存の token の手入力の追加。
+- remote への push。
