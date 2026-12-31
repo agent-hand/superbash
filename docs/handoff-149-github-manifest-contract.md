@@ -140,3 +140,4 @@
   3. D-1 が可なら #100 の GQ-4・6.1 の訂正を別の commit で書く。不可なら 4.2・6.2・6.3 を取り下げる。
   4. 未検証の 4 点（C-18、`resume`、C-22、UI・log への非露出）を F6 の code で読む。
   5. push・PR は Board の指示が在ってから。
+- Board への報告: 指示 bb-vrj7h6 への返信（訂正版の要約、未検証の一覧、判断を仰ぐ事 D-1・D-2・6.2・6.3・ADR 0001 D4）を agent-messenger で bantou-board へ送信した（2026-12-31。送信の結果は「Message sent」）。Board・Sam からの回答はこの追記の時点で受けていない。
