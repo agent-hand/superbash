@@ -273,3 +273,12 @@
 - Issue #102 は OPEN のまま。merge・close はしていない。
 - 残り: PR 側の Development の紐付けの扱い（Board・Sam の判断）、旧 OAuth 試験 53 件の扱い（削除・skip は未実施）、依存を入れた `npm test`、実機の Gitea。
 - 再開の手順: `repo/test-102-direct-pat`（branch `test/102-gitea-direct-pat-local`）で作業し、`git push origin HEAD:refs/heads/test/102-gitea-registration` で PR #179 を更新する。製品での再実測は `.scratch/sb102-pat-on-d146/packages/commands` へ試験 4 file を複製して `node --test` を流す。
+
+### 提出後の読み戻しと base の訂正（Board の指示 `bb-s1aeoj`、追記、2026-12-31 12:14 JST）
+
+- Board の訂正 `bb-s1aeoj`（sam-http の中継）: #102 の PR の base は `integration/80-08-gitea-registration`（一覧 #80 の項目 8 Gitea。項目 7 は GitHub）。受領を返信した。PR #179 の base は作成時からこの値で、変更していない。
+- 12:13 JST の読み戻し（head `0b41b7e` の時点）: PR #179 は draft、OPEN、base `integration/80-08-gitea-registration`、head `test/102-gitea-registration`、`mergeable` MERGEABLE、`mergeStateStatus` CLEAN、変更 5 file（+1095 −2）。この追記の commit で head は 1 つ進む（最新の head は `git log -1` と PR で確認する）。
+- Development: Issue #102 の `linkedBranches` は `test/102-gitea-registration` で、その時点の先端は `0b41b7e`。Issue #102 の `closedByPullRequestsReferences` は PR #123（MERGED）だけで、PR #179 は入っていない。PR #179 の `closingIssuesReferences` も空のまま。Issue #102 の timeline には PR #179 からの `cross-referenced`（2026-12-31T03:11:50Z）が在る。
+- 事実: repo の既定 branch は `main` で、PR #179 の base は既定 branch ではない。同じ base の PR #123 は closing の参照に #102 を持ち、Issue #102 の timeline に `connected`（2026-12-30T16:44:30Z）が 1 件在る。推測: PR #123 は本文の語ではなく手での紐付けで繋がった物で、PR #179 も同じ操作が要る。この操作は実施していない（未成立）。
+- Issue #102 は OPEN。merge・close はしていない。
+- 残り: PR #179 と Issue #102 の Development の紐付け（PR 側。Board・Sam の判断）、旧 OAuth 試験 53 件の扱い、依存を入れた `npm test`、実機の Gitea、https の `context.base` の直接の観測。
