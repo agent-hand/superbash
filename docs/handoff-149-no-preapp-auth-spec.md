@@ -63,7 +63,7 @@ Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方�
 - この記録の追記は、`ce77921` の次の commit に入る。
 - Board への返信（`bb-90aaxi`）は、この追記の commit の後に送る。送信の成否はこの文書には書いていない（再開の時は `check_messages` で確かめる）。
 
-## 2026-12-31 追記 1（最新。第 2 版と ADR 0003。Board `bb-4173ao`・`bb-ggdzun`）
+## 2026-12-31 追記 1（追記 2 より古い。第 2 版と ADR 0003。Board `bb-4173ao`・`bb-ggdzun`）
 
 ### 経過
 
@@ -99,3 +99,32 @@ Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方�
 1. `repo/spec-149-no-preapp` で `git status`・`git log --oneline -5`。
 2. `check_messages` で Board・Sam の返事を読む。
 3. レビューと決定に合わせて ADR 0003 の 5 章・仕様の 3.3 を直し、同じ branch へ commit を積む。#99 の仕様の更新は指示の後。
+
+## 2026-12-31 追記 2（最新。ADR 0003 と #89 の P-13・P-31 の照合）
+
+### 実施した内容
+
+- `docs/specs/credential-interface.md` の P-13（669 行）・P-31（685 行）の全文を読み、ADR 0003 の 4 章と 5.1 を直した。追記 1 の「未実施」に在る「#89 の P-13・P-31 の全文と ADR 0003 の 5.1 の照合」は、この追記で実施した。
+
+### 確認できた事実
+
+- P-13・P-31 の【確定】は、`password` 型を再認証の step に限り、「初期の password・Token の入力は無い」「共通側に新しい秘密の I/F を足さない」と書く。
+- ADR 0003 の D1（初回の登録で password を受ける）は、この【確定】の「再認証だけ」と食い違う。欄を `input` の応答の画面定義に置く点と、`credentials` の値の一致の検査は食い違わない。
+
+### 変更した file
+
+- `docs/adr/0003-gitea-direct-pat-registration.md`（4 章・5.1）、この文書。#89・#99 の仕様は変えていない。
+
+### 検証
+
+- 実施: `git diff --cached --check`、直した箇所の grep での読み戻し。
+- 未実施: 追記 1 の「未実施」の残り全部（build、試験、実認可、実 instance、source の未読の関数、版の差、HTTP の status、push、PR）。
+
+### 残作業・阻害要因
+
+- #89 の P-13・P-31 の【確定】を D1 に合わせてどう直すかは【未決】で、Sam・本人の判断が要る。
+- Sam のレビュー待ち。製品実装・実認可・push・merge・close は禁止（`bb-ggdzun`）。
+
+### 再開の手順
+
+追記 1 の手順と同じ。Board への固定 SHA の返信が済んだかは、`check_messages` と会話の記録で確かめる。

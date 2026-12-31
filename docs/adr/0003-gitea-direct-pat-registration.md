@@ -47,7 +47,7 @@
 
 - `docs/specs/gitea-credential-registration.md`（#99、第 3 版）は、WebView での認可・callback・code の交換による登録を書く。D1 と合わない箇所は #99 の仕様の更新の対象である。この ADR では同書を変えていない。
 - 同書 4 章の「初期画面の欄は `url` だけである。Token・password の欄は無い」「Gitea の登録は、どの step でも `password` 型の欄を返さない【提案】」は、D1 と合わない。
-- `docs/specs/credential-interface.md`（#89）の P-13・P-31 は、`password` 型の欄の扱いを決めている。同書 15 行は、図が「再認証の時だけ `password` 型を要求できる」とすると書く。D1 は初回の登録で password を受けるので、共通 I/F の側に合わせる変更が要るかを確かめる必要が在る。作成者は P-13・P-31 の行の先頭だけを読み、全文は読んでいない。共通 I/F をどう変えるかは決まっていない（D2）。
+- `docs/specs/credential-interface.md`（#89）の P-13・P-31 は、`password` 型の欄の扱いを決めている。同書 15 行は、図が「再認証の時だけ `password` 型を要求できる」とすると書く。D1 は初回の登録で password を受けるので、共通 I/F の側に合わせる変更が要るかを確かめる必要が在る。作成者は P-13（669 行）・P-31（685 行）の全文を読んだ。両方の【確定】は「初期画面に password・Token の欄は無い」「`password` 型は再認証の `input` だけで受ける」「`password` は再認証の step だけで受ける」「初期の password・Token の入力は無い」「共通側に新しい秘密の I/F を足さない」と書く。D1 は初回の登録で password を受けるので、この【確定】の「再認証だけ」「初期の password の入力は無い」と食い違う。#89 の【確定】を D1 に合わせて直す必要が在るが、どう直すかは決まっていない（D2）。P-13 の「`credentials` に `password` 型で受けた値と同じ値が在れば登録を断る」は、Token（応答の `sha1`）が password と別の値なので、D1 と食い違わない。
 - `docs/specs/no-preapp-auth.md`（#149）の 3.3 が、この決定の技術の根拠（Gitea の docs と source で読んだ事）を持つ。
 
 ## 5. 技術の提案（決定ではない。本人の合意は無い）
@@ -63,7 +63,7 @@
 5. `{kind:"completed", target, credentials}` を返す。`interaction`（WebView）と callback は使わない。OAuth の client の設定（#99 の 5.5）は要らない。
 
 - 送るのは Gitea の公式の `POST` だけである。外部 CLI、session cookie、DOM、Gitea の組み込みの application の ID は使わない。
-- 上の 2 は、初回の登録で `password` 型の欄を返す。#89 の P-13・P-31 と合うかは 4 章のとおり未確認で、共通 I/F の変更が要るかは【未決】である。
+- 上の 2 は、初回の登録で `password` 型の欄を返す。欄を置く場所（初期画面ではなく `input` の応答の画面定義）は P-13 の (a) と合う。しかし P-13・P-31 の【確定】は `password` 型を再認証の step に限るので、初回の登録で返す事は現行の【確定】と食い違う（4 章）。型は足さないが、#89 の【確定】の文の更新が要る。その内容は【未決】である。
 
 ### 5.2 必要な scope
 
