@@ -645,3 +645,56 @@
 - この追記 5 の commit は、同じ枝へ通常 push し（handoff だけ）、本文の head の行をその SHA に合わせる。この 2 つの結果はこの文書には書いていない（未確認として扱う）。確かめ方: `git ls-remote origin refs/heads/test/165-npm-use-server-test` の SHA と、`gh pr view 167 --json headRefOid,body` の head・本文の `- head:` の行が、`git log -1 --format=%H -- docs/handoff-165-npm-use-server-test.md`（worktree `repo/pr167-165-ff`）と同じである事。
 - 未実施のまま: 10 件の一度の実走（#111 の固定 commit 待ち。`feat/111-npm-use-direct-api` は `624e476`、`repo/impl-111-direct-api` の未 commit は写していない）、足した 3 つの検査の実行での確認、現行の blob での 24 件の走らせ直し、レビュー。CI の check は 0 件。
 - 次に再開する手順は、第 11 版の「次に再開する手順」の 1〜3 のまま。作業の場所は worktree `repo/pr167-165-ff`（枝 `pr167/165-ff-2c309d0`）。
+
+## 第 12 版（Board `bb-j4dnhx`。2026-12-31。第 11 版より新しい状態）
+
+### 指示
+
+- 独立 Server 試験の失敗 1 件（K-26、`k26_sandbox_hides_the_root_and_allows_the_temporary_config`）を、試験の側だけで直す。保存の根への probe を実 sandbox の内側の葉へ移す。判定の削除・緩和・skip はしない。製品・sandbox の設定は変えない。push・新規 Issue/PR はしない。
+- 担当の名前は `SB-165-sandbox-probe-test`。
+
+### 作業の場所
+
+- 修正: worktree `repo/sb-165-sandbox-probe-test`、枝 `test/165-sandbox-probe-leaf-local`（local だけ。基点は PR #167 の `7692ef332f32a1495316b266e39c1a99a55ead9d`）。
+- 検証: worktree `.scratch/sb165-probe-verify`（detached。固定合成候補 `refs/keep/165-join-4gv0ip` = `69cf5276dc4c93b6fe09d77e6fba35b78e157d11`、tree `268e9cdbb2000bf4f159a86fb7b93c1110160d5a`）。修正した試験 file 1 件だけを写した（status は ` M` の 1 行）。
+- 記録: `.scratch/evidence-165-sb-probe/`（`k26-run1.log`、`all34-run1.log`、各 `.meta`、`test-fix.diff`）。修正の前の記録は `.scratch/evidence-165-4gv0ip/`（33 passed・1 failed）。
+- 既存の `repo/test-195`、`repo/pr167-165-ff`、`.scratch/t165-join-4gv0ip` には書いていない。
+
+### 確認できた事実（読み取り）
+
+- 起動の連鎖は、Server → 中継の script（`SHIM_JS`）→ `wrapper/run.js` → sandbox の prefix を付けた spawn → `dispatch/run.mjs`。sandbox の内側は最後の process だけ（`wrapper/run.js` の `withSandbox` と `spawn`）。製品の manifest の `tools.npm` は `module` を持つので、葉は `dispatch/run.mjs` で起きる。
+- 保存の根の拒否は `src/mcp/exec.rs` が `prefix_for_deny` に渡し、macOS では SBPL の `(deny file-read* file-write* (subpath ...))` になる（`src/sandbox.rs`）。
+- 修正の前の probe は `SHIM_JS` の中に在り、sandbox の外で動いていた（前の記録は `wrote=true`・`listed=true`）。
+
+### 実施内容（試験 file 1 件だけ）
+
+- `SHIM_JS` から保存の根への write・list の試みを外した。
+- `LEAF_PROBE_MJS` を足した。`sandboxed` の fixture の時だけ、写しの `dispatch/run.mjs` の位置に置き、製品の振り分けの file は写しの `dispatch/run-product.mjs` へ移して同じ process で import する。記録は `sandboxed-<pid>.json`。
+- K-26 の判定: `wrote == false` は保った。足した物は、`listed == false`、失敗の code が `EPERM` か `EACCES`、試した path が保存の根、内側の記録が 1 件、対照（保存の根の親は一覧できる）、中継の script の記録に probe が無い事。消した・緩めた判定と skip は無い。
+- commit は `96857432ef6fa4826c3419f71e9578959ae6e945`（tree `4cdd56704efaa6c9017fa2ec1fafb370b15f8f35`、試験 file の blob `45ef3c3a55650de95d6f959698581499bf107dd3`、1 file、+103 −21）。`rustfmt --edition 2024 --check` は exit 0。
+
+### 検証の結果（実測。Darwin、node v24.16.0、cargo 1.98.1、`--offline --locked`）
+
+- 検証したのは「固定合成候補 `69cf5276` の tree ＋ 試験 file の blob `45ef3c3a`」。
+- K-26 の 1 件を 1 回（`--exact`）: 2026-12-31T06:55:22Z〜06:55:49Z、cargo exit 0、1 passed。
+- 34 件を 1 回: 2026-12-31T06:56:00Z〜06:56:01Z、cargo exit 0、34 passed・0 failed・0 ignored。
+- 葉の process の実測: `tool=npm`、`wrote=false`（`EPERM`）、`listed=false`（`EPERM`）、対照 `listedParent=true`、中継の記録は `leaf.sandbox=true`。葉からの write・list は拒否されたので、この点での製品不具合の報告は無い。
+- 34 件の後、検証 worktree の `target/tmp` の下に `probe-*` は 0 件、`$TMPDIR` の下に `t165-*` は 0 件。
+
+### 未実施・未確認
+
+- push、PR #167 への反映、Sam のレビュー（これから提出する）。
+- 基点 `7692ef33` の tree そのものでの実走（走らせたのは固定合成候補の tree の上だけ）。
+- #111 の 2 点の後続修正と統合した最終検証（指示で別扱い）。
+- Linux（bwrap）での実走。bwrap は保存の根に権限 000 の tmpfs を被せるので、失敗の code が macOS と同じとは確かめていない（判定は `EPERM` と `EACCES` を受ける）。
+- 境界の確認を頼んだ read-only の sub-agent（run 2760）の結果は、この追記の時点で受け取っていない。上の境界は親が読んで確かめた物である。
+- Board・Sam への結果の報告は、この追記の時点では未送信。
+
+### 次に再開する手順
+
+1. `git -C repo/sb-165-sandbox-probe-test log --oneline -3` で、`9685743` とこの追記の commit が在る事を見る。
+2. `check_messages` で、Sam のレビューの結果と sub-agent の結果を読む。
+3. 採用の指示が在れば、その指示の方法で PR #167 の枝（`test/165-npm-use-server-test`）へ `9685743` を載せる。指示が無い間は push しない。
+4. 走らせ直す時は、`.scratch/sb165-probe-verify` で `cargo test --offline --locked -p superbash --test npm_use_server_165 -- --nocapture`。
+5. 後片付け（指示の後）: `git -C repo/develop worktree remove .scratch/sb165-probe-verify`。記録 `.scratch/evidence-165-sb-probe/` と他の担当の worktree は残す。
+- 試験 file の元の blob: 基点 `7692ef33` は `a88d298c68deb455c4f39a932ef78b569fe22c01`、固定合成候補 `69cf5276` は `a88d298c68deb455c4f39a932ef78b569fe22c01`（同じ）。
