@@ -48,7 +48,7 @@
 1. `cd repo/impl-46-manifest/packages/commands && node --test tests/github-*.test.js` で 28 件成功を再現する。全体は `node --test tests/*.test.js`（失敗は上の 5 件だけのはず）。
 2. agent-messenger の `check_messages` で、上の確認事項 2 点への Board・Sam の回答を確かめ、反映する。
 3. T-15 を実行で確かめる形にするかは、共通側が利用の葉へ credentials を渡す経路が決まってから判断する（今は静的な検査だけ）。
-4. #193・#194 の確定 I/F と突き合わせ、`post`・`existing` の形を合わせる。
+4. #193・#194 共通側の実装との結合で、`post`・`existing` の形を確かめる（未実施）。仕様の写し（`.scratch/sb46-manifest-ctx/spec.md`）との照合は先頭 `f01222a` で済ませた: 3.2 の `post`（`{ fields: Record<string,string> }`）、4.2 の R1（`existing` の形違いは `invalid_input`、`context` は `phase:'oauth'`・`app`・`reauth:true`）、R2（code 交換の後、installation が在れば `input`、無ければ同じ App の install）、R3（`credentials.registration` に同じ `app`）は、実装と `tests/github-registration.test.js` の試験に合っている。これは仕様の文と葉の合成試験の照合で、共通側の code との照合ではない。
 5. push・PR・merge・close は Sam の指示を受けてから。
 
 ## 旧: 公式の GitHub の固定 URL を葉へ配線した後（2026-12-31、worktree `repo/impl-46`）
