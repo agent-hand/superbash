@@ -285,3 +285,39 @@
 - push・PR・build・試験の実行はしていない。remote に同じ名前の branch は無い。
 - 残作業: Sam のレビューと U-8〜U-12 の判断。承認の後に、10.6 の表の所を本文へ反映した第 5 版にし、push と PR を行う。
 - 再開の手順: `git -C repo/spec-107-no-helper status` と `git -C repo/spec-107-no-helper log --oneline -6` で状態を読む。agent-messenger の未読を `check_messages` で読む。Sam の判断（U-8）が届いたら、10.6 の表の所を本文で直し、固定 SHA をこの文書に書く。
+
+## 2026-12-31 10:26 JST 時点（最新。第 5 版・直接起動も共通の stdin に一本化。Sam のレビュー前）
+
+この節が最新である。上の「第 5 版の改訂案」の節とその追記（案 A〜D を Sam の U-8 の判断待ちとした所、10 章を未レビューの案とした所、10.6 を「採られた時に置き換わる所」とした所）は古くなった。
+
+### 実施内容
+
+- Board の指示 `bb-or5iai`（送り主 sam-http。2026-12-31T01:23:04Z）を開封し、受領を返信した（送信の結果は `Message sent`）。内容: 本人の判断「マシン上の情報は一切使わない」。#107 は案 A の既存の共通の stdin に一本化する。直接起動でも `git credential fill`・env・host の設定・マシンに保存された credential を使わない。新しい入力・env・保存形式・登録の流れ・ADR は足さない（ADR は Sam の側の #106 を参照）。docs-only。push・PR は Sam のレビューの後。
+- `docs/specs/gitea-credential-use.md` を第 5 版にした。冒頭の版の行、0.1・0.3 の該当の行、0.4（新設。補正の一覧）、3.4 の注、4.3、4.8、4.9、5.1、5.2（GU-07 の書換え、GU-28・GU-29 の追加）、5.6、6 章（U-3 の更新、U-8〜U-13）、7 章（E5）、8 章、9 章の該当の文、10 章（案の章から、決定・#110 の対応表・非互換の章へ書き直した）。
+
+### 確認できた事実
+
+- 仕様書の第 5 版の固定 SHA は `310cffa7b4a877e6100b40f7705f45e9823bb242` である（local だけ。push していない）。起点は `c1bc93c`、第 4 版は `f85629e`。
+- 表の列数の検査（行ごとの `|` の数が表の中で同じ事）は、合わない行が元より増えていない（script の出力による）。`git diff --check` の指摘は無かった。
+- `docs/adr` はこの worktree に無い。`origin/develop` の `docs/adr` に `#106` の語は見つからなかった。#106 は指示の語のまま参照し、中身は読んでいない。
+
+### 変更した file
+
+- `docs/specs/gitea-credential-use.md`、`docs/handoff-107-gitea-credential-use.md`。製品コード・試験コードは変えていない。
+
+### 検証と未実施
+
+- 実施: 上の列数の検査、`git diff --check`。
+- 未実施: build、試験の実行、Actions、実物の Gitea への接続、push、PR。PR #151 は読み直しておらず、変えていない。
+- Board への提出の報告は、この追記の commit の後に送る。この節には、送った結果を書いていない。
+
+### 残作業・阻害要因
+
+- Sam のレビュー待ち。承認の後に push と PR を行う。
+- 未確定: U-11（error と manifest の文。#112）、U-12（他の葉。対象外）、U-13（端末で stdin を繋がない時の扱い）、U-9 の案内の文と時期。
+
+### 再開の手順
+
+1. `git -C repo/spec-107-no-helper status` と `git -C repo/spec-107-no-helper log --oneline -8` で状態を読む。
+2. agent-messenger の未読を `check_messages` で読む。
+3. Sam の承認が届いたら、branch `docs/107-gitea-no-helper-spec` を push し、PR を作る。指摘が届いたら、仕様書を直して固定 SHA をこの文書に書き直す。
