@@ -354,3 +354,19 @@
 - 検証: 表の列数の検査は 30 個の表で合わない行が 0 件。`git diff --check` の指摘は無い。build・試験の実行はしていない。
 - 未確定: 閉じられない pipe が stdin の時の扱い（10.10）。U-11、U-12、U-9 の案内。Server が葉へ stdin を渡す方法は、今回の照合では読んでいない。
 - push と draft PR の作成は、この追記の commit の後に行う。この追記には、その結果を書いていない。結果は次の追記に書く。
+
+### 2026-12-31 10:34 JST 追記（最新。`bb-xvdv8p`: push・draft PR #171・Issue #107 との連結まで）
+
+この追記が最新である。上の追記の「push と draft PR の作成は、この追記の commit の後に行う」は、この追記で済みになった。
+
+- 実施した事:
+  - branch `docs/107-gitea-no-helper-spec` を remote へ push した（新しい branch。force はしていない）。
+  - draft PR [#171](https://github.com/agent-hand/superbash/pull/171) を作った。base は `integration/80-12-2-gitea-use`、本文の 1 行目は `Closes #107`。
+  - PR #171 と Issue #107 の連結: `Closes #107` の本文だけでは `closingIssuesReferences` が空だった（2 回の読取り。repository の既定の branch は `main`）。GraphQL の `addCloseIssueReferences`（`issueId`・`pullRequestIds`）を 1 回実行した。入力の型を先に読み、欄の名前が合う事を確かめてから実行した。応答は `{"data":{"addCloseIssueReferences":{"clientMutationId":null}}}`、終了 code は 0。PR #151 の時と同じ手順である。
+- 確認した事（コマンドの結果。2026-12-31T01:34:16Z の読み戻し。この追記の commit の前）: PR #171 は OPEN・draft・未 merge・`mergeable` は `MERGEABLE`、base は `integration/80-12-2-gitea-use`、head は `04f21155020093670cf5a27cf829ecdfd39eef54`（remote の branch・local と同じ）。file は仕様書（+219 / -24）とこの文書（+116 / -0）の 2 件。PR #171 の `closingIssuesReferences` は #107（OPEN）。Issue #107 は OPEN で、`closedByPullRequestsReferences` は #121（MERGED）・#151（MERGED）・#171（OPEN）、timeline に #171 の `ConnectedEvent`（2026-12-31T01:34:11Z）が在る。`gh run list --branch docs/107-gitea-no-helper-spec` は 0 件で、この branch に `.github/workflows` は無い。
+- 仕様書の第 5 版の固定 SHA は `2558db112bbc4b8dd4eded2b7bd55c6a6c38e691` のままである。この追記の commit で branch の head は `04f2115` から 1 つ進む（仕様書は変わらない）。この追記の push の結果は、この追記には書いていない。
+- 変更した file: `docs/specs/gitea-credential-use.md`、この引継ぎ文書。製品・試験のコードは変えていない。
+- していない事: merge、PR の ready 化、Issue の close、Issue #107 の本文の変更、build、試験の実行、Actions の起動、実物の Gitea への接続、実認可、秘密の操作。
+- 未確定・残作業: Sam のレビュー（未了）。閉じられない pipe が stdin の時の扱い（10.10）。U-11、U-12、U-9 の案内。#106 の ADR 0002 は remote に無く未統合で、統合の時に本文が変わるかは確かめていない。#112 の `prepare` の変更と #110 の GU-30 は、それぞれの担当の作業である。
+- 取り消す時: 連結は `removeCloseIssueReferences`（入力の型 `RemoveCloseIssueReferencesInput` に `issueId`・`pullRequestIds` が在る事だけを読んだ。実行はしていない）。PR は close し、branch は `git push origin --delete docs/107-gitea-no-helper-spec`。どれも Sam の判断を受けてから行う。
+- 再開の手順: `gh pr view 171 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences` で状態を読む。Sam のレビューの指摘が届いた時は、worktree `repo/spec-107-no-helper` で仕様書を直し、固定 SHA をこの文書と PR の本文に書き直して push する。承認の指示が届いた時は、仕様書のレビュー状態の記述と PR の本文を直し、指示が在る時だけ ready にする。merge はしない。
