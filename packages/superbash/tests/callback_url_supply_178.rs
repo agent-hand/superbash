@@ -387,13 +387,15 @@ async fn ipv4_loopback_fixed_port_supplies_that_port() {
 }
 
 /// IPv6 の loopback（`--host ::1 --port 0`）: callback URL は `http://[::1]:<port>/credential/callback`。
-/// この host で `::1` を bind できない時は、確かめずに終わる（その旨を stderr に出す）。
+/// この host で `::1` を bind できない時は、失敗にする（確かめていない事を passed と見せない）。
 #[tokio::test]
 async fn ipv6_loopback_supplies_bracketed_callback_url() {
     let what = "#178 IPv6";
-    if TcpListener::bind("[::1]:0").is_err() {
-        eprintln!("{what}: この host は ::1 を bind できない。IPv6 は確かめていない");
-        return;
+    // `::1` を bind できない host では、確かめずに passed にしない（Board bb-w7gdlb）。明示の失敗にする。
+    if let Err(e) = TcpListener::bind("[::1]:0") {
+        panic!(
+            "{what}: この host は ::1 を bind できない（{e}）。IPv6 の供給は確かめられていない（passed では無い）"
+        );
     }
     let st = boot("cb178-v6", &["--host", "::1"]).await;
     assert!(st.server.addr.ip().is_loopback() && st.server.addr.is_ipv6());
@@ -465,21 +467,7 @@ async fn cidr_host_supplies_no_callback_url_and_fails_closed() {
     close(st, c).await;
 }
 
-/// 待ち受けが loopback で無い時（`--host 0.0.0.0`）は callback URL を渡さない。
-/// 全 interface で待ち受けるので、既定では実行しない（実行の可否は未決。`--ignored` で明示した時だけ動く）。
-#[tokio::test]
-#[ignore = "loopback で無い interface で待ち受ける。実行の可否は未決（#178 の残件）"]
-async fn non_loopback_bind_supplies_no_callback_url_and_fails_closed() {
-    let what = "#178 非 loopback";
-    let st = boot("cb178-any", &["--host", "0.0.0.0"]).await;
-    assert!(!st.server.addr.ip().is_loopback());
-    let port = st.server.addr.port();
-    let c = connect(
-        format!("http://127.0.0.1:{port}/mcp?repo=acme@consumer"),
-        &[],
-    )
-    .await;
-    let r = begin(&c).await;
-    assert_not_supplied(what, &st, &r);
-    close(st, c).await;
-}
+// 待ち受けが loopback で無い時（例 `--host 0.0.0.0`）に callback URL を渡さない事は、この file では起動して確かめない。
+// 全 interface での待ち受けを試験で行わない為（Board bb-w7gdlb）。loopback で無い address からの導出の拒否は、
+// 製品の unit 試験（#177 の `src/mcp/http.rs` の `loopback_callback_url_uses_only_the_bound_loopback_address`。
+// `0.0.0.0`・`192.0.2.10`・CIDR で `None`）が確かめる。この file の外側の fail-closed は、上の CIDR の試験だけ。

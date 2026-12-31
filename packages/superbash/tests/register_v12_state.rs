@@ -15,7 +15,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use common::{Sandbox, Server, is_error, start_server, text};
+use common::{Sandbox, Server, is_error, start_server_with, text};
 use rmcp::ServiceExt;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{RoleClient, RunningService};
@@ -402,6 +402,11 @@ struct Env {
 
 impl Env {
     async fn new(name: &str) -> Env {
+        Env::start(name, &[]).await
+    }
+
+    /// `new` と同じ fixture を、既存の起動の option（`extra`。例 `--host`）を足して起こす。新しい引数・env は足さない。
+    async fn start(name: &str, extra: &[&str]) -> Env {
         let sb = Sandbox::new(name);
         let record = sb.root.join("v12-record");
         let toolset = sb.root.join("v12-toolset");
@@ -409,7 +414,7 @@ impl Env {
         fs::create_dir_all(&record).unwrap();
         fs::create_dir_all(&toolset).unwrap();
         write_toolset(&toolset, &record, &config);
-        let server = start_server(&sb, &toolset, None).await;
+        let server = start_server_with(&sb, &toolset, None, extra).await;
         let a1 = connect(&server, Some("proj-a")).await;
         let b1 = connect(&server, Some("proj-b")).await;
         let x1 = connect(&server, Some(BAD_HEADER)).await;
@@ -522,9 +527,11 @@ async fn cancel_after_callback_wait_is_cancelled_t23() {
 /// T-26: callback URL を渡していない登録処理で、登録コマンドが `wait: callback` を返すと `failed`。
 #[tokio::test]
 async fn callback_wait_without_callback_url_fails_t26() {
-    // 既存の起動経路（`Env::new` の `start_server`）のまま `begin` を 1 回呼ぶ。設定・起動 flag は足さない。
+    // callback URL が渡らない既存の構成で起こす: `--host` が CIDR（`127.0.0.1/32`。loopback の 1 address だけで待ち受ける）。
+    // 直接の loopback 起動は、#177 から callback URL を bind した address で渡すので、T-26 の前提（URL 無し）に成らない（#178）。
+    // 新しい引数・env は足さない。失敗の期待（起動 1 回・`startHasCallbackUrl` が false・failed・action 無し）は変えない。
     // `callbackUrl` が渡っていない事は仮定せず、登録コマンドが受けた `begin` の記録（`startHasCallbackUrl`）で確かめる。
-    let env = Env::new("v12-state-t26").await;
+    let env = Env::start("v12-state-t26", &["--host", "127.0.0.1/32"]).await;
     let r = begin(&env, "probe-cb").await;
     let rec = records(&env.record, "probe-cb-reg");
     assert_eq!(rec.len(), 1, "T-26: 登録コマンドの起動が 1 回で無い");
