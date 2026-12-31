@@ -321,3 +321,12 @@
 1. `git -C repo/spec-107-no-helper status` と `git -C repo/spec-107-no-helper log --oneline -8` で状態を読む。
 2. agent-messenger の未読を `check_messages` で読む。
 3. Sam の承認が届いたら、branch `docs/107-gitea-no-helper-spec` を push し、PR を作る。指摘が届いたら、仕様書を直して固定 SHA をこの文書に書き直す。
+
+### 2026-12-31 10:27 JST 追記（第 5 版の提出の報告の送信）
+
+この追記が最新である。上の節の「Board への提出の報告は、この追記の commit の後に送る。この節には、送った結果を書いていない」は、この追記で古くなった。
+
+- Board へ `bb-or5iai` の提出の報告を返信した（agent-messenger、pull 配信。送信の結果は `Message sent`）。Board と Sam が読んだ事は確かめていない。内容は、仕様書の第 5 版の固定 SHA `310cffa7b4a877e6100b40f7705f45e9823bb242`、diff の取り方（`git diff f85629e 310cffa -- docs/specs/gitea-credential-use.md`。+185 / -22）、本人の指示による変更点、非互換（10.7）、#110 の改訂の対応表（10.5）、検証と未確定の事である。
+- この追記の commit で branch の head は `fe9bae9` から 1 つ進む。仕様書は `310cffa` から変わらない。
+- 提出の後の読み戻しで確かめた事: worktree は clean。`f85629e` からの変更 file は仕様書とこの文書の 2 つだけ。表の列数の検査は 29 個の表で合わない行が 0 件。`git diff --check` の指摘は無い。古い語（「改訂案」「未レビュー」「案 B での」）の残りは 0 件。remote に同じ名前の branch は無い。
+- push・PR・build・試験の実行はしていない。残作業と再開の手順は、上の節のとおりである（Sam のレビュー待ち）。
