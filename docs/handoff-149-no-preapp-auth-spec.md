@@ -6,7 +6,7 @@
 - session 名: `SB-149-no-preapp-auth-spec`
 - 旧 PR #150（branch `docs/149-oauth-client-config-spec`、worktree `repo/spec-149`、引継ぎ `docs/handoff-149-oauth-client-config-spec.md`）は別の成果で、触っていない。
 
-## 2026-12-31 の状態（最新。初版の提案を Board へ返す時点）
+## 2026-12-31 の状態（追記 1 より古い。初版の提案を Board へ返す時点）
 
 ### 指示
 
@@ -62,3 +62,40 @@ Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方�
 - 旧 PR #150 の worktree `repo/spec-149`: 先頭は `889d188` のまま、`git status --short` は出力なし。
 - この記録の追記は、`ce77921` の次の commit に入る。
 - Board への返信（`bb-90aaxi`）は、この追記の commit の後に送る。送信の成否はこの文書には書いていない（再開の時は `check_messages` で確かめる）。
+
+## 2026-12-31 追記 1（最新。第 2 版と ADR 0003。Board `bb-4173ao`・`bb-ggdzun`）
+
+### 経過
+
+- 初版の Board への返信（`bb-90aaxi`）は送信できた（`Message sent`）。上の節に「送信の成否は書いていない」と在れば、それは古い。
+- Board `bb-4173ao`（送り主 sam-http）: Gitea は TA-1 を優先せず直接 PAT の候補を具体化、GitHub Manifest flow は独立の候補として必要最小に具体化。受領を返信した。
+- Board `bb-ggdzun`（送り主 sam-http）: 本人の明示決定（11:13:40「おｋ」）で、Gitea を共通登録画面の ID・password → 公式 API で Token 取得へ変更。ADR 0003 を作る指示。受領を返信した。作成者は本人の原文を読んでいない。
+
+### 実施した内容
+
+1. 初版で subagent の報告のままだった Gitea の根拠を、tag `v29.0.0`（commit `e6ebf1e`）の raw の file で読み直した。食い違いは無かった（仕様 6 章）。
+2. GitHub の REST の page の conversion の節を読んだ。要求の例に `Authorization` の header は無い。「認証は不要」と明記した文は無い（GU-5 は未確定のまま）。
+3. Gitea の docs 2 件（仕様の出典 G・H）を取得して読んだ。
+4. `docs/specs/no-preapp-auth.md` を第 2 版にした: 2.5（GM-6〜GM-9）、3.3（直接 PAT。方式は本人決定、手順 DP-1〜DP-5 と失敗の表は提案）、TA-1 を 3.4 へ移動、4.2・4.3・4.4・6 章。
+5. `docs/adr/0003-gitea-direct-pat-registration.md` を作った。3 章が本人決定（Gitea に限る置換の 1 点）、5 章は技術の提案（#99 の更新用の I/F・scope・`credentials` への接合・password の扱い・回避しない場合）。
+
+### 変更した file
+
+- `docs/specs/no-preapp-auth.md`、`docs/adr/0003-gitea-direct-pat-registration.md`（新規）、この文書。製品・試験・設定、#99・#89 の仕様は変えていない。
+- 取得物は repo の外の `scratch-149/verify/`（commit していない）。
+
+### 検証
+
+- 実施: `git diff --cached --check`、見出しの読み戻し。commit は `git log --oneline -5` で見る。
+- 未実施: build、試験、実際の Token の発行・App の作成・認可、実 instance への接続、`restrictNewAccessToken`・`tokenRequiresScopes`・`SkipTwoFactorForPasswordSignIn` の中身の読取り、Gitea の docs（1.26.4）と source（`v29.0.0`）の版の差、PAT の scope が効く版の下限、失敗の時の HTTP の status、#89 の P-13・P-31 の全文と ADR 0003 の 5.1 の照合、push、PR。
+
+### 残作業・阻害要因
+
+- Sam のレビュー待ち。本人の決定が要る事: N-1（GitHub Manifest）、N-3、3.3 と ADR 0003 の 5 章の【未決】（2FA、scope、共通 I/F の password 型の扱い）。
+- 製品実装・実認可・push・merge・close は禁止されている（`bb-ggdzun`）。
+
+### 再開の手順
+
+1. `repo/spec-149-no-preapp` で `git status`・`git log --oneline -5`。
+2. `check_messages` で Board・Sam の返事を読む。
+3. レビューと決定に合わせて ADR 0003 の 5 章・仕様の 3.3 を直し、同じ branch へ commit を積む。#99 の仕様の更新は指示の後。

@@ -1,6 +1,8 @@
 # 事前 App 登録なしの認証方式（GitHub App Manifest・Gitea）詳細仕様（提案）
 
-対象: [#149](https://github.com/agent-hand/superbash/issues/149)。初版（提案）、2026-12-31。
+対象: [#149](https://github.com/agent-hand/superbash/issues/149)。第 2 版（提案）、2026-12-31。
+
+- 第 2 版（Board `bb-4173ao`、送り主 sam-http）: Gitea に直接 PAT の候補（3.3）を足し、手作業の TA-1 より前に置いた。GitHub に必要最小の具体化（2.5）を足した。直接 PAT の前提である「Gitea は Bantou の共通の登録画面で ID・password を受け、公式 API で Token を得る（Token 手入力・事前 App 登録は不要）」への変更は、Board `bb-ggdzun`（送り主 sam-http）が本人の明示決定（11:13:40「おｋ」）として伝えた。記録は `docs/adr/0003-gitea-direct-pat-registration.md`。決定の範囲は Gitea のこの 1 点である。3.3 の手順・scope・失敗の扱い・OTP の入力と、GitHub（2 章）は技術の提案のままで、本人の合意は無い。
 
 - 範囲: Issue #149 の 09:47・09:55 の本人方針（事前 App 登録なし、公式 WebView、Token 手入力なし、外部 CLI 禁止、個別コマンドの責務）に限り、GitHub と Gitea で公式に成り立つ手順を公開資料で照合し、確定できる点と未合意を分ける。
 - この文書は仕様の提案である。製品コード・試験コード・設定は変えていない。App の作成、実際の接続、実際の認可、秘密の読取りはしていない。試験は実行していない。
@@ -77,18 +79,29 @@
 | GU-2 | G-1 の `POST` を出す page を誰が出すか（本体の HTTP、WebView の側）と、それを H-2 の範囲とするか | 【未決】 |
 | GU-3 | App の所有者を個人にするか組織にするか、App の名前の付け方（名前の重複の扱い） | 【未決】 |
 | GU-4 | 利用者の token だけを使うか、installation の token（`pem` が要る）も使うか | 【未決】 |
-| GU-5 | G-4 の認証の要否。読んだ範囲の A・B に、認証が要るという記述は見つからなかった。不要と明記した文も読めていない（B は取得が途中で切れた。21443 token のうち 10000 token まで）。Issue #149 09:55 の「公式リクエスト例に認証ヘッダなし」は、今回は照合していない | 【未確定】 |
+| GU-5 | G-4 の認証の要否。B の全文を取得し直して読んだ。この endpoint の節が挙げる header は `accept` だけで、要求の例は `curl -L -X POST https://api.github.com/app-manifests/CODE/conversions` で、`Authorization` の header が無い（Issue #149 09:55 の記録と一致）。「認証は不要」と明記した文は、読んだ節に無い。実際の要求で確かめてはいない | 【未確定】（例に認証 header が無い事は【公式】） |
 | GU-6 | `hook_attributes` を省けるか。A は中の `url` を必須と書くが、`hook_attributes` 自体は必須と書いていない | 【未確定】 |
 | GU-7 | `redirect_url`・`callback_urls` の scheme・host の制約（http、LAN 内の host）。A に制約の記述は見つからなかった | 【未確定】 |
 | GU-8 | install の画面へ直接進む URL。C は設定画面からの手順（Developer settings → GitHub Apps → Edit → Install App）だけを書く。WebView でこの手順を利用者に辿らせるか、manifest の `request_oauth_on_install`・`setup_url` で繋ぐかは決まっていない | 【未確定】 |
 | GU-9 | device flow を manifest で有効にできるか。A の欄の一覧に該当の欄は無い | 【未確定】 |
 | GU-10 | 作成の途中で止めた時、token の失効、App の削除の時の扱い | 【未決】 |
 
+### 2.5 【提案】必要最小の具体化（第 2 版。未合意）
+
+GM-1 を採る場合に限る案である。callback・redirect の URI の値は #144 の範囲で、ここでは決めない。
+
+| 番号 | 事 | 案 | 残る事 |
+|---|---|---|---|
+| GM-6 | conversion の応答の秘密の管理 | 葉が G-4 の応答を受け、既存の登録の専用メソッドを通して共通の側の資格情報の管理へ渡す。葉は file・env・stdout・log へ書かない。持つ値は `client_id`・`client_secret`（G-8 の code の交換に必須）と利用者の token。`pem` は GU-4 で installation の token を使うと決めた時だけ持ち、使わないなら保存しない。`webhook_secret` は webhook を使わないなら保存しない | 持ち主は【未決】（GU-1、N-3）。共通の側の保存の形は ADR 0001 の範囲で、この文書は決めない |
+| GM-7 | 公式の `POST` の form | A の例と同じ形の form（`action` は `https://github.com/settings/apps/new?state=<乱数>`、`method` は `post`、欄は `manifest` の 1 つ）だけを持つ page を出す。page に秘密は無い。A は「click する link を提供する」と書くので、送信は利用者の操作で行う。その先の画面は GitHub の物である | page を出す主体は【未決】（GU-2） |
+| GM-8 | 所有者 | 既定は利用者の個人の account（`/settings/apps/new`）。組織の所有は、組織名を入れた URL（G-1）を使う別の選択とする。`public` は `false` にする | 個人か組織かは【未決】（GU-3）。`public: false` が C の「Only on this account」に当たる事は確かめていない |
+| GM-9 | install と必要な権限 | `default_permissions` は個別コマンドが要る最小の組を宣言する（H-4）。利用者の token は利用者と App の両方が届く resource に限られる（G-7）ので、対象の repository を持つ account への install を手順に入れる。`request_oauth_on_install` を `true` にし、install の後に認可へ進める（A の欄の説明）。対象は利用者が GitHub の画面で選ぶ（G-6） | 組織への install に組織の側の承認が要るかは、今回の資料で読んでいない。install の画面へ進む経路は GU-8 |
+
 ## 3. Gitea
 
 ### 3.1 公開 source・docs で読んだ事
 
-照合は独立の subagent（Sub-01、読取りだけ）が行った。参照は `go-gitea/gitea` の tag `v29.0.0`（subagent の申告）と、docs.gitea.com の `/next/`（開発版の page。v29.0.0 に固定した docs の URL は 404 だった）。この文書の作成者は、下の行番号を自分では読み直していない。
+照合は独立の subagent（Sub-01、読取りだけ）が行った。参照は `go-gitea/gitea` の tag `v29.0.0`（subagent の申告）と、docs.gitea.com の `/next/`（開発版の page。v29.0.0 に固定した docs の URL は 404 だった）。作成者は、その後 tag `v29.0.0`（`git ls-remote` で commit `e6ebf1e`）の raw の file を取得し、T-1・T-2・T-4・T-5・T-6・T-8・T-10 の関数と行を `grep`・`awk` で読み直した（6 章）。T-6 の `rejectPublicOnly()` が applications の group に付く事（1211〜1219 行）も読んだ。T-3 の `tokenRequiresScopes` の中身と `restrictNewAccessToken` は、subagent の報告のままである。
 
 出典 E: <https://docs.gitea.com/next/development/api-usage/>
 出典 F: <https://docs.gitea.com/next/development/oauth2-provider/>
@@ -118,7 +131,65 @@
 
 【提案】結論: Gitea では、H-1（事前登録なし）・H-2（公式 WebView）・H-3（Token 手入力なし）・H-5 を全て満たし、利用者の操作無しに自動で繋がる公式の方式は、読んだ範囲に無い。Issue #149 09:55 の記録と同じ結論で、今回は source の行で裏付けた。
 
-### 3.3 【提案】最小の代替案（1 つ。未合意）
+### 3.3 直接 PAT（第 2 版。方式は本人決定、手順は【提案】）
+
+- 本人決定（Board `bb-ggdzun` の伝達。ADR 0003）: Gitea は、WebView の方式を「Bantou の共通の登録画面で ID・password を受け、公式 API で Token を得る」方式へ置き換える。Token の手入力と事前の App 登録は要らない。これは Gitea に限る H-2 の変更である。3.2 の表の 2 行目（H-2 と整合しない）は、変更の前の方針に対する判定として残す。
+- 下の P は資料で読んだ事、DP と失敗の表は【提案】で、本人の合意は無い。
+
+出典 G: <https://docs.gitea.com/api/operations/user-create-token/>
+出典 H: <https://docs.gitea.com/1.26/development/api-usage/>（page は 1.26.4 の文書と表示する）
+
+G・H は作成者が 2026-12-31 に取得し、HTML から文字を抜いて読んだ。source は tag `v29.0.0` である。docs の 1.26 と source の `v29.0.0` の版の関係は確かめていない。
+
+| 番号 | 内容 | 出典 |
+|---|---|---|
+| P-1 | `POST /users/{username}/tokens`。要求の例は header `Authorization: Basic <credentials>`、body は `name`・`scopes`・`expires_at`。応答は 201 と default（error）。応答の欄は `id`・`name`・`scopes`・`sha1`・`token_last_eight`・`created_at`・`expires_at`・`last_used_at` | 【公式】G |
+| P-2 | この endpoint は「special endpoint で、BasicAuth と password で認証する必要が在る」。例は `curl -u 'username:password'` と `{"name":...,"scopes":[...]}` | 【公式】H |
+| P-3 | 応答の `sha1` が token で、返るのは 1 回だけ。平文では保存されず、一覧の `GET` では出ない | 【公式】H |
+| P-4 | 2FA が有効の時に Basic で API を使うには、header `X-Gitea-OTP`（one time password）を足す | 【公式】H |
+| P-5 | 既定では権限のごく限られた token ができる。権限は `scopes` で与える。画面に出る分類は activitypub・admin・issue・misc・notification・organization・package・repository・user で、それぞれ read か write。`all` は全てを read と write にする | 【公式】H |
+| P-6 | scope の名前は `read:`・`write:` に activitypub・admin・misc・notification・organization・package・issue・repository・user・commitstatus を付けた物と、`all`、`public-only`（注釈は「limited to public orgs/repos」） | `models/auth/access_token_scope.go` 58〜90 行 |
+| P-7 | scope が不正なら 400、空なら 400（`access token must have a scope`）、作成が `ErrAlreadyExist` を返せば 400、成功は 201 | `routers/api/v1/user/app.go` 99〜123 行 |
+| P-8 | Basic の password の経路: `EnableBasicAuth` が無効なら Basic は適用されない。ログインの後、WebAuthn の登録が在れば `basic authorization is not allowed while WebAuthn enrolled` の error、無ければ TOTP を検査する（2FA を飛ばす条件 `SkipTwoFactorForPasswordSignIn` の中身は読んでいない） | `services/auth/basic.go` 122〜166 行 |
+
+【提案】手順（DP）:
+
+- DP-1: Bantou の共通の登録画面が、instance の URL・ID・password・scope の選択を受ける。値は既存の登録の経路だけを通り、モデル・履歴・log・道具の結果へ出さない。
+- DP-2: 個別コマンド（Gitea の登録の葉）が、P-1 の `POST` を HTTP で 1 回送る（Basic、`name`・`scopes`）。外部 CLI を使わない（H-6）。
+- DP-3: 応答の `sha1`（token）だけを、登録の専用メソッドを通して共通の側へ保存する。password は保存せず、要求の後に捨てる。葉は password と token を秘密の伏せの対象へ登録する。
+- DP-4: scope は、個別コマンドが要る最小の組を示す（H-4）。`all` を既定にしない。
+- DP-5: 失敗は失敗として返し、別の経路へ自動で切り替えない。回避の手段（session cookie、DOM、組み込みの application の ID）を使わない。
+
+| 場合 | 扱い（案） | 根拠 |
+|---|---|---|
+| ID・password が違う | 失敗。再入力は利用者の操作 | P-8。HTTP の status は確かめていない |
+| 2FA（TOTP）の利用者 | 回避しない。one time password の欄を足して `X-Gitea-OTP` を送るか、未対応として失敗にするかは【未決】。本人の合意は無い | P-4、P-8 |
+| WebAuthn を登録済み | 失敗。この方式では未対応と示す。回避しない | P-8 |
+| instance が Basic の password 認証を無効にしている | 失敗。この方式では未対応と示す。回避しない | P-8。401 `auth required` になると読める（T-1）が、実際の応答は確かめていない |
+| scope が不正・空、作成が既存と衝突 | 失敗（400） | P-7 |
+| 発行の後の検証の失敗 | 既存の登録の検証の規則に従う。発行済みの token の削除をするかは【未決】 | — |
+
+本人方針との照合:
+
+| 方針 | 判定 |
+|---|---|
+| H-1 事前登録なし | 満たす。App を作らない（H-7 の前者） |
+| H-2 公式 WebView | Gitea に限り、本人決定で置き換えた（ADR 0003）。password を受けるのは Bantou の共通の登録画面である |
+| H-3 Token 手入力なし | 満たす。token は API の応答で届く |
+| H-5 | password は利用者が自分で入れる（DOM から抜かない）。別 App の ID を使わない。モデルへ出さない事は DP-1 の条件 |
+| H-6 外部 CLI なし | 満たす |
+
+scope と対象の制約の違い（GitHub との比較）:
+
+- Gitea の PAT: 読んだ範囲の制約は scope の分類（P-6）と `public-only` である。G の要求の例の body は `name`・`scopes`・`expires_at` の 3 つで、特定の organization・repository に限る欄は読んだ範囲に無い。選んだ scope の範囲で、その利用者が届く organization・repository に効くと読めるが、実際の動作は確かめていない。
+- GitHub の App: 権限は `default_permissions`、対象は install の時に account と repository で選ぶ（G-6、G-7）。
+- この差は個別コマンドの側の事（H-4）で、共通の側は token を中身を見ずに持つ。組織の制限を足すかどうかは決まっておらず、本人の合意は無い。
+
+【未決】必要な scope の組、2FA の利用者の扱い、token の `name` の付け方、`expires_at` を付けるか、`http` の instance を拒むか、発行の後の検証の内容、既存の仕様（#99）への接合（ADR 0003 の提案の節）。
+
+【未確定】対象の実環境の Gitea の版と設定（Basic の有効・無効）。G・H の版と source の版の差。reverse proxy 認証の instance での扱い（T-1）。
+
+### 3.4 【提案】手作業の代替案 TA-1（直接 PAT の決定の後は優先しない。未合意。記録として残す）
 
 - TA-1: 利用者が、WebView の中の Gitea の公式の設定画面で、自分の OAuth2 application（public client）を自分で作り、表示された `client_id`（秘密では無い）だけを Bantou へ渡す。その後は公式の authorization code + PKCE（T-7）を WebView で行い、個別コマンドが code を HTTP で交換する。
 - 満たす事: 配備者の事前登録は無い（H-1。App は利用者が自分で、その場で作る。H-7 の後者）。ログインと認可は公式の画面（H-2）。Token・password・client secret を入力しない（H-3。public client は secret を使わない）。別 App の ID を使わない（H-5）。外部 CLI を使わない（H-6）。
@@ -140,20 +211,20 @@
 
 ### 4.2 【提案】この文書が足す事（未合意）
 
-- GitHub: GM-1〜GM-5（2.3）。App Manifest flow を候補とする。
-- Gitea: 自動の方式は無いとし、代替は TA-1 の 1 つだけ（3.3）。
+- GitHub: GM-1〜GM-5（2.3）と GM-6〜GM-9（2.5）。App Manifest flow を独立の候補とする。本人の合意は無い。
+- Gitea: 方式（直接 PAT）は本人決定（ADR 0003）。その手順 DP-1〜DP-5 と失敗の扱い（3.3）は提案である。TA-1（3.4）は手作業が残るので優先しない。
 
 ### 4.3 【未決】本人の決定が要る事
 
 | 番号 | 内容 |
 |---|---|
 | N-1 | GitHub を App Manifest flow で進めるか（GU-1〜GU-4、GU-10 の決定を含む） |
-| N-2 | Gitea を TA-1 で進めるか、今回の方式の対象外にするか |
+| N-2 | Gitea: 方式は直接 PAT に決まった（本人決定、ADR 0003）。残るのは 3.3 の【未決】（必要な scope、2FA の利用者の扱い、`name`・`expires_at`、検証、#99 への接合）で、どれも本人の合意は無い |
 | N-3 | その場で作った App の設定（GitHub は秘密を含む）の持ち主。旧 PR #150 の B 案（本体が保護して持ち、登録の葉だけへ渡す）を、利用者ごとの App にも当てるか。B 案は未承認である |
 
 ### 4.4 【未確定】
 
-GU-5〜GU-9（2.4）、3.3 の未確定、T-8 の `IsValidURL` の本体（subagent は未読）、各 instance が `DEFAULT_APPLICATIONS`・`ENABLE_BASIC_AUTHENTICATION` を変えているか、対象の実環境の Gitea の版。
+GU-5〜GU-9（2.4）、2.5 の「残る事」、3.3・3.4 の未確定、T-8 の `IsValidURL` が呼ぶ `validPort` の本体（`IsValidURL` 自体は作成者が読んだ。scheme が `http` か `https` で、port が `validPort` を通る事を見る）、各 instance が `DEFAULT_APPLICATIONS`・`ENABLE_BASIC_AUTHENTICATION` を変えているか、対象の実環境の Gitea の版。
 
 ## 5. 範囲に入れていない事
 
@@ -163,6 +234,6 @@ GU-5〜GU-9（2.4）、3.3 の未確定、T-8 の `IsValidURL` の本体（subag
 
 ## 6. 確認の範囲
 
-- GitHub: 出典 A〜D を 2026-12-31 に取得して読んだ。B は途中までしか取得できていない。
-- Gitea: subagent の報告（3.1）。作成者による再照合は無い。
+- GitHub: 出典 A〜D を 2026-12-31 に取得して読んだ。A と B は、その後 `docs.github.com/api/article/body` から本文の全体を取得し直した（A は 17765 byte、B は 69707 byte）。B は conversion の節を読み、A は欄の表と手順を `grep` で読んだ。
+- Gitea: subagent の報告（3.1）に加え、作成者が tag `v29.0.0` の 6 file（`routers/api/v1/api.go`、`routers/api/v1/user/app.go`、`services/auth/basic.go`、`models/auth/oauth2.go`、`services/forms/user_form.go`、`modules/validation/helpers.go`）を取得して、次を読み直した。`reqBasicOrRevProxyAuth`（358〜368 行）と `buildAuthGroup`（882〜893 行）は関数の全体。`/tokens` の group（1111〜1115 行）、`reqToken`（317〜323 行）、`CreateAccessToken` の scope の 400（105 行）、`CreateOauth2Application`（191〜220 行）、`basic.go` の `x-oauth-basic`（55 行）・`EnableBasicAuth`（133 行）・WebAuthn の拒否（147〜153 行）・`X-Gitea-OTP`（177 行）、`BuiltinApplications`（71〜96 行）、`normalizePublicClientRedirectURI`（207〜212 行）、device flow の条件（316 行）、`DetectInvalidOAuth2ApplicationRedirectURI`（264〜273 行）は該当の行。subagent の報告と食い違う所は無かった。
 - 既存の仕様（#88・#99・#100）は、旧 PR #150 の 2.1 の引用を通して参照し、全文は読み直していない。
