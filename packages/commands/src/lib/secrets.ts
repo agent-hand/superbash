@@ -1,7 +1,7 @@
 // 秘密の扱い。出力・error message・log に出す文字列は、必ずここの redactor を通す。
 // - 決まった形（npm・GitHub の token・Authorization・_authToken・URL の userinfo）を伏せる。
 // - 環境の token らしい変数の値と、実行時に取り出した token（Gitea）を、値の一致で伏せる。
-// wrapper は token を読まない。Gitea の token は git credential fill で実行時に取り、この redactor に登録する。
+// wrapper は token を読まない。Gitea の token は stdin の登録済みの資格情報で受け、この redactor に登録する。
 
 const MIN_SECRET_LENGTH = 4;
 // 環境の変数の値から拾う時は、短い物・true/false・数字だけの物（NPM_CONFIG_ALWAYS_AUTH=true など）を除く（出力を壊すため）。
