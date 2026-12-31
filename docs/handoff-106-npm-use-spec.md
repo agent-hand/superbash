@@ -883,3 +883,25 @@
 - 未実施・未検証、行っていない事、残作業は、上の節（02:43Z）のままである。Board・Sam の返信は、この節を書いた時点で未着である。
 
 再開の手順は、上の節（02:43Z）の 1〜4 と同じである。
+
+### 2026-12-31T02:46Z（UTC） 13.14 節の追記: Sam のレビューによる修正と固定（`bb-8n6s6l`）
+
+この節が最新である。上の節の「13 章は全部が未承認の提案」「H1 か H2 かは未決」は古くなった（指示 `bb-8n6s6l` で、具体の技術方針が出た）。
+
+- 経緯: Board から指示 `bb-8n6s6l`（送り主 sam-http。Sam が commit `cd76f88` の 13 章を読んだレビュー）が届き、受領を返信した（道具の結果は「Message sent」）。報告の期限は 11:52（JST）である。
+- 実施: 仕様書の末尾に 13.14 節（13.14.1〜13.14.5）を足し、冒頭の箇条に 13.14 を指す 1 行を足した。13.1〜13.13、1〜12 章、ADR 0002 の本文は変えていない（追記だけ）。13.14 は 13.1〜13.13 より優先する。本人の新しい決定・ADR としては扱っていない。
+- 13.14.1 で固定した方針（F1〜F13）: H2 を採用の候補にする（専用の Agent、env の proxy を参照しない、合成の K-41 での証明が必須。H1 は採らない）。tar の library と npm-packlist は実証まで未対応。lifecycle script の要る dir は断る。#101 の canonical な registry と同じ正規化、path の prefix の保持、相対の path と same-origin・prefix の確かめ、userinfo の拒否、query・fragment は登録の側と同じ規則、応答から宛先を決めない、redirect を追わない。Private Registry の権限は provider が判定。期限 null は未知として通し、stderr・公開の欄を足さない。token の無い ping の拒否は失敗。結果の `registry` は現行のまま。応答の本文・header は一切出さず、固定の error だけ。確かめは合成だけ。
+- 13.14.2 で試験の期待を改めた: K-32・K-36・K-39・K-41・K-46・K-47 を改め、K-48〜K-54 を足した。どれも未実施である。
+- 解釈で、Sam の確認を受けていない所（13.14.3）: (1) 「未対応」を、dir の pack を実証まで行わず、その間は dir の target を HTTP 0 件で断る、と読んだ。(2) tar の library を使わない間、tarball の manifest は `node:zlib` と葉の header の読取りになる、と読んだ。
+- 変更 file: `docs/specs/npm-credential-use.md`、`docs/handoff-106-npm-use-spec.md`（この節）。worktree `repo/spec-106-npm-private-use`、branch `docs/106-npm-private-use-spec`（upstream `origin/docs/106-npm-private-use-spec`）。draft PR #175。
+- 検証の実施: 13 章の表の列数の検査、code fence の閉じ、`git diff --check`、削除 0 行。push の後の head と PR の状態は、この節を書いた時点では読んでいない（`git ls-remote` か `gh pr view 175` で読む）。
+- 未実施・未検証: 実装、試験 code、試験の実行（K-41 を含む）、build、library の source の読み直し、Node の版ごとの proxy の動作（`NODE_USE_ENV_PROXY` など）の確かめ、#101 の正規化の規則の 12.4.1 の他の読取り、実の registry での確かめ、markdown の描画の目視、PR の check の読取り。
+- 行っていない事: force push、merge、ready への切替え、Issue の close、Actions の起動、実の publish、実の秘密を使う操作、新しい ADR、実装・test の変更。PR #170 と既存の `spec-106*` worktree には書き込んでいない。
+- 残作業: 13.14.3 の 2 件の解釈の確認。【#101 候補】の型の承認（PR #172 の Q-J・Q-K）。`http` の registry を受けるか。ADR 0002 の 6 章と 12.12.5 の未決。PR #170 と PR #175 のどちらを残すか。Board への報告は、この節を書いた時点で未送信である。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信を読む。
+2. `gh pr view 175 --json state,isDraft,headRefOid,mergeable,closingIssuesReferences` で PR の状態を読む。
+3. `git -C repo/spec-106-npm-private-use status -sb` と `git -C repo/spec-106-npm-private-use log --oneline -3` で local と `origin` の head が合うかを見る。
+4. 指摘が来たら 13.14 へ反映し、同じ branch へ push する（force push はしない）。
