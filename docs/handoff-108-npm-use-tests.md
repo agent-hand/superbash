@@ -562,3 +562,11 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
 2. 固定 SHA の候補が出たら、その commit の製品 code で `cd repo/test-108-http/packages/commands && node --test tests/static.test.js tests/npm-registry-fixture.test.js tests/npm-credential-use-http.test.js tests/npm-credential-use-refusals.test.js tests/npm-credential-use-npmjs.test.js tests/publish.test.js` を実行し、Red の件を製品の差と試験の誤りに分ける。
 3. 実装が `fetch` で送る場合は、preload の手段を Board と決め直す。
 4. 結果をこの文書へ追記する。
+
+### 第 9 版の追記（Board への結果報告の送信。上の節より新しい状態）
+
+- Board（`bantou-board`、`l5xjc8hf`）へ、指示 `bb-sufx5q` の結果報告を `order: reply` で 1 回送った。送信の結果は `Message sent to bantou-board (l5xjc8hf) (delivery: pull)`。
+- 報告の内容: 試験の commit `e32ea18`、引継ぎ第 9 版 `2243a58`、実施内容 4 点、6 file の件数と合否（上の表と同じ）、実装 I/F の前提（`node:https`・`node:http` の request か get、`NODE_OPTIONS` を消さない事。`fetch` では preload が捕まえられない）への判断の依頼、未実施・未確認。
+- 送信の後の `check_messages` は `No new messages.`。Board の返信はまだ無い。
+- 状態は変わらない: Green は未評価（固定 SHA の候補待ち）、PR は完成と扱っていない、push していない。
+- 次に再開する手順は第 9 版の「次に再開する手順」のまま（1 の `check_messages` から）。
