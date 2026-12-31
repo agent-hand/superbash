@@ -593,3 +593,42 @@
 1. `cd repo/sb-101-npm-registration-spec && git fetch origin && git rev-parse HEAD origin/docs/101-npm-private-registry-spec` で、2 つが同じである事（この節を含む commit が push 済みである事）を確かめる。違う時は、push は済んでいない。`gh pr view 172 -R agent-hand/superbash --json headRefOid,body` で head と本文を確かめる。
 2. 未合意の点が決まったら、12.0.3 から外し、該当の節の本文へ反映する。
 3. 取り消す時は、revert の commit を足して通常の push を行う（force push はしない）。
+
+## 2026-12-31 追記: 指示 bb-2y2f71（Sam の最終レビュー。12.0.2 の範囲の承認への最小整合。上のどの節よりも新しい状態）
+
+担当は SB-101-npm-registration-spec。worktree は `repo/sb-101-npm-registration-spec`、local の枝は `docs/101-npm-registration-spec-review-local`、push 先は PR #172 の枝 `docs/101-npm-private-registry-spec`。この節を含む commit の親は `41bab521e197ff6a9fe5625662390988b73f39dd` である。
+
+### 実施内容
+
+- 指示 `bb-2y2f71`（送り主 sam-http）の内容: `41bab52` の技術候補を Sam が承認した。固定した物は、既存の登録の入口、`registryType`・`registry`、3 つの版の完全一致だけ、server の発行した opaque な token、型（`kind: "private-registry"`・`registry`・`token`・`expiresAt: null`。期限不明で、無期限の保証では無い）。区分 Private Registry の 2FA の `issue_failed`、非 loopback の http の拒否（https と loopback の fixture だけが例外）、2048 文字の上限は、現行の技術条件として維持する。旧 Q-J・Q-K は上の型で確定した。Q-H・Q-I・Q-F・他の追加の設定は今回の対象外で未決、製品名は公開しない。#106 への固定の型の連携は Sam が行う。
+- 仕様 `docs/specs/npm-credential-registration.md` を、28 か所の置換えで「12.0.2 の範囲は Sam の承認済み、実の provider は未検証」へ合わせた。対象は、冒頭の改訂の注記、12 章の見出しと状態、12.0・12.0.2・12.0.3・12.0.4、12.1、12.5.3、12.7、12.8、12.11（Q-H・Q-J・Q-K）、12.13 である。
+- 本人の決定・ADR（12.0.1）と、Sam の技術決定（12.0.2）は分けたままである。仕様の項目は足していない。
+- 12.1 より後の節に残る「候補」「技術案」「未合意」の語は書き換えず、12.0.4 に「指示 `bb-2y2f71` より前の記録」と書いた。
+- PR #172 の本文を、この状態に合わせて書き直す（`gh pr edit`。成否は下の再開の手順 1 で確かめる）。
+
+### 確認できた事実
+
+- 編集の前: local の HEAD と `origin/docs/101-npm-private-registry-spec` はどちらも `41bab52`。PR #172 は OPEN、draft、base `integration/80-09-npm-registration`、mergeable は MERGEABLE。
+- 編集の後: `git diff --check` は 0、変更は仕様の 1 file（29 insertions、25 deletions）。12 章の旧い見出しへの参照は `docs/` に無い。
+
+### 変更ファイル
+
+- `docs/specs/npm-credential-registration.md`
+- `docs/handoff-101-npm-credential-spec.md`（この節）
+
+### 検証と未実施
+
+- 実施: `git diff --check`、差分の読み戻し、「未承認」「レビューを受けていない」が 12 章に残っていない事の grep。
+- 未実施: build・test、実の registry への要求、製品・試験・ADR の変更、draft の解除、merge。実の provider での動作は 1 件も確かめていない。
+
+### 残作業と阻害要因
+
+- #101 の作業は、この push と報告で終了である（指示 `bb-2y2f71`）。
+- 未決のまま（今回の対象外）: Q-H、Q-I（12.6）、解除と失効（Q-F）、他の追加の設定、5.8 に無い 4 語を 5.8 へ足すか、型を 6 章と PR #170 の本文へ反映する時期、Q-B、Q-C。
+- ADR 0002 は PR #170 に在り、未 merge である。PR #172 の merge と draft の解除は、この担当は行わない。
+
+### 再開の手順
+
+1. `cd repo/sb-101-npm-registration-spec && git fetch origin && git rev-parse HEAD origin/docs/101-npm-private-registry-spec` で、2 つが同じである事（この節を含む commit が push 済みである事）を確かめる。違う時は、push は済んでいない。`gh pr view 172 -R agent-hand/superbash --json headRefOid,body` で head と本文を確かめる。
+2. 未決の点が決まったら、12.0.3 から外し、該当の節の本文へ反映する。
+3. 取り消す時は、revert の commit を足して通常の push を行う（force push はしない）。

@@ -1,6 +1,6 @@
 # npm 個別資格情報登録と Granular Token 発行 詳細仕様書
 
-> **改訂案（2026-12-31、未承認）**: 12 章は、区分 Private Registry の登録の仕様候補である（Sam 技術案の具体化。Board の指示 `bb-i7x5qo`、送り主 sam-http。以前の指示 `bb-d7lctt`・`bb-rossry`・`bb-3sfbb5`・`bb-9d26m7`・`bb-x4ls8e`・`bb-04thso` の調査を根拠に含む）。Sam のレビューを受けていない。1〜11 章の本文は変えていない。現行の読み方（既決・既存実装との対応・未合意・履歴の区分）は 12.0 に示す。「未承認」は 12 章の技術候補についてで、本人の既決（12.0.1）には掛からない。
+> **改訂（2026-12-31。12.0.2 の範囲は Sam の承認済み、実の provider は未検証）**: 12 章は、区分 Private Registry の登録の仕様である（Sam 技術案の具体化。Board の指示 `bb-i7x5qo`、送り主 sam-http。以前の指示 `bb-d7lctt`・`bb-rossry`・`bb-3sfbb5`・`bb-9d26m7`・`bb-x4ls8e`・`bb-04thso` の調査を根拠に含む）。指示 `bb-2y2f71`（送り主 sam-http）の最終レビューで、Sam が 12.0.2 の範囲を承認した（Sam の技術決定で、本人の決定・ADR では無い。実の provider では未検証）。1〜11 章の本文は変えていない。現行の読み方（既決・承認済みの技術決定・対象外の未決・履歴の区分）は 12.0 に示す。
 
 > **優先（2026-12-31、#145）**: 資格情報の管理キーは、[ADR 0001](../adr/0001-credential-connection-source-key.md) と [credential-key.md](./credential-key.md) を優先する。この文書に次の記述が在る場合、それは決定の前の履歴であり、現行の契約ではない。(1) 保存キーに対象の軸を足す記述（`targetKey`、`targetBinding` の `targetArg` による保存先の選択、`(scopeId, credentialRef, targetKey)` の 3 軸）。(2) header が無い時に MCP セッション単位の scope（`session:<MCP セッション ID>`）へ fallback する記述。該当する行は credential-key.md の 4.1 節の一覧に在る。この注記の他に、この文書の本文は変えていない。
 
@@ -365,13 +365,13 @@ type NpmCredentials = {
 - 実施していない物: build・test、試験条件 N-T01〜N-T19 の実行、実の npm へのログイン・Token の発行・publish、第三者の突き合わせ。
 - 決定の反映（2026-12-30、Board の指示 `bb-4v8ejq`）: 9 章の N-2〜N-10・N-14・N-15 と、本文の該当の行（冒頭、5.2〜5.6、6、7.1、8.1、N-T04、N-T12、10 章）を書き換えた。この反映で、追加の調査・実測・実装はしていない。
 
-## 12. 第 3 版の改訂案: Private Registry の登録（Sam 技術案の具体化。未承認）
+## 12. 第 3 版の改訂: Private Registry の登録（Sam 技術案の具体化。12.0.2 の範囲は Sam の承認済み、実の provider は未検証）
 
-> 状態: 仕様候補（2026-12-31）。Board の指示 `bb-i7x5qo`（送り主 sam-http）の Sam 技術案を具体化した物で、Sam のレビューを受けていない。1〜11 章の本文は変えていない。この章の以前の版（経路 A・B の比較、Web token を保存する案、認証方式を常に設定で指定する案）は、この版が置き換える。以前の本文は commit `7635708` に在る。根拠は公開 npm の tarball と公式の source・文書の読取りだけで、実の registry への要求、ログイン、token の発行は 1 件も行っていない。
+> 状態: 12.0.2 の範囲は Sam の承認済み（2026-12-31、指示 `bb-2y2f71`、送り主 sam-http。Sam の技術決定で、本人の決定・ADR では無い）。実の provider は未検証。Board の指示 `bb-i7x5qo`（送り主 sam-http）の Sam 技術案を具体化した物である。1〜11 章の本文は変えていない。この章の以前の版（経路 A・B の比較、Web token を保存する案、認証方式を常に設定で指定する案）は、この版が置き換える。以前の本文は commit `7635708` に在る。根拠は公開 npm の tarball と公式の source・文書の読取りだけで、実の registry への要求、ログイン、token の発行は 1 件も行っていない。
 
-### 12.0 現行の読み方（既決・既存実装との対応・未合意）
+### 12.0 現行の読み方（既決・承認済みの技術決定・対象外の未決）
 
-> 指示 `bb-8z6xq0`（送り主 sam-http）の整理である。12 章を 1 つの候補として読む為の区分で、新しい決定は足していない。12.1 より後の節は根拠と細目である。この節と食い違う所は、この節が優先する。
+> 指示 `bb-8z6xq0`（送り主 sam-http）の整理である。12 章を 1 つの仕様として読む為の区分である。指示 `bb-2y2f71`（送り主 sam-http）で、12.0.2 の範囲は Sam の承認済みになった（実の provider は未検証）。本人の決定は足していない。12.1 より後の節は根拠と細目である。この節と食い違う所は、この節が優先する。
 
 #### 12.0.1 既決（本人の決定。この章の承認を待たない。提案では無い）
 
@@ -387,11 +387,13 @@ type NpmCredentials = {
 
 出所: K1〜K6 は Board の指示 `bb-qkrhdk` の確定事項と ADR 0002（PR #170 に在り、未 merge）。K7 は ADR 0001 と `credential-key.md`。
 
-#### 12.0.2 既存実装との対応（技術候補。検証は合成の範囲だけ。本人の決定では無い）
+#### 12.0.2 既存実装との対応（Sam の承認済みの技術決定。検証は合成の範囲だけで、実の provider は未検証。本人の決定では無い）
+
+承認（指示 `bb-2y2f71`、送り主 sam-http。`41bab52` の技術候補に対する Sam の最終レビュー）: Sam が次を承認し、固定した。既存の登録の入口、`registryType`・`registry`、3 つの版の完全一致だけ、server の発行した opaque な token、型（`kind: "private-registry"`・`registry`・`token`・`expiresAt: null`。期限不明で、無期限の保証では無い）。区分 Private Registry の 2FA の `issue_failed`、非 loopback の http の拒否（https と、loopback の fixture だけが例外）、2048 文字の上限は、現行の技術条件として維持する。これは Sam の技術決定で、本人の決定・ADR（12.0.1）とは分ける。実の provider では未検証である。
 
 照合の対象は、PR #184 の head `89c60b0`（`packages/commands/src` と `.manifest` は、固定候補 `45e28026` と差が無い）と、#104 の試験 `2726b50` である。実の registry では 1 件も確かめていない。
 
-| 項目 | 現行の技術候補 | 節 |
+| 項目 | 現行の技術条件（Sam の承認済み） | 節 |
 |---|---|---|
 | 入口 | 既存の `npm credential register` の `begin`・`resume` | 12.13 |
 | 区分の指定 | 初期の画面の select `registryType`（`npmjs`・`private-registry`）と、text `registry` | 12.14 |
@@ -413,17 +415,19 @@ type NpmCredentials = {
   - 同じ file の試験は、同じ project・同じ command の 2 回目の `put` の後、record が 1 つで、値が後の物である事を見ている（361〜365 行）。取消の後に `put` が呼ばれない事は `register_v12_internal_tests.rs` の試験（449 行〜）が見ている。この文書の作業では、これらの試験を実行していない。
   - 区分 Private Registry の登録を通した再登録（npmjs の後に Private Registry、またはその逆）の試験は、読んだ範囲に無い。
 
-#### 12.0.3 未合意（決めていない。この改訂で足していない）
+#### 12.0.3 今回の対象外の未決（決めていない。足していない）
 
 - 対応の範囲を 3 つの版より広げるか（Q-H）。
 - 明示の設定・方式の選択の I/F（12.6、Q-I）。
 - 個別の製品名を設定・型・表示に入れる事。入れていない（ADR 0002 の D10）。
-- 2FA の `reason` を 5.8 へどう反映するか。5.8 に無い 4 語を足すか（12.7）。
-- 非 loopback の http の拒否と、2048 文字の上限を、本人の決定として固定するか（12.13）。
-- 型を 6 章と PR #170 へ反映する時期（Q-J）、`expiresAt: null`（Q-K）、Q-B・Q-C（引継ぎ文書）。
+- 5.8 に無い 4 語（`registry_invalid`・`version_unknown`・`auth_failed`・`verify_failed`）を 5.8 へ足すか（12.7）。指示 `bb-2y2f71` は、この点に触れていない。
+- 他の追加の設定。今回の対象外である（指示 `bb-2y2f71`）。
+- 型を 6 章と PR #170 の本文へ反映する時期。#106 への固定の型の連携は Sam が行う（指示 `bb-2y2f71`）。Q-B・Q-C（引継ぎ文書）。
 - 登録の解除と、発行済みの token の失効（revoke）。今回の認証の設定の仕様に要らない別の未決で、足していない（Q-F）。
 
 以前この一覧に在った 2 点は、指示 `bb-kwumba`（送り主 sam-http）で外した: 同じ接続元での 2 つの区分の併存（既決。12.0.1 の K7、12.0.2 の「併存」）と、legacy の token を opaque のまま保管へ渡す事（技術方針として良い。12.11 の Q-E）。
+
+指示 `bb-2y2f71`（送り主 sam-http）で外した物: 2FA の `reason`（`issue_failed` を維持。12.7）、非 loopback の http の拒否と 2048 文字の上限（現行の技術条件として維持。12.13）、型と `expiresAt: null`（旧 Q-J・Q-K。12.5.3 の型で確定）。どれも Sam の技術決定で、本人の決定・ADR では無い。
 
 #### 12.0.4 履歴として読む記述（現行の契約では無い）
 
@@ -432,15 +436,15 @@ type NpmCredentials = {
 - 12.6 の明示の設定: 未合意の候補で、現行の手順に入っていない。
 - 12.7 の以前の表の「5.5 の `otp_unsupported` に合わせる」: 12.7 の照合で置き換えた。
 - 12.12 の「行っていない事」と、12.13・12.14 の作業の割当ての文（#104・#49・#182・#183 が何を作るか）: 各指示の時点の記録である。
-- 冒頭と 12 章の状態の「未承認」: 技術候補（12.0.2）についてで、既決（12.0.1）には掛からない。
+- 12.1 より後の節に残る「候補」「技術案」「技術候補」「未合意」「承認の後に」の語: 指示 `bb-2y2f71` より前の記録である。12.0.2 の範囲は Sam の承認済みで、12.0.3 の未決はそのままである。
 
 ### 12.1 範囲と位置づけ
 
 - 区分 Private Registry の登録で、ID と password を受けて、server の発行した token を得る手順の候補である。最初の検証の対象は Verdaccio である（ADR 0002 の D10。公開の設定・型・表示に製品名は入れない）。
-- この章は候補で、決定では無い。ADR には書いていない。
+- この章の 12.0.2 の範囲は、Sam の承認済みの技術決定である（指示 `bb-2y2f71`）。本人の決定・ADR では無く、ADR には書いていない。実の provider は未検証である。
 - 改訂（指示 `bb-81wwkt`、送り主 sam-http。レビューの指摘の 4 点だけ）: token 発行の成功応答の key と型（12.5.1）、成功した token の whoami の検査（12.5.2）、Private Registry の credential の型の案（12.5.3）、registry の base path からの URL の解決（12.4.1）。この 4 点の他は変えていない。
 - 明示の設定の I/F（12.6）は未合意で、候補として書いている。
-- 1〜11 章は区分 npmjs の登録の仕様である。区分 Private Registry については、既決（12.0.1）が 1〜11 章の古い記述より優先し、その古い記述は履歴である（12.0.4）。この章の技術候補（12.0.2）は、承認の後に 5〜7 章へ反映する。それまで、区分 npmjs の契約は 1〜11 章のままである。
+- 1〜11 章は区分 npmjs の登録の仕様である。区分 Private Registry については、既決（12.0.1）が 1〜11 章の古い記述より優先し、その古い記述は履歴である（12.0.4）。この章の承認済みの範囲（12.0.2）を 5〜7 章へ反映する時期は決まっていない。それまで、区分 npmjs の契約は 1〜11 章のままである。
 
 ### 12.2 Sam 技術案の要点（指示 `bb-i7x5qo`）
 
@@ -528,9 +532,9 @@ type NpmCredentials = {
 - この時、発行済みの token は server の側に残る。登録コマンドは、自動の失効の要求を足さない（12.5）。
 - 未確認: 発行した token を Bearer に付けた whoami が、実の registry で利用者名を返す事（以前の版の U-6。12.11）。
 
-#### 12.5.3 Private Registry の credential の型（技術案）
+#### 12.5.3 Private Registry の credential の型（Sam の承認で確定。指示 `bb-2y2f71`）
 
-利用の側（#106、PR #170 の `npm-credential-use.md`）は、3.4 で 6 章の型をそのまま根拠にし（U-9）、12.12.2 で「型と項目は #101 と共通の I/F で決める。この節は型を確定しない」としている。区分 Private Registry の型が無いと、利用の側へ渡せない。次を案とする。
+利用の側（#106、PR #170 の `npm-credential-use.md`）は、3.4 で 6 章の型をそのまま根拠にし（U-9）、12.12.2 で「型と項目は #101 と共通の I/F で決める。この節は型を確定しない」としている。区分 Private Registry の型が無いと、利用の側へ渡せない。次の型で確定した（指示 `bb-2y2f71`、送り主 sam-http。Sam の技術決定で、本人の決定・ADR では無い。実の provider は未検証）。
 
 ```ts
 type PrivateRegistryCredentials = {
@@ -548,12 +552,12 @@ type NpmCredentials = NpmjsGranularCredentials | PrivateRegistryCredentials;  //
 - 12.5.1 の応答に期限の key は無いので、今の読取りの範囲では `expiresAt` は常に `null` になる。登録の側は、期限を推定で作らない。
 - 秘密: password と Web token は入れない（保存しない。12.3 の P6）。`token` は server の発行した opaque な token としてだけ扱う。
 - 利用の側への境界: 利用の側は `kind` で分け、`registry` との一致の検証（ADR 0002 の D4）と `token` の Bearer の付与に、この 3 項目だけを使う。host の認証への fallback は無い（D1・D9）。
-- 【技術案】（指示 `bb-5z9lcy`、送り主 sam-http。12.11 の Q-J・Q-K）:
+- 【確定】（技術案は指示 `bb-5z9lcy`、確定は指示 `bb-2y2f71`。どちらも送り主 sam-http。12.11 の旧 Q-J・Q-K）:
   - `kind` の値は `"private-registry"` とする。製品の固有名を入れない。
   - `completed` の `target`（7.1）は、正規化済みの registry の URL（12.4.1 の `<base>`）とする。対象の内容としてだけ使う。保存のキーと lookup には使わない（ADR 0001）。
   - provider が期限を返さない時は `expiresAt: null` とする。意味は「期限不明」で、無期限の保証では無い。
   - npmjs の GAT の期限を必須とする決まり（6 章の N-2）は変えない。
-- #106 への型の引渡し: 利用の側（#106、PR #170）へ渡す区分 Private Registry の型は、この節の `PrivateRegistryCredentials` である。PR #170 の 12.12.2 が「#101 と共通の I/F で決める」とした型に当たる。6 章と PR #170 の 3.4 の本文は、この改訂では変えていない。
+- #106 への型の引渡し: 利用の側（#106、PR #170）へ渡す区分 Private Registry の型は、この節の `PrivateRegistryCredentials` である。PR #170 の 12.12.2 が「#101 と共通の I/F で決める」とした型に当たる。6 章と PR #170 の 3.4 の本文は、この改訂では変えていない。#106 への固定の型の連携は Sam が行う（指示 `bb-2y2f71`）。
 
 ### 12.6 明示の設定（未合意の候補）
 
@@ -573,7 +577,7 @@ type NpmCredentials = NpmjsGranularCredentials | PrivateRegistryCredentials;  //
 | 401 と `WWW-Authenticate: otp`（2FA の要求） | `failed`。OTP の入力の欄は足さない。`reason` は下の「2FA の `reason`」 |
 | 非標準の構成（auth plugin の差替えなど）で、標準の処理が通らない | `failed`。版からは事前に判別できない |
 
-`reason` の値は、承認の後に 5.8 へ反映する時に決める。
+区分 Private Registry の 2FA の要求の `reason` は、`issue_failed` を維持する（指示 `bb-2y2f71`、送り主 sam-http。現行の技術条件）。5.8 へ反映する時期と、5.8 に無い語を足すかは決まっていない。
 
 現行の技術的挙動（PR #184 `89c60b0` の `register.ts`。検証は合成の試験の範囲。本人の決定では無い）: URL を受理できない時は `registry_invalid`、版を読めない時は `version_unknown`、7 系の Web login が通らない時と 6 系で ID に `:` が在る時は `auth_failed`、token の発行が 2xx で無い時と応答に `token` の文字列が無い時は `issue_failed`、whoami が通らない時は `verify_failed`。6 系の password の誤りと 2FA の要求は、token の発行の失敗として `issue_failed` になる。`registry_invalid`・`version_unknown`・`auth_failed`・`verify_failed` は 5.8 の 9 語に無く、5.8 へ足すかは未合意である。
 
@@ -582,13 +586,13 @@ type NpmCredentials = NpmjsGranularCredentials | PrivateRegistryCredentials;  //
 - 既存の公開の語（区分 npmjs。`register.ts` @ `89c60b0`）: `otp_unsupported` は、発行が OTP を求めた応答に `authUrl`・`doneUrl` の文字列が無い時に返る（222 行）。`otp_failed` は、OTP を付けた再送が再び OTP を求めた時に返る（220 行。5.5）。422 行も `otp_failed` を返す。
 - 固定の期待値（`packages/commands/tests/npm-register.test.js` @ `45e28026`）: 12 行の `REASONS` は 5.8 の 9 語で、89 行が `failed` の `reason` をこの 9 語に限る。394 行が `otp_failed`、412 行が `otp_unsupported` を期待値にしている。どれも区分 npmjs の試験である。
 - 区分 Private Registry の試験（#104。`npm-private-register-*.test.js` と helper の C4）は、`reason` の値を期待値にしていない。2FA の場合（P-N13）は、`failed` である事と、秘密を出力・file に残さない事を見る。
-- 絞った候補: 製品を変えない条件では `issue_failed`（現行の挙動。既存の語を、発行の失敗として使う）。`otp_unsupported` を区分 Private Registry に使うと、既存の意味（OTP を求めた応答に Web の認証の URL が無い）を広げ、製品の変更も要るので、この改訂では採らない。`otp_failed` は OTP を送った後の失敗の語で、OTP を送らないこの経路には当たらない。これは候補の絞込みで、決定では無い。
+- 絞った候補: 製品を変えない条件では `issue_failed`（現行の挙動。既存の語を、発行の失敗として使う）。`otp_unsupported` を区分 Private Registry に使うと、既存の意味（OTP を求めた応答に Web の認証の URL が無い）を広げ、製品の変更も要るので、この改訂では採らない。`otp_failed` は OTP を送った後の失敗の語で、OTP を送らないこの経路には当たらない。指示 `bb-2y2f71`（送り主 sam-http）で、この `issue_failed` を現行の技術条件として維持する事になった（Sam の技術決定。本人の決定では無い）。
 
 ### 12.8 対応の宣言
 
 - 宣言できる範囲は、実証した範囲に限る（指示 `bb-i7x5qo`）。
 - 現在の根拠は、6.11.6・7.0.0・7.2.1 の source の読取りだけである。実の registry での動作は 1 件も確かめていないので、今は対応版を宣言しない。 合成の fixture の試験（#104）は、`version` がこの 3 つと完全に一致する場合を対象にしている。
-- 6 系・7 系の全体への対応は謳わない。3 つの版の他の版は、版が不明として失敗にする（12.0.2）。範囲を広げるかは未合意である（12.11 の Q-H）。
+- 6 系・7 系の全体への対応は謳わない。3 つの版の他の版は、版が不明として失敗にする（12.0.2）。3 つの版の完全一致だけ、は Sam の承認済みである（指示 `bb-2y2f71`）。範囲を広げるかは今回の対象外で、未決である（12.11 の Q-H）。
 
 ### 12.9 根拠（読取り。実動作は未確認）
 
@@ -655,10 +659,10 @@ Sam の決定が要る事:
   - 範囲: 読取りで確かめた 6.11.6・7.0.0・7.2.1 だけである。実の provider では 1 件も確かめていない。
   - 失効（revoke）は別の未決で、足していない（Q-F）。
 - Q-F: 登録の解除の時に失効の要求を送るか。この文書の範囲は登録だけで（冒頭の「範囲」）、登録の手順は失効の要求を送らない（12.5）。解除はこの作業に要らないので、未決のまま保留する。解除・失効の I/F は足していない。
-- Q-H: 対応の範囲を、読取りで確かめた 3 つの版より広げるか（先頭の数が 6 か 7 の版の全体など）。現行の技術候補・PR #184（`89c60b0`）の実装・#104 の試験（`2726b50`）は、6.11.6・7.0.0・7.2.1 と完全に一致する時だけで、他は版が不明である（12.0.2）。広げる事は未合意で、広げていない。
+- Q-H: 対応の範囲を、読取りで確かめた 3 つの版より広げるか（先頭の数が 6 か 7 の版の全体など）。現行の技術候補・PR #184（`89c60b0`）の実装・#104 の試験（`2726b50`）は、6.11.6・7.0.0・7.2.1 と完全に一致する時だけで、他は版が不明である（12.0.2）。広げる事は今回の対象外で未決であり、広げていない（指示 `bb-2y2f71`）。
 - Q-I: 明示の設定の I/F（12.6）の名前・値・置き場と、指定と読んだ版が食い違う時の扱い。 現行の技術候補には無く、足していない。
-- Q-J: Private Registry の credential の型（12.5.3）。【技術案】（指示 `bb-5z9lcy`）: `kind` は `"private-registry"`、`completed` の `target` は正規化済みの registry の URL（対象の内容としてだけ。保存のキーと lookup に使わない。ADR 0001）。6 章と PR #170 の 3.4 の本文へ反映する時期は決まっていない。
-- Q-K: 応答が期限を返さない時の `expiresAt`（12.5.1・12.5.3）。【技術案】（指示 `bb-5z9lcy`）: `expiresAt: null` とし、意味は「期限不明」である。無期限の保証では無い。npmjs の GAT の期限を必須とする決まりは変えない。
+- Q-J（確定。指示 `bb-2y2f71`、送り主 sam-http。Sam の技術決定）: Private Registry の credential の型（12.5.3）。`kind` は `"private-registry"`、`completed` の `target` は正規化済みの registry の URL（対象の内容としてだけ。保存のキーと lookup に使わない。ADR 0001）。6 章と PR #170 の 3.4 の本文へ反映する時期は決まっていない。
+- Q-K（確定。指示 `bb-2y2f71`、送り主 sam-http。Sam の技術決定）: 応答が期限を返さない時の `expiresAt`（12.5.1・12.5.3）。`expiresAt: null` とし、意味は「期限不明」である。無期限の保証では無い。npmjs の GAT の期限を必須とする決まりは変えない。
 
 以前の版の問いの扱い: Q-1（ID と password の入力）・Q-D（認証方式の指定）・Q-G（OTP の扱い）は、Sam 技術案（12.2）の内容に置き換わった。Q-2・Q-3 は、Web token を保存しない方針で無くなった。Q-B・Q-C は引継ぎ文書に在り、未回答である。
 
@@ -678,7 +682,7 @@ Sam の決定が要る事:
 - 既存の `npm credential register` と `RegistrationRequest` の `op: begin/resume`、`RegistrationStep` を使う。別の公開コマンド、別の内部関数名を試験契約にしない。
 - 初期画面の通常値は既存npmjs。区分選択は既存 `select` 型の `registryType`（値 `npmjs` / `private-registry`）、Private Registry URL は既存 `text` 型の `registry`。入力は `begin(input={registryType:"private-registry",registry:"https://registry.example/npm/"})`。npmjsの既存 `begin(input={})` を互換維持し、明示 `registryType:"npmjs"` は既存npmjs経路。Private RegistryのみURL必須、初期画面へのpassword/Tokenの追加禁止。条件付き画面の新I/Fは足さない。
 - Private Registryのbeginは登録URLの正規化及び既存候補の公開バージョン確認を先行、対応経路が判別できた場合だけ既存 `kind:"input"` で `username`(text) と `password`(password) の必須欄を返す。最初の追加inputで個別の認証を受けるための限定例外はGiteaと同じ既存password型の技術候補とし、他providerや全入力欄へ拡張しない。passwordはcontextへ入れず、resume(input) の秘密経路から受ける。個別コマンドが12.5の候補に従うHTTP手順を実施し、whoami照合成功時だけcompletedで12.5.3の型を返す。保存は共通側。認証失敗による別方式へのfallback・Token入力・OTP入力・host認証・外部CLIは禁止のまま。
-- URLは12.4.1を維持し、userinfoは拒否、同origin・base pathを保持、redirectは追わない。非loopbackのHTTPで実passwordを送る方針は未合意のため、合成試験はloopbackだけ、実HTTPは許可とみなさない。現在の技術的挙動（PR #184 `89c60b0` の `private-registry.ts` の `privateBase`。本人の決定では無い）: https と、host が `127.0.0.1`・`localhost`・`[::1]` の http だけを受け、他の http は `registry_invalid` で断る。長さが 2048 文字を超える URL も断る。この 2 つを本人の決定として固定するかは未合意である。
+- URLは12.4.1を維持し、userinfoは拒否、同origin・base pathを保持、redirectは追わない。非loopbackのHTTPで実passwordを送る方針は未合意のため、合成試験はloopbackだけ、実HTTPは許可とみなさない。現在の技術的挙動（PR #184 `89c60b0` の `private-registry.ts` の `privateBase`。本人の決定では無い）: https と、host が `127.0.0.1`・`localhost`・`[::1]` の http だけを受け、他の http は `registry_invalid` で断る。長さが 2048 文字を超える URL も断る。この 2 つは、現行の技術条件として維持する（指示 `bb-2y2f71`、送り主 sam-http。https と、loopback の fixture だけが例外。本人の決定では無い）。
 - 公開版の6.11.6・7.0.0・7.2.1の合成fixtureを対象に、12.5.3のkind private-registry、opaque token、expiresAt:null（期限不明）、正規化registry、completed.targetは保存キーに不使用を技術候補として固定し、npmjs GATの期限必須を維持する。版不明・非標準の任意設定I/Fは未決で、今は別方式に切り替えず失敗とする。実対応範囲は実測後にのみ宣言。
 
 #104は新しい公開/内部I/Fではなく、この既存葉のbegin/resumeの実入口に対して独立試験を作る。#49は別担当で合成実装候補を作る。既存npmjs独立21条件を維持し、実provider認証は未実証。
