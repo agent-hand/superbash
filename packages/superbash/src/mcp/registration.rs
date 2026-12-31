@@ -100,6 +100,28 @@ impl FieldKind {
     }
 }
 
+/// 選択の欄の表示の形（Issue #230）。宣言が無い時は、共通 App の既定の選択欄。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldDisplay {
+    /// 候補を常に並べて出す（`select` は 1 つだけ、`multiselect` は複数を選べる）
+    List,
+}
+
+impl FieldDisplay {
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "list" => Some(FieldDisplay::List),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FieldDisplay::List => "list",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputField {
     pub name: String,
@@ -108,12 +130,16 @@ pub struct InputField {
     pub required: bool,
     /// (value, label)。`select`・`multiselect` だけが持つ。
     pub options: Vec<(String, String)>,
+    /// `select`・`multiselect` だけが持てる。
+    pub display: Option<FieldDisplay>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Screen {
     pub title: String,
     pub fields: Vec<InputField>,
+    /// 送信の button の文字（Issue #230）。無い時は共通 App の既定。
+    pub submit_label: Option<String>,
 }
 
 impl Screen {
@@ -135,16 +161,27 @@ impl Screen {
                         .collect();
                     m.insert("options".into(), Value::Array(options));
                 }
+                if let Some(display) = f.display {
+                    m.insert("display".into(), json!(display.as_str()));
+                }
                 Value::Object(m)
             })
             .collect();
-        json!({ "title": self.title, "fields": fields })
+        let mut screen = json!({ "title": self.title, "fields": fields });
+        if let Some(label) = &self.submit_label {
+            screen["submitLabel"] = json!(label);
+        }
+        screen
     }
 }
 
 fn parse_screen(v: &Value) -> Option<Screen> {
     let o = v.as_object()?;
     let title = o.get("title")?.as_str()?.to_string();
+    let submit_label = match o.get("submitLabel") {
+        None => None,
+        Some(v) => Some(v.as_str().filter(|s| !s.trim().is_empty())?.to_string()),
+    };
     let list = o.get("fields")?.as_array()?;
     if list.len() > MAX_FIELDS {
         return None;
@@ -184,15 +221,26 @@ fn parse_screen(v: &Value) -> Option<Screen> {
             // 選択の欄は候補が要る。選択で無い欄は候補を持てない。
             return None;
         }
+        let display = match f.get("display") {
+            None => None,
+            // 選択で無い欄は表示の形を持てない。
+            Some(_) if !choice => return None,
+            Some(v) => Some(FieldDisplay::parse(v.as_str()?)?),
+        };
         fields.push(InputField {
             name,
             label,
             kind,
             required,
             options,
+            display,
         });
     }
-    Some(Screen { title, fields })
+    Some(Screen {
+        title,
+        fields,
+        submit_label,
+    })
 }
 
 /// 追加入力の値を画面定義で検査する。欄に無い key、型の違い、候補に無い値、必須の欠けは拒否。
@@ -310,6 +358,8 @@ pub enum StepError {
     ContextTooLarge,
     /// `post` の形・件数・合計・待ち方・`https` 以外。値は持たない。
     Post,
+    /// 途中保存の `registration` の形・置き場所、または保存の失敗。値は持たない。
+    Checkpoint,
 }
 
 /// `post.fields`。無い時は None。在る時は object で、値は全部文字列、名前は空でない。
@@ -494,6 +544,25 @@ pub fn parse_step(o: &BoundedOutcome) -> Result<Step, StepError> {
     }
 }
 
+/// 次へ進む前に保存する登録専用の値（応答の最上位の `registration`。Issue #230）。無い時は None。
+/// 続きの在る step（`input`・`interaction`・`pending`）だけが持てる。中身は解釈しない。
+/// `parse_step` が受けた応答にだけ使う。
+pub fn checkpoint_of(o: &BoundedOutcome) -> Result<Option<Value>, StepError> {
+    let value: Value =
+        serde_json::from_slice(&o.stdout).map_err(|_| StepError::NotOneLineJson)?;
+    let Some(registration) = value.get("registration") else {
+        return Ok(None);
+    };
+    let continues = matches!(
+        value.get("kind").and_then(Value::as_str),
+        Some("input" | "interaction" | "pending")
+    );
+    match registration.as_object() {
+        Some(m) if continues && !m.is_empty() => Ok(Some(registration.clone())),
+        _ => Err(StepError::Checkpoint),
+    }
+}
+
 // ---- 登録処理の記録 ----
 
 /// 推測の難しい値（256 bit の hex）。
@@ -614,6 +683,8 @@ impl Record {
         Ok(Job {
             registration_id: id.to_string(),
             command: self.command.clone(),
+            scope_id: self.scope_id.clone(),
+            top_command: self.top_command.clone(),
             request: Value::Object(request),
         })
     }
@@ -660,6 +731,9 @@ impl View {
 pub struct Job {
     pub registration_id: String,
     pub command: String,
+    /// 途中保存の軸（接続元キーの scope と最上位 command の名前。ADR 0001）
+    pub scope_id: String,
+    pub top_command: String,
     request: Value,
 }
 
@@ -814,6 +888,8 @@ impl Registry {
         let job = Job {
             registration_id: id.clone(),
             command: new.command.clone(),
+            scope_id: new.scope_id.clone(),
+            top_command: new.top_command.clone(),
             request,
         };
         let record = Record {
@@ -843,6 +919,15 @@ impl Registry {
         records.retain(|_, r| !(r.status.is_terminal() && now >= r.expires_at + ttl));
         records.insert(id, record);
         Ok(job)
+    }
+
+    /// 途中保存の値に、`password` 型の欄で受けた値が入っているか（入っていれば保存しない）。
+    pub fn checkpoint_holds_secret(&self, id: &str, registration: &Value) -> bool {
+        let records = self.lock();
+        match (records.get(id), registration.as_object()) {
+            (Some(rec), Some(m)) => holds_secret(m, &rec.secrets),
+            _ => false,
+        }
     }
 
     /// callback 待ちへ入れた後に中継 form を結び、画面の action を中継 URL に差し替える。
@@ -1214,6 +1299,56 @@ mod tests {
         assert!(take_retry(None).is_err());
     }
 
+    /// 表示の宣言（Issue #230）: 省略時は前と同じ形、宣言した時だけ `display`・`submitLabel` を持つ。
+    #[test]
+    fn screen_display_declarations_are_optional_and_checked() {
+        let options = json!([{ "value": "a", "label": "A" }, { "value": "b", "label": "B" }]);
+        let plain = json!({ "title": "t", "fields": [
+            { "name": "s", "label": "S", "type": "select", "required": true, "options": options },
+            { "name": "m", "label": "M", "type": "multiselect", "required": false, "options": options },
+            { "name": "x", "label": "X", "type": "text", "required": false },
+        ] });
+        let screen = parse_screen(&plain).unwrap();
+        assert!(screen.fields.iter().all(|f| f.display.is_none()));
+        assert_eq!(screen.submit_label, None);
+        assert_eq!(screen.to_json(), plain);
+
+        let mut declared = plain.clone();
+        declared["submitLabel"] = json!("次へ");
+        declared["fields"][0]["display"] = json!("list");
+        declared["fields"][1]["display"] = json!("list");
+        let listed = parse_screen(&declared).unwrap();
+        assert_eq!(listed.to_json(), declared);
+        // 値の検査は表示の宣言に依らない
+        for (values, ok) in [
+            (json!({ "s": "a", "m": ["a", "b"] }), true),
+            (json!({ "s": "z" }), false),
+            (json!({ "s": "a", "m": ["z"] }), false),
+            (json!({ "m": ["a"] }), false),
+        ] {
+            let values = values.as_object().unwrap();
+            assert_eq!(validate_values(&listed, values).is_some(), ok, "{values:?}");
+            assert_eq!(validate_values(&screen, values).is_some(), ok, "{values:?}");
+        }
+
+        for bad in [json!("grid"), json!(""), json!(true), json!(null)] {
+            let mut v = plain.clone();
+            v["fields"][0]["display"] = bad.clone();
+            assert!(parse_screen(&v).is_none(), "display: {bad}");
+        }
+        for ty in ["text", "password"] {
+            let mut v = plain.clone();
+            v["fields"][2]["type"] = json!(ty);
+            v["fields"][2]["display"] = json!("list");
+            assert!(parse_screen(&v).is_none(), "{ty}");
+        }
+        for bad in [json!(""), json!("  "), json!(1), json!(null)] {
+            let mut v = plain.clone();
+            v["submitLabel"] = bad.clone();
+            assert!(parse_screen(&v).is_none(), "submitLabel: {bad}");
+        }
+    }
+
     #[test]
     fn view_action_is_an_open_action_with_the_url() {
         let view = View {
@@ -1497,6 +1632,39 @@ mod tests {
         assert_eq!(url, "http://127.0.0.1:9/a");
         assert_eq!(wait, StepWait::Callback);
         assert_eq!(post, None);
+    }
+
+    /// 途中保存の値（Issue #230）: 続きの在る step だけが持て、空でない object だけを受ける。
+    #[test]
+    fn checkpoint_is_read_only_from_continuing_steps() {
+        let of = |body: &str| checkpoint_of(&outcome(body));
+        let input = |extra: &str| {
+            format!(r#"{{"kind":"input","screen":{{"title":"t","fields":[]}},"context":{{}}{extra}}}"#)
+        };
+        assert_eq!(of(&input("")), Ok(None));
+        assert_eq!(
+            of(&input(r#","registration":{"a":{"b":1}}"#)),
+            Ok(Some(json!({ "a": { "b": 1 } })))
+        );
+        for kind in [
+            r#"{"kind":"interaction","url":"https://e.test/a","wait":{"type":"callback"},"context":{},"registration":{"a":1}}"#,
+            r#"{"kind":"pending","retryAfterMs":1000,"context":{},"registration":{"a":1}}"#,
+        ] {
+            assert_eq!(of(kind), Ok(Some(json!({ "a": 1 }))), "{kind}");
+        }
+        for bad in ["{}", "null", "[]", "1", "\"x\""] {
+            assert_eq!(
+                of(&input(&format!(r#","registration":{bad}"#))),
+                Err(StepError::Checkpoint),
+                "{bad}"
+            );
+        }
+        for end in [
+            r#"{"kind":"failed","reason":"x","registration":{"a":1}}"#,
+            r#"{"kind":"completed","target":"t","credentials":{"a":1},"registration":{"a":1}}"#,
+        ] {
+            assert_eq!(of(end), Err(StepError::Checkpoint), "{end}");
+        }
     }
 
     #[test]

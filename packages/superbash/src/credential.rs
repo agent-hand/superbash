@@ -114,6 +114,31 @@ impl CredentialManager {
         store_project(root, name, command_name, credentials)
     }
 
+    /// 登録の途中で、登録専用の値だけを保存する（Issue #230）。record が在れば最上位の `registration` だけを替え、
+    /// 他の欄は変えない。無ければ `registration` だけの record を作る（`is_registered` は false）。
+    pub fn put_registration(
+        &self,
+        scope: &ScopeId,
+        command_name: &str,
+        registration: &Value,
+    ) -> Result<(), CredentialError> {
+        let ScopeId::Project(name) = scope;
+        let root = self
+            .root
+            .as_deref()
+            .filter(|r| r.is_absolute())
+            .ok_or(CredentialError::StoreFailed)?;
+        let _guard = self.lock.lock().map_err(|_| CredentialError::StoreFailed)?;
+        let mut record = match load_project(root, name, command_name) {
+            Ok(Value::Object(m)) => m,
+            Ok(_) => return Err(CredentialError::StoreFailed),
+            Err(CredentialError::NotRegistered) => serde_json::Map::new(),
+            Err(e) => return Err(e),
+        };
+        record.insert(REGISTRATION_FIELD.into(), registration.clone());
+        store_project(root, name, command_name, &Value::Object(record))
+    }
+
     /// `command_name` は解決済みの最上位 command の名前。
     pub fn get(&self, scope: &ScopeId, command_name: &str) -> Result<Value, CredentialError> {
         let ScopeId::Project(name) = scope;
@@ -140,6 +165,14 @@ pub fn without_registration(mut record: Value) -> Value {
         map.shift_remove(REGISTRATION_FIELD);
     }
     record
+}
+
+/// 利用できる資格情報を持つ record か。登録専用の `registration` だけの record（途中保存）は未登録として扱う（Issue #230）。
+pub fn is_registered(record: &Value) -> bool {
+    match record {
+        Value::Object(m) => m.len() != 1 || !m.contains_key(REGISTRATION_FIELD),
+        _ => true,
+    }
 }
 
 /// 登録の開始で葉へ渡す値。最上位の `registration` の複製。無ければ None。
@@ -374,6 +407,40 @@ mod tests {
             assert_eq!(out, record);
             assert_eq!(serde_json::to_vec(&out).unwrap(), before);
         }
+    }
+
+    /// 途中保存（Issue #230）: 登録専用の欄だけを替え、それだけの record は未登録として扱う。
+    #[test]
+    fn put_registration_touches_only_the_registration_field() {
+        let dir = std::env::temp_dir().join(format!("sb-cred-checkpoint-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let m = mgr(&dir);
+        let scope = ScopeId::Project("p".into());
+        let first = json!({ "discovery": { "id": 1 } });
+        m.put_registration(&scope, "github", &first).unwrap();
+        let saved = m.get(&scope, "github").unwrap();
+        assert_eq!(saved, json!({ "registration": first }));
+        assert!(!is_registered(&saved));
+        // 他の scope・command には出ない
+        for (s, c) in [("q", "github"), ("p", "gitea")] {
+            assert_eq!(
+                m.get(&ScopeId::Project(s.into()), c),
+                Err(CredentialError::NotRegistered)
+            );
+        }
+        let full = json!({ "token": "t", "registration": { "app": 1 }, "x": [1] });
+        m.put(&scope, "github", &full).unwrap();
+        m.put_registration(&scope, "github", &json!({ "app": 2 }))
+            .unwrap();
+        let merged = m.get(&scope, "github").unwrap();
+        assert_eq!(
+            merged,
+            json!({ "token": "t", "registration": { "app": 2 }, "x": [1] })
+        );
+        assert!(is_registered(&merged));
+        assert!(is_registered(&json!({ "token": "t" })));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

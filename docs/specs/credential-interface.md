@@ -298,7 +298,8 @@ credential-sequence.md（`b4774e9`）の次の部分。
 
 ```ts
 type InputField = { name: string; label: string; type: "text" | "select" | "multiselect" | "password";
-  required: boolean; options?: { value: string; label: string }[] };
+  required: boolean; options?: { value: string; label: string }[];
+  display?: "list" };   // #230。select・multiselect だけ
 
 type RegistrationRequest =
   | { op: "begin"; input: Record<string, string>; context: StartContext }
@@ -307,7 +308,7 @@ type RegistrationRequest =
                            | { type: "input"; values: Record<string, string | string[]> }; context: unknown; start?: StartContext };
 
 type RegistrationStep =
-  | { kind: "input"; screen: { title: string; fields: InputField[] }; context: unknown }
+  | { kind: "input"; screen: { title: string; fields: InputField[]; submitLabel?: string }; context: unknown }   // submitLabel は #230
   | { kind: "interaction"; url: string;
       wait: { type: "callback" } | { type: "poll"; retryAfterMs: number };
       context: unknown }
@@ -317,6 +318,23 @@ type RegistrationStep =
 
 type StartContext = { registrationId: string; state: string; callbackUrl?: string };
 ```
+
+追加入力の画面の表示の宣言（#230。Sam の承認 bb-lgdgsr）:
+
+- `display: "list"` は、候補を常に並べて出す宣言である。共通 App は `select` を radio、`multiselect` を checkbox の一覧で描く。無い時は従来の選択欄のまま。
+- `submitLabel` は送信の button の文字である。無い時は「登録」のまま。空の文字列は画面定義の誤りとする。
+- `display` が `"list"` 以外の時と、`text`・`password` の欄に在る時は、画面定義の誤りとする。
+- 宣言は表示だけを変える。送る値の形と、必須・候補の検査は変えない。
+- 共通側は宣言だけを見る。command・provider の名前で表示を分けない。
+- 初期画面の定義（`register.screen`）には足さない。
+
+登録の途中の保存（#230）:
+
+- `input`・`interaction`・`pending` の応答は、最上位に省略できる `registration`（空でない object）を持てる。登録の完了を待たずに残す必要が在る、登録専用の値だけを入れる。token など、利用の時の値を入れない。
+- Server は、次の段を画面へ出す前に保存する。保存のキーは今までと同じ（接続元キーと最上位 command の 1 件）。record が在れば最上位の `registration` だけを替え、他の欄は変えない。
+- 保存に失敗した時、`completed`・`failed` の応答に在る時、形が違う時、`password` 型の欄の値を含む時は、登録失敗とする。
+- `registration` だけの record は未登録として扱う。設定一覧は未登録と示し、通常の実行は `not_registered` で断る。次の登録の開始では、`existing` として葉へ渡す。
+- Server は中身を解釈しない。画面・道具の結果・log へ出さない。
 
 - 登録専用の子 process は、型付きの 1 行の JSON を stdin で受け、1 行の JSON を stdout へ返す。process の中で、`op` から内部の `beginRegistration`・`completeRegistration` を呼び分ける。
 - Server は、exit code・timeout・出力の大きさ・schema を検査し、異常の時は秘密を含まないエラーに変換する。

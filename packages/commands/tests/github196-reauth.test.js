@@ -184,13 +184,16 @@ test('T-11: 正しい existing.registration.app は同じ App の authorize だ�
   assertHidden(step);
 });
 
-test('T-12a: existing 無しは初回の経路（機能の入力から manifest。conversion は出さない）', async () => {
+/** 一覧で対象を選び終えた所の context（#230）。 */
+const OPERATIONS = { v: 2, phase: 'operations', owner: { type: 'Organization', id: 5, login: 'Synth-Org' } };
+
+test('T-12a: existing 無しは初回の経路（一覧用の App の form から。conversion は出さない）', async () => {
   const w = world();
   const s1 = await begin(w);
-  assert.equal(s1.kind, 'input');
-  assert.equal(s1.context.phase, 'features');
+  assert.equal(s1.kind, 'interaction');
+  assert.equal(s1.context.phase, 'discovery-manifest');
   assert.equal(s1.context.reauth, undefined);
-  const s2 = await resume(w, 'input', { values: { features: ['repo.create'], owner: 'Synth-Org' } }, s1.context, 2);
+  const s2 = await resume(w, 'input', { values: { features: ['repo.create'] } }, OPERATIONS, 2);
   assert.equal(s2.kind, 'interaction');
   assert.equal(s2.context.phase, 'manifest');
   assert.equal(new URL(s2.url).pathname, '/web/organizations/Synth-Org/settings/apps/new');
@@ -250,8 +253,7 @@ test('T-13: 再認可の completed は受けた registration.app を入れ、pem
 
 test('T-13: 初回の completed は registration.app を持ち、pem と webhook_secret を context と credentials に残さない（合成。流れの欄全体は見ない）', async () => {
   const w = world();
-  const s1 = await begin(w);
-  const s2 = await resume(w, 'input', { values: { features: ['repo.create'], owner: 'Synth-Org' } }, s1.context, 2);
+  const s2 = await resume(w, 'input', { values: { features: ['repo.create'] } }, OPERATIONS, 2);
   const s3 = await resume(w, 'callback', { params: { code: 'manifest-code_1', state: 'state-2' } }, s2.context, 3);
   assert.equal(s3.kind, 'interaction');
   assert.equal(JSON.stringify(s3.context).includes(PEM), false);
