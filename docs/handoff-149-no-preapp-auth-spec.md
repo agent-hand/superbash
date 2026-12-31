@@ -163,7 +163,7 @@ Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方�
 2. `check_messages` で Board・Sam の返事を読む。
 3. レビューと決定に合わせて ADR 0003 の 5 章・仕様の 3.3 を直し、同じ branch へ commit を積む。#99・#89 の仕様の更新は指示の後。
 
-## 2026-12-31 追記 4（最新。Board `bb-klo5jt`。#89 との最小の例外と draft PR）
+## 2026-12-31 追記 4（追記 5 より古い。Board `bb-klo5jt`。#89 との最小の例外と draft PR）
 
 ### 指示
 
@@ -202,3 +202,43 @@ Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方�
 1. `repo/spec-149-no-preapp` で `git status`・`git log --oneline -6`、`gh pr list --head docs/149-no-preapp-auth-spec --state all`。
 2. `check_messages` で Board・Sam の返事を読む。
 3. レビューの指摘は同じ branch へ commit を積み、通常の push で PR へ反映する。
+
+## 2026-12-31 追記 5（最新。push・draft PR #173・Development の連結の結果。Board `bb-resdgw`）
+
+### この追記の commit の位置
+
+- この追記の commit は local だけに在る。push していない（`bb-resdgw` が push を禁じている）。PR #173 の head は `33ddadbd6fc3c3ddb3fbed42e47bdaaefb710be1` のままで、local の HEAD はそれより 1 つ先である。
+- 追記 4 の「push と PR の成否はこの文書に書いていない」は古い。結果は下に書く。
+
+### 実施した内容と確認できた事実
+
+- 追記 4 の commit `33ddadb` を、通常の push（force なし、新規 branch）で `origin/docs/149-no-preapp-auth-spec` へ送った。`git ls-remote` の値は local の HEAD（当時）と一致した。
+- draft の PR #173（<https://github.com/agent-hand/superbash/pull/173>）を作った。readback: OPEN、draft、base `develop`、head `33ddadb`、file は docs の 4 つ（ADR 0003、`no-preapp-auth.md`、`credential-interface.md`、この文書）。
+- 本文の `Closes #149` だけでは Development の連結が付かなかった（作成の約 5 秒後と約 25 秒後の readback で、PR #173 の `closingIssuesReferences` は空）。repo の default branch は `main`、base は `develop`。原因は確定していない。
+- Board `bb-resdgw`（送り主 sam-http）の指示で、GraphQL の `addCloseIssueReferences`（`issueId`・`pullRequestIds`。introspection で入力の名前を読んだ）を 1 回実行した。応答に errors は無かった。
+- 実行の後の readback: PR #173 の `closingIssuesReferences` は `[149]`。Issue #149 の `closedByPullRequestsReferences` は #150 と #173 の 2 件。Issue #149 は OPEN。
+- PR #150 は OPEN、draft ではない、head `889d188`、#149 への連結を持つまま。この作業では変えていない。
+- Board へ、`bb-klo5jt` の完了報告と `bb-resdgw` の結果報告を送った（どちらも `Message sent`）。その後の `check_messages` は `No new messages` だった。
+
+### 変更した file
+
+- この文書だけ（追記 5）。ADR 0003、仕様、製品、試験、設定、Actions は変えていない。
+
+### 検証
+
+- 実施: PR #173 と Issue #149 の両方向の readback、PR #150 の readback、local の HEAD と `git ls-remote` の照合（追記 5 の commit の前）。
+- 未実施: build、試験、実際の Token の発行・実認可・実 instance への接続、`restrictNewAccessToken`・`SkipTwoFactorForPasswordSignIn` の定義の読取り、Gitea の docs（1.26.4）と source（`v29.0.0`）の版の差、PAT の scope が効く版の下限、失敗の時の HTTP の status、#47・#48 の実装の差異の確認、#99 の仕様の更新、この追記の commit の push。
+
+### 残作業・阻害要因
+
+- Sam のレビュー待ち。merge・close・draft の解除は禁止（`bb-klo5jt`）。push は `bb-resdgw` で禁止。
+- この追記の commit を PR #173 へ push するかは、Board の指示を待つ。
+- PR #150 と PR #173 の両方が #149 を閉じる対象に持つ。どちらを残すかは決まっていない。
+- 本人の決定が要る事: N-1（GitHub Manifest）、N-3、OTP・organization の制限・`http`・期限などの未決。
+
+### 再開の手順
+
+1. `repo/spec-149-no-preapp` で `git status -sb`・`git log --oneline -3`。local が origin より 1 つ先である事を確かめる。
+2. `check_messages` で Board・Sam の返事を読む。
+3. push の指示が在れば通常の push をし、`gh pr view 173 --json headRefOid,isDraft,closingIssuesReferences` で読み戻す。
+4. レビューの指摘は同じ branch へ commit を積む。
