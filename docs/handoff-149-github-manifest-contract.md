@@ -115,3 +115,28 @@
   2. D-1 の回答が可なら、#100 の GQ-4・6.1 の訂正を別の commit で書く。不可なら 4.2・6.2 を取り下げ、Board へ代案が無い事を報告する。
   3. D-2 の許可が出たら、V-4・V-5 を先に確かめる実証タスクの計画を起こす。
   4. push・PR は Board の指示が在ってから。
+
+## 第 4 版の訂正（Board 指示 bb-vrj7h6。2026-12-31）
+
+以下が最新の状態である。上の第 3 版の記述のうち、保存・取得の軸に関する部分（「対象の account ごとに 1 つ」「scope・credentialRef・対象キーの 1 件」「対象キーは `completed.target` まで決まらない」「初期入力に `target` が在る時だけ `get`」）は誤りで、撤回した。
+
+- branch / worktree: `docs/149-github-manifest-contract-local` / `repo/spec-149-github-manifest`。local だけ。push していない。
+- 実施内容: `docs/specs/github-app-manifest-registration.md` を第 4 版に訂正した。1 章 4・5、2 章 C-16〜C-22 の書き直しと C-23・C-24 の追加、4.2（R1〜R3、`target` の入力を除く）、5.1、6.2 の書き直し、6.3 の新設、7 章 V-13・V-14 の出典の区分、8 章。
+- 確認できた事実（親が F6 `6896d2ea` を `git show`・`git grep` で読んだ）:
+  - `put(scope, command_name, credentials)`・`get(scope, command_name)`。path は `hex_sha256(command_name)` の 1 file。credentialRef・target は軸に無い（`credential.rs:96-128`・`:139-140`）。
+  - 保存は一時 file と `rename` による全体の置換え（`credential.rs:143-182`）。
+  - 登録の開始で `NewRegistration` に `scope_id` と `top_command` が入る（`server.rs:237-248`）。`begin` の前に `get` に要る 2 つの値は揃っている。ただし登録の経路に `get` の呼出しは無く、`begin` の要求は `op`・`input`・`context` だけ（`registration.rs:722`）。
+  - 利用の時は `get` の結果の object 全体を葉の stdin へ渡す（`server.rs:457-466`）。record に `client_secret` を入れると現行のままでは利用の葉へ渡る。
+  - ADR 0001 D3・D4、#100 GQ-4（`github-credential-registration.md:395`）の原文。
+  - 公式 5 ページの写しで、manifest の宛先（個人・組織）、1 時間、private の install の範囲、100 個の上限、code 交換と refresh の `client_secret`、8 時間・6 か月の文を読んだ。
+- 変更ファイル: `docs/specs/github-app-manifest-registration.md`、この文書。製品コードは変えていない。
+- 検証: 置換は各 1 件の一致を assert して行った（python の終了コード 0）。古い語（対象キー・account ごと・targetKey・`{target}`）の grep で、残りが撤回の説明と ADR の引用と第 3 版の記録だけである事を見た。build・試験・GitHub への要求・実 App 作成・実認可・秘密の操作は未実施。
+- 未検証: C-18 の検査の本体と `resume` の要求の組立て（F6 では読み直していない）、C-22（run 16285 の報告）、HTML・model・log へ `credentials` が出ない事（注釈 2 行だけ）、App 名の一意性と 34 文字・`GET /user/installations` の応答例（run 16283 の報告）、V-3〜V-9・V-12・V-16。
+- 未確定（提案）: 6.2 の `existing`（`begin` の前の `get(scope, top_command)`）、6.3（record の最上位の 1 欄を利用の時に除き、`begin` でその欄だけを渡す）、App を作り直す時の入り方、ADR 0001 D4 の再登録の扱い。いずれも実装は無い。
+- 残作業・阻害要因: 本人の決定 D-1（GQ-4 の訂正）・D-2（実証の許可）。Sam のレビュー（中継 page・`existing`・6.3）。T3 は未着手。#149 のチェックは付けていない。
+- 再開の手順:
+  1. `cd repo/spec-149-github-manifest && git log --oneline -3 && git status --short` で状態を確かめる。
+  2. Sam のレビューで 6.3 を採るなら、4 章・4.2・6 章の `credentials.app` を `credentials.registration.app` に書き替える。
+  3. D-1 が可なら #100 の GQ-4・6.1 の訂正を別の commit で書く。不可なら 4.2・6.2・6.3 を取り下げる。
+  4. 未検証の 4 点（C-18、`resume`、C-22、UI・log への非露出）を F6 の code で読む。
+  5. push・PR は Board の指示が在ってから。
