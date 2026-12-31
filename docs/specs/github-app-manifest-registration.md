@@ -39,8 +39,12 @@
 | C-10 | `CONTEXT_LIMIT` は 32768 | `origin/feat/47-registration-with-96` `packages/superbash/src/mcp/registration.rs:22` |
 | C-11 | state は step ごとに新しい。`prepare_state` は「step の起動に渡す新しい state」で、callback URL が在る時だけ `start` を要求に入れる。`deliver_callback` は一致した state を消費する。`open` は待ち方を置き換え、前の state は無効になる。期限は、その登録の最初の `open` の時刻から数える。#46 の葉は resume のたびに `req.start.state` を読む | `origin/feat/177-callback-url-impl` `packages/superbash/src/mcp/registration_events.rs:237-244`・`:295-297`・`:340-363`、`registration.rs:533-535`。`origin/feat/46-github-registration` `lib/registration.ts:243-244`・`:263-264` |
 | C-12 | 画面の `mcp-app/register.js`（161 行）に `action` を扱う行は無い（`action` の語の grep に一致が無い）。`type` が open の `action` を作るのは `registration.rs:578` だけで、他は試験である | `origin/feat/47-registration-with-96` |
+| C-13 | 登録の期限の既定は 10 分（`pub const DEFAULT_TTL: Duration = Duration::from_secs(10 * 60);`）。`Registry::new(DEFAULT_TTL)`、レコードは `expires_at: now + self.ttl`、`Events::new(None).with_deadline(ttl)` | `origin/feat/47-registration-with-96` `packages/superbash/src/mcp/registration.rs:24`・`:652`・`:661`・`:735` |
+| C-14 | App の画面 `register.html` の CSP は `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'`。App の画面の中から form を送れない | `origin/feat/47-registration-with-96` `packages/superbash/mcp-app/register.html:5` |
+| C-15 | 文書の上では、URL を開く手段は MCP Apps の標準 `ui/open-link`（`params: { url }`）である。ただしこの文書は Board の伝達で「具体的な新しい I/F・期限の値・実装は決めていない」とされている | `origin/develop` `docs/specs/callback-generic-host-proposal.md:7`・`:17`・`:44` |
+| C-16 | 利用の時、共通側は `manager.get(&scope, &b.credential_ref, &target_key)` の結果を `{credentialRef, credentials}` として葉の stdin へ渡す。登録の葉の起動では `CREDENTIAL_ROOT_ENV` を除く（`c.env_remove`） | `origin/feat/47-registration-with-96` `packages/superbash/src/mcp/server.rs:448` 付近、`mcp/exec.rs:366` |
 
-確かめていない事（実装の初回タスクで確かめる）: `action` の URL を画面の側で開く主体（C-12 のとおり `register.js` には無い。読んだ範囲で特定できていない）、登録全体の期限の値（C-11 のとおり最初の待ちから数える。値は読んでいない）に App 作成・install・認可の 3 つの画面が収まるか、`context.app` を入れた `context` の実際の大きさ（C-10 の上限との比較は測っていない）。
+確かめていない事（実装の初回タスクで確かめる）: `action` の URL を画面の側で開く実装（C-12 のとおり `register.js` に無い。C-15 の `ui/open-link` を呼ぶ code は読んだ範囲に無い）、10 分（C-13）に App 作成・install・認可の 3 つの画面が収まるか（測っていない）、`context.app` を入れた `context` の実際の大きさ（C-10 の上限との比較は測っていない）。
 
 ## 3. form の中継 page（共通 I/F の追加。【提案】）
 
@@ -66,6 +70,7 @@
 - `Step::Interaction` に `post: Option<Map<String,String>>` を足す。`post` が無い時の動作は現行のまま。
 - `post` が在る時、共通側は `url` と `fields` を登録レコードに持ち、画面へ渡す `action.url` を **自分の中継 URL** に差し替える: `<callback URL と同じ origin>/credential/form/<推測できない 1 回用の id>`。origin は ADR 0004 で固定した callback URL から作る（新しい設定を足さない）。
 - `GET /credential/form/<id>`: 待機中の登録の id の時だけ 200。固定の HTML（`<form method="post" action="<url>">` と hidden の欄、送信ボタン 1 つ）を返す。値は HTML escape する。script で自動送信しない（A の「click」に合わせる）。header は callback と同じ（`no-store`・`no-referrer`）。未知・期限切れ・取消済みは同じ 400。
+- 中継 page は App の画面（`register.html`）とは別の HTTP の文書である。App の画面の CSP（C-14 の `form-action 'none'`）は変えない。中継 page 自身の CSP は `default-src 'none'; form-action <url の origin>` とする（【提案】）。
 - 検査: `url` は現行の `valid_url`。`fields` は名前・値とも文字列、合計の大きさに上限を置く（値は実装の初回タスクで決める）。
 - 中継 page に秘密は無い（manifest は公開してよい宣言、`state` は callback で照合する値）。`post` の内容は model・MCP の結果・log に出さない（`context` と同じ扱い）。
 
@@ -114,7 +119,7 @@ sequenceDiagram
 | 6 | `resume`（input） | #100 5.3 の順 5 | `completed` | 無し | #100・既決 |
 
 - state: 共通側は step の起動のたびに新しい state を `start.state` で渡す（C-11）。葉はその step の `req.start.state` を URL に入れる。順 2・3・4 の待ちは、それぞれ別の state になる。照合と消費は共通側だけが行う（C-5）。葉は state を作らない。
-- 期限: 順 2 の送信から順 3 の conversion まで 1 時間以内（【公式】A「You must complete this step ... within one hour」）。共通側の既存の登録期限がこれより短ければ既存の値に従う。期限の値は増やさない。
+- 期限: 順 2 の送信から順 3 の conversion まで 1 時間以内（【公式】A「You must complete this step ... within one hour」）。共通側の登録の期限の既定は 10 分（C-13）で、こちらが短いので既定のままならこちらに従う。App 作成・install・認可・対象の確認が 10 分に収まるかは測っていない（V-8）。この文書は期限の値を増やさない。収まらない時の扱いは実証の結果を見て別に決める。
 - 失敗: conversion の 404・422（【公式】B）は `failed('exchange_failed')`。途中で失敗・取消・期限切れになった時、GitHub の側に作られた App は残る。葉は消さない（消す API に要る認証を持たない。利用者が GitHub の設定画面で消す）。画面の文で知らせるかは実装タスクで決める。
 - 権限: 既決の最小権限のまま。`repo.create` は Administration write、`release.create` は Contents write、両方 Metadata read（#100 5.3。#100 の【未確定】はそのまま残る）。新しい scope・対象は足さない。
 - 秘密: `code`・`client_secret`・`pem`・token は `context` と葉の process の中だけ。HTML（中継 page・callback page）・model・MCP の結果・log・stderr に出さない。
@@ -134,7 +139,7 @@ sequenceDiagram
 | `default_events` | 付けない | webhook を使わない |
 | `hook_attributes` | 付けない | 省ける事は【未実証】（GU-6）。A は中の `url` を必須と書くが、object 自体は必須と書いていない |
 
-「Expire user authorization tokens」を manifest で指定する欄は A の表に無い。既定が有効かは【未実証】。無効だった時は、既存の `token_not_expiring` で `failed` になる（#100 7.2 のまま）。
+「Expire user authorization tokens」を manifest で指定する欄は A の表に無い。独立確認の報告では、公式の user access token のページに「新規登録は既定で期限付き」と在る（親はその原文を読み直していない）。Manifest で作った App が同じ既定になるかは【未実証】。期限なしだった時は、既存の `token_not_expiring` で `failed` になる（#100 7.2 のまま）。
 
 ## 6. App 設定と利用者 credential のライフサイクル（T2c）
 
@@ -169,13 +174,17 @@ export interface Deps { endpoints?: Endpoints; fetch?: typeof fetch }  // resolv
 | 番号 | 事 | 区分 |
 |---|---|---|
 | V-1 | form の宛先・`manifest`・`state`・`redirect_url` への `code`（と `state`）の戻り・1 時間 | 【公式】A |
-| V-2 | conversion の応答に `id`・`slug`・`client_id`・`client_secret`・`webhook_secret`・`pem`・`owner`・`permissions` | 【公式】B（schema） |
+| V-2 | conversion の応答。B の説明文が明記するのは `id`・`pem`・`webhook_secret`。`slug`・`client_id`・`client_secret`・`owner`・`permissions`・`html_url` は B の 201 の例に在る（独立確認の報告。schema の本文は取得できていない） | 【公式】B（説明文と例）。例の欄が常に返る保証は【未実証】 |
 | V-3 | conversion に認証が要らない事 | 【未実証】。B の例に `Authorization` が無い事だけが【公式】（GU-5） |
 | V-4 | `redirect_url`・`callback_urls`・`setup_url` に LAN の `http` を GitHub が受理するか | 【未実証】（GU-7、ADR 0004 の 6） |
 | V-5 | install URL の `state` が setup URL への戻りに付くか | 【未実証】（#100 5.3）。付かなければ順 4 は成り立たない |
-| V-6 | `hook_attributes` の省略、token 期限の既定、App 名の一意性 | 【未実証】 |
+| V-6 | `hook_attributes` の省略（A は中の `url` を webhook を付ける時の必須と書く）、Manifest で作った App の token 期限の既定、App 名の一意性 | 【未実証】 |
 | V-7 | GitHub の公式画面（App 作成・install・認可）が Bantou の WebView で動くか | 【未実証】（#89 8.4） |
-| V-8 | `action` の URL を画面の側で開く主体、登録全体の期限に 3 つの画面が収まるか、`context` の実際の大きさ | 【現行】未確認（2 章。C-10〜C-12 は確認済み） |
+| V-8 | `action` の URL を画面の側で開く実装（C-12・C-15）、登録の期限 10 分（C-13）に 3 つの画面が収まるか、`context` の実際の大きさ | 【現行】未確認・未測定 |
+| V-9 | install の開始 URL `<web>/apps/<slug>/installations/new` | 独立確認が取得した公式ページの範囲に記載が見つからなかった。#100 5.3 の形をそのまま使う。【未実証】 |
+| V-10 | setup URL への戻りに `installation_id` が付く。偽装され得るので信用せず、install した利用者の user access token で installation との紐づきを確かめる | 【公式】（About the setup URL。独立確認の報告）。順 5 の照合（#100 5.3）がこれに当たる |
+| V-11 | 認可は `login/oauth/authorize`。`redirect_uri` は登録済みの callback のどれかと一致。PKCE は `S256` だけ。user access token は 8 時間、refresh token は 6 か月 | 【公式】（Generating a user access token・Refreshing user access tokens。独立確認の報告） |
+| V-12 | callback に loopback（`http://127.0.0.1` 等）・custom scheme を使える事 | 公式記載なし（独立確認の報告）。V-4 と同じく【未実証】 |
 
 V-3〜V-7 は実 App 作成を伴うので、本人の許可の在る実証タスクで確かめる。この文書では確かめていない。
 
@@ -210,5 +219,5 @@ V-3〜V-7 は実 App 作成を伴うので、本人の許可の在る実証タ�
 ## 10. 確認の範囲
 
 - 読んだ物: 2 章の表の source（`git show` で該当の範囲だけ）、#100 の 5〜7 章、ADR 0004、#149 の Issue 本文、A・B の取得済みの写し（`scratch-149/verify/gh-manifest.md`・`gh-rest-apps.md`）、`9507cd55` の `no-preapp-auth.md` の見出しと 2 章の該当行。
-- 独立確認の subagent（現行 I/F と公式資料）は依頼済みだが、**この版の作成時点で結果を受け取っておらず、統合していない**。受け取った後に差分を反映する。
+- 独立確認の subagent（run 15454）: 公式資料（`docs.github.com` の Manifest・REST conversions・user access token・setup URL・callback URL・refresh の各ページ）の報告を受け取り、5 章・7 章（V-2・V-6・V-9〜V-12）へ統合した。親の既存の読み（V-1 の宛先・`state`・1 時間）と食い違いは無かった。現行 I/F の側は、subagent の検索が作業ディレクトリを読めず結果が無かったので、親が `git show`・`git grep` で読んだ物（2 章）だけに依る。親は subagent が引いた公式ページの原文を自分では読み直していない（A・B の写しを除く）。
 - 実行していない物: build、試験、GitHub への要求。
