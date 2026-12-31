@@ -12,10 +12,10 @@ use std::fmt::Write as _;
 use std::sync::{Arc, OnceLock};
 
 use rmcp::model::{CallToolResult, ContentBlock, MetaObject, Tool};
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 
 use super::registration::{FieldKind, Screen as StepScreen};
-use crate::config::{Command, FieldType, RegisterDef, Resolved, ScreenDef, resolve, split_seq};
+use crate::config::{resolve, split_seq, Command, FieldType, RegisterDef, Resolved, ScreenDef};
 use crate::credential::{CredentialError, CredentialManager, ScopeId};
 
 pub const TOOLS_LIST: &str = "tools_list";
@@ -650,12 +650,50 @@ fn split_sdk_export(sdk: &str) -> Option<(String, String)> {
     valid.then(|| (format!("{}{}", &sdk[..start], &sdk[end..]), app.to_string()))
 }
 
+/// 公式 SDK の末尾の `export{...}` から、公開名 `public` の（minify 後の）名前を返す。
+fn sdk_export_name(sdk: &str, public: &str) -> Option<String> {
+    let start = sdk.rfind("export{")?;
+    let end = start + sdk[start..].find('}')?;
+    let suffix = format!(" as {public}");
+    let name = sdk[start + "export{".len()..end]
+        .split(',')
+        .map(str::trim)
+        .find_map(|item| {
+            if item == public {
+                Some(item)
+            } else {
+                item.strip_suffix(suffix.as_str())
+            }
+        })?
+        .trim();
+    let valid = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
+    valid.then(|| name.to_string())
+}
+
+/// 共通 App の処理へ渡す SDK の定数。`app_const` = App class、
+/// `SuperbashSdkTheme` = Host のテーマを当てる標準の helper（Issue #226。SDK は編集せず、export の名前だけを使う）。
+fn sdk_bindings(app_const: &str, app_class: &str) -> String {
+    let helper = |public: &str| {
+        sdk_export_name(SDK_JS, public)
+            .unwrap_or_else(|| panic!("同梱した App SDK に {public} の export が無い"))
+    };
+    format!(
+        "const {app_const} = {app_class};\nconst SuperbashSdkTheme = {{ applyDocumentTheme: {}, applyHostStyleVariables: {} }};\n",
+        helper("applyDocumentTheme"),
+        helper("applyHostStyleVariables")
+    )
+}
+
 fn build_app_html() -> String {
     let (sdk, app_class) =
         split_sdk_export(SDK_JS).expect("同梱した App SDK に App の export が無い");
     let js = APP_JS.replace("__SUPERBASH_VERSION__", env!("CARGO_PKG_VERSION"));
     // 共通 App の処理は block に入れ、SDK の（minify 後の）名前とぶつからないようにする
-    let module = format!("{sdk}\n{{\nconst SuperbashSdkApp = {app_class};\n{js}}}\n");
+    let bindings = sdk_bindings("SuperbashSdkApp", &app_class);
+    let module = format!("{sdk}\n{{\n{bindings}{js}}}\n");
     APP_HTML.replace("__SUPERBASH_APP_MODULE__", &module)
 }
 
@@ -663,11 +701,11 @@ fn build_settings_html() -> String {
     let (sdk, app_class) =
         split_sdk_export(SDK_JS).expect("同梱した App SDK に App の export が無い");
     let js = APP_JS.replace("__SUPERBASH_VERSION__", env!("CARGO_PKG_VERSION"));
+    // SDK の定数（App class とテーマの helper）は外の block に置く（内の block の register.js からも見える）
+    let bindings = sdk_bindings("SuperbashBaseApp", &app_class);
     // 外の block: 設定メニューの処理（SuperbashSdkApp を定義する）。
     // 内の block: 共通 App の処理（register.js。変えずに置く。外の SuperbashSdkApp を使う）。
-    let module = format!(
-        "{sdk}\n{{\nconst SuperbashBaseApp = {app_class};\n{SETTINGS_JS}\n{{\n{js}}}\n}}\n"
-    );
+    let module = format!("{sdk}\n{{\n{bindings}{SETTINGS_JS}\n{{\n{js}}}\n}}\n");
     SETTINGS_HTML.replace("__SUPERBASH_APP_MODULE__", &module)
 }
 
@@ -843,6 +881,52 @@ mod tests {
         assert_eq!(split_sdk_export("var a=1;"), None);
     }
 
+    /// Issue #226: 両方の App が、公式 SDK の標準の helper で Host のテーマ（色）を当てる。書体は変えない。
+    #[test]
+    fn host_theme_bindings_226() {
+        assert_eq!(
+            sdk_export_name(
+                "var a=1;export{b as B,a as applyDocumentTheme};",
+                "applyDocumentTheme"
+            ),
+            Some("a".to_string())
+        );
+        assert_eq!(
+            sdk_export_name("export{applyDocumentTheme}", "applyDocumentTheme"),
+            Some("applyDocumentTheme".to_string())
+        );
+        assert_eq!(
+            sdk_export_name("export{a as XapplyDocumentTheme}", "applyDocumentTheme"),
+            None
+        );
+        assert_eq!(sdk_export_name("var a=1;", "applyDocumentTheme"), None);
+        // 同梱した SDK に、使う helper の export がある
+        assert!(sdk_export_name(SDK_JS, "applyDocumentTheme").is_some());
+        assert!(sdk_export_name(SDK_JS, "applyHostStyleVariables").is_some());
+        for html in [app_html(), settings_html()] {
+            assert!(html.contains("const SuperbashSdkTheme = { applyDocumentTheme: "));
+            assert!(html.contains("SuperbashSdkTheme.applyDocumentTheme(context.theme)"));
+            assert!(html.contains("SuperbashSdkTheme.applyHostStyleVariables(variables)"));
+            assert!(html.contains("app.addEventListener(\"hostcontextchanged\""));
+            assert!(html.contains("connected.then(() => applyHostTheme(app.getHostContext()))"));
+            assert!(html.contains("var(--color-background-primary, var(--sb-bg))"));
+            assert!(html.contains("var(--color-text-primary, var(--sb-text))"));
+            assert!(html.contains("var(--color-border-primary, var(--sb-border))"));
+            assert!(html.contains("@media (prefers-color-scheme: dark)"));
+            assert!(html.contains(":root[data-theme=\"dark\"]"));
+            assert_eq!(html.matches("</script").count(), 1);
+        }
+        // 書体は対象外: 既存の指定のままで、書体の変数は使わない
+        for src in [APP_HTML, SETTINGS_HTML] {
+            assert!(src.contains("font-family: system-ui, sans-serif;"));
+            assert!(!src.contains("--font-"));
+        }
+        assert!(!APP_JS.contains("applyHostFonts"));
+        // 設定メニューの表の色は、標準の変数を使う
+        assert!(SETTINGS_HTML.contains("var(--color-background-tertiary, var(--sb-bg-3))"));
+        assert!(SETTINGS_HTML.contains("var(--color-border-secondary, var(--sb-border))"));
+    }
+
     #[test]
     fn step_uri_and_html() {
         use crate::mcp::registration::{FieldKind, InputField, Screen};
@@ -980,11 +1064,9 @@ mod tests {
         }
 
         assert_eq!(read(&cs, REGISTER_URI).as_deref(), Some(app_html()));
-        assert!(
-            read(&cs, &screen_uri("grp leaf"))
-                .unwrap()
-                .contains("<h1 id=\"title\">葉</h1>")
-        );
+        assert!(read(&cs, &screen_uri("grp leaf"))
+            .unwrap()
+            .contains("<h1 id=\"title\">葉</h1>"));
         assert!(read(&cs, &screen_uri("plain")).is_none());
         assert!(read(&cs, &screen_uri("nope")).is_none());
         assert!(read(&cs, &screen_uri("grp  leaf")).is_none());
@@ -996,11 +1078,8 @@ mod tests {
         let html = read(&cs, &screen_uri("alpha")).unwrap();
         assert!(!html.contains("<script"), "{html}");
         assert!(!html.contains("<b>"), "{html}");
-        assert!(
-            html.contains(
-                "<title>&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;x&quot;</title>"
-            )
-        );
+        assert!(html
+            .contains("<title>&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;x&quot;</title>"));
         assert!(html.contains("<p id=\"description\">a &lt; b</p>"));
         assert!(html.contains("<label for=\"field-0\">&lt;b&gt;Token&lt;/b&gt;</label>"));
         assert!(

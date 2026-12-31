@@ -58,7 +58,14 @@ export function buildAppHtml() {
   const js = readFileSync(path.join(APP_DIR, 'register.js'), 'utf8').replace('__SUPERBASH_VERSION__', '0.0.0-test');
   const html = readFileSync(path.join(APP_DIR, 'register.html'), 'utf8');
   if (!html.includes('__SUPERBASH_APP_MODULE__')) throw new Error('register.html に module の印が無い');
-  return html.replace('__SUPERBASH_APP_MODULE__', () => `${sdk}\n{\nconst SuperbashSdkApp = ${appClass};\n${js}}\n`);
+  // Host のテーマを当てる標準の helper（Issue #226）。apps.rs の sdk_bindings と同じく、export の名前だけを使う。
+  const exported = (pub) => {
+    const found = names.map((i) => (i === pub ? i : i.endsWith(` as ${pub}`) ? i.slice(0, -(pub.length + 4)) : null)).find(Boolean);
+    if (!found) throw new Error(`同梱 SDK の export に ${pub} が無い`);
+    return found;
+  };
+  const theme = `const SuperbashSdkTheme = { applyDocumentTheme: ${exported('applyDocumentTheme')}, applyHostStyleVariables: ${exported('applyHostStyleVariables')} };`;
+  return html.replace('__SUPERBASH_APP_MODULE__', () => `${sdk}\n{\nconst SuperbashSdkApp = ${appClass};\n${theme}\n${js}}\n`);
 }
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -105,6 +112,8 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><title>synthetic host</t
   const fail = (id, code, message) => post({ jsonrpc: '2.0', id, error: { code, message } });
   // View の teardown（Host から App への request）と、利用者が認可の窓を手で閉じる事の模型（試験から呼ぶ）。
   H.teardown = () => { post({ jsonrpc: '2.0', id: 'host-teardown-1', method: 'ui/resource-teardown', params: {} }); return true; };
+  // Host のテーマの変更の通知（Issue #226。標準の ui/notifications/host-context-changed。変わった項目だけを渡す）。
+  H.contextChanged = (params) => { post({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params }); return true; };
   H.userClose = () => {
     const W = H.webview;
     if (!W.open) return false;
@@ -121,7 +130,7 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><title>synthetic host</t
     if (!m || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return;
     const hasId = m.id !== undefined;
     const p = m.params || {};
-    if (m.method === 'ui/initialize') return reply(m.id, { protocolVersion: p.protocolVersion, hostInfo: { name: 'synthetic-host', version: '0' }, hostCapabilities: { ...(scenario.openLinks ? { openLinks: {} } : {}), serverTools: {}, serverResources: {}, ...(scenario.capability !== null ? { experimental: { [scenario.displayCapability]: scenario.capability } } : {}) }, hostContext: {} });
+    if (m.method === 'ui/initialize') return reply(m.id, { protocolVersion: p.protocolVersion, hostInfo: { name: 'synthetic-host', version: '0' }, hostCapabilities: { ...(scenario.openLinks ? { openLinks: {} } : {}), serverTools: {}, serverResources: {}, ...(scenario.capability !== null ? { experimental: { [scenario.displayCapability]: scenario.capability } } : {}) }, hostContext: scenario.hostContext || {} });
     if (m.method === 'ui/notifications/initialized') return post({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: scenario.toolResult });
     if (m.method === 'ping') return reply(m.id, {});
     if (m.method === 'resources/read') {
@@ -213,6 +222,24 @@ function findChrome() {
   if (!found) throw new Error(`Chrome が無い（SUPERBASH_TEST_CHROME で指定する）。探した場所: ${candidates.join(', ')}`);
   return found;
 }
+
+// 共通 App の文書のテーマの状態（Issue #226）。html の属性・style と、実際に効いた色（computed style）を読む。
+const THEME = `JSON.stringify((() => {
+  const root = document.documentElement;
+  const cs = (n) => getComputedStyle(n);
+  const submit = document.getElementById('submit');
+  return {
+    dataTheme: root.getAttribute('data-theme'),
+    colorScheme: root.style.colorScheme,
+    backgroundVar: root.style.getPropertyValue('--color-background-primary'),
+    background: cs(document.body).backgroundColor,
+    color: cs(document.body).color,
+    fontFamily: cs(document.body).fontFamily,
+    buttonBackground: cs(submit).backgroundColor,
+    buttonColor: cs(submit).color,
+    buttonBorder: cs(submit).borderTopColor,
+  };
+})())`;
 
 const VIEW = `JSON.stringify((() => {
   const vis = (n) => !!(n.offsetWidth || n.offsetHeight || n.getClientRects().length);
@@ -350,6 +377,17 @@ export async function openHost(makeScenario) {
       teardown: () => evalIn('window.__host.teardown()', {}),
       /** 利用者が認可の窓を手で閉じた事にする（F12。共通 App へは何も知らせない）。開いていた時 true */
       userClose: () => evalIn('window.__host.userClose()', {}),
+      /** Host のテーマの変更を共通 App へ知らせる（Issue #226。変わった項目だけを渡す） */
+      contextChanged: (params) => evalIn(`window.__host.contextChanged(${JSON.stringify(params)})`, {}),
+      /** prefers-color-scheme を 'light'・'dark' に固定する（Issue #226。OS の設定に依らない様にする。iframe が別 process の時はその session にも当てる） */
+      emulateColorScheme: async (value) => {
+        const params = { features: [{ name: 'prefers-color-scheme', value }] };
+        await send('Emulation.setEmulatedMedia', params);
+        if (ctx.sessionId) await send('Emulation.setEmulatedMedia', params, ctx.sessionId);
+        return true;
+      },
+      /** 共通 App の文書のテーマの状態（html の data-theme・style と、効いた色） */
+      theme: async () => JSON.parse(await evalIn(THEME, ctx)),
       /** selector の button を押す。'clicked'・'none'・'hidden'・'disabled' を返す */
       clickOn: (selector) => evalIn(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b) return 'none'; if (!(b.offsetWidth || b.offsetHeight || b.getClientRects().length)) return 'hidden'; if (b.disabled) return 'disabled'; b.click(); return 'clicked'; })()`, ctx),
       view: async () => JSON.parse(await evalIn(VIEW, ctx)),
