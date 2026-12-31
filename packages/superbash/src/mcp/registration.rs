@@ -25,6 +25,8 @@ pub const CONTEXT_LIMIT: usize = 32768;
 /// 登録処理の期限の既定。
 pub const DEFAULT_TTL: Duration = Duration::from_secs(10 * 60);
 /// `retryAfterMs` の範囲。承認済みの 1〜30 秒（Board 指示 bb-aydt8q）。
+/// `userCode` の長さの上限（画面で利用者が写す文字なので短い）
+const MAX_USER_CODE_LEN: usize = 32;
 pub const RETRY_AFTER_MIN_MS: u64 = 1_000;
 pub const RETRY_AFTER_MAX_MS: u64 = 30_000;
 /// 画面の欄の数の上限（実装の仮の値）。
@@ -328,6 +330,8 @@ pub enum Step {
         context: Value,
         /// 中継する form の名前と値。無い時は None（従来の open action）。
         post: Option<Vec<(String, String)>>,
+        /// 利用者が公式の画面へ入れる短い確認の文字（Issue #230）。poll の待ちだけが持てる。
+        user_code: Option<String>,
     },
     Pending {
         retry_after_ms: u64,
@@ -358,6 +362,8 @@ pub enum StepError {
     ContextTooLarge,
     /// `post` の形・件数・合計・待ち方・`https` 以外。値は持たない。
     Post,
+    /// `userCode` の形・待ち方。値は持たない。
+    UserCode,
 }
 
 /// `post.fields`。無い時は None。在る時は object で、値は全部文字列、名前は空でない。
@@ -400,6 +406,21 @@ fn take_post(
         out.push((name.clone(), s.to_string()));
     }
     Ok(Some(out))
+}
+
+/// `userCode`。無い時は None。在る時は poll の待ちで、英数字と `-` の 1〜`MAX_USER_CODE_LEN` 文字。
+fn take_user_code(o: &Map<String, Value>, wait: StepWait) -> Result<Option<String>, StepError> {
+    let Some(v) = o.get("userCode") else {
+        return Ok(None);
+    };
+    let code = v.as_str().ok_or(StepError::UserCode)?;
+    let ok = (1..=MAX_USER_CODE_LEN).contains(&code.len())
+        && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && matches!(wait, StepWait::Poll { .. });
+    if !ok {
+        return Err(StepError::UserCode);
+    }
+    Ok(Some(code.to_string()))
 }
 
 /// callback URL から `scheme://authority` だけを切る。path・query・fragment は捨てる。
@@ -510,6 +531,7 @@ pub fn parse_step(o: &BoundedOutcome) -> Result<Step, StepError> {
                 wait,
                 context: take_context(obj)?,
                 post,
+                user_code: take_user_code(obj, wait)?,
             })
         }
         "pending" => Ok(Step::Pending {
@@ -583,6 +605,8 @@ struct Record {
     step_id: Option<String>,
     screen: Option<Screen>,
     action_url: Option<String>,
+    /// `action_url` と同じ間だけ持つ。
+    user_code: Option<String>,
     retry_after_ms: Option<u64>,
     context: Value,
     waiting: Waiting,
@@ -603,6 +627,7 @@ impl Record {
         self.step_id = None;
         self.screen = None;
         self.action_url = None;
+        self.user_code = None;
         self.retry_after_ms = None;
         self.context = Value::Null;
         self.input = Map::new();
@@ -625,6 +650,7 @@ impl Record {
             step_id: self.step_id.clone(),
             screen: self.screen.clone(),
             action_url: self.action_url.clone(),
+            user_code: self.user_code.clone(),
             retry_after_ms: self.retry_after_ms,
         }
     }
@@ -676,6 +702,7 @@ pub struct View {
     pub step_id: Option<String>,
     pub screen: Option<Screen>,
     pub action_url: Option<String>,
+    pub user_code: Option<String>,
     pub retry_after_ms: Option<u64>,
 }
 
@@ -694,7 +721,11 @@ impl View {
             m.insert("screen".into(), screen.to_json());
         }
         if let Some(url) = &self.action_url {
-            m.insert("action".into(), json!({ "type": "open", "url": url }));
+            let mut action = json!({ "type": "open", "url": url });
+            if let Some(code) = &self.user_code {
+                action["userCode"] = json!(code);
+            }
+            m.insert("action".into(), action);
         }
         if let Some(ms) = self.retry_after_ms {
             m.insert("retryAfterMs".into(), json!(ms));
@@ -877,6 +908,7 @@ impl Registry {
             step_id: None,
             screen: None,
             action_url: None,
+            user_code: None,
             retry_after_ms: None,
             context: Value::Null,
             waiting: Waiting::Running,
@@ -979,6 +1011,7 @@ impl Registry {
                     rec.step_id = Some(step_id);
                     rec.screen = Some(screen);
                     rec.action_url = None;
+                    rec.user_code = None;
                     rec.waiting = Waiting::Input;
                     rec.status = Status::InputRequired;
                     if resumed {
@@ -996,8 +1029,10 @@ impl Registry {
                 wait,
                 context,
                 post,
+                user_code,
             }) => {
                 rec.context = context;
+                rec.user_code = user_code;
                 rec.status = Status::Waiting;
                 // 中継する時は、元の url を記録へ残さない。成功した時だけ中継 URL を入れる。
                 rec.action_url = if post.is_none() {
@@ -1050,6 +1085,7 @@ impl Registry {
             }) => {
                 rec.context = context;
                 rec.action_url = None;
+                rec.user_code = None;
                 rec.retry_after_ms = Some(retry_after_ms);
                 rec.waiting = Waiting::Poll;
                 rec.status = Status::Waiting;
@@ -1321,6 +1357,7 @@ mod tests {
             step_id: None,
             screen: None,
             action_url: Some("https://example.test/a".into()),
+            user_code: None,
             retry_after_ms: None,
         };
         let v = serde_json::to_value(view.to_json()).unwrap();
@@ -1595,6 +1632,66 @@ mod tests {
         assert_eq!(url, "http://127.0.0.1:9/a");
         assert_eq!(wait, StepWait::Callback);
         assert_eq!(post, None);
+    }
+
+    /// `userCode`（Issue #230）: poll の待ちの間だけ action に出て、次の段・終端で消える。context は出ない。
+    #[test]
+    fn interaction_user_code_is_shown_only_while_polling() {
+        fn poll(code: &str) -> String {
+            format!(
+                r#"{{"kind":"interaction","url":"https://login.example/device","userCode":{code},"wait":{{"type":"poll","retryAfterMs":1000}},"context":{{"deviceCode":"SYN-DEVICE"}}}}"#
+            )
+        }
+        for bad in [
+            "\"\"",
+            "1",
+            "null",
+            "\"A B\"",
+            "\"<b>\"",
+            &format!("\"{}\"", "A".repeat(33)),
+        ] {
+            assert_eq!(
+                parse_step(&outcome(&poll(bad))).unwrap_err(),
+                StepError::UserCode,
+                "{bad}"
+            );
+        }
+        let callback = r#"{"kind":"interaction","url":"https://login.example/a","userCode":"AB-1","wait":{"type":"callback"},"context":{}}"#;
+        assert_eq!(
+            parse_step(&outcome(callback)).unwrap_err(),
+            StepError::UserCode
+        );
+
+        for (next, status) in [
+            (
+                r#"{"kind":"input","screen":{"title":"t","fields":[]},"context":{}}"#,
+                Status::InputRequired,
+            ),
+            (r#"{"kind":"failed","reason":"x"}"#, Status::Failed),
+        ] {
+            let reg = Registry::new(Duration::from_secs(60));
+            let id = reg.create(new_reg()).unwrap().registration_id;
+            let Applied::View(v) = reg.apply(&id, parse_step(&outcome(&poll("\"ABCD-1234\""))))
+            else {
+                panic!("View で無い");
+            };
+            let shown = v.to_json();
+            assert_eq!(
+                shown["action"],
+                json!({ "type": "open", "url": "https://login.example/device", "userCode": "ABCD-1234" })
+            );
+            assert!(!shown.to_string().contains("SYN-DEVICE"));
+            reg.advance(Duration::from_secs(2));
+            let Ok(Polled::Job(job)) = reg.poll(&id, "conn-a") else {
+                panic!("poll で再開しない");
+            };
+            let Applied::View(v) = reg.apply(&job.registration_id, parse_step(&outcome(next)))
+            else {
+                panic!("View で無い");
+            };
+            assert_eq!(v.status, status);
+            assert!(!v.to_json().to_string().contains("ABCD-1234"));
+        }
     }
 
     #[test]

@@ -310,6 +310,7 @@ type RegistrationRequest =
 type RegistrationStep =
   | { kind: "input"; screen: { title: string; fields: InputField[]; submitLabel?: string }; context: unknown }   // submitLabel は #230
   | { kind: "interaction"; url: string;
+      userCode?: string;   // #230。wait が poll の時だけ
       wait: { type: "callback" } | { type: "poll"; retryAfterMs: number };
       context: unknown }
   | { kind: "pending"; retryAfterMs: number; context: unknown }
@@ -327,6 +328,14 @@ type StartContext = { registrationId: string; state: string; callbackUrl?: strin
 - 宣言は表示だけを変える。送る値の形と、必須・候補の検査は変えない。
 - 共通側は宣言だけを見る。command・provider の名前で表示を分けない。
 - 初期画面の定義（`register.screen`）には足さない。
+
+認可待ちの確認の文字（#230。Sam の判断 bb-41dn9n）:
+
+- `userCode` は、利用者が公式の認可の画面へ手で入れる短い確認の文字である。token ではない。
+- `wait` が `poll` の `interaction` だけが持てる。英数字と `-` の 1〜32 文字。合わない時は登録失敗とする。
+- Server は、待つ間だけ app-only の道具の結果の `action.userCode` に載せる。共通 App は認可待ちの表示に出し、次の段・終りで消す。
+- 認可の結果を問い合わせる為の秘密（device code など）は `context` にだけ入れ、`userCode` に入れない。
+- 待ちを続ける時は、個別コマンドは同じ `url` と `userCode` の `interaction` を返す。`pending` を返すと、表示は消える。
 
 - 登録専用の子 process は、型付きの 1 行の JSON を stdin で受け、1 行の JSON を stdout へ返す。process の中で、`op` から内部の `beginRegistration`・`completeRegistration` を呼び分ける。
 - Server は、exit code・timeout・出力の大きさ・schema を検査し、異常の時は秘密を含まないエラーに変換する。

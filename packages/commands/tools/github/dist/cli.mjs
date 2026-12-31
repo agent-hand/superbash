@@ -688,15 +688,15 @@ async function readCredentials(feature, owner, ctx, deps) {
   } catch {
     parsed = false;
   }
-  const isObject5 = Boolean(doc) && typeof doc === "object" && !Array.isArray(doc);
-  const c = isObject5 && doc.credentials && typeof doc.credentials === "object" && !Array.isArray(doc.credentials) ? doc.credentials : null;
+  const isObject6 = Boolean(doc) && typeof doc === "object" && !Array.isArray(doc);
+  const c = isObject6 && doc.credentials && typeof doc.credentials === "object" && !Array.isArray(doc.credentials) ? doc.credentials : null;
   if (c) {
     ctx.addSecret(c.accessToken);
     ctx.addSecret(c.refreshToken);
   }
   if (multiLine) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C 1 \u884C\u306E JSON \u3067\u7121\u3044\uFF08\u8907\u6570\u884C\uFF09");
   if (!parsed) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C JSON \u3067\u7121\u3044");
-  if (!isObject5) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C JSON \u306E object \u3067\u7121\u3044");
+  if (!isObject6) return env4("stdin \u306E\u8CC7\u683C\u60C5\u5831\u304C JSON \u306E object \u3067\u7121\u3044");
   if (doc.credentialRef !== CREDENTIAL_REF) return env4("\u8CC7\u683C\u60C5\u5831\u306E credentialRef \u304C github \u3067\u7121\u3044");
   if (!c) return env4("\u8CC7\u683C\u60C5\u5831\u306E credentials \u304C object \u3067\u7121\u3044");
   if (c.kind !== CREDENTIAL_KIND) return env4(`\u8CC7\u683C\u60C5\u5831\u306E kind \u304C ${CREDENTIAL_KIND} \u3067\u7121\u3044`);
@@ -975,14 +975,115 @@ function holds(value, secret) {
   return false;
 }
 
+// src/github/lib/lookup.ts
+var LOOKUP_SCOPE = "read:org";
+var DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+var INTERVAL_MIN_MS = 1e3;
+var INTERVAL_MAX_MS = 3e4;
+var DEFAULT_INTERVAL_S = 5;
+var SLOW_DOWN_S = 5;
+var PER_PAGE = 100;
+var MAX_PAGES = 50;
+var USER_CODE = /^[A-Za-z0-9]{1,16}(?:-[A-Za-z0-9]{1,16})?$/;
+var LOGIN2 = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})$/;
+var isObject2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isText = (v) => typeof v === "string" && v !== "";
+var isId = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+var isSeconds = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+var deviceUrl = (web) => `${web}/login/device`;
+function form(io, path4, fields) {
+  return io.call(`${io.web}${path4}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body: new URLSearchParams(fields).toString()
+  });
+}
+async function startDevice(io) {
+  const res = await form(io, "/login/device/code", { client_id: io.clientId, scope: LOOKUP_SCOPE });
+  if (!res || !isObject2(res.data)) return { reason: "exchange_failed" };
+  const d = res.data;
+  if (isText(d.device_code)) io.addSecret?.(d.device_code);
+  if (isText(d.error)) return { reason: errorOf(d.error) };
+  if (res.status !== 200 || !isText(d.device_code) || !isText(d.user_code) || !USER_CODE.test(d.user_code) || !isSeconds(d.expires_in)) {
+    return { reason: "exchange_failed" };
+  }
+  const intervalMs = Math.max(INTERVAL_MIN_MS, Math.ceil((isSeconds(d.interval) ? d.interval : DEFAULT_INTERVAL_S) * 1e3));
+  if (intervalMs > INTERVAL_MAX_MS) return { reason: "exchange_failed" };
+  return { deviceCode: d.device_code, userCode: d.user_code, intervalMs, expiresAt: io.now() + d.expires_in * 1e3 };
+}
+function deviceOf(v) {
+  if (!isObject2(v)) return void 0;
+  const { deviceCode, userCode, intervalMs, expiresAt } = v;
+  if (!isText(deviceCode) || !isText(userCode) || !USER_CODE.test(userCode)) return void 0;
+  if (!isId(intervalMs) || intervalMs < INTERVAL_MIN_MS || intervalMs > INTERVAL_MAX_MS || !isSeconds(expiresAt)) return void 0;
+  return { deviceCode, userCode, intervalMs, expiresAt };
+}
+function errorOf(error) {
+  if (error === "access_denied") return "authorization_denied";
+  if (error === "expired_token") return "token_expired";
+  if (error === "device_flow_disabled" || error === "incorrect_client_credentials") return "app_config_missing";
+  return "exchange_failed";
+}
+async function pollDevice(io, device) {
+  if (io.now() >= device.expiresAt) return { kind: "failed", reason: "token_expired" };
+  const res = await form(io, "/login/oauth/access_token", { client_id: io.clientId, device_code: device.deviceCode, grant_type: DEVICE_GRANT });
+  if (!res || !isObject2(res.data)) return { kind: "failed", reason: "exchange_failed" };
+  const t = res.data;
+  for (const v of [t.access_token, t.refresh_token]) if (isText(v)) io.addSecret?.(v);
+  if (t.error === "authorization_pending") return { kind: "wait", device };
+  if (t.error === "slow_down") {
+    const added = device.intervalMs + SLOW_DOWN_S * 1e3;
+    const intervalMs = isSeconds(t.interval) ? Math.max(device.intervalMs, Math.ceil(t.interval * 1e3)) : added;
+    if (intervalMs > INTERVAL_MAX_MS) return { kind: "failed", reason: "exchange_failed" };
+    return { kind: "wait", device: { ...device, intervalMs } };
+  }
+  if (t.error !== void 0) return { kind: "failed", reason: isText(t.error) ? errorOf(t.error) : "exchange_failed" };
+  if (res.status !== 200 || !isText(t.access_token)) return { kind: "failed", reason: "exchange_failed" };
+  const scopes = typeof t.scope === "string" ? t.scope.split(/[\s,]+/).filter((s) => s !== "") : [];
+  if (scopes.length !== 1 || scopes[0] !== LOOKUP_SCOPE) return { kind: "failed", reason: "permission_missing" };
+  const owners = await readOwners(io, t.access_token);
+  return owners ? { kind: "owners", owners } : { kind: "failed", reason: "verification_failed" };
+}
+async function readOwners(io, token) {
+  const me = await io.get(token, "/user");
+  if (!me || me.status !== 200) return void 0;
+  const user = ownerOfAccount("User", me.data);
+  if (!user) return void 0;
+  const orgs = /* @__PURE__ */ new Map();
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = await io.get(token, `/user/memberships/orgs?state=active&per_page=${PER_PAGE}&page=${page}`);
+    if (!res || res.status !== 200 || !Array.isArray(res.data)) return void 0;
+    for (const m of res.data) {
+      if (!isObject2(m) || m.state !== "active") return void 0;
+      const org = ownerOfAccount("Organization", m.organization);
+      if (!org) return void 0;
+      orgs.set(org.id, org);
+    }
+    if (res.data.length < PER_PAGE) {
+      return [user, ...[...orgs.values()].sort((a, b) => a.login.toLowerCase() < b.login.toLowerCase() ? -1 : 1)];
+    }
+  }
+  return void 0;
+}
+function ownerOfAccount(type, v) {
+  if (!isObject2(v) || !isId(v.id) || typeof v.login !== "string" || !LOGIN2.test(v.login)) return void 0;
+  return { type, id: v.id, login: v.login };
+}
+function ownerIn(v) {
+  if (!isObject2(v) || v.type !== "User" && v.type !== "Organization") return void 0;
+  return ownerOfAccount(v.type, v);
+}
+var ownerValue = (o) => `${o.type}:${o.id}`;
+var ownerLabel = (o) => `${o.login}\uFF08${o.type === "User" ? "\u500B\u4EBA" : "Organization"}\uFF09`;
+
 // src/github/lib/manifest.ts
 import crypto from "node:crypto";
 var LEVEL = { read: 1, write: 2, admin: 3 };
 var CODE = /^[A-Za-z0-9_-]{1,200}$/;
 var SLUG2 = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 var OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
-var isObject2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-var isText = (v) => typeof v === "string" && v !== "";
+var isObject3 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isText2 = (v) => typeof v === "string" && v !== "";
 function manifestName(random) {
   const bytes = (random ? random() : crypto.randomBytes(4)).subarray(0, 4);
   return `superbash-${bytes.toString("hex")}`;
@@ -1016,9 +1117,9 @@ function installUrl(web, slug, state) {
   return withState(`${web}/apps/${slug}/installations/new`, state);
 }
 function covers(have, required) {
-  if (!isObject2(have) && Object.keys(required).length > 0) return false;
+  if (!isObject3(have) && Object.keys(required).length > 0) return false;
   for (const [name, need] of Object.entries(required)) {
-    const got = isObject2(have) ? have[name] : void 0;
+    const got = isObject3(have) ? have[name] : void 0;
     if (typeof got !== "string" || !(LEVEL[got] >= LEVEL[need])) return false;
   }
   return true;
@@ -1045,16 +1146,16 @@ async function convertManifest(a) {
     return { reason: "exchange_failed" };
   }
   try {
-    if (res && isObject2(res.data)) redact2(a.addSecret, res.data);
+    if (res && isObject3(res.data)) redact2(a.addSecret, res.data);
   } catch {
     return { reason: "exchange_failed" };
   }
-  if (!res || res.status !== 201 || !isObject2(res.data)) return { reason: "exchange_failed" };
+  if (!res || res.status !== 201 || !isObject3(res.data)) return { reason: "exchange_failed" };
   const data = res.data;
   const owner = data.owner;
-  if (!isText(data.slug) || !SLUG2.test(data.slug)) return { reason: "exchange_failed" };
-  if (!isText(data.client_id) || !isText(data.client_secret)) return { reason: "exchange_failed" };
-  if (!isObject2(owner) || !isText(owner.login)) return { reason: "exchange_failed" };
+  if (!isText2(data.slug) || !SLUG2.test(data.slug)) return { reason: "exchange_failed" };
+  if (!isText2(data.client_id) || !isText2(data.client_secret)) return { reason: "exchange_failed" };
+  if (!isObject3(owner) || !isText2(owner.login)) return { reason: "exchange_failed" };
   if (!covers(data.permissions, a.required)) return { reason: "permission_missing" };
   return {
     app: {
@@ -1068,8 +1169,8 @@ async function convertManifest(a) {
 
 // src/github/lib/registration.ts
 var REQUEST_TIMEOUT_MS2 = 3e4;
-var PER_PAGE = 100;
-var MAX_PAGES = 50;
+var PER_PAGE2 = 100;
+var MAX_PAGES2 = 50;
 var CONTEXT_VERSION = 2;
 var DEFAULT_API_VERSION = "2022-11-28";
 var CREDENTIAL_KIND2 = "github-app-user-token";
@@ -1085,11 +1186,11 @@ var FEATURES = {
   }
 };
 var failed = (reason) => ({ kind: "failed", reason });
-var isObject3 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-var isText2 = (v) => typeof v === "string" && v !== "";
-var isId = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+var isObject4 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isText3 = (v) => typeof v === "string" && v !== "";
+var isId2 = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 function baseOf(value) {
-  if (!isText2(value)) return void 0;
+  if (!isText3(value)) return void 0;
   let u;
   try {
     u = new URL(value);
@@ -1104,7 +1205,7 @@ function normalizeLogin(login) {
   return login.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 function permitsAll(have, features) {
-  if (!isObject3(have)) return false;
+  if (!isObject4(have)) return false;
   for (const f of features) {
     for (const [name, need] of Object.entries(FEATURES[f].permissions)) {
       const got = have[name];
@@ -1141,10 +1242,10 @@ function configOf(deps) {
   return { web, api, home, api_version: DEFAULT_API_VERSION };
 }
 function callbackOf(value) {
-  return isText2(value) && !value.includes("#") ? value : void 0;
+  return isText3(value) && !value.includes("#") ? value : void 0;
 }
 function startOf(v) {
-  if (!isObject3(v) || !isText2(v.state)) return { reason: "invalid_input" };
+  if (!isObject4(v) || !isText3(v.state)) return { reason: "invalid_input" };
   const callbackUrl = callbackOf(v.callbackUrl);
   if (callbackUrl === void 0) return { reason: "app_config_missing" };
   return { state: v.state, callbackUrl };
@@ -1182,7 +1283,7 @@ function featuresOf(value) {
   return [...new Set(list)].sort();
 }
 function contextOf(context, phase) {
-  return isObject3(context) && context.v === CONTEXT_VERSION && context.phase === phase ? context : void 0;
+  return isObject4(context) && context.v === CONTEXT_VERSION && context.phase === phase ? context : void 0;
 }
 function planOf(ctx) {
   if (ctx.reauth === true) return ctx.features === void 0 ? { features: null } : void 0;
@@ -1214,7 +1315,7 @@ function authorize(cfg, app, start, rest) {
 }
 async function begin(req, deps) {
   const { input, context } = req;
-  if (!isObject3(input) || !isObject3(context)) return failed("invalid_input");
+  if (!isObject4(input) || !isObject4(context)) return failed("invalid_input");
   if (Object.keys(input).length !== 0) return failed("invalid_input");
   const existing = existingOf(req);
   if (existing.kind === "invalid") return failed("invalid_input");
@@ -1224,8 +1325,13 @@ async function begin(req, deps) {
   if (callbackUrl === void 0) return failed("app_config_missing");
   if (existing.kind === "app") {
     deps.addSecret?.(existing.app.clientSecret);
-    if (!isText2(context.state)) return failed("invalid_input");
+    if (!isText3(context.state)) return failed("invalid_input");
     return authorize(cfg, existing.app, { state: context.state, callbackUrl }, { reauth: true });
+  }
+  const lookup = lookupIo(cfg, deps);
+  if (lookup) {
+    const device = await startDevice(lookup);
+    return "reason" in device ? failed(device.reason) : waitDevice(cfg, device);
   }
   return {
     kind: "input",
@@ -1250,14 +1356,104 @@ async function begin(req, deps) {
     context: { v: CONTEXT_VERSION, phase: "features" }
   };
 }
+function lookupIo(cfg, deps) {
+  if (!isText3(deps.lookupClientId)) return void 0;
+  return {
+    call: (url, init) => call(deps, url, init),
+    get: (token, pathAndQuery) => apiGet(deps, cfg, token, pathAndQuery),
+    web: cfg.web,
+    clientId: deps.lookupClientId,
+    now: deps.now ?? Date.now,
+    ...deps.addSecret ? { addSecret: deps.addSecret } : {}
+  };
+}
+function waitDevice(cfg, device) {
+  return {
+    kind: "interaction",
+    url: deviceUrl(cfg.web),
+    userCode: device.userCode,
+    wait: { type: "poll", retryAfterMs: device.intervalMs },
+    context: { v: CONTEXT_VERSION, phase: "lookup", device }
+  };
+}
+async function resumeLookup(ctx, deps) {
+  const device = deviceOf(ctx.device);
+  if (!device) return failed("invalid_input");
+  deps.addSecret?.(device.deviceCode);
+  const cfg = configOf(deps);
+  const lookup = cfg && lookupIo(cfg, deps);
+  if (!cfg || !lookup) return failed("app_config_missing");
+  const got = await pollDevice(lookup, device);
+  if (got.kind === "failed") return failed(got.reason);
+  if (got.kind === "wait") return waitDevice(cfg, got.device);
+  return {
+    kind: "input",
+    screen: {
+      title: "GitHub \u306E\u5BFE\u8C61\u3092\u9078\u3076",
+      fields: [
+        {
+          name: "owner",
+          label: "1 \u3064\u9078\u629E",
+          type: "select",
+          required: true,
+          display: "list",
+          options: got.owners.map((o) => ({ value: ownerValue(o), label: ownerLabel(o) }))
+        }
+      ],
+      submitLabel: "\u6B21\u3078"
+    },
+    context: { v: CONTEXT_VERSION, phase: "owner", owners: got.owners }
+  };
+}
+function resumeOwner(ctx, event) {
+  const owners = Array.isArray(ctx.owners) ? ctx.owners.map(ownerIn) : [];
+  if (owners.length === 0 || owners.includes(void 0)) return failed("invalid_input");
+  const values = isObject4(event.values) ? event.values : {};
+  if (!Object.keys(values).every((k) => k === "owner")) return failed("invalid_input");
+  const owner = owners.find((o) => ownerValue(o) === values.owner);
+  if (!owner) return failed("invalid_target_selection");
+  return {
+    kind: "input",
+    screen: {
+      title: `\u5BFE\u8C61: ${ownerLabel(owner)}`,
+      fields: [
+        {
+          name: "features",
+          label: "\u5229\u7528\u3059\u308B\u64CD\u4F5C\uFF08\u8907\u6570\u9078\u629E\u53EF\uFF09",
+          type: "multiselect",
+          required: true,
+          display: "list",
+          options: Object.entries(FEATURES).map(([value, f]) => ({ value, label: f.label }))
+        }
+      ],
+      submitLabel: "GitHub \u306E\u8A2D\u5B9A\u753B\u9762\u3078\u9032\u3080"
+    },
+    context: { v: CONTEXT_VERSION, phase: "operations", owner }
+  };
+}
+function resumeOperations(req, ctx, event, deps) {
+  const start = startOf(req.start);
+  if ("reason" in start) return failed(start.reason);
+  const owner = ownerIn(ctx.owner);
+  if (!owner) return failed("invalid_input");
+  const values = isObject4(event.values) ? event.values : {};
+  if (!Object.keys(values).every((k) => k === "features")) return failed("invalid_input");
+  const features = featuresOf(values.features);
+  if (!features) return failed("invalid_feature_selection");
+  return manifestStep(deps, start, features, owner.type === "User" ? null : owner.login, { owner_id: owner.id });
+}
+var ownerCarry = (ctx) => ctx.owner_id === void 0 ? {} : { owner_id: ctx.owner_id };
 async function resumeFeatures(req, event, deps) {
   const start = startOf(req.start);
   if ("reason" in start) return failed(start.reason);
-  const values = isObject3(event.values) ? event.values : {};
+  const values = isObject4(event.values) ? event.values : {};
   const features = featuresOf(values.features);
   if (!features) return failed("invalid_feature_selection");
   const owner = ownerOf(values.owner);
   if (!owner) return failed("invalid_input");
+  return manifestStep(deps, start, features, owner.org, {});
+}
+function manifestStep(deps, start, features, org, rest) {
   const cfg = configOf(deps);
   if (!cfg || cfg.home === void 0) return failed("app_config_missing");
   const manifest = buildManifest({
@@ -1268,10 +1464,10 @@ async function resumeFeatures(req, event, deps) {
   });
   return {
     kind: "interaction",
-    url: manifestAction(cfg.web, owner.org, start.state),
+    url: manifestAction(cfg.web, org, start.state),
     post: { fields: { manifest: JSON.stringify(manifest) } },
     wait: { type: "callback" },
-    context: { v: CONTEXT_VERSION, phase: "manifest", features }
+    context: { v: CONTEXT_VERSION, phase: "manifest", features, ...rest }
   };
 }
 async function resumeManifest(req, ctx, event, deps) {
@@ -1280,7 +1476,7 @@ async function resumeManifest(req, ctx, event, deps) {
   const start = startOf(req.start);
   if ("reason" in start) return failed(start.reason);
   const params = event.params;
-  if (!isObject3(params)) return failed("callback_invalid");
+  if (!isObject4(params)) return failed("callback_invalid");
   const cfg = configOf(deps);
   if (!cfg) return failed("app_config_missing");
   const got = await convertManifest({
@@ -1298,7 +1494,7 @@ async function resumeManifest(req, ctx, event, deps) {
     kind: "interaction",
     url: installUrl(cfg.web, app.slug, start.state),
     wait: { type: "callback" },
-    context: { v: CONTEXT_VERSION, phase: "setup", features, app }
+    context: { v: CONTEXT_VERSION, phase: "setup", features, app, ...ownerCarry(ctx) }
   };
 }
 async function resumeSetup(req, ctx, event, deps) {
@@ -1308,39 +1504,39 @@ async function resumeSetup(req, ctx, event, deps) {
   const start = startOf(req.start);
   if ("reason" in start) return failed(start.reason);
   const params = event.params;
-  if (!isObject3(params)) return failed("callback_invalid");
+  if (!isObject4(params)) return failed("callback_invalid");
   if (typeof params.installation_id !== "string" || !/^[1-9]\d{0,15}$/.test(params.installation_id)) return failed("callback_invalid");
   const installation_id = Number(params.installation_id);
   const cfg = configOf(deps);
   if (!cfg) return failed("app_config_missing");
-  return authorize(cfg, app, start, { ...carry(plan), installation_id });
+  return authorize(cfg, app, start, { ...carry(plan), installation_id, ...ownerCarry(ctx) });
 }
 async function findInstallation(deps, cfg, token, app) {
   const all = [];
   let done = false;
-  for (let page = 1; page <= MAX_PAGES && !done; page++) {
-    const res = await apiGet(deps, cfg, token, `/user/installations?per_page=${PER_PAGE}&page=${page}`);
-    if (!res || res.status !== 200 || !isObject3(res.data) || !Array.isArray(res.data.installations)) return void 0;
+  for (let page = 1; page <= MAX_PAGES2 && !done; page++) {
+    const res = await apiGet(deps, cfg, token, `/user/installations?per_page=${PER_PAGE2}&page=${page}`);
+    if (!res || res.status !== 200 || !isObject4(res.data) || !Array.isArray(res.data.installations)) return void 0;
     all.push(...res.data.installations);
-    done = res.data.installations.length < PER_PAGE;
+    done = res.data.installations.length < PER_PAGE2;
   }
   if (!done) return void 0;
   return installationFor(all, app.slug);
 }
 async function verify(deps, cfg, token, installationId, features, app) {
   let inst;
-  for (let page = 1; page <= MAX_PAGES && !inst; page++) {
-    const res = await apiGet(deps, cfg, token, `/user/installations?per_page=${PER_PAGE}&page=${page}`);
-    if (!res || res.status !== 200 || !isObject3(res.data) || !Array.isArray(res.data.installations)) return { reason: "verification_failed" };
+  for (let page = 1; page <= MAX_PAGES2 && !inst; page++) {
+    const res = await apiGet(deps, cfg, token, `/user/installations?per_page=${PER_PAGE2}&page=${page}`);
+    if (!res || res.status !== 200 || !isObject4(res.data) || !Array.isArray(res.data.installations)) return { reason: "verification_failed" };
     const list = res.data.installations;
-    inst = list.find((i) => isObject3(i) && i.id === installationId);
-    if (list.length < PER_PAGE) break;
+    inst = list.find((i) => isObject4(i) && i.id === installationId);
+    if (list.length < PER_PAGE2) break;
   }
   if (!inst) return { reason: "installation_not_found" };
   if (inst.app_slug !== app.slug) return { reason: "installation_not_found" };
   if (inst.suspended_at !== null && inst.suspended_at !== void 0) return { reason: "installation_suspended" };
   const account = inst.account;
-  if (!isObject3(account) || !isText2(account.login) || !isId(account.id) || !isText2(account.type)) return { reason: "verification_failed" };
+  if (!isObject4(account) || !isText3(account.login) || !isId2(account.id) || !isText3(account.type)) return { reason: "verification_failed" };
   if (!ownerMatches(app, account.login)) return { reason: "verification_failed" };
   const selection = inst.repository_selection;
   if (selection !== "all" && selection !== "selected") return { reason: "verification_failed" };
@@ -1349,35 +1545,35 @@ async function verify(deps, cfg, token, installationId, features, app) {
   const repositories = [];
   if (selection === "all") {
     const res = await apiGet(deps, cfg, token, `/user/installations/${installationId}/repositories?per_page=1&page=1`);
-    if (!res || res.status !== 200 || !isObject3(res.data) || !Array.isArray(res.data.repositories)) return { reason: "verification_failed" };
+    if (!res || res.status !== 200 || !isObject4(res.data) || !Array.isArray(res.data.repositories)) return { reason: "verification_failed" };
   }
   if (selection === "selected") {
     let done = false;
-    for (let page = 1; page <= MAX_PAGES && !done; page++) {
-      const res = await apiGet(deps, cfg, token, `/user/installations/${installationId}/repositories?per_page=${PER_PAGE}&page=${page}`);
-      if (!res || res.status !== 200 || !isObject3(res.data) || !Array.isArray(res.data.repositories)) return { reason: "verification_failed" };
+    for (let page = 1; page <= MAX_PAGES2 && !done; page++) {
+      const res = await apiGet(deps, cfg, token, `/user/installations/${installationId}/repositories?per_page=${PER_PAGE2}&page=${page}`);
+      if (!res || res.status !== 200 || !isObject4(res.data) || !Array.isArray(res.data.repositories)) return { reason: "verification_failed" };
       for (const r of res.data.repositories) {
-        if (!isObject3(r) || !isId(r.id) || !isText2(r.full_name)) return { reason: "verification_failed" };
+        if (!isObject4(r) || !isId2(r.id) || !isText3(r.full_name)) return { reason: "verification_failed" };
         repositories.push({ id: r.id, fullName: r.full_name });
       }
-      done = res.data.repositories.length < PER_PAGE;
+      done = res.data.repositories.length < PER_PAGE2;
     }
     if (!done) return { reason: "verification_failed" };
   }
   return { account: { login: account.login, id: account.id, type: account.type }, repositorySelection: selection, repositories, features: granted };
 }
-var isSeconds = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+var isSeconds2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
 async function resumeOauth(req, ctx, event, deps) {
   const plan = planOf(ctx);
   const app = appIn(ctx, deps);
   const { code_verifier, redirect_uri } = ctx;
-  if (!plan || !app || !isText2(code_verifier) || !isText2(redirect_uri)) return failed("invalid_input");
+  if (!plan || !app || !isText3(code_verifier) || !isText3(redirect_uri)) return failed("invalid_input");
   const known = ctx.installation_id;
-  if (known === void 0 ? plan.features !== null : !isId(known)) return failed("invalid_input");
+  if (known === void 0 ? plan.features !== null : !isId2(known)) return failed("invalid_input");
   const params = event.params;
-  if (!isObject3(params)) return failed("callback_invalid");
+  if (!isObject4(params)) return failed("callback_invalid");
   if (params.error !== void 0) return failed("authorization_denied");
-  if (!isText2(params.code)) return failed("callback_invalid");
+  if (!isText3(params.code)) return failed("callback_invalid");
   const cfg = configOf(deps);
   if (!cfg) return failed("app_config_missing");
   const now = deps.now ?? Date.now;
@@ -1394,14 +1590,14 @@ async function resumeOauth(req, ctx, event, deps) {
     body: body.toString()
   });
   const received = now();
-  if (!ex || ex.status !== 200 || !isObject3(ex.data) || !isText2(ex.data.access_token)) return failed("exchange_failed");
+  if (!ex || ex.status !== 200 || !isObject4(ex.data) || !isText3(ex.data.access_token)) return failed("exchange_failed");
   const t = ex.data;
   const access_token = t.access_token;
   deps.addSecret?.(access_token);
-  if (isText2(t.refresh_token)) deps.addSecret?.(t.refresh_token);
-  if (!isSeconds(t.expires_in) || !isText2(t.refresh_token) || !isSeconds(t.refresh_token_expires_in)) return failed("token_not_expiring");
+  if (isText3(t.refresh_token)) deps.addSecret?.(t.refresh_token);
+  if (!isSeconds2(t.expires_in) || !isText3(t.refresh_token) || !isSeconds2(t.refresh_token_expires_in)) return failed("token_not_expiring");
   let installation_id;
-  if (isId(known)) {
+  if (isId2(known)) {
     installation_id = known;
   } else {
     const found = await findInstallation(deps, cfg, access_token, app);
@@ -1420,6 +1616,7 @@ async function resumeOauth(req, ctx, event, deps) {
   }
   const v = await verify(deps, cfg, access_token, installation_id, plan.features, app);
   if ("reason" in v) return failed(v.reason);
+  if (ctx.owner_id !== void 0 && v.account.id !== ctx.owner_id) return failed("verification_failed");
   const target = normalizeLogin(v.account.login);
   return {
     kind: "input",
@@ -1468,18 +1665,18 @@ async function resumeConfirm(ctx, event, deps) {
   if (!offered || (reauth ? ctx.features !== void 0 : ctx.candidates !== void 0)) return failed("invalid_input");
   const app = appIn(ctx, deps);
   const { installation_id, account_id, target, access_token, access_token_expires_at, refresh_token, refresh_token_expires_at } = ctx;
-  if (!app || !isId(installation_id) || !isId(account_id) || !isText2(target)) return failed("invalid_input");
-  if (!isText2(access_token) || !isText2(refresh_token)) return failed("invalid_input");
+  if (!app || !isId2(installation_id) || !isId2(account_id) || !isText3(target)) return failed("invalid_input");
+  if (!isText3(access_token) || !isText3(refresh_token)) return failed("invalid_input");
   if (typeof access_token_expires_at !== "number" || typeof refresh_token_expires_at !== "number") return failed("invalid_input");
   deps.addSecret?.(access_token);
   deps.addSecret?.(refresh_token);
   const declared = reauth ? ["target", "features"] : ["target"];
-  if (isObject3(event.values) && !Object.keys(event.values).every((k) => declared.includes(k))) return failed("invalid_input");
-  const chosen = isObject3(event.values) ? event.values.target : void 0;
+  if (isObject4(event.values) && !Object.keys(event.values).every((k) => declared.includes(k))) return failed("invalid_input");
+  const chosen = isObject4(event.values) ? event.values.target : void 0;
   if (chosen !== target) return failed("invalid_target_selection");
   let features = offered;
   if (reauth) {
-    const picked = featuresOf(isObject3(event.values) ? event.values.features : void 0);
+    const picked = featuresOf(isObject4(event.values) ? event.values.features : void 0);
     if (!picked) return failed("invalid_feature_selection");
     if (!picked.every((f) => offered.includes(f))) return failed("feature_not_permitted");
     features = picked;
@@ -1512,23 +1709,27 @@ async function resumeConfirm(ctx, event, deps) {
   };
 }
 function isRegistrationRequest(req) {
-  if (!isObject3(req)) return false;
-  if (req.op === "begin") return isObject3(req.input) && isObject3(req.context);
-  if (req.op === "resume") return isObject3(req.event) && typeof req.event.type === "string" && Object.hasOwn(req, "context");
+  if (!isObject4(req)) return false;
+  if (req.op === "begin") return isObject4(req.input) && isObject4(req.context);
+  if (req.op === "resume") return isObject4(req.event) && typeof req.event.type === "string" && Object.hasOwn(req, "context");
   return false;
 }
 function guarded(step) {
   if (step.kind !== "input" && step.kind !== "interaction") return step;
   const app = appOf(step.context.app);
   if (!app) return step;
-  const shown = step.kind === "input" ? step.screen : [step.url, step.post ?? null];
+  const shown = step.kind === "input" ? step.screen : [step.url, "post" in step ? step.post : null];
   return holds(shown, app.clientSecret) ? failed("invalid_input") : step;
 }
 async function route(req, deps) {
   if (req.op === "begin") return begin(req, deps);
   const event = req.event;
-  if (!isObject3(event)) return failed("invalid_input");
+  if (!isObject4(event)) return failed("invalid_input");
   if (event.type === "input") {
+    const owner = contextOf(req.context, "owner");
+    if (owner) return resumeOwner(owner, event);
+    const operations = contextOf(req.context, "operations");
+    if (operations) return resumeOperations(req, operations, event, deps);
     if (contextOf(req.context, "features")) return resumeFeatures(req, event, deps);
     const confirm = contextOf(req.context, "confirm");
     if (confirm) return resumeConfirm(confirm, event, deps);
@@ -1543,6 +1744,10 @@ async function route(req, deps) {
     if (oauth) return resumeOauth(req, oauth, event, deps);
     return failed("invalid_input");
   }
+  if (event.type === "poll") {
+    const lookup = contextOf(req.context, "lookup");
+    if (lookup) return resumeLookup(lookup, deps);
+  }
   return failed("invalid_input");
 }
 async function handleRegistration(req, deps) {
@@ -1552,14 +1757,16 @@ async function handleRegistration(req, deps) {
 // src/github/lib/register.ts
 var GITHUB_ENDPOINTS = { web: "https://github.com", api: "https://api.github.com" };
 var MANIFEST_HOME = "https://github.com/agent-hand/superbash";
-var isObject4 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var LOOKUP_CLIENT_ID = void 0;
+var isObject5 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function createGithubRegistration(opts) {
   const deps = {
     ...opts.endpoints ? { endpoints: opts.endpoints } : {},
     ...opts.now ? { now: opts.now } : {},
     ...opts.fetch ? { fetch: opts.fetch } : {},
     ...opts.random ? { random: opts.random } : {},
-    ...opts.addSecret ? { addSecret: opts.addSecret } : {}
+    ...opts.addSecret ? { addSecret: opts.addSecret } : {},
+    ...opts.lookupClientId ? { lookupClientId: opts.lookupClientId } : {}
   };
   return {
     /**
@@ -1571,7 +1778,7 @@ function createGithubRegistration(opts) {
     },
     /** 順 2 以降。req は { op: 'resume', event, context, start }。 */
     completeRegistration(req) {
-      return handleRegistration({ ...isObject4(req) ? req : {}, op: "resume" }, deps);
+      return handleRegistration({ ...isObject5(req) ? req : {}, op: "resume" }, deps);
     }
   };
 }
@@ -1590,8 +1797,10 @@ function requestOf(text) {
 async function credentialRegister(io) {
   const text = await (io.readInput ?? (() => readStdinText()))();
   const req = requestOf(text);
+  const lookupClientId = io.lookupClientId ?? LOOKUP_CLIENT_ID;
   const reg = createGithubRegistration({
     addSecret: io.addSecret,
+    ...lookupClientId ? { lookupClientId } : {},
     // endpoints の注入は合成 fixture 用。home を渡さない注入でも、manifest の url は既定値にする。
     endpoints: { home: MANIFEST_HOME, ...io.endpoints ?? GITHUB_ENDPOINTS },
     ...io.fetch ? { fetch: io.fetch } : {},

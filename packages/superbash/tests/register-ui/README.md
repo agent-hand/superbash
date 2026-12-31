@@ -13,7 +13,7 @@
 
 ## 構成
 
-- `register-ui.test.mjs`: 試験の本体（UI-01〜UI-26）。
+- `register-ui.test.mjs`: 試験の本体（UI-01〜UI-27）。
 - `helpers/synthetic-host.mjs`: 共通 App の実物（`mcp-app/register.html`・`register.js`・同梱の公式 SDK）を、`src/mcp/apps.rs` の `build_app_html` と同じ組立てで 1 枚にし、headless Chrome の sandbox iframe に載せる。親ページが合成 Host で、共通 App からの要求に答え、全ての message を記録する。Chrome は CDP で操作する。
 - superbash 本体・実 Host・実 WebView・provider は使わない。値は全て合成である。認可用 WebView は模型（開閉の記録）だけで、何も開かない。
 
@@ -63,6 +63,7 @@ node --test tests/register-ui/register-ui.test.mjs
 | UI-22 | open の応答の遅延（8 秒）: 応答を待つ間に完了すると、close が遅延の間に届き（合成 Host の取消の記録にその id があり、open の event が無い）、open は 1 回、close はその id に 1 回で、窓は開かず、遅れた応答で表示が戻らない | ADR 0005 F11・5 章 |
 | UI-25 | 欄の `display: "list"` は radio・checkbox の一覧になり、送る値の形・必須の検査は選択欄と同じ。`submitLabel` は button の文字になる | #230 |
 | UI-26 | 表示の宣言が無い画面と、知らない `display` は、前と同じ選択欄と「登録」のまま | #230 |
+| UI-27 | 認可待ちの `action.userCode` を待つ間だけ出す。同じ action では開き直さず、次の画面・終りで消す | #230 |
 
 ## 結果（実測。2026-12-31、node v24.16.0、macOS の Google Chrome）
 

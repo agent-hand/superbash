@@ -20,6 +20,12 @@ export const GITHUB_ENDPOINTS: Endpoints = { web: 'https://github.com', api: 'ht
  */
 export const MANIFEST_HOME = 'https://github.com/agent-hand/superbash';
 
+/**
+ * 対象の一覧の取得に使う公式 OAuth App の client_id（公開の値。ADR 0006）。
+ * App をまだ作っていないので値が無い。無い間は一覧を出さず、従来の入力（機能と所有者の名前）で始める。
+ */
+export const LOOKUP_CLIENT_ID: string | undefined = undefined;
+
 export interface RegistrationOptions {
   /** GitHub の宛先の基点（web・api）。 */
   endpoints?: Endpoints;
@@ -27,6 +33,7 @@ export interface RegistrationOptions {
   fetch?: typeof fetch;
   random?: () => Buffer;
   addSecret?: (v: unknown) => void;
+  lookupClientId?: string;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -42,6 +49,7 @@ export function createGithubRegistration(opts: RegistrationOptions) {
     ...(opts.fetch ? { fetch: opts.fetch } : {}),
     ...(opts.random ? { random: opts.random } : {}),
     ...(opts.addSecret ? { addSecret: opts.addSecret } : {}),
+    ...(opts.lookupClientId ? { lookupClientId: opts.lookupClientId } : {}),
   };
   return {
     /**
@@ -65,6 +73,8 @@ export interface RegisterIo {
   fetch?: typeof fetch;
   now?: () => number;
   random?: () => Buffer;
+  /** 合成 fixture 用。本番の入口は渡さない。 */
+  lookupClientId?: string;
 }
 
 /** stdin の内容から要求を取り出す。誤りの message に入力の内容は入れない。 */
@@ -84,8 +94,10 @@ export function requestOf(text: string): Record<string, unknown> {
 export async function credentialRegister(io: RegisterIo): Promise<{ exitCode: number; step: Step }> {
   const text = await (io.readInput ?? (() => readStdinText()))();
   const req = requestOf(text);
+  const lookupClientId = io.lookupClientId ?? LOOKUP_CLIENT_ID;
   const reg = createGithubRegistration({
     addSecret: io.addSecret,
+    ...(lookupClientId ? { lookupClientId } : {}),
     // endpoints の注入は合成 fixture 用。home を渡さない注入でも、manifest の url は既定値にする。
     endpoints: { home: MANIFEST_HOME, ...(io.endpoints ?? GITHUB_ENDPOINTS) },
     ...(io.fetch ? { fetch: io.fetch } : {}),
