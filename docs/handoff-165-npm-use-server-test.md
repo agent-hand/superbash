@@ -605,3 +605,12 @@
 - `2c309d0..db12ace` の差分は試験 file と handoff の 2 file だけ（どちらも A）。2 file 以外の差分は 0 file。試験 file の blob は `a88d298c68de`。`1169c7f` と `2c309d0` は両方とも祖先。`1169c7f..db12ace` の first-parent は 2 commit。
 - `cargo test --test npm_use_server_165 --no-run`（`db12ace` の上、ローカル Darwin arm64）: 終了 code 0。試験の数は 34 件。compile の後の status は 0 行。試験は走らせていない。
 - push と PR #167 の読み戻しは、この追記の時点では未実施。結果は次の追記に書く。
+
+### 第 11 版の追記 2（PR #167 の更新と読み戻し。上の節より新しい状態）
+
+- 追記 1 の commit は `42ebdc5ca6561148c349349c990bf3be45075f52`。これを origin の `test/165-npm-use-server-test` へ通常 push した（force なし。`1169c7f..42ebdc5` の FF、push exit 0）。push の直前の `ls-remote` で、枝は `1169c7f`、base は `2c309d0` だった。上の「push と PR #167 の読み戻しは未実施」はこの行で置き換える。
+- push の後の読み戻し: `ls-remote` で `test/165-npm-use-server-test`=`42ebdc5`、`integration/80-12-3-npm-use`=`2c309d0`、`deps/165-12-3-f6`=`b744610`。PR #167 は state=OPEN、draft=true、base=`integration/80-12-3-npm-use`@`2c309d0`、head=`42ebdc5`、changedFiles=2（`docs/handoff-165-npm-use-server-test.md` と `packages/superbash/tests/npm_use_server_165.rs`）。gh の mergeable は push の直後で UNKNOWN（確かめ直していない）。
+- この追記 2 自身の commit は、この後に同じ枝へ通常 push する（handoff だけの変更。試験 file の blob `a88d298c68de` は変えない）。その SHA と読み戻しは Board・Sam への報告に書く。この追記の時点では、その push と報告は未実施。
+- PR #167 の題と本文は、この時点では書き換えていない（題に旧い状態の記述「T1 の 2 件は Red」が残っている）。
+- 未実施のまま: 10 件の一度の実走（#111 の固定 commit 待ち）、足した 3 つの検査の実行での確認、PR #167 の CI の結果の確認、レビュー。
+- worktree と枝: `repo/pr167-165-ff`（枝 `pr167/165-ff-2c309d0`）が PR #167 の head と同じ履歴を持つ。候補枝 `repo/cand-165-npm-use-server-test`（`bc46d15`）と local の枝 `test/165-npm-use-server-test`（`a7718ce`）は古い状態で、push していない。
