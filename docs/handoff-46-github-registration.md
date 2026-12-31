@@ -289,3 +289,18 @@
 - #103 の登録試験 37 件の失敗と、static の `MANIFEST_HOME` の行。どちらも独立試験の側の判断が要り、この branch では直していない。
 
 push と PR128 の本文の更新は、この追記の commit の後に行う。結果は下の追記を見る。追記が無い時は未実施として扱い、`git ls-remote origin refs/heads/feat/46-github-registration` と `gh pr view 128 --repo agent-hand/superbash` で確かめる。
+
+### bb-gw8o4v の結果: push と PR128 の本文の更新（2026-12-31。この節が最新）
+
+- push: 実施済み。force 無しの fast-forward で feat/46-github-registration を ee6d8ca から ff395b07848bbfc1c91b25731454a1c38785aac6 へ更新した（git ls-remote で確認）。製品 code の先頭は bd30683 のまま。この節の commit も同じ branch へ push する（引継ぎ文書だけの変更）。
+- PR128 の本文: 更新済み。先頭行は Closes #46。最新の節に head・差分 11 file・補助試験 30 件中 30 件成功・#103 との合成（登録試験 45 件中、成功 8・失敗 37）・未達（T-15、共通合成、実 provider）を書いた。旧本文は下に「古い」と明記して残した。
+- 更新の後の照会（gh pr view 128）: OPEN・draft、mergeable=MERGEABLE、mergeStateStatus=CLEAN、closingIssuesReferences（Development）は 空（#46 が入っていない。要対応）。
+- していない事: merge、close、draft の解除、新しい PR の作成、force push、製品 code と static・独立試験の変更、再試験。
+- 旧本文の写し: 作業ディレクトリの .scratch/sb46-manifest-ctx/pr128-body-before.md（repo の外）。
+
+残作業・再開の手順（指示が届いてから）:
+
+1. Board（bantou-board）の未読を check_messages で読む。この節の報告の後は、指示が無い限り作業しない。
+2. #103・#196 の独立試験の側が新しい契約（Manifest flow、MANIFEST_HOME の行の例外）へ直された後、その SHA の tests を worktree の外の写しへ重ねて合成を実測し直す。
+3. 共通側 #193・#194 の確定の後、post・existing の結合と Rust の試験を実測する。
+4. 実際の GitHub での確認は、Sam の明示の指示が在る時だけ行う。
