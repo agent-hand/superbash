@@ -68,7 +68,7 @@ Board の指示 `bb-lual6d`・`bb-wk5bn9` による。正本は ADR 0001（D1〜
 
 ### 0.4 第 5 版の補正（本人の判断: マシン上の情報を使わない）
 
-Board の指示 `bb-apq0vn`・`bb-or5iai`（送り主 sam-http）による。根拠は指示の本文だけである。本人の判断は「マシン上の情報は一切使わない。private registry の情報も、設定上で受付する方式」で、共通の資格情報・接続の設定に当てる。共通の決定の記録は Sam の側の #106 を参照する（この作業では読んでいない）。この表と他の節が食い違う時は、この表を優先する。
+Board の指示 `bb-apq0vn`・`bb-or5iai`（送り主 sam-http）による。根拠は指示の本文だけである。本人の判断は「マシン上の情報は一切使わない。private registry の情報も、設定上で受付する方式」で、共通の資格情報・接続の設定に当てる。共通の決定の記録は、#106 の ADR 0002（`docs/adr/0002-npm-no-host-information.md`）の本人確定方針である（D1: マシン上の情報を使わない。D2: 外部の CLI を使わない。D3: 登録済みの 1 件の資格情報だけを使う）。ADR 0002 は、local の branch `docs/106-npm-direct-api-spec`（ADR の最後の commit は `922f6a2`）にだけ在る。2026-12-31 に確かめた時点で、remote のどの枝にも無く、その branch の PR も無い（未統合）。ADR 0002 の状態は「確定（本人の明示決定）」で、本文は Sam のレビューを受けていない。ADR 0002 の対象は npm である。この文書は、同じ本人の判断を Gitea の 2 つの葉に当てる（指示 `bb-or5iai`・`bb-xvdv8p`）。この文書は ADR を足さない。この表と他の節が食い違う時は、この表を優先する。
 
 | 項目 | 第 4 版まで | 第 5 版 | 節 |
 |---|---|---|---|
@@ -435,6 +435,7 @@ Board の指示 `bb-apq0vn`・`bb-or5iai`（送り主 sam-http）による。根
 | GU-09 | `SUPERBASH_PROJECT_STATE` が `missing` で `SUPERBASH_PROJECT` が無い env で、葉を直接起こし、C0 を stdin に渡して GU-03（合成の条件である。第 4 版では、Server は header が無い時に葉を起こさない。GU-26） | 成功。葉は env の値で scope を判定しない。合成の `git` は起きない | 4.3 |
 | GU-28 | （第 5 版）直接起動・Server 起動の全ての条件 | 合成の `git`・`gh`・`tea`・`curl` の起動の記録が 0。helper の記録（`cred.log`）が無い | 4.8、10.5 |
 | GU-29 | （第 5 版）PATH に `git` が無い env で、GU-01・GU-03 と GU-07 の成功の条件 | 成功する | 4.3、10.5 |
+| GU-30 | （第 5 版。U-13）`isTTY` が真の合成の stream を `readStdinText` に渡す。その error を投げる `readInput` を `stdinCredential` に渡す | `readStdinText` は読まずに error を投げる。`stdinCredential` は `invalid_input` の失敗（終了 code 4）になる。合成の Gitea への要求は 0。入力を待たない | 10.10 |
 
 ### 5.3 拒否・失敗・非露出
 
@@ -513,8 +514,8 @@ refresh の条件（#99 付録 A.2 の A-04・A-05・A-06・A-08・A-09）は、
 | U-9 | helper に置いた token での直接起動が通らなくなる事（10.7） | 【確定】非互換として明示する。利用者への案内の文と時期は、この文書は決めない | 確定済み（`bb-or5iai`）。案内は未確定 |
 | U-10 | 直接起動での `credentials` の項目 | 【確定】既存の共通の I/F の全ての項目を必須のままにする。検査は Server 起動と 1 つである | 確定済み（`bb-or5iai`） |
 | U-11 | token が得られない時の error の文と、manifest の説明の文 | 【未確定】終了 code 4 は変えない。文は #112 で決める | #112 |
-| U-12 | `packages/commands` の他の葉（`github`・`npm`・`macbuild`）への同じ判断の適用 | この文書の対象外。読んでいない。本人の判断は共通の資格情報・接続の設定に当たる（指示の本文） | Sam の側の #106 の共通の決定の記録 |
-| U-13 | 端末から stdin を繋がずに直接起こした時に、葉が入力を待ち続けないか | 【事実】`683c3aa` の読取りによる（実行はしていない）。`lib/stdin.ts:8` は、stdin が端末（`isTTY`）の時に読まずに `UsageError` を投げる。`gitea/lib/use.ts:66-70` は、読取りの error を `invalid_input` の失敗に替える（`use.ts:59` の注釈は `EnvError` と書く。`fail` の定義は読んでいない）。端末では入力を待たずに拒否になると読める。【未確定】端末でなく、閉じられない pipe が stdin の時は、`stdin.ts:11` が終わりまで読むので、待ち続ける可能性がある。待ちの上限を足すかは決めていない | #112 |
+| U-12 | `packages/commands` の他の葉（`github`・`npm`・`macbuild`）への同じ判断の適用 | この文書の対象外。読んでいない。本人の判断は共通の資格情報・接続の設定に当たる（指示の本文） | #106 の ADR 0002（未統合。0.4） |
+| U-13 | 直接起動で stdin が端末（TTY）であり、共通の stdin の JSON が渡されない時の扱い | 【確定】終了条件: 入力を待たず、既存の `invalid_input`（終了 code 4）で直ちに失敗する。要求を送らない。Web UI・Token の入力を起こさない。MCP（Server 起動）の stdin の正常の経路は変えない。実コードの照合・実現可否・#110 の対応は 10.10 | 確定済み（`bb-xvdv8p`）。実装は #112、試験は #110 |
 
 ## 7. 終了条件との対応
 
@@ -576,7 +577,7 @@ Board の指示 `bb-apq0vn`・`bb-or5iai`（送り主 sam-http）による。本
 - 【確定】本人の判断（`bb-apq0vn`）: 葉が内部でコマンドを実行する前提は禁止する。#112（PR #138、`683c3aa`）に残る、直接起動の時の `git credential fill`（`gitea.ts:30`・`:34`）を、外部 process なしにする。
 - 【確定】本人の判断（`bb-or5iai`。本人 10:21）: 「マシン上の情報は一切使わない。private registry の情報も、設定上で受付する方式」。共通の資格情報・接続の設定に当てる。
 - 【確定】Sam の指示（`bb-or5iai`）: 案 A の既存の共通の stdin の契約に一本化する。直接起動の時も、`git credential fill`・env・host の設定・マシンに保存された credential を使わない。既存の共通の I/F の全ての credential は必須、対象の URL は一致、未登録・不足は拒否である。既存の公開の repo・release の引数と結果は維持する。
-- 足さない物: 手で入れる token の新しい入力、新しい env、保存形式、登録の流れの仕様、ADR（共通の決定の記録は Sam の側の #106 を参照する）。
+- 足さない物: 手で入れる token の新しい入力、新しい env、保存形式、登録の流れの仕様、ADR（共通の決定の記録は #106 の ADR 0002 で、未統合である。0.4）。
 - `bb-apq0vn` に在った「既存の明示の token・env・設定が在れば、それを優先する」は、`bb-or5iai` で env・host の設定を使わない事が決まったので、当てない。読んだ範囲に、その様な既存の入力は無かった（10.2）。
 - 維持する物: Server 起動の規定（4.2〜4.8）、接続元キー、Server の側の host の認証への fallback の禁止。直接起動そのものは廃止しない。
 - 登録（#45・#149）の設計は対象外である。
@@ -687,13 +688,44 @@ Board の指示 `bb-apq0vn`・`bb-or5iai`（送り主 sam-http）による。本
 
 ### 10.8 決めていない事・Sam のレビューで確かめる事
 
-- Sam のレビューは未了である。この版は push・PR をしていない。
-- U-11（error の文と manifest の説明の文。#112）。U-12（他の葉への適用。対象外）。U-13（端末の stdin は読まずに拒否になると読めた。閉じられない pipe が stdin の時の扱いは未確定）。U-9 の案内。
-- Sam の側の #106 の共通の決定の記録は、指示の語で参照しただけで、読んでいない。この文書の記述と合う事は確かめていない。
+- Sam のレビューは未了である。この版は、`integration/80-12-2-gitea-use` 宛の draft PR として出す（`bb-xvdv8p`。merge はしない）。
+- U-11（error の文と manifest の説明の文。#112）。U-12（他の葉への適用。対象外）。U-13（終了条件は確定した。10.10。閉じられない pipe が stdin の時の扱いだけが未確定）。U-9 の案内。
+- #106 の ADR 0002 は、local の worktree の本文（`922f6a2`。D1〜D10）を読んだ。第 5 版の向きは D1・D2・D3 と合う。ADR 0002 の対象は npm で、Gitea への適用は指示 `bb-or5iai`・`bb-xvdv8p` による。ADR 0002 が統合される時に本文が変わるかは確かめていない。
 - #112（PR #138）・#110 の branch は、`683c3aa`・`a3b51b2` の読取りだけである。その後に進んでいるかは確かめていない。
 
 ### 10.9 確認の範囲（第 5 版）
 
 - 読んだ物: `683c3aa` の `gitea/lib/gitea.ts` の該当の行・`gitea/lib/use.ts`・`gitea/lib/credential.ts`・`lib/proc.ts`・`.manifest/toolconfig.json` の gitea の行、`a3b51b2` の `gitea-use.test.js`（`:40-100`・`:242-266` と試験の名前の一覧）・`exitcodes.test.js:1-60`・`gitea_use_server.rs` の該当の行、`683c3aa` の `publish.test.js:95-110`・`:464-500`（`giteaSetup` を含む）・`:512-536`・`:655-662`・`:683-694`・`:764-790` と試験の名前の一覧、10.2 の公式の資料 4 件、`683c3aa` の `lib/stdin.ts`（全 18 行）・`lib/errors.ts`・`gitea/lib/use.ts:55-110`・`gitea/lib/gitea.ts:25-36`・`:86-97`。
 - していない事: build、試験の実行、製品・試験コードの変更、Actions の起動、実物の Gitea への接続、実物の秘密・認可・公開の操作、push、PR の作成。
-- 確かめていない事: 直接起動の利用者が実際に居るか・どの helper を使っているか。`publish.test.js` の `:615`・`:696` の試験の、上に挙げた行の他の部分。`giteaSetup` が使う `setup` と合成の `git` の中身。`spec.test.js` への影響。公式の資料の版ごとの差。閉じられない pipe が stdin の時の動き。`use.ts` の `fail` の定義。端末での実際の動き（読取りだけで、実行していない）。
+- 確かめていない事: 直接起動の利用者が実際に居るか・どの helper を使っているか。`publish.test.js` の `:615`・`:696` の試験の、上に挙げた行の他の部分。`giteaSetup` が使う `setup` と合成の `git` の中身。`spec.test.js` への影響。公式の資料の版ごとの差。閉じられない pipe が stdin の時の動き。端末での実際の動き（読取りだけで、実行していない）。
+
+### 10.10 U-13 の終了条件と、実コードの照合（`bb-xvdv8p`）
+
+【確定】終了条件（Sam の指示 `bb-xvdv8p`）:
+
+- 直接起動で stdin が端末（TTY）であり、共通の stdin の JSON が渡されない時、葉は入力を待たない。既存の `invalid_input`（終了 code 4）で直ちに失敗し、要求を送らない。
+- この時、Web UI・Token の入力を起こさない。
+- MCP（Server 起動）の stdin の正常の経路は変えない。
+
+【事実】実コードの照合（1 箇所。読取りだけで、実行していない）: `packages/commands/src/lib/stdin.ts:8` の `if (stream.isTTY) throw new UsageError(...)`。`readStdinText` は、読み始める前（`:11` の loop の前）にこの行を通る。この file は、`683c3aa`（`origin/feat/112-gitea-use-adr-0001` の head）・`origin/integration/80-12-2-gitea-use`（`1eb6f49`）・`origin/develop`（`0b8ae79`）で同じ内容である。
+
+【事実】既存の code での実現可否（`683c3aa` の読取り）:
+
+| 終了条件 | 既存の code | 可否 |
+|---|---|---|
+| 端末の stdin を読まず、待たない | `lib/stdin.ts:8` | 既存のままで満たす |
+| `invalid_input`・終了 code 4 | `gitea/lib/use.ts:66-70` が、読取りの error を `fail('invalid_input', leaf)` に替える。`use.ts:32-33` の `fail` は `EnvError` を作る。`lib/errors.ts:17-21` の `EnvError` の終了 code は 4 | `stdinCredential` を通る時は、既存のままで満たす |
+| 直接起動がこの経路を通る | `gitea/lib/gitea.ts:91-96` の `prepare` は、直接起動では `stdinCredential` を呼ばず、`fetchToken`（`:29-34`）へ進む | 満たさない。#112 で直接起動の枝を除き、`stdinCredential` を呼ぶ変更が要る（4.9） |
+| Web UI・Token の入力を起こさない | `packages/commands/src/gitea` の下で、prompt・readline・browser を開く呼出しを探した。一致は `gitea.ts:33` の `GIT_TERMINAL_PROMPT` だけで、これは `fetchToken` と共に除く | 既存のままで満たすと読める |
+| MCP の stdin の正常の経路 | stdin が端末でない時は、`stdin.ts:8` を通り過ぎ、`:11` から読む | 変えない。Server が葉へ stdin を渡す方法は、この照合では読んでいない |
+
+新しい error の名前・終了 code・入力は要らない。`lib/stdin.ts` は変えない。要る変更は、#112 の `prepare` の直接起動の枝だけである。
+
+【提案】#110 の対応（`a3b51b2` の読取り。試験は直していない）:
+
+- 既存の `tests/helpers/publish.js:117-123` の `runPublish` は、`input` が無い時に葉の stdin を `ignore` にする。この形では stdin は端末にならない。GU-07（第 5 版）の「stdin を渡さない場合」は、空の stdin での `invalid_input` を見る事になり、端末の条件は通らないと読める。
+- 端末の条件は GU-30 として足す。`isTTY` が真の合成の stream を `readStdinText` に渡し、読まずに error になる事を見る。その error を投げる `readInput` を `stdinCredential`（`use.ts:113` で export 済み）に渡し、`invalid_input` の失敗（終了 code 4）になる事と、合成の Gitea への要求が 0 である事を見る。
+- 擬似端末を使う結合の試験は足さない（新しい道具を足さない為）。
+- 既存の GU-10（空の stdin）と Server 起動の試験は変えない。
+
+【未確定】端末でなく、閉じられない pipe が stdin の時は、`stdin.ts:11` が終わりまで読むので、待ち続ける可能性がある。この場合は、上の終了条件の対象外である。待ちの上限を足すかは決めていない。
