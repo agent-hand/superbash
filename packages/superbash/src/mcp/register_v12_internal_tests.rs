@@ -285,6 +285,7 @@ impl Env {
         Caller {
             owner: "conn-a".into(),
             scope_id: format!("project:{PROJECT}"),
+            host: None,
         }
     }
 
@@ -516,6 +517,7 @@ impl Env {
         Caller {
             owner: "conn-b".into(),
             scope_id: format!("project:{PROJECT}"),
+            host: None,
         }
     }
 

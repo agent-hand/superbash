@@ -49,6 +49,8 @@ pub const DEFAULT_STEP_TIMEOUT: std::time::Duration = std::time::Duration::from_
 struct Caller {
     owner: String,
     scope_id: String,
+    /// 要求の接続先 Host（HTTP の要求で無い時は None）。登録開始の時の callback URL の導出にだけ使う（Issue #177）
+    host: Option<String>,
 }
 
 impl SuperbashServer {
@@ -241,6 +243,13 @@ impl SuperbashServer {
                 top_command: plan.top_command,
                 credential_ref,
                 input: plan.input,
+                // 直接 HTTP の時だけ、登録開始の要求の接続先 Host から作る（Issue #177）。作れない時は None のまま。
+                callback_url: registry.events().direct_port().and_then(|port| {
+                    caller
+                        .host
+                        .as_deref()
+                        .and_then(|host| super::http::host_callback_url(host, port))
+                }),
             };
             return match registry.create(new) {
                 Ok(job) => self.run_step(job, project).await,
@@ -558,7 +567,23 @@ fn caller(
         ProjectScope::Missing => return Err(code::SCOPE_UNBOUND),
     };
     let owner = session.unwrap_or_else(|| scope_id.clone());
-    Ok(Caller { owner, scope_id })
+    let host = context.extensions.get::<Parts>().and_then(request_host);
+    Ok(Caller {
+        owner,
+        scope_id,
+        host,
+    })
+}
+
+/// 要求の接続先 Host。Host header（1 個だけの時）を使い、無ければ URI の authority（rmcp の Host の確かめと同じ順）。
+/// `Forwarded`・`X-Forwarded-*` は読まない。Host header が複数・読めない時は None。
+fn request_host(parts: &Parts) -> Option<String> {
+    let mut hosts = parts.headers.get_all(axum::http::header::HOST).iter();
+    match (hosts.next(), hosts.next()) {
+        (Some(host), None) => host.to_str().ok().map(str::to_string),
+        (None, _) => parts.uri.authority().map(|a| a.as_str().to_string()),
+        _ => None,
+    }
 }
 
 fn only_registration_id(args: &Map<String, Value>) -> Option<&str> {

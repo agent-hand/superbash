@@ -388,10 +388,86 @@ pub async fn serve(server: SuperbashServer, host: &str, port: u16) -> Result<()>
     until_signal(bound.run_fixed(server)).await
 }
 
+/// 登録開始の要求の接続先 Host（`host` か `host:port`）から callback URL を作る（Issue #177）。
+/// 受けるのは Host の文字列と、実際に待ち受けた port だけ（`Forwarded`・`X-Forwarded-*`・Origin は引数に無い）。
+/// host は IPv4・括弧付きの IPv6（zone は不可）・英数字と `.` `-` の名前。port は省略なら 80 と読み、
+/// 待ち受けた port と一致する時だけ採る。合わない・読めない時は None（推測で補わない）。
+/// ここは Host の許可を広げない（許可は rmcp の Host の確かめと peer の範囲の確かめが先に行う）。
+pub(crate) fn host_callback_url(host: &str, bound_port: u16) -> Option<String> {
+    let (name_ok, port) = if let Some(rest) = host.strip_prefix('[') {
+        let (addr, tail) = rest.split_once(']')?;
+        let port = match tail {
+            "" => None,
+            t => Some(t.strip_prefix(':')?),
+        };
+        (addr.parse::<Ipv6Addr>().is_ok(), port)
+    } else {
+        let (name, port) = match host.rsplit_once(':') {
+            Some((name, port)) => (name, Some(port)),
+            None => (host, None),
+        };
+        let ok = !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+        (ok, port)
+    };
+    if !name_ok {
+        return None;
+    }
+    let port: u16 = match port {
+        None => 80,
+        Some(p)
+            if !p.is_empty() && !p.starts_with('0') && p.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            p.parse().ok()?
+        }
+        Some(_) => return None,
+    };
+    (port == bound_port).then(|| format!("http://{host}{CALLBACK_PATH}"))
+}
+
+/// `--callback-base-url` の値から callback URL を作る（Issue #177）。
+/// 絶対 URL（scheme は http・https だけ、authority 有り）で、userinfo・query・fragment を持たない物だけ読む。
+/// path の prefix は保ち、末尾の `/` を除いて固定の route を足す。誤りの文に値は出さない（userinfo が入り得る）。
+pub fn callback_url_from_base(base: &str) -> Result<String> {
+    const OPT: &str = "--callback-base-url";
+    let bad = |b: u8| {
+        b.is_ascii_whitespace() || b.is_ascii_control() || matches!(b, b'?' | b'#' | b'@' | b'\\')
+    };
+    if base.is_empty() || base.bytes().any(bad) {
+        bail!("{OPT}: 空、または使えない文字（空白・`?`・`#`・`@`）を含む");
+    }
+    let Ok(uri) = base.parse::<Uri>() else {
+        bail!("{OPT}: URL を読めない");
+    };
+    let scheme = match uri.scheme_str() {
+        Some(s @ ("http" | "https")) => s,
+        _ => bail!("{OPT}: http か https の絶対 URL で無い"),
+    };
+    let Some(authority) = uri
+        .authority()
+        .map(|a| a.as_str())
+        .filter(|a| !a.is_empty())
+    else {
+        bail!("{OPT}: host が無い");
+    };
+    let prefix = uri.path().trim_end_matches('/');
+    Ok(format!("{scheme}://{authority}{prefix}{CALLBACK_PATH}"))
+}
+
 /// `serve` の接続単位の版（toolset は接続 URL の `repo` で選ぶ）。
 pub async fn serve_connections(server: ConnectionServer, host: &str, port: u16) -> Result<()> {
+    let bound = bind(host, port).await?;
+    // 明示の callback URL（`--callback-base-url`）が無い時は、登録ごとに、登録開始の要求の接続先 Host から作る（Issue #177）。
+    // loopback に限らず、`--host` が CIDR でも同じ。ここで渡すのは、照合に使う実際の待ち受け port だけ。
+    let server = if server.events().callback_url().is_none() {
+        server.with_events(Events::direct_http(bound.addr.port()))
+    } else {
+        server
+    };
     // callback の route と登録の記録は、同じ `Events` を見る（Issue #50。別々だと callback が登録へ届かない）。
-    let bound = bind(host, port).await?.with_events(server.events().clone());
+    let bound = bound.with_events(server.events().clone());
     println!("superbash: listening on http://{}{ENDPOINT}", bound.addr);
     until_signal(bound.run_connections(server)).await
 }
@@ -411,6 +487,113 @@ mod tests {
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn host_callback_url_follows_the_connected_host() {
+        for (host, port, want) in [
+            (
+                "192.168.1.203:3000",
+                3000,
+                "http://192.168.1.203:3000/credential/callback",
+            ),
+            (
+                "localhost:7391",
+                7391,
+                "http://localhost:7391/credential/callback",
+            ),
+            (
+                "127.0.0.1:7391",
+                7391,
+                "http://127.0.0.1:7391/credential/callback",
+            ),
+            ("[::1]:7391", 7391, "http://[::1]:7391/credential/callback"),
+            // port の省略は 80 と読む（待ち受けが 80 の時だけ合う）
+            ("sb.local", 80, "http://sb.local/credential/callback"),
+            ("[::1]", 80, "http://[::1]/credential/callback"),
+            (
+                "192.168.1.203:80",
+                80,
+                "http://192.168.1.203:80/credential/callback",
+            ),
+        ] {
+            assert_eq!(
+                host_callback_url(host, port).as_deref(),
+                Some(want),
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
+    fn host_callback_url_refuses_what_it_cannot_read() {
+        for host in [
+            "",
+            // port の省略（80）・違う port は、待ち受けた port と合わない
+            "192.168.1.203",
+            "192.168.1.203:3001",
+            "[::1]",
+            "user@192.168.1.203:3000",
+            "192.168.1.203:3000/mcp",
+            "192.168.1.203 :3000",
+            " 192.168.1.203:3000",
+            "[fe80::1%eth0]:3000",
+            "[::1]x:3000",
+            "[::1",
+            "::1:3000",
+            ":3000",
+            "sb.local:",
+            "sb.local:03000",
+            "sb.local:+3000",
+            "sb.local:65536",
+            "sb_local:3000",
+            "http://sb.local:3000",
+        ] {
+            assert_eq!(host_callback_url(host, 3000), None, "{host:?}");
+        }
+    }
+
+    #[test]
+    fn callback_base_url_keeps_the_prefix() {
+        for (base, want) in [
+            (
+                "https://sb.example.com/tools",
+                "https://sb.example.com/tools/credential/callback",
+            ),
+            (
+                "https://sb.example.com/tools/",
+                "https://sb.example.com/tools/credential/callback",
+            ),
+            (
+                "https://sb.example.com",
+                "https://sb.example.com/credential/callback",
+            ),
+            (
+                "http://192.168.1.203:3000/",
+                "http://192.168.1.203:3000/credential/callback",
+            ),
+        ] {
+            assert_eq!(callback_url_from_base(base).unwrap(), want, "{base}");
+        }
+    }
+
+    #[test]
+    fn callback_base_url_rejects_invalid_values_without_echoing_them() {
+        for base in [
+            "",
+            "sb.example.com",
+            "/tools",
+            "ftp://sb.example.com",
+            "https://user:hidden@sb.example.com",
+            "https://sb.example.com/?a=1",
+            "https://sb.example.com/#f",
+            "https://sb.example.com/a b",
+            "https://",
+        ] {
+            let e = format!("{:#}", callback_url_from_base(base).unwrap_err());
+            assert!(e.starts_with("--callback-base-url"), "{base:?}: {e}");
+            assert!(!e.contains("hidden"), "{e}");
+        }
     }
 
     #[test]

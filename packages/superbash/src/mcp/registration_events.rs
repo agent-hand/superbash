@@ -178,6 +178,8 @@ struct Record {
 pub struct Events {
     inner: Arc<Mutex<HashMap<String, Record>>>,
     callback_url: Option<Arc<str>>,
+    /// 直接 HTTP の時の、実際に待ち受けた port（callback URL は登録ごとに、登録の側が決める。Issue #177）
+    direct_port: Option<u16>,
     deadline: Duration,
 }
 
@@ -213,13 +215,32 @@ fn random_state() -> Result<String, EventError> {
 }
 
 impl Events {
-    /// `callback_url` は明示の値だけ（待ち受けの host・port から推測しない。P-HK-14）。
+    /// `callback_url` は呼び手が渡す値だけ。この型は待ち受けの host・port から推測しない（P-HK-14）。
+    /// `Some` は server 単位の明示の値（`--callback-base-url` から作った物）で、全部の登録が使う。
+    /// `None` は callback URL 無し（callback を待つ応答は `NoCallbackUrl`）。
     pub fn new(callback_url: Option<String>) -> Self {
         Self {
             inner: Arc::new(Mutex::new(HashMap::new())),
             callback_url: callback_url.map(Arc::from),
+            direct_port: None,
             deadline: DEFAULT_DEADLINE,
         }
+    }
+
+    /// 直接 HTTP の待ち受け用（Issue #177）。server 単位の callback URL は持たない（`callback_url` は None）。
+    /// URL は登録ごとに、登録開始の要求の接続先 Host から登録の側が決めて記録に固定する。
+    /// この型は callback 待ちを拒まない（URL の無い登録の callback 待ちは、登録の側が失敗にする）。
+    /// `port` は実際に待ち受けた port（Host の port との照合に使う）。
+    pub fn direct_http(port: u16) -> Self {
+        Self {
+            direct_port: Some(port),
+            ..Self::new(None)
+        }
+    }
+
+    /// 直接 HTTP の時の、実際に待ち受けた port。他は None。
+    pub fn direct_port(&self) -> Option<u16> {
+        self.direct_port
     }
 
     /// 期限を替える（試験の内部注入。公開設定は無い）。
@@ -269,7 +290,7 @@ impl Events {
     fn phase_of(&self, wait: Wait, now: Instant) -> Result<Phase, EventError> {
         match wait {
             Wait::Callback { state } => {
-                if self.callback_url.is_none() {
+                if self.callback_url.is_none() && self.direct_port.is_none() {
                     return Err(EventError::NoCallbackUrl);
                 }
                 if state.is_empty() {
@@ -884,6 +905,28 @@ mod tests {
         );
         assert_eq!(ev.take_due(ID, OWNER, t + ms(1000)), Due::Finished);
         assert_eq!(EventError::InvalidRetryAfter.code(), "registration_failed");
+    }
+
+    #[test]
+    fn direct_http_leaves_the_url_to_each_registration() {
+        let ev = Events::direct_http(3000);
+        let t = Instant::now();
+        assert_eq!(ev.direct_port(), Some(3000));
+        assert_eq!(Events::new(None).direct_port(), None);
+        // server 単位の URL は持たない（登録の側が記録の値で決める）
+        assert_eq!(ev.callback_url(), None);
+        assert_eq!(ev.prepare_state(), Ok(None));
+        assert_eq!(
+            ev.open(
+                ID,
+                OWNER,
+                Wait::Callback {
+                    state: "x".to_string()
+                },
+                t
+            ),
+            Ok(())
+        );
     }
 
     #[test]
