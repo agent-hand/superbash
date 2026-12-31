@@ -19,12 +19,14 @@
 - `src/github/lib/registration.ts`（書替え）: 初回は manifest → conversion → install → authorize → 確認 → completed。`existing.registration.app` が正しい形なら同じ App の認可から始める。形の違う `existing` は `invalid_input`、再認可の code 交換の失敗は `exchange_failed` で止まり、初回の経路へ移らない（App を自動で作り直さない）。`Deps.resolveAppConfig` は除いた。`interaction` に `post: { fields }` を足した。
 - `src/github/lib/register.ts`（書替え）: resolver を除き、stdin の要求の `existing` を渡す。`GITHUB_ENDPOINTS` は基点 `ee6d8ca` から在る物をそのまま残した。
 - `tests/github-manifest.test.js`・`tests/github-app.test.js`・`tests/github-registration.test.js`（新規、全て合成 fixture）。
+- `tests/github-usage.test.js`（新規、commit `013a06d` の後に追加）: T-15。利用の葉（`repo create`・`release create`）の source が `registration`・`existing`・App の設定を読まず、登録の部品と互いに import しない事を見る。利用の葉の file は基点 `ee6d8ca` から変えていない（`git diff --stat` が空）。
 - `tools/github/dist/{cli,main}.mjs` を build し直した。
 - 分担: 初回の部品と再認可の部品を subagent 2 つへ file 境界で分けた。再認可側（`app.ts`）は完了、初回側（`manifest.ts`）の subagent は完了しなかったので親が書いた。統合は親。
 
 ### 検証の結果（実測）
 
-- 新しい GitHub の試験 3 file: 26 件中 26 件成功。
+- 新しい GitHub の試験 4 file: 28 件中 28 件成功（登録の 3 file が 26 件、T-15 の `github-usage.test.js` が 2 件）。
+- T-15 を足した後の `node --test tests/*.test.js`: 148 件、成功 142、失敗 5（失敗は下と同じ 5 件）。
 - `node --test tests/*.test.js`（build の前）: 146 件、成功 140、失敗 5。
 - 失敗 5 件は基点 `ee6d8ca` の写し（`git archive`）でも同じ 5 件で失敗する（基点: 120 件、成功 114、失敗 5）。内訳は葉の一覧の期待値 4 件（`exitcodes.test.js` 2・`publish.test.js` 1・`spec.test.js` 1）と、`static.test.js`「宛先を持たない」1 件（`register.ts` の `GITHUB_ENDPOINTS` の行）。今回の変更で増えた失敗は無い。
 - `npm run build`: 成功。`tools/github/dist/cli.mjs credential register` へ `{"op":"begin","input":{},"context":{}}` → `{"kind":"failed","reason":"app_config_missing"}` で終了 0。JSON でない stdin → 終了 2、stdout は空。
@@ -33,7 +35,7 @@
 
 - 実際の GitHub との通信・App 作成・conversion・install・認可は一切していない（不許可）。試験は全て合成 fixture で、実 provider の応答の形（V4・V5）は確かめていない。
 - 共通側（#193・#194）との結合。`interaction.post`（form の中継 page）と begin の `existing` は葉の側だけの実装で、共通側が受ける事は確かめていない。Rust の試験は実行していない。
-- 仕様の T-15 と、T5・T6 の #46 追加分に名前で対応する試験は書いていない（試験名に付けたのは T-11・T-12a/b/c・T-13・T-14）。充足の確認は未実施。
+- T-5・T-6 は仕様 6.4 の表で「共通」の項目で、葉の試験は書いていない（共通側の担当）。葉の項目 T-11〜T-15 には試験が在る。ただし T-15 は source を読む静的な検査で、`registration` の無い `credentials` を渡して通常の command を実際に走らせる試験ではない（利用の葉は host の `gh` を起動するだけで credential record を読まないため）。
 - #196 の独立試験・#103 の試験との合成は実行していない。
 
 ### Sam への確認事項（仕様に明記が無く、実装者の解釈で置いた所）
@@ -43,9 +45,9 @@
 
 ### 残作業・再開の手順
 
-1. `cd repo/impl-46-manifest/packages/commands && node --test tests/github-*.test.js` で 26 件成功を再現する。全体は `node --test tests/*.test.js`（失敗は上の 5 件だけのはず）。
+1. `cd repo/impl-46-manifest/packages/commands && node --test tests/github-*.test.js` で 28 件成功を再現する。全体は `node --test tests/*.test.js`（失敗は上の 5 件だけのはず）。
 2. agent-messenger の `check_messages` で、上の確認事項 2 点への Board・Sam の回答を確かめ、反映する。
-3. T-15・T5・T6 の #46 追加分を仕様で読み、足りない合成試験を足す。
+3. T-15 を実行で確かめる形にするかは、共通側が利用の葉へ credentials を渡す経路が決まってから判断する（今は静的な検査だけ）。
 4. #193・#194 の確定 I/F と突き合わせ、`post`・`existing` の形を合わせる。
 5. push・PR・merge・close は Sam の指示を受けてから。
 
