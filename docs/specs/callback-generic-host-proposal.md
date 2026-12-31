@@ -1,4 +1,6 @@
-# 汎用 MCP Host での callback の戻り道の技術案（1 枚。proposal。未合意）
+# 汎用 MCP Host での callback の戻り道（13:23訂正仕様を8章に確定記録）
+
+> 最新の本人承認済み決定は8章とADR 0004。以下の旧提案は履歴であり、矛盾する案は採用しない。
 
 > 2026-12-31、Board `bb-afg8zd`（送り主 sam-http）、session `SB-144-generic-callback-spec`。基点 `03557c1`（PR #146 の head）。対象は #144 の GitHub の callback の供給で、相手の Host が Bantou で無い時も成り立つ形に限る。値・名前・採否は Sam の決定で、この文書は決めない（6 章）。実認可・App の作成・配備・製品と試験と ADR の変更・試験の実行はしていない。
 >
@@ -117,3 +119,35 @@ callback URL はサーバー（起動）ごとに 1 つで、接続ごと・登�
 - 標準ui/open-link→GitHub→実HTTP callback→register_statusの共通フロー・接続元相関・秘密非露出は維持。Bantou独自横取りやグローバル公開relayは必須にしない。
 
 試験候補: 直接loopback/IPで正しいcallback、自動導出不可能なproxy構成では設定なしで安全に失敗、任意overrideでpath prefixを保持、不正Host/Forwardedで外部宛先へコードを送らない、別ブラウザ環境で到達できない場合の案内。これらは合成試験の候補であり、実GitHubにおけるredirect URI受理は未実証。
+
+
+## 8. 2026-12-31 13:23 本人承認済み訂正仕様（最新）
+
+本章と [ADR 0004](../adr/0004-http-callback-url-source.md) の決定が、3章・6章D-1/D-2・7章の旧候補に優先する。待受IP/loopback限定案は撤回し、通常の直接HTTP接続先のHostを基準にする。
+
+### 8.1 確定契約
+
+- 通常接続例: `http://192.168.1.203:3000/mcp` → `http://192.168.1.203:3000/credential/callback`。同じマシンに限定しない。利用者のブラウザからの到達が必要。
+- 登録開始時に確定したcallback URLをその登録の状態に保持し、resumeでも同じURLを渡す。サーバー全体で待受IPから1つに固定する旧案は採らない。
+- 通常接続から導出できないproxy、TLS終端、外側path prefix/port転送等は、必要な場合だけ任意の起動引数 `--callback-base-url <URL>` で公開側baseを指定する。例: `https://sb.example.com/tools` → `https://sb.example.com/tools/credential/callback`。通常接続では指定不要。
+- 既存のHost許可範囲を変更しない。未検証のForwarded/X-Forwarded-*を無条件に信用しない。既存route、stateの消費/owner相関、秘密非露出を維持。導出不可を推測で補わない。
+- GitHubがLANのHTTP callbackを受理するか、認可コード等の保護、実ブラウザからの到達は実環境検証条件とし、合成試験だけで実証済みとしない。
+
+### 8.2 現行ソースで確認した事実（設計決定ではない）
+
+#177候補a340ba6の実ソースとCargo.lockのrmcp 3.11.0を読取確認した。
+
+| 項目 | 現行実装の根拠 |
+|---|---|
+| HTTP要求のHost/URI | `server.rs:524–533,1082–1088`、rmcp `tower.rs:1313–1338`：`context.extensions.get::<Parts>()` から取得できる。rmcpはHost headerをAuthorityとして読み、無い場合uri.authorityを参照し、両方ない場合400。 |
+| 既存Host照合 | `http.rs:179–199,284–285`、rmcp `tower.rs:1068–1113,1340–1352`：許可リストと文字列照合（case-insensitive、IPv6括弧除去）。現行リストはloopbackと解決済みhostでport未指定。`0.0.0.0` を待ち受けに指定しても、それだけで別のLAN IP/名前のHostが許可されるわけではない。許可範囲を本件で広げない。 |
+| scheme | `http.rs:21,242,366–369`：直接受付はTcpListenerとaxum::serve。現行の直接接続はHTTP。TLS終端proxyの外部schemeは本体から自動確定できない。 |
+| 登録状態 | `registration.rs:525–540,712–726`：現状はEventsのサーバー単一callback URLをbegin/resumeへ渡す。訂正仕様実現には登録単位の固定URLに変更する必要がある。 |
+
+### 8.3 技術実装・独立試験の候補（#177/#178、本人が細目まで確定したものではない）
+
+- 通常のbeginで既存Host/peer検査を通った要求のauthorityを取得し、直接HTTPの既存routeからURLを構成する。許可hostの任意portを無条件に使わないため、実際のbind portとの照合を候補とする（直接接続とport転送を区別、明示overrideなら外向きportを設定）。登録状態に固定してresumeでは再導出しない。
+- 明示値は絶対HTTP(S) URL、userinfo/query/fragmentなし、prefix維持を技術候補とする。非loopback HTTPにおける認可コード/stateの保護とproviderの受理条件は別途安全性・実環境検証を要する。未確認の条件を勝手に許容したり、既存の認可検査を弱めたりしない。
+- 代表合成検証：許可済みLAN IPで直接接続、localhost接続、IPv6形式、同一登録中の別要求でURLを書き換えない、未許可Host・不正authority・不正portを拒否、任意override時の外部origin/path保持、proxy情報の無条件信頼なし。旧loopback専用合格はその範囲の履歴として保持し、訂正仕様を満たす最終合格とは区別する。
+
+#144は仕様のみ。実装変更と独立試験は既存 #177/#178、全体結合は #47/#50/#80 で行う。実認可は未実施。
