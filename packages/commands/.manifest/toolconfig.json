@@ -496,7 +496,7 @@
     },
     {
       "name": "gitea",
-      "description": "Gitea の repo と release を作る（実際に作られる）。Gitea の URL は呼ぶ時の --url で受け、token は git credential fill で引く。",
+      "description": "Gitea の repo と release を作る（実際に作られる）。Gitea の URL は呼ぶ時の --url で受ける。token は、stdin で渡される登録済みの資格情報だけを使う（Superbash の server から呼ぶ時も直接起動の時も同じ）。",
       "category": "publish",
       "tool": "gitea",
       "version": "0.9.0",
@@ -507,7 +507,10 @@
           "subcommands": [
             {
               "name": "create",
-              "description": "Gitea の REST API（/api/v1）を node の fetch から呼んで repo を作る（curl は使わない）。Gitea の URL は --url で受ける（必須）。token は実行時に git credential fill（protocol・host は --url から）で取り出し、出力に出さない。token の持ち主（GET /user の login）が owner と同じなら user の repo、違えば organization の repo。公開範囲の既定は private。",
+              "description": "Gitea の REST API（/api/v1）を node の fetch から呼んで repo を作る（curl は使わない）。Gitea の URL は --url で受ける（必須）。token は、stdin の 1 行の JSON で渡される登録済みの資格情報（--url と同じ対象の物）だけを使う（Superbash の server から呼ぶ時も直接起動の時も同じ）。出力に出さない。token の持ち主（GET /user の login）が owner と同じなら user の repo、違えば organization の repo。公開範囲の既定は private。",
+              "targetBinding": {
+                "credentialRef": "gitea"
+              },
               "spec": {
                 "usage": "gitea repo create --url <url> [--visibility <public|private>] [--description <text>] <repo>",
                 "in": {
@@ -546,7 +549,7 @@
                     "0": "repo を作れた",
                     "1": "repo の作成が失敗（認証・権限・重複など。message は伏せてある）",
                     "2": "使い方の誤り（repo・visibility・description の形が不正、--url が無い・不正）",
-                    "4": "host の設定の誤り・git が無い・git の credential から token が取れない"
+                    "4": "stdin の登録済みの資格情報が無い・端末からの入力・形式に合わない・対象（--url）と合わない・scope が足りない・期限が切れている（server からの起動でも直接起動でも同じ）"
                   }
                 }
               }
@@ -559,7 +562,10 @@
           "subcommands": [
             {
               "name": "create",
-              "description": "Gitea の REST API（/api/v1）を node の fetch から呼んで release を作り、asset を添付する（curl は使わない）。Gitea の URL は --url で受ける（必須）。token は実行時に git credential fill（protocol・host は --url から）で取り出し、出力に出さない。asset の添付が途中で失敗した時は、release は作成済みのまま、url・uploaded・failedAsset を返す。",
+              "description": "Gitea の REST API（/api/v1）を node の fetch から呼んで release を作り、asset を添付する（curl は使わない）。Gitea の URL は --url で受ける（必須）。token は、stdin の 1 行の JSON で渡される登録済みの資格情報（--url と同じ対象の物）だけを使う（Superbash の server から呼ぶ時も直接起動の時も同じ）。出力に出さない。asset の添付が途中で失敗した時は、release は作成済みのまま、url・uploaded・failedAsset を返す。",
+              "targetBinding": {
+                "credentialRef": "gitea"
+              },
               "spec": {
                 "usage": "gitea release create --url <url> [--title <title>] [--notes-file <file>] [--target <ref>] [--draft] [--prerelease] [--assets <file,...>] <repo> <tag>",
                 "in": {
@@ -623,7 +629,7 @@
                     "0": "release を作れた",
                     "1": "release の作成が失敗（認証・権限・重複など。message は伏せてある）",
                     "2": "使い方の誤り（repo・tag・path の形が不正、file が無い）",
-                    "4": "host の設定の誤り・git が無い・git の credential から token が取れない"
+                    "4": "stdin の登録済みの資格情報が無い・端末からの入力・形式に合わない・対象（--url）と合わない・scope が足りない・期限が切れている（server からの起動でも直接起動でも同じ）"
                   }
                 }
               }

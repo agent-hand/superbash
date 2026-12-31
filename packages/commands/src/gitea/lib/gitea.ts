@@ -1,17 +1,15 @@
 // gitea repo create・gitea release create: Gitea の REST API（/api/v1）を node の fetch から呼ぶ（curl は使わない）。
 // Gitea の URL は呼ぶ時の --url で受ける（host の設定に持たない）。
-// token は実行時に `git credential fill`（protocol・host は --url から）で取り出す。
-// Superbash の server から起動された時は、project scope に登録した token だけを使う（./credential.ts）。
-// 取り出した token は redactor に登録し、stdout・stderr・error message に出さない。
+// token は、stdin の 1 行の JSON で渡される登録済みの資格情報だけを使う（./use.ts）。Superbash の server からの起動でも直接起動でも同じ。
+// 子 process（git など）・環境変数・host の認証からは取らない（#107 第 5 版 4.9・10.4）。
+// 受け取った token は redactor に登録し、stdout・stderr・error message に出さない。
 
 import fs from 'node:fs';
 import path from 'node:path';
 
 import * as common from '../../lib/common.ts';
-import { EnvError, UsageError } from '../../lib/errors.ts';
-import { which, run } from '../../lib/proc.ts';
-import { PROJECT_STATE_ENV } from '../../lib/credentials.ts';
-import { projectToken } from './credential.ts';
+import { UsageError } from '../../lib/errors.ts';
+import { stdinCredential, requireOwnerScope } from './use.ts';
 
 const REQUEST_TIMEOUT_MS = 120_000;
 
@@ -20,27 +18,6 @@ function giteaTarget(values) {
   if (values.url === undefined || values.url === '') throw new UsageError('--url（Gitea の URL）が要る');
   const u = common.normalizeUrl(values.url, '--url');
   return { baseUrl: (u.origin + u.pathname).replace(/\/+$/, ''), host: u.host, protocol: u.protocol.slice(0, -1) };
-}
-
-/**
- * token を取る。取れなければ EnvError。
- * - Superbash の server から起動された時（SUPERBASH_PROJECT_STATE がある）は、project scope に登録した token だけを使う。
- *   未登録・scope が未確定・型に合わない時は拒否し、git credential fill へ fallback しない。
- * - それ以外（Superbash の外で直接起動）は、git credential fill の password を使う。
- */
-async function fetchToken(cfg, ctx) {
-  if (ctx.env[PROJECT_STATE_ENV] !== undefined) return projectToken(cfg, ctx);
-  const git = which('git', ctx.env);
-  if (!git) throw new EnvError('git が PATH に無い');
-  const input = `protocol=${cfg.protocol}\nhost=${cfg.host}\n\n`;
-  const env = { ...ctx.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
-  const r = await run(git, ['credential', 'fill'], { env, input, timeout: 30_000 });
-  const m = r.stdout.match(/^password=(.*)$/m);
-  if (r.status !== 0 || !m || m[1] === '') {
-    throw new EnvError(`git credential fill で ${cfg.host} の token が取れない`);
-  }
-  ctx.addSecret(m[1]);
-  return m[1];
 }
 
 class GiteaError extends Error {}
@@ -84,9 +61,15 @@ function client(cfg, token, ctx) {
   };
 }
 
-async function prepare(cfg, ctx) {
-  const token = await fetchToken(cfg, ctx);
-  return { cfg, api: client(cfg, token, ctx) };
+/**
+ * API の client を作る。
+ * server からの起動でも直接起動でも、stdin の資格情報だけを使う（起動の経路で分けない）。
+ * stdin が無い・端末・空・不正の時は invalid_input（終了 code 4）で、Gitea へ何も送らない。他の出所へ進まない。
+ * scopes は資格情報の scope（repo create が GET /user の後の確認に使う）。
+ */
+async function prepare(cfg, ctx, leaf) {
+  const cred = await stdinCredential(cfg, ctx, leaf);
+  return { cfg, api: client(cfg, cred.token, ctx), scopes: cred.scopes };
 }
 
 /** gitea repo create --url <url> <owner/name> [--visibility public|private] [--description d] */
@@ -95,7 +78,7 @@ async function repoCreate(values, ctx) {
   const repo = common.parseRepo(values.repo);
   const visibility = common.checkVisibility(values.visibility, ['public', 'private']);
   common.checkDescription(values.description);
-  const { api } = await prepare(target, ctx);
+  const { api, scopes } = await prepare(target, ctx, 'gitea repo create');
   const payload = { name: repo.name, private: visibility === 'private' };
   if (values.description !== undefined) payload.description = values.description;
   ctx.stderr.write(`publish: gitea repo create: ${repo.full}（${visibility}）\n`);
@@ -103,6 +86,7 @@ async function repoCreate(values, ctx) {
     // token の持ち主（GET /user の login）が owner と同じなら user の repo、違えば organization の repo。
     const me = await api('GET', '/user');
     const own = me && typeof me.login === 'string' && repo.owner.toLowerCase() === me.login.toLowerCase();
+    if (scopes) requireOwnerScope(scopes, own, 'gitea repo create');
     const apiPath = own ? '/user/repos' : `/orgs/${encodeURIComponent(repo.owner)}/repos`;
     const data = await api('POST', apiPath, { json: payload });
     const url = data && typeof data.html_url === 'string' ? ctx.redact(data.html_url) : null;
@@ -121,7 +105,7 @@ async function releaseCreate(values, ctx) {
   common.checkTarget(values.target);
   const notes = common.readNotes(values.notesFile, ctx.cwd);
   const assets = common.resolveAssets(values.assets, ctx.cwd);
-  const { api } = await prepare(target, ctx);
+  const { api } = await prepare(target, ctx, 'gitea release create');
   const base = { repo: repo.full, tag, draft: values.draft, prerelease: values.prerelease, assets };
   const rel = `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/releases`;
   const payload = {
