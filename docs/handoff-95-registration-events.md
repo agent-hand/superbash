@@ -368,3 +368,98 @@ T-01〜T-12、T-24、T-30〜T-46、T-48〜T-50、T-53〜T-58。隣の担当: 登
 - Stage の Drop: task の abort、fd 2 の復帰、一時 dir の削除。移植元の st.server.stop() は無い。
 - doc comment: 移植元の「未確定（PR に明記する）: callback の method、server の callback 設定の渡し方、put の観測の方法」の行は新しい方に無い。
 - この読み比べは読み取りだけで、試験ファイルは変更していない（sha256 は 03:57 の節のまま）。試験の再実行もしていない。
+
+## 2026-12-31T01:00Z の追記（bb-571n5w・bb-umhq3x・bb-lozum0: fixture 補正の先行 PR #169 と mount の local 保全）
+
+この節が最新の状態。これより前の節は当時の記録としてそのまま残す。
+
+### 対象
+
+- PR 用 worktree: `.scratch/t95-fix-pr`、branch `test/95-oauth-test-fixture-fix`（起点 52df5f6 = `integration/80-05-oauth` の先端）。
+- 合成の検証用 worktree: `.scratch/t95-fix-join`（a3547e0b の detached。#47/#96 固定 + #95 の 4 ファイル + mount + fixture 補正。未 commit のまま保持）。
+- mount の local branch: `test/95-internal-mount-local`（108f994。push していない）。
+
+### 実施内容
+
+1. 不一致の特定: 内部 events・内部 expiry・外側 events の fixture は、`credentialRef` を宣言した登録画面が別の最上位の葉（`reg-cb`・`reg-cb2`・`reg-poll`・`probe-cb-reg`）へ submit していた。a3547e0b の `apps::plan_submit` は同一の最上位で無い送信先を拒否する。
+2. 最小補正: 登録葉を各最上位 command の `subcommands` へ移し、`submit.command` を「`<top> <葉>`」にした。葉の名前・記録ファイル名・JS・定数・assert・期待値は変えていない。
+3. Board の選択 B（bb-umhq3x）に従い、commit を 2 本に分けた。
+   - fixture 補正: d3f24e18777806d482bfe3828d217be091a2c5da（試験 3 ファイル、19 行追加・31 行削除）。push 済み。
+   - mount（`server.rs` の `#[cfg(test)] mod` 宣言 2 件、10 行追加）: 108f994baf5a9ae01a600156d5d1c9960cd23018。local だけ。
+4. draft PR #169 を `integration/80-05-oauth` 宛に作成した（https://github.com/agent-hand/superbash/pull/169）。本文は `Closes #95`（bb-lozum0 の訂正に従う）。
+5. Development の紐付け: GraphQL の `addCloseIssueReferences` を 1 回実行した（2026-12-31T00:58:06Z、issueId `I_kwDOV2rQLs8AAAABuG2btg`、pullRequestIds `PR_kwDOV2rQLs8AAAABbtK-4Q`、終了コード 0）。
+
+### 確認できた事実（実測・読み戻し）
+
+- 合成木（a3547e0b + #95 の 4 ファイル + mount + 補正）: `cargo test -p superbash --no-run` は exit 0・error 0 件。内部 9 件（events 6 + expiry 3）は 1 回の実行で 9 passed・0 failed・0 ignored。
+- 52df5f6 + 補正だけ（PR の試験の木）: `cargo test -p superbash --no-run` は exit 0・error 0 件（コンパイルだけ）。
+- 52df5f6 + 補正 + mount: `cargo test -p superbash --lib --no-run` は exit 101・error 11 件（`crate::credential`・`Caller`・`with_events`・`with_credentials`・`SuperbashServer::status` が無い、`submit` の引数の数が違う）。mount を PR に入れない理由。
+- 補正の前後で assert・panic の数は 4 ファイルとも同じ（85→85、16→16、81→81、18→18）。`#[ignore]` は 0 件。
+- PR #169 の読み戻し: draft・OPEN、base `integration/80-05-oauth`、`closingIssuesReferences` に #95。Issue #95 は OPEN。Issue 側の `closedByPullRequestsReferences` に #119（MERGED）と #169（draft・OPEN）。
+- remote に `test/95-internal-mount-local` は無い（`git ls-remote` が空）。
+- 「feature5」= `integration/80-05-oauth` は Board の bb-umhq3x で確認済み。
+
+### 証跡
+
+作業機の `.scratch/logs-95-fix/`（repo には入れていない）。sha256 は PR #169 の本文の E 表に在る。
+
+- `04-compile-fixed.log`、`05-internal9-run.log`（合成木のコンパイルと 9 件の実行）
+- `06-join-full-vs-a3547e0b.patch`、`07-fixture-only-vs-52df5f6.patch`、`08-mount-vs-a3547e0b.patch`
+- `09-8005-fixture-only-compile.log`、`10-mount-vs-52df5f6.patch`、`11-8005-with-mount-compile.log`、`12-pr-fixture-commit.patch`、`13-link-mutation.log`
+- PR 本文の原稿: `.scratch/pr-95-fixture-body.md`（T-22・T-25・T-26 の対照表を含む）
+
+### 未実施・未検証
+
+- 外側の試験（`tests/registration_events.rs` の 6 件、`tests/registration_expiry.rs` の 3 件）は今回実行していない。既存の Red のまま保持。
+- PR の木（52df5f6 + 補正）の上では、内部 9 件は mount が無いので実行されない。9 passed は合成木の上の結果で、正式の受入先の結果では無い。
+- T-22・T-25・T-26 の panic stub は除去していない（指示どおり）。対照表は親が読取りで作った物で、実行での等価の確認では無い。
+- 読取りレビューのサブエージェント（expiry の対照と mount 位置）は、推論セッションの切替で完了の結果を返していない。mount 位置の (a)〜(e) の独立の読取りレビューは未完了。合成木の `server.rs` の差分が mod 宣言 10 行だけである事は `08-mount-vs-a3547e0b.patch` で確認した。
+- GitHub の画面での Development 欄の表示、GitHub Actions、実 binary・実 Host・実認可は確かめていない。
+
+### 残作業・阻害要因
+
+- #47/#96 が合流した正規の受入枝がまだ無い。それまで mount は remote に出さず、PR #169 は draft のまま merge しない。Issue #95 は OPEN のまま。
+- PR #169 を merge すると `Closes #95` と Development の紐付けで #95 が自動で閉じる。mount 込みの 9 件を正式の受入先で確認する前に merge しない事。
+
+### 再開の手順
+
+1. 正規の受入枝が出来たら、その先端から branch を切り、`git cherry-pick 108f994`（または `.scratch/logs-95-fix/08-mount-vs-a3547e0b.patch` を適用）で mount を入れる。fixture 補正（d3f24e1）が受入枝に無ければ先に入れる。
+2. `cargo test -p superbash --lib -- registration_events_internal_tests registration_expiry_internal_tests` を実行し、9 件の結果を記録する。
+3. 9 件が通ったら、T-22・T-25・T-26 の panic stub の整理を Board・Sam に確認してから行う。
+4. 結果を PR と Issue #95 に記録し、Board・Sam へ報告する。merge と close は指示を受けてから。
+5. 不要になった worktree（`.scratch/t95-fix-join`・`.scratch/t95-fix-pr`・`.scratch/t95-join`・`.scratch/t95-join-f57`）の撤収は、証跡の保持の指示が解けてから行う。
+
+## 2026-12-31T01:10Z の追記（読取りレビューの結果の回収。この節が最新）
+
+01:00Z の節の「読取りレビューのサブエージェントは結果を返していない。独立の読取りレビューは未完了」は古い状態。レビューはその後に結果を返した。それ以外の 01:00Z の記述はそのまま有効。
+
+### 実施内容
+
+- 読取りだけのサブエージェント（expiry の対照と mount 位置。cargo・編集なし）の結果を受け取り、親が grep で照合した。
+
+### 確認できた事実（親の grep で確認した物）
+
+- 4 ファイル（外側・内部の events と expiry）は、合成木 `.scratch/t95-fix-join` と PR の木 `.scratch/t95-fix-pr` で同一（`cmp`）。
+- PR #169 の本文の対照表の行番号（外側 115・122・123・124・127、137・142・147・149・150、163・164・168・170・174。内部 285・293・294・299・302、311・316・321・323・324、332・333・339・341・345）は grep の結果と一致する。
+- サブエージェントの報告の assert の行番号（外側 117・125…、内部 302・309… など）は実ファイルと合わない。行番号は PR 本文の方を使う事。
+- 定数: TTL は外側 27 行・内部 22 行とも 600 秒。CODE・TOKEN は外側（24・25 行）と内部（24・25 行）で文字列が違う（どちらも合成の値）。
+- T-22 の漏れ検査の対象: 外側は 125 行の `r.to_string()`、内部は 300 行の `serde_json::to_string(&r)`（`CallToolResult` 全体）。
+- 内部の `launches`（229-238 行）は `probe-cb-reg.jsonl` の行だけを数える。別の command が起動しても、この数は増えない。外側の `launches`（78-80 行）は `Seen` の件数。
+- 内部の callback（218-222 行）は HTTP route を通さず `deliver_callback` を直接呼ぶ。
+- 合成木の `server.rs` の mod 宣言は 1173-1174 行（既存の `register_v12_internal_tests`）、1178-1179 行（events）、1183-1184 行（expiry）。`impl ServerHandler for ConnectionServer`（1112 行から）の後、`mod connection_tests`（1187 行）の前の最上位に在る。
+
+### サブエージェントの読取りの結論（親は上の点以外を再確認していない）
+
+- 3 試験とも、試験本体の `assert!`・`assert_eq!` は期待値・進める時間・繰返し回数・文言が内部と対応する。
+- 一対一で無い所: (1) 外側 `fixture()` の無条件 panic は内部に対応が無い、(2) `id_of`・`begin_state` は外側が `panic!`、内部が `expect`、(3) T-22 の漏れ検査の文字列と文字列化の対象が違う、(4) 起動回数の観測の範囲が違う、(5) callback の経路が違う。
+- mount の (a)〜(e): 2 件とも `#[cfg(test)]` 付き、`#[path]` のファイルは `src/mcp/` に実在、最上位で既存の宣言と同じ形、参照する名前は `server.rs` で定義または use 済み、`server.rs` の差分は mod 宣言の 10 行だけ。
+
+### 未実施・未検証（01:00Z の節に加える物）
+
+- `deliver_callback` と HTTP の callback が同じ状態遷移に成るかは読んでいない。
+- `CredentialManager::put_calls` の定義は、このレビューでは読んでいない。
+- 対照は読取りによる物で、外側の 3 試験は stub の panic の為に本体の assert まで実行された事が無い。
+
+### 残作業・再開の手順
+
+01:00Z の節のとおり。stub を整理する時は、上の「一対一で無い所」の (3)〜(5) を Board・Sam の判断の材料として示す事。

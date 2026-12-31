@@ -9,7 +9,7 @@
 use super::*;
 use crate::consumer::ToolsetSource;
 use crate::credential::CredentialManager;
-use crate::mcp::registration_events::Events;
+use crate::mcp::registration_events::{Delivered, Events};
 use crate::npm::Npm;
 use crate::prepare::{SourceDir, prepare_sources};
 use serde_json::{Map, Value, json};
@@ -73,7 +73,6 @@ fn write_toolset(dir: &Path, record: &Path) {
                 "name": "probe-cb",
                 "description": "登録を宣言する合成の command（probe-cb）。",
                 "tool": "reg-cli",
-                "spec": { "subcommand": "probe-cb", "usage": "reg-cli probe-cb" },
                 "register": {
                     "available": true,
                     "credentialRef": "probe-c",
@@ -81,18 +80,13 @@ fn write_toolset(dir: &Path, record: &Path) {
                         "title": "probe-cb の登録",
                         "fields": [{ "name": "target", "label": "対象", "required": true }]
                     },
-                    "submit": { "command": "probe-cb-reg" }
-                }
-            },
-            {
-                "name": "probe-cb-reg",
-                "description": "合成の登録コマンド（probe-cb-reg）。",
-                "tool": "reg-cli",
-                "spec": {
-                    "subcommand": "probe-cb-reg",
-                    "usage": "reg-cli probe-cb-reg",
-                    "in": { "options": {} }
-                }
+                    "submit": { "command": "probe-cb probe-cb-reg" }
+                },
+                "subcommands": [{
+                    "name": "probe-cb-reg",
+                    "description": "合成の登録コマンド（probe-cb-reg）。",
+                    "spec": { "usage": "reg-cli probe-cb-reg", "in": { "options": {} } }
+                }]
             }
         ]
     });
@@ -221,11 +215,10 @@ impl Fixture {
     }
 
     /// HTTP route は通さない。期限判定に使う時刻は、進めた clock と同じずれの `Instant`。
-    fn callback(&self, state: &str, code: &str) {
+    fn callback(&self, state: &str, code: &str) -> Delivered {
         let now = Instant::now() + self.skew;
-        let _ = self
-            .events
-            .deliver_callback(state, vec![("code".into(), code.to_string())], now);
+        self.events
+            .deliver_callback(state, vec![("code".into(), code.to_string())], now)
     }
 
     fn puts(&self) -> usize {
@@ -241,6 +234,20 @@ impl Fixture {
                 .collect(),
             Err(_) => Vec::new(),
         }
+    }
+
+    /// 記録 directory の全ファイルの行数。`probe-cb-reg` 以外の sub の起動も数える。
+    fn launches_all(&self) -> usize {
+        fs::read_dir(&self.record)
+            .unwrap()
+            .map(|e| {
+                fs::read_to_string(e.unwrap().path())
+                    .unwrap()
+                    .lines()
+                    .filter(|l| !l.is_empty())
+                    .count()
+            })
+            .sum()
     }
 }
 
@@ -294,7 +301,11 @@ async fn callback_after_expiry_is_expired_t22() {
     let state = begin_state(&seen);
 
     f.advance(TTL + Duration::from_secs(1));
-    f.callback(&state, CODE);
+    assert_eq!(
+        f.callback(&state, CODE),
+        Delivered::Ignored,
+        "T-22: 期限の後の callback が受理された"
+    );
     let r = f.status(&id).await;
     assert_eq!(status_of(&r), "expired", "T-22: {}", sc(&r));
     assert_eq!(
@@ -303,6 +314,7 @@ async fn callback_after_expiry_is_expired_t22() {
         "T-22: 期限の後に登録コマンドが起きた"
     );
     assert_eq!(f.puts(), 0, "T-22: put が呼ばれた");
+    assert_eq!(f.launches_all(), 1, "T-22: 別の sub の登録コマンドが起きた");
     let text = serde_json::to_string(&r).unwrap();
     for needle in [CODE, TOKEN, state.as_str()] {
         assert!(!text.contains(needle), "T-22: {needle} が出ている: {text}");
@@ -328,6 +340,7 @@ async fn status_until_expiry_is_expired_t25() {
     }
     assert_eq!(f.launches().len(), 1, "T-25: 登録コマンドが起きた");
     assert_eq!(f.puts(), 0, "T-25: put が呼ばれた");
+    assert_eq!(f.launches_all(), 1, "T-25: 別の sub の登録コマンドが起きた");
 }
 
 /// T-26: callback URL を渡していない登録処理で、登録コマンドが `wait: callback` を返すと `failed`。
@@ -349,4 +362,5 @@ async fn callback_wait_without_callback_url_fails_t26() {
         "T-26: callbackUrl を渡している: {first}"
     );
     assert_eq!(f.puts(), 0, "T-26: put が呼ばれた");
+    assert_eq!(f.launches_all(), 1, "T-26: 別の sub の登録コマンドが起きた");
 }

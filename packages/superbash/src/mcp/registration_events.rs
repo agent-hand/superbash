@@ -90,6 +90,8 @@ pub enum Due {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Next {
     Wait(Wait),
+    /// 再開の step が入力を求めた（待ちは無い。後で `open` で次の待ちを始められる）
+    Idle,
     Terminal,
 }
 
@@ -156,6 +158,8 @@ enum Phase {
     },
     /// 再開の step が走行中（同時に 1 つだけ。P-HK-16）
     Running,
+    /// 待ちを抜けて入力待ちへ戻った（event を待たない。期限は最初の `open` から続く）
+    Idle,
     /// 終端。state は持たない。`purge_at` を過ぎたら記録を落とす
     Ended {
         end: End,
@@ -235,6 +239,13 @@ impl Events {
             return Ok(None);
         }
         random_state().map(Some)
+    }
+
+    /// `begin` の context に渡す state（`StartContext` は state が必須）。callback URL が無くても出す。
+    /// `prepare_state` と同じく、この時点では有効でない。callback URL が無い時は、`open` が
+    /// `Wait::Callback` を `NoCallbackUrl` で拒むので、有効にならない。
+    pub fn issue_state(&self) -> Result<String, EventError> {
+        random_state()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Record>> {
@@ -364,7 +375,7 @@ impl Events {
                 End::Expired => Due::Expired,
                 End::Cancelled => Due::Cancelled,
             },
-            Phase::Running | Phase::AwaitCallback { .. } => Due::Waiting,
+            Phase::Running | Phase::Idle | Phase::AwaitCallback { .. } => Due::Waiting,
             Phase::AwaitPoll { at } => {
                 if now < *at {
                     return Due::Waiting;
@@ -405,12 +416,17 @@ impl Events {
                 rec.phase = self.ended(End::Finished, now);
                 return Ok(());
             }
-            Next::Wait(w) => w,
+            Next::Wait(w) => Some(w),
+            Next::Idle => None,
         };
         if now >= rec.deadline {
             rec.phase = self.ended(End::Expired, now);
             return Err(EventError::Expired);
         }
+        let Some(wait) = wait else {
+            rec.phase = Phase::Idle;
+            return Ok(());
+        };
         match self.phase_of(wait, now) {
             Ok(p) => {
                 rec.phase = p;

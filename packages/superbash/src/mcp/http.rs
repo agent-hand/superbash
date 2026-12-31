@@ -305,6 +305,60 @@ impl Bound {
                     if by_repo && req.uri().path() != CALLBACK_PATH && let Err(e) = repo_from_uri(req.uri()) {
  return (StatusCode::BAD_REQUEST, e).into_response();
  }
+                    // MCP セッションも project の header も無い道具の呼出しは、資格情報の scope が決まらない。
+                    // transport の拒否に任せず、道具の結果の形で scope_unbound を返す（Issue #96）。
+                    let unbound = req.method() == axum::http::Method::POST
+                        && !req.headers().contains_key("mcp-session-id")
+                        && !req.headers().contains_key(super::server::PROJECT_HEADER);
+                    if unbound {
+                        // 止めるのは、rmcp が session 無しで拒否した道具の呼出しだけ。session を持たない版
+                        // （2026-07-28 以降）の要求は rmcp が通すので、scope の判定は道具の側に任せる。
+                        const SESSION_REQUIRED: &[u8] = b"Bad Request: Session ID is required";
+                        let (parts, body) = req.into_parts();
+                        let Ok(bytes) = axum::body::to_bytes(body, 16 * 1024 * 1024).await else {
+                            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+                        };
+                        let call_id = serde_json::from_slice::<serde_json::Value>(&bytes)
+                            .ok()
+                            .filter(|v| {
+                                v.get("method").and_then(serde_json::Value::as_str)
+                                    == Some("tools/call")
+                            })
+                            .map(|v| v.get("id").cloned().unwrap_or(serde_json::Value::Null));
+                        let req = Request::from_parts(parts, axum::body::Body::from(bytes));
+                        let resp = next.run(req).await;
+                        let Some(id) = call_id else {
+                            return resp;
+                        };
+                        if resp.status() != StatusCode::BAD_REQUEST {
+                            return resp;
+                        }
+                        let (head, body) = resp.into_parts();
+                        let Ok(text) = axum::body::to_bytes(body, 64 * 1024).await else {
+                            return StatusCode::BAD_REQUEST.into_response();
+                        };
+                        if text.as_ref() != SESSION_REQUIRED {
+                            return axum::response::Response::from_parts(
+                                head,
+                                axum::body::Body::from(text),
+                            );
+                        }
+                        let reply = serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "content": [{ "type": "text", "text": "scope_unbound: MCP セッションも project の指定も無い" }],
+                                "structuredContent": { "code": "scope_unbound" },
+                                "isError": true
+                            }
+                        });
+                        return (
+                            StatusCode::OK,
+                            [(axum::http::header::CONTENT_TYPE, "application/json")],
+                            reply.to_string(),
+                        )
+                            .into_response();
+                    }
                     next.run(req).await
                 },
             ),
@@ -336,7 +390,8 @@ pub async fn serve(server: SuperbashServer, host: &str, port: u16) -> Result<()>
 
 /// `serve` の接続単位の版（toolset は接続 URL の `repo` で選ぶ）。
 pub async fn serve_connections(server: ConnectionServer, host: &str, port: u16) -> Result<()> {
-    let bound = bind(host, port).await?;
+    // callback の route と登録の記録は、同じ `Events` を見る（Issue #50。別々だと callback が登録へ届かない）。
+    let bound = bind(host, port).await?.with_events(server.events().clone());
     println!("superbash: listening on http://{}{ENDPOINT}", bound.addr);
     until_signal(bound.run_connections(server)).await
 }
