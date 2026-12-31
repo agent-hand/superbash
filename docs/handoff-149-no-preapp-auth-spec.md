@@ -56,4 +56,9 @@ Board `bb-90aaxi`（送り主 sam-http）。#149 の 09:47・09:55 の本人方�
 
 ### commit と検証の記録
 
-（下に追記する。）
+- 仕様と引継ぎの初版の commit: `ce77921`（local だけ。push していない）。
+- `git diff --cached --check`: 出力なし（終了 code 0）。
+- 見出しの読み戻し: 仕様は 0〜6 章、168 行。仮の文言「独立の照合の結果を受けて書く」は 0 件。
+- 旧 PR #150 の worktree `repo/spec-149`: 先頭は `889d188` のまま、`git status --short` は出力なし。
+- この記録の追記は、`ce77921` の次の commit に入る。
+- Board への返信（`bb-90aaxi`）は、この追記の commit の後に送る。送信の成否はこの文書には書いていない（再開の時は `check_messages` で確かめる）。
