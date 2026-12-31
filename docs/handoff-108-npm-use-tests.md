@@ -741,3 +741,10 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
 2. 製品の新しい固定 SHA が出たら、`repo/verify-108-on-111` を作り直すか製品側を更新し、`cd packages/commands && for f in static npm-registry-fixture npm-credential-use-http npm-credential-use-refusals npm-credential-use-npmjs publish; do node --test tests/$f.test.js; done` を実行する。
 3. K-08 が終了 code 1 と決まった時だけ、`npm-credential-use-refusals.test.js` の 218 行の期待を直す。
 4. 結果をこの文書へ追記する。
+
+### 第 12 版の追記 1（push。上の節より新しい状態）
+
+- Board の指示 `bb-w14fhn`（独立試験の修正と通常 push は PR #203 に限る）に沿って、枝 `test/108-npm-use-http` を通常 push した（force 無し）。remote は `fbdeb50` から `f705f3d` へ進んだ（ls-remote で一致を確認）。試験の SHA は `6b29134` のまま。
+- この追記の commit も同じ枝へ push する。push 後の PR #203 の head は、この追記の commit になる（試験 file は `6b29134` と同じ）。
+- 上の「未実施・未確認」の「push していない（origin は `fbdeb50`）」は古い状態。検証 worktree の合成を commit していない事、PR #203 が draft のままである事、merge・Close をしていない事は変わらない。
+- Board への結果報告（固定 SHA・件数・失敗位置、K-50 と K-08 の判断の依頼）は、この追記の時点では未送信。次の手順は、結果報告を 1 回送り、`check_messages` で返信を読む事。
