@@ -23,9 +23,9 @@
 ### 未実施・残り（最新）
 
 - 独立レビュー反映後の再レビュー、Sam のレビュー。
-- この base（`c11f098`）単独では Red 4/6 が想定。Green は #182 の製品 `e5df361`（remote に無い。local の枝だけ）との合成で 6/6（過去の実測。今回は再試験していない）。
+- この base（`c11f098`）単独では Red 4/6 が想定。Green は #182 の製品 `e5df361` との合成で 6/6（過去の実測。今回は再試験していない）。`e5df361` は PR #187 の作成時点では local の枝だけと記録したが、その後の読み取り（`git fetch` 後）で `origin/feat/182-initial-select` に在る事を確かめた（下の PR #188）。
 - 過剰制約の軽い候補 4 点（下の旧節）は Sam へ報告済みで、試験は変えていない。
-- Issue #183 の timeline に PR #188 からの参照（04:20:02Z、`willCloseTarget: false`）が在る。内容は見ていない。
+- PR #188（#182 の製品。読み取りだけで確認）: `feat/182-initial-select` → `integration/80-06-credential-manager`、OPEN・draft、6 file、`closingIssuesReferences` は #182、head は `8c197897de518a2af2e7e4b30f0e27a1abaa3cac`。`e5df361` はその祖先で、`e5df361..8c19789` は文書 3 commit、差分は `docs/handoff-182-initial-select.md` の 1 file だけ。head `8c19789` での試験の実行はしていない（Green 6/6 の実測は `e5df361` に対する物）。PR #188 の中身のレビューはしていない。
 - 使い捨て worktree `repo/scratch-183-probe` は残っている。
 - merge で #183 が自動で閉じるかは確かめていない（base が既定 branch で無い）。
 
