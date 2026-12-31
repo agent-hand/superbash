@@ -213,7 +213,9 @@ fn random_state() -> Result<String, EventError> {
 }
 
 impl Events {
-    /// `callback_url` は明示の値だけ（待ち受けの host・port から推測しない。P-HK-14）。
+    /// `callback_url` は呼び手が渡す値だけ。この型は待ち受けの host・port から推測しない（P-HK-14）。
+    /// 例外は直接の loopback 起動だけ: `http::serve_connections` が、自分で bind した loopback の address と port から作って渡す
+    /// （Issue #177。#144 の提案 7 章）。待ち受けが loopback で無い時と `--host` が CIDR の時は None のまま。
     pub fn new(callback_url: Option<String>) -> Self {
         Self {
             inner: Arc::new(Mutex::new(HashMap::new())),
