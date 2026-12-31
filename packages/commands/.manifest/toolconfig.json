@@ -404,8 +404,24 @@
         "available": true,
         "credentialRef": "npm",
         "screen": {
-          "title": "npmjs.com 接続",
-          "fields": []
+          "title": "npm レジストリ接続",
+          "description": "npmjs / Private Registry を選択し、Private Registry の場合は URL を入力",
+          "fields": [
+            {
+              "name": "registryType",
+              "label": "接続先の区分",
+              "type": "select",
+              "options": [
+                { "value": "npmjs", "label": "npmjs" },
+                { "value": "private-registry", "label": "Private Registry" }
+              ]
+            },
+            {
+              "name": "registry",
+              "label": "Private Registry の URL",
+              "description": "Private Registry を選んだ時だけ必要。npmjs の時は空のままにする"
+            }
+          ]
         },
         "submit": {
           "command": "npm credential register",

@@ -56,6 +56,15 @@ test('宛先を持たない: src/ と tools/ の code と manifest に、設定 
   // npm の登録（#49）だけは、正規の registry の 1 つに固定する（docs/specs/npm-credential-registration.md 4 章）。
   // 定数を置く 1 file と、それを中に含む npm の dist の 2 file に限り、定数の文字列そのもの（引用符付きの完全一致）だけを除いてから、同じ禁止を全て当てる。
   const npmFixed = ['https://registry.npmjs.org/', 'registry.npmjs.org'];
+  // npm の Private Registry の登録（#49。同じ仕様の 12 章）は、接続先の origin を持たない（登録の入力で受ける）。
+  // 内部の HTTP の手順に要る、製品に固有の 2 つの文字列（公開設定の接頭辞、Web login の相対の path）だけを、
+  // 定数を置く 1 file と npm の dist の 2 file に限り、引用符付きの完全一致で除く。他の禁止は全て当てる。
+  const privateFixed = ['window.__VERDACCIO_BASENAME_UI_OPTIONS=', '-/verdaccio/sec/login'];
+  const privateFixedFiles = new Set([
+    path.join(ROOT, 'src', 'npm', 'lib', 'private-registry.ts'),
+    path.join(ROOT, 'tools', 'npm', 'dist', 'cli.mjs'),
+    path.join(ROOT, 'tools', 'npm', 'dist', 'main.mjs'),
+  ]);
   const npmFixedFiles = new Set([
     path.join(ROOT, 'src', 'npm', 'lib', 'registry.ts'),
     path.join(ROOT, 'tools', 'npm', 'dist', 'cli.mjs'),
@@ -65,6 +74,9 @@ test('宛先を持たない: src/ と tools/ の code と manifest に、設定 
     let text = fs.readFileSync(f, 'utf8').replace(/"\$schema":\s*"[^"]*"/, '');
     if (npmFixedFiles.has(path.resolve(f))) {
       for (const v of npmFixed) for (const q of ["'", '"']) text = text.split(q + v + q).join(q + q);
+    }
+    if (privateFixedFiles.has(path.resolve(f))) {
+      for (const v of privateFixed) for (const q of ["'", '"']) text = text.split(q + v + q).join(q + q);
     }
     for (const re of forbidden) assert.equal(re.test(text), false, `${path.relative(ROOT, f)} に ${re}`);
   }

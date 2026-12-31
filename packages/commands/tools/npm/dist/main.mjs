@@ -541,6 +541,60 @@ function officialUrl(value, hosts = OFFICIAL_HOSTS) {
   return u;
 }
 
+// src/npm/lib/private-registry.ts
+var NPMJS_TYPE = "npmjs";
+var PRIVATE_TYPE = "private-registry";
+var UI_OPTIONS_PATH = "-/static/ui-options.js";
+var WEB_LOGIN_PATH = "-/verdaccio/sec/login";
+var TOKENS_PATH = "-/npm/v1/tokens";
+var WHOAMI_PATH = "-/whoami";
+var UI_OPTIONS_PREFIX = "window.__VERDACCIO_BASENAME_UI_OPTIONS=";
+var SUPPORTED_VERSIONS = ["6.11.6", "7.0.0", "7.2.1"];
+var LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
+var MAX_URL_LENGTH = 2048;
+var isSupportedVersion = (v) => typeof v === "string" && SUPPORTED_VERSIONS.includes(v);
+var seriesOf = (version) => Number(version.split(".")[0]);
+function privateBase(value) {
+  if (typeof value !== "string" || value === "" || value.length > MAX_URL_LENGTH) return null;
+  let u;
+  try {
+    u = new URL(value);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && LOOPBACK_HOSTS.includes(u.hostname))) return null;
+  if (u.username !== "" || u.password !== "") return null;
+  u.search = "";
+  u.hash = "";
+  if (!u.pathname.endsWith("/")) u.pathname += "/";
+  return u.href;
+}
+function privateUrl(base, rel) {
+  let b;
+  let u;
+  try {
+    b = new URL(base);
+    u = new URL(rel, b);
+  } catch {
+    return null;
+  }
+  if (u.origin !== b.origin || !u.href.startsWith(b.href)) return null;
+  if (u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "") return null;
+  return u.href;
+}
+function publicVersion(text) {
+  if (!text.startsWith(UI_OPTIONS_PREFIX) || !text.endsWith(";")) return null;
+  let v;
+  try {
+    v = JSON.parse(text.slice(UI_OPTIONS_PREFIX.length, -1));
+  } catch {
+    return null;
+  }
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return null;
+  const version = v.version;
+  return isSupportedVersion(version) ? version : null;
+}
+
 // src/npm/lib/register.ts
 var PERMISSION = "read-write";
 var EXPIRES = ["7", "30", "90"];
@@ -604,6 +658,13 @@ var selectScreen = () => ({
 var reauthScreen = () => ({
   title: "npm \u30D1\u30B9\u30EF\u30FC\u30C9\u306E\u518D\u5165\u529B",
   fields: [{ name: "password", label: "npm \u306E\u30D1\u30B9\u30EF\u30FC\u30C9", type: "password", required: true }]
+});
+var privateAuthScreen = () => ({
+  title: "Private Registry \u306E\u8A8D\u8A3C",
+  fields: [
+    { name: "username", label: "ID", type: "text", required: true },
+    { name: "password", label: "\u30D1\u30B9\u30EF\u30FC\u30C9", type: "password", required: true }
+  ]
 });
 async function credentialRegister(_values, ctx, deps = {}) {
   const doFetch = deps.fetch ?? ((input, init) => globalThis.fetch(input, init));
@@ -722,6 +783,63 @@ async function credentialRegister(_values, ctx, deps = {}) {
       }
     };
   }
+  const is2xx = (reply) => reply !== null && reply.status >= 200 && reply.status <= 299;
+  async function callPrivate(method, base, rel, opt = {}) {
+    const href = privateUrl(base, rel);
+    if (href === null) return null;
+    const headers = { accept: opt.authorization === void 0 && opt.body === void 0 ? "*/*" : "application/json" };
+    if (opt.body !== void 0) headers["content-type"] = "application/json";
+    if (opt.authorization !== void 0) headers.authorization = opt.authorization;
+    try {
+      const res = await doFetch(href, {
+        method,
+        headers,
+        body: opt.body === void 0 ? void 0 : JSON.stringify(opt.body),
+        redirect: "manual",
+        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS)
+      });
+      const text = String(await res.text());
+      if (text.length > MAX_REPLY_CHARS) return null;
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+      }
+      return { status: res.status, headers: res.headers, text, json };
+    } catch {
+      return null;
+    }
+  }
+  async function privateBegin(registry) {
+    const base = privateBase(registry);
+    if (base === null) return failed("registry_invalid");
+    const reply = await callPrivate("GET", base, UI_OPTIONS_PATH);
+    const version = reply !== null && reply.status === 200 ? publicVersion(reply.text) : null;
+    if (version === null) return failed("version_unknown");
+    return { exitCode: EXIT.OK, result: { kind: "input", screen: privateAuthScreen(), context: { phase: "private-auth", registry: base, version } } };
+  }
+  async function privateIssue(base, version, username, password) {
+    const body = { password, readonly: false, cidr_whitelist: [] };
+    let authorization;
+    if (seriesOf(version) === 6) {
+      if (username.includes(":")) return failed("auth_failed");
+      const basic = Buffer.from(`${username}:${password}`, "utf8").toString("base64");
+      ctx.addSecret(basic);
+      authorization = `Basic ${basic}`;
+    } else {
+      const login = await callPrivate("POST", base, WEB_LOGIN_PATH, { body: { username, password } });
+      if (!is2xx(login) || !isObj(login.json) || !isText(login.json.token)) return failed("auth_failed");
+      ctx.addSecret(login.json.token);
+      authorization = `Bearer ${login.json.token}`;
+    }
+    const issued = await callPrivate("POST", base, TOKENS_PATH, { authorization, body });
+    if (!is2xx(issued) || !isObj(issued.json) || !isText(issued.json.token)) return failed("issue_failed");
+    const token = issued.json.token;
+    ctx.addSecret(token);
+    const who = await callPrivate("GET", base, WHOAMI_PATH, { authorization: `Bearer ${token}` });
+    if (!is2xx(who) || !isObj(who.json) || who.json.username !== username) return failed("verify_failed");
+    return { exitCode: EXIT.OK, result: { kind: "completed", target: base, credentials: { kind: PRIVATE_TYPE, registry: base, token, expiresAt: null } } };
+  }
   const raw = (await readInput()).replace(/\r?\n$/, "");
   if (raw === "" || /[\r\n]/.test(raw)) return failed("bad_request", EXIT.USAGE);
   let req;
@@ -734,8 +852,12 @@ async function credentialRegister(_values, ctx, deps = {}) {
   if (req.op === "begin") {
     const c2 = req.context;
     if (!isObj(req.input) || !isObj(c2) || !isText(c2.registrationId) || !isText(c2.state)) return failed("bad_request", EXIT.USAGE);
-    if (Object.keys(req.input).length !== 0) return failed("bad_request");
-    return begin();
+    const input = req.input;
+    if (Object.keys(input).length === 0) return begin();
+    if (!onlyKeys(input, ["registryType", "registry"])) return failed("bad_request");
+    if (input.registryType === NPMJS_TYPE) return input.registry === void 0 || input.registry === "" ? begin() : failed("bad_request");
+    if (input.registryType === PRIVATE_TYPE) return privateBegin(input.registry);
+    return failed("bad_request");
   }
   if (req.op !== "resume") return failed("bad_request", EXIT.USAGE);
   const event = req.event;
@@ -794,6 +916,13 @@ async function credentialRegister(_values, ctx, deps = {}) {
       };
     }
     return issueToken(c.session, issue, c.reauth.password, got.token);
+  }
+  if (c.phase === "private-auth") {
+    if (!values || !onlyKeys(c, ["phase", "registry", "version"])) return failed("bad_request");
+    const base = privateBase(c.registry);
+    if (base === null || base !== c.registry || !isSupportedVersion(c.version)) return failed("bad_request");
+    if (!onlyKeys(values, ["username", "password"]) || !isText(values.username) || !isText(values.password)) return failed("bad_request");
+    return privateIssue(base, c.version, values.username, values.password);
   }
   return failed("bad_request");
 }
