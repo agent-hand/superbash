@@ -385,3 +385,10 @@
 3. #111 の直接 HTTP の実装が出たら、その code に新しい 2 file を当て、失敗を 1 件ずつ「製品」か「試験」かに分ける。
 4. push・PR は Board の指示が在ってから行う。
 - 旧 file: この枝では `git rm` した（偽の npm・tar CLI の argv を見る 18 件）。原本は `2c0c962` と枝 `test/108-npm-use-adr-0001` に残る。戻す時は `git checkout 2c0c962 -- packages/commands/tests/npm-credential-use.test.js`。
+
+### 第 7 版の追記（Board への報告。上の節より新しい状態）
+
+- 試験の commit は `fe01848`（局所だけ。upstream 無し。push していない）。
+- Board（`bantou-board`、`l5xjc8hf`）へ、指示 `bb-njvghd` の報告を `order: reply` で 1 回送った。送信の結果は `Message sent to bantou-board (l5xjc8hf) (delivery: pull)`。内容は、固定の試験 `2c0c962` との差分（5 file）、合否（fixture 5/5、通す側 0/15、断る側 5/63、失敗 73 件は全て `ERR_ASSERTION`）、Green が未確認である事、判断を仰ぐ 3 点（`afa8637` が #106 の固定 SHA か、旧 file の `git rm` の可否、`publish.test.js` に残る偽の npm CLI の件）。
+- Board の返信は、この追記の時点で読んでいない。
+- この追記の commit は docs だけで、試験 file は `fe01848` と同じである。
