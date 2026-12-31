@@ -254,7 +254,7 @@ Board の条件（bb-vrj7h6）: `client_secret` は共通側の保護された r
 現行 I/F で確かめた事（F6 `6896d2ea`）:
 
 - 通常の利用の葉へは渡る。`server.rs:457-466` は `get` の結果の object 全体を `credentials` として stdin に載せ、欄を選ばない（C-16）。record に `app.clientSecret` を入れると、現行のままでは利用の葉へ渡る。既存 I/F だけでは Board の条件を満たせない。
-- UI・log について、F6 の `mcp/registration.rs` には注釈「`context`・state・`credentials` は、ここから UI・log へ出さない。`View` は秘密を持たない。」（`:4`）と「UI へ返せる状態。秘密（`context`・state・`credentials`・`reason`）を持たない。」（`:553`）が在る。これは注釈の文であり、HTML・model・log へ `credentials` が出ない事を code の経路を追って確かめてはいない（未検証）。
+- UI・log について、F6 の `mcp/registration.rs` には注釈「`context`・state・`credentials` は、ここから UI・log へ出さない。`View` は秘密を持たない。」（`:4`）と「UI へ返せる状態。秘密（`context`・state・`credentials`・`reason`）を持たない。」（`:553`）が在る。これは注釈の文である。追加確認で grep の範囲は確かめた（10 章の末尾）。HTML・model・log へ `credentials` が出ない事を code の経路の全部を追って確かめてはいない（未検証）。
 
 条件を満たす最小の案（【提案】。未合意・未実装）:
 
@@ -323,4 +323,23 @@ V-3〜V-7・V-16 は、実際に App を作らないと確かめられない。�
 - 独立確認の subagent（run 15454）: 公式資料（`docs.github.com` の Manifest・REST conversions・user access token・setup URL・callback URL・refresh の各ページ）の報告を受け取り、5 章・7 章（V-2・V-6・V-9〜V-12）へ統合した。親の既存の読み（V-1 の宛先・`state`・1 時間）と食い違いは無かった。現行 I/F の側は、subagent の検索が作業ディレクトリを読めず結果が無かったので、親が `git show`・`git grep` で読んだ物（2 章）だけに依る。親は subagent が引いた公式ページの原文を自分では読み直していない（A・B の写しを除く）。
 - 実行していない物: build、試験、GitHub への要求。
 - 第 3 版の独立確認: run 16283（公式資料。組織の経路・private の install の範囲・再認可・上限）と run 16285（現行 I/F。record の型・`completed` の検査・`begin` の要求・対象キーの時点）の報告を 2 章（C-17〜C-22）・5.1・6.2・7 章（V-13〜V-16）へ統合した。C-17〜C-22 の行番号は run 16285 の報告の値。親は `begin` の要求の行・`put`/`get` の宣言・`env_remove`・葉の `begin` の `input` の検査だけを `git show` で読み直した。run 16283 が引いた公式ページの原文は親は読み直していない。
-- 第 4 版（bb-vrj7h6）: 親が F6 `6896d2ea` を `git show`・`git grep` で読み、C-16・C-17・C-19・C-20 を書き直し、C-23・C-24 を足した。公式は A・Making a GitHub App public or private・Registering a GitHub App・Refreshing user access tokens・Generating a user access token の 5 ページを取得し、V-1 の宛先と 1 時間、V-13・V-14 の引用の文を写しで読んだ。`store_project` の本体（`credential.rs:143-182`）は読んだ（C-21）。F6 で読み直していない物: C-18 の検査の本体、C-22、`resume` の要求の組立て、HTML・model・log への非露出（注釈 2 行だけ読んだ。6.3）。実 App 作成・実認可・秘密の操作・push は行っていない。
+- 第 4 版（bb-vrj7h6）: 親が F6 `6896d2ea` を `git show`・`git grep` で読み、C-16・C-17・C-19・C-20 を書き直し、C-23・C-24 を足した。公式は A・Making a GitHub App public or private・Registering a GitHub App・Refreshing user access tokens・Generating a user access token の 5 ページを取得し、V-1 の宛先と 1 時間、V-13・V-14 の引用の文を写しで読んだ。`store_project` の本体（`credential.rs:143-182`）は読んだ（C-21）。C-18 の検査の本体、C-22、`resume` の要求の組立ては、第 4 版の追加確認で親が読んだ（10 章の末尾「第 4 版の追加確認」）。HTML・model・log への非露出は grep の範囲だけを確かめた（同じ節。経路の全部は未検証）。実 App 作成・実認可・秘密の操作・push は行っていない。
+
+### 第 4 版の追加確認（2026-12-31。親が `git show`・`git grep` と公式ページの写しで読んだ）
+
+読み取りだけで行った。build・試験・GitHub への要求は行っていない。
+
+| 項目 | 確かめた事 | 出典 |
+|---|---|---|
+| C-18 の検査の本体 | `completed` の parse は、`target` が空でない文字列である事（違えば `StepError::Shape`）と、`credentials` が空でない object である事（違えば `StepError::Credentials`）だけを見る。欄の名前・型・大きさの検査は無い。`completed` を適用する時は `holds_secret(&credentials, &rec.secrets)` が真なら保存せずに失敗にする（注釈: 「`password` 型で受けた値をそのまま `credentials` に入れた応答は登録失敗」）。それ以外は `StoreJob` を返す | F6 `6896d2ea` `packages/superbash/src/mcp/registration.rs:407-422`・`:862-885` |
+| `resume` の要求 | 要求に入る欄は `op`（`resume`）・`event`・`context` と、state と callback URL が在る時の `start`（`registrationId`・`state`・`callbackUrl`）。既存の record を運ぶ欄は無い | 同 `registration.rs:526-537` |
+| C-22（#46 の葉） | `begin` は `input` と `context` が object でなければ `invalid_input`、`Object.keys(input).length !== 0` でも `invalid_input`。`target` は `normalizeLogin(v.account.login)`。`normalizeLogin` は ASCII の大文字を小文字にする | `origin/feat/46-github-registration`（先頭 `ee6d8ca`） `packages/commands/src/github/lib/registration.ts:215-218`・`:377`・`:121-123` |
+| UI・log（grep の範囲） | `View` の欄は `registration_id`・`status`・`code`・`step_id`・`screen`・`action_url`・`retry_after_ms` で、`to_json` が出すのもこの 7 つに対応する欄だけ。`Job` の `request` は非公開の欄で、`stdin()` で bytes にする（注釈: 「`request` は stdin へだけ渡す」）。`mcp/server.rs`・`exec.rs`・`apps.rs`・`http.rs` で `job.credentials` に一致するのは `server.rs:359`（保存の呼出しの引数）だけ。`mcp/registration.rs`・`server.rs`・`apps.rs`・`exec.rs`・`credential.rs` の最初の `#[cfg(test)]` より前に、`info!`・`warn!`・`error!`・`debug!`・`trace!`・`println!`・`eprintln!`・`dbg!` の一致は無い。`http.rs` は待受けの address を出す `println!` 2 行（`:387`・`:395`）だけ | F6 `6896d2ea` `registration.rs:553-600`、`server.rs:312`・`:359` |
+| 公式: App の名前 | 「The name cannot be longer than 34 characters.」「The name must be unique across GitHub. You cannot use the same name as an existing GitHub account, unless it is your own user or organization name.」 | 【公式】Registering a GitHub App（http 200 の写し） |
+| 公式: install の確認の API | REST の「GitHub App installations」のページに「List app installations accessible to the user access token」（「Lists installations of your GitHub App that the authenticated user has explicit permission (`:read`, `:write`, or `:admin`) to access.」）と「List repositories accessible to the user access token」が在る。応答例に `app_slug`・`repository_selection`・`account` が在る | 【公式】`docs.github.com/en/rest/apps/installations`（http 200 の写し） |
+| 公式: manifest の `state` | 「You can also include a `state` parameter for additional security.」。組織の例は `https://github.com/organizations/ORGANIZATION/settings/apps/new?state=abc123` への form POST。「You must complete all three steps in the GitHub App Manifest flow within one hour.」 | 【公式】Registering a GitHub App from a manifest（http 200 の写し） |
+
+この確認の限界:
+
+- UI・log の行は、上に挙げた語の grep に一致が無い事と、型の欄を読んだ事だけである。`format!` で作る誤りの文、MCP の tool の結果の組立て、葉の stdout・stderr の扱いを経路ごとに追ってはいない。「`credentials` が HTML・model・log へ出ない」とは、この確認だけでは言えない。
+- 公式の文は写しの中の語の前後を読んだだけで、ページの全文は読んでいない。実際の要求で確かめた物は無い。

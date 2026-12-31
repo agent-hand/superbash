@@ -141,3 +141,21 @@
   4. 未検証の 4 点（C-18、`resume`、C-22、UI・log への非露出）を F6 の code で読む。
   5. push・PR は Board の指示が在ってから。
 - Board への報告: 指示 bb-vrj7h6 への返信（訂正版の要約、未検証の一覧、判断を仰ぐ事 D-1・D-2・6.2・6.3・ADR 0001 D4）を agent-messenger で bantou-board へ送信した（2026-12-31。送信の結果は「Message sent」）。Board・Sam からの回答はこの追記の時点で受けていない。
+
+## 第 4 版の追加確認（2026-12-31。bb-vrj7h6 の返信の後）
+
+以下が最新の状態である。上の「第 4 版の訂正」の「未検証」と「再開の手順 4」のうち、次の点はこの追記で読み終えた。
+
+- branch / worktree: `docs/149-github-manifest-contract-local` / `repo/spec-149-github-manifest`。local だけ。push していない。
+- 実施内容: 読み取りだけの確認を行い、仕様書の 10 章の末尾に「第 4 版の追加確認」の表を足した。2 章と 6.3 の「読み直していない」の文を、その表を指す文に直した。
+- 確認できた事実（親が読んだ。出典の行は仕様書の表に在る）:
+  - C-18: `completed` の検査は `target`（空でない文字列）と `credentials`（空でない object）だけ。欄の名前・型の制限は無い。`holds_secret` が真なら保存しない。
+  - `resume` の要求は `op`・`event`・`context` と、条件付きの `start`。既存 record を運ぶ欄は無い。
+  - C-22: #46 の葉の `begin` は `input` が空の object でなければ `invalid_input`。`target` は login を ASCII の小文字にした値。
+  - UI・log: `View` に `credentials` の欄は無い。対象 5 file の test より前に log の macro の一致は無い（`http.rs` は待受けの address の `println!` だけ）。
+  - 公式: App の名前は 34 文字まで・GitHub 全体で一意。user access token で install と repository を列挙する REST の項目が在る。manifest の `state`、組織の宛先、1 時間。
+- 変更ファイル: `docs/specs/github-app-manifest-registration.md`、この文書。製品コードは変えていない。
+- 検証: 置換 2 件は各 1 件の一致を assert して行った。build・試験・GitHub への要求・実 App 作成・実認可・秘密の操作は未実施。
+- まだ未検証: `credentials` が HTML・model・log へ出ない事の経路ごとの確認（`format!` の誤りの文、MCP の tool の結果の組立て、葉の stdout・stderr の扱い）。公式ページの全文。V-3〜V-9・V-12・V-16（実際の要求が要る）。
+- 未確定（提案）・残作業・阻害要因: 「第 4 版の訂正」の節と同じ（D-1、D-2、6.2・6.3 の採否、ADR 0001 D4。T3 は未着手）。Board・Sam の回答はこの追記の時点で受けていない。
+- 再開の手順: 「第 4 版の訂正」の手順 1〜3・5 はそのまま。手順 4 は、残った「経路ごとの確認」だけを F6 の `mcp/server.rs` の登録の tool の結果の組立て（`:196-380` の辺り）と `exec.rs` の登録用の起動（`:350-380` の辺り）で読む。
