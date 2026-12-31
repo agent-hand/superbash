@@ -625,3 +625,23 @@
 1. `mcp__agent-messenger__check_messages` で Board の返信（`bb-xc8pmw` へのレビュー）を読む。
 2. `git -C repo/spec-106-direct-api log --oneline -2` と `git -C repo/spec-106-direct-api diff 3e2c43b --stat` で local の状態を読む。
 3. 判断が来たら 12 章へ反映し、承認の後に 12.9 の置換えを行う。push・PR は指示が出てから。
+
+### 2026-12-31T01:15Z（UTC） Sam のレビューによる 12 章の修正（`bb-8ho51s`）
+
+この節が最新である。上の節の「Board への提出の報告は…未送信」は古くなった。
+
+- 経緯: `bb-xc8pmw` の提出の報告（commit `2e5e9be`）は Board へ送信済み（道具の結果は「Message sent」）。Board から修正の指示 `bb-8ho51s`（送り主 sam-http）が届き、受領を返信した（送信済み）。
+- 実施: 仕様書の冒頭に 1 行、末尾に 12.11 節（12.11.1〜12.11.10）を足した。1〜11 章と 12.1〜12.10 の本文は変えていない。食い違う所は 12.11 が優先すると書いた。
+- 確認できた事実（12.11.2）: B の組（libnpmpublish 9.0.9、npm-registry-fetch 17.1.0、tar 6.2.1、npm-packlist 8.0.2）の入口から、静的な `require` で `child_process` に届く道は 0 件。@npmcli/config 8.3.4 からは 1 件届く（`@npmcli/package-json` の `normalize.js` 390 行 → `@npmcli/git` → `@npmcli/promise-spawn`）。engines が Node 18.0.0 を含まないのは `@sigstore/protobuf-specs@0.3.3` と `encoding@0.1.15` の 2 個。
+- 確認できた事実（提出の読み戻し）: `git diff --numstat 3e2c43b 2e5e9be` は仕様書 +190 / -0、引継ぎ +39 / -0。12 章が引く #111 の `npm.ts`（全 203 行）の 18・45・76・84〜88・103〜104・125・127・172・179 行は内容と合った。
+- 検証の道具: `.scratch/sb106-direct-api/check-b.js`（静的な `require` を追う）と `.scratch/sb106-direct-api/b/`（`npm install --ignore-scripts` の一時の dir）。どちらも repo の外で、commit していない。検査は Node v24.16.0 で動かした。
+- 変更 file: `docs/specs/npm-credential-use.md`、`docs/handoff-106-npm-use-spec.md`。worktree `repo/spec-106-direct-api`、branch `docs/106-npm-direct-api-spec`（local だけ。upstream なし）。
+- 未実施・未検証: 実装、試験、build、push、PR、実の registry。Node 18 での読込み、library の関数の呼出し、B の組の `auth.js`、engines の無い 26 個、`publish.js` 201〜219 行、dir の pack の P1、esbuild で束ねられるか。
+- 残作業: 12.11.9 の未合意点 8 件の判断（Sam・本人）。承認の後に 12.9 の置換えと、12.1〜12.10 の古い記述の整理。
+- Board への報告は、この commit の後に送る。この節を書いた時点では未送信で、送信の結果はこの文書に書いていない。
+
+再開の手順:
+
+1. `mcp__agent-messenger__check_messages` で Board の返信（`bb-8ho51s` へのレビュー）を読む。
+2. `git -C repo/spec-106-direct-api log --oneline -3` と `git -C repo/spec-106-direct-api diff 2e5e9be --stat` で local の状態を確かめる。
+3. 判断が来たら 12.11 へ反映する。push・PR は指示が出てから。

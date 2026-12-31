@@ -4,6 +4,7 @@
 - 基点: develop `585d29a`、branch `docs/106-npm-use-spec`（第 3 版まで）。第 4 版の基点は統合枝 `integration/80-12-3-npm-use` の `d4aadb6`、branch は `docs/106-npm-use-t4-credential-key` である。2 章の【現行】の `file:行` は `585d29a` の物のままで、第 4 版では読み直していない
 - 状態: 第 4 版（Board の指示 `bb-jl9bgm`、送り主 sam-http）。ADR 0001 と `docs/specs/credential-key.md` 第 3 版（どちらも commit `0b8ae795` の物）を優先して、保存のキー・対象の解決・接続を通す試験の記述を改めた（10 章）。第 3 版と #111 の実装・#108 の独立試験との対応は 11 章に書いた。Sam のレビュー（Board の指示 `bb-87btgt`、送り主 sam-http）を受けて、葉の宣言と K-08b の記述を直した（10.3）。再レビュー（指示 `bb-nao5l7`）で `SUPERBASH_PROJECT_STATE` の説明を直した。レビューの状態: 承認済み。Sam が commit `fa829c0` の本文を再レビューして承認した（Board の指示 `bb-ruwa4f`、送り主 sam-http）。その後に変えたのは、この行と 8 章の E4 の行のレビューの状態だけで、仕様の内容は変えていない。10.2 の末尾と 10.3 の「Sam のレビューを受けていない」は、承認の前に書いた記述である。既存の他の registry の routing（3.7、10.2）は、全体の残件として未決のままである
 - 第 5 版の改訂案（未承認）: 12 章。Board の指示 `bb-xc8pmw`（送り主 sam-http）による、子 process（npm CLI・tar CLI・shell・lifecycle script）に依らない直接 API の案である。Sam のレビューを受けていない。1〜11 章の本文は変えていない
+- 第 5 版の改訂案への Sam のレビューによる修正（未承認）: 12.11 節。Board の指示 `bb-8ho51s`（送り主 sam-http）による。12.1〜12.10 と食い違う所は 12.11 が優先する
 - 第 3 版までの状態: Sam のレビューの判断（Board の指示 `bb-ih28tb` と `bb-hqwhzq` の中継。`bb-hqwhzq` の対象は PR #120 の head `1ea2e36` の本文）を【決定】として反映した。反映した後の本文は Sam のレビューを受けていない。個別の仕様として決めた所と、共通の検討・実 Host の受入へ分けた所は、7 章と 9 章で分ける
 - 範囲: 既存の `npm publish` の葉が、共通管理の登録済み資格情報を実行の時に受け取って使う接合だけ。登録と Token の発行（#101・#49）、共通側の保管と受渡しの実装（#89）、新しい CI の機構は含めない
 - この作業では製品 code・試験 code を変えていない。実の registry・実の秘密・実の認可は使っていない。6 章の試験はどれも未実施である
@@ -651,3 +652,114 @@ file の選択と archive:
 
 - 実装、試験 code の変更、試験の実行、build、library の実行、実の registry への要求、実の秘密・実の認可の使用、push、PR。
 - 12.1 の「照合の限界」に書いた source の読取り。
+
+### 12.11 Sam のレビューによる修正（指示 `bb-8ho51s`、送り主 sam-http）
+
+この節は 12.1〜12.10 の後に書いた。食い違う所は、この節が優先する。12 章の全体は、まだ承認されていない。下の「指示で決まった事」は、`bb-8ho51s` が向きを指示した事で、仕様の本文（1〜11 章）への反映は 12.9 のまま未実施である。
+
+#### 12.11.1 指示で決まった事と、置き換える所
+
+| 事 | 指示で決まった向き | 置き換える所 |
+|---|---|---|
+| Node の版 | `node >=18` の契約を保つ。B（互換の組）を使う | 12.3 の比較、12.8 の 1 |
+| 子 process | npm CLI・tar CLI・その他の子 process を、登録済みの経路でも直接の CLI の経路でも起こさない。両方の経路を残す | 12.8 の 8 |
+| dir の lifecycle script | 黙って省かない | 12.8 の 2 の「黙って無視する」側の選択肢 |
+| `--access` が無い時 | 既存の `null` を保つ。`public` にしない | 12.4.5、12.8 の 5 |
+| 公開の key と終了 code | 変えない。届かなくなるのは「npm が PATH に無い」の code だけ | 12.4.7、12.8 の 6 |
+| 新しい I/F | 未合意の新しい I/F を確定しない | 12.6 |
+
+#### 12.11.2 B の組の照合【照合】
+
+行った事: 一時の dir で `npm install --ignore-scripts` を行い（libnpmpublish 9.0.9、npm-registry-fetch 17.1.0、tar 6.2.1、npm-packlist 8.0.2、@npmcli/config 8.3.4、semver）、入った 135 個の package を、検査の script（`.scratch/sb106-direct-api/check-b.js`）で読んだ。library の関数は呼んでいない（検査の script が呼ぶのは `semver.satisfies` だけ）。検査を動かした Node は v24.16.0 で、Node 18 では動かしていない。
+
+| 入口 | 静的な `require` で届く file | package | `child_process` の `require` |
+|---|---|---|---|
+| libnpmpublish 9.0.9 | 356 | 69 | 0 |
+| npm-registry-fetch 17.1.0 | 215 | 51 | 0 |
+| tar 6.2.1 | 42 | 5 | 0 |
+| npm-packlist 8.0.2 | 10 | 5 | 0 |
+| @npmcli/config 8.3.4 | 137 | 39 | 1 |
+
+- @npmcli/config の 1 件の道筋: `@npmcli/config/lib/index.js` → `@npmcli/package-json/lib/index.js` → `lib/normalize.js` → `@npmcli/git/lib/index.js` → `lib/spawn.js` → `@npmcli/promise-spawn/lib/index.js`。
+  - `normalize.js` の `require('@npmcli/git')` は 390 行で、`gitHead` の step の中に在る。@npmcli/config が呼ぶのは `pkgJson.normalize(p)`（`index.js` 676 行）で、既定の `normalizeSteps`（`@npmcli/package-json/lib/index.js` 27〜36 行）に `gitHead` は無い。
+  - つまり、読んだ範囲では、既定の呼び方でこの `require` は実行されない。ただし静的には届くので、束ねた成果物には子 process を起こす code が入る。
+- `child_process` の語を含む package は 3 個（@npmcli/promise-spawn 7.0.2、cross-spawn 7.1.2、foreground-child 3.3.1）。libnpmpublish・npm-registry-fetch・tar・npm-packlist の入口からは、静的な `require` で届かない。
+- network の組み込み module（`http`・`https`・`net`・`tls`・`dns`）に届くのは libnpmpublish と npm-registry-fetch だけである。
+- engines が Node 18.0.0 を含まない package は 2 個。
+  - `@sigstore/protobuf-specs@0.3.3`（`^18.17.0 || >=20.5.0`）。`@sigstore/bundle@2.3.2` の指定は `^0.3.2` で、0.3.2 の engines は `^16.14.0 || >=18.0.0`（`npm view`）。0.3.2 に固定すれば外れる。libnpmpublish の `publish.js` は 10 行で `./provenance` を読み込み、`provenance.js` は 1 行で `sigstore` を読み込むので、provenance を使わなくても読込みは起きる。
+  - `encoding@0.1.15`（`>=20.0.0`）。`minipass-fetch` の `optionalDependencies` で、`lib/body.js` 10〜15 行は `try` の中で読み込み、失敗を後へ送る。入れなくても読込みは通る形である。
+- engines の宣言が無い package は 26 個で、Node 18 で動くかは確かめていない。
+- 検査の限界: 文字列の `require('…')` だけを追った。変数を使う `require`、`import()`、`process.binding` は拾わない。解決できなかった名前は `supports-color` と `bluebird`。
+
+#### 12.11.3 dir の lifecycle script【提案】
+
+- dir の `package.json` の `scripts` に `prepublishOnly`・`prepack`・`prepare`・`postpack`・`publish`・`postpublish` のどれかが在れば、pack の前に断る（L1）。HTTP は 0 件。
+- 断り方は、既存の「`publishConfig.registry` が指定の registry と違う」（`npm.ts` 120〜122 行の `FailError`）と同じ形にする。終了 code は `EXIT.FAIL`（1）で、新しい code も key も足さない。文の例: `package に lifecycle script（prepack）が在るので、dir からは publish しない。先に tarball を作り、その tarball を target に渡す`。
+- 準備済みの tarball の経路: 利用者が自分の環境で `npm pack` を行い、出来た `.tgz` を target に渡す。この時の `npm pack` は superbash の外の操作で、葉は何も起こさない。tarball の publish は、引数・結果の key・終了 code が現行と同じである。
+- 現行との違い: 現行は `npm publish <dir>` が lifecycle script を走らせる。L1 では、該当の script を持つ dir の publish が、成功から終了 code 1 の失敗に変わる。script の無い dir は変わらない。この変化を受け入れるかは未合意（12.11.9 の 2）。
+
+#### 12.11.4 `--access`【提案】
+
+- 既存: `--access` が在る時だけ argv に足し（`npm.ts` 129 行）、結果は `access: values.access ?? null`（146 行）。
+- libnpmpublish 9.0.9 の `publish.js` は、既定の `access: 'public'`（26 行）の後に呼ぶ側の `opts` を展開する。葉は `access: values.access ?? null` を必ず渡し、既定の `public` を使わせない。この時、送る本体の `access` は `null` になる（88〜95 行）。
+- npm 10.9.4 の `lib/commands/publish.js` 154 行は `opts.access === null` を `default` と表示する。npm CLI も、未指定の時は `null` を渡す形である。
+- 読んでいない所: `publish.js` 201〜219 行（`opts.access !== 'public'` の分岐）の全体。
+
+#### 12.11.5 公開の key と終了 code
+
+- 終了 code の定義は `errors.ts` の `EXIT`（OK 0、FAIL 1、USAGE 2、BUSY 3、ENV 4）で、変えない。`toolconfig.json` の宣言も変えない。
+- 届かなくなるのは `npm.ts` 112 行の `EnvError('npm が PATH に無い')`（code 4）だけである。code 4 の定義と宣言は残す。
+- tar が PATH に無い時（`npm.ts` 43 行の後）の現行の扱いは、この節では読んでいない。
+- 結果の key（`ok`・`access`・`pingSkipped`・`name`・`version`・`error` など）は変えない。失敗は `{ ok: false, ...base, error }` と終了 code 1 のままで、`error` の中身だけが npm の stderr の先頭から library の `code` と `message` に変わる。
+
+#### 12.11.6 proxy: 既存と直接 API の比較
+
+| 出所 | 既存（登録済みの経路） | 直接 API（B の組） |
+|---|---|---|
+| env の `HTTPS_PROXY`・`HTTP_PROXY`・`NO_PROXY` | 除かない（`credential.ts` 69〜87 行の `isolatedEnv` が除くのは `npm_token`・`node_auth_token` と、認証・設定 file・registry を指す `npm_config_*`） | `@npmcli/agent` 2.2.2 の `lib/proxy.js` 13〜15・69〜74 行が env の `https_proxy`・`http_proxy`・`proxy`・`no_proxy` を自分で読む |
+| env の `npm_config_proxy`・`npm_config_https_proxy`・`npm_config_noproxy` | 除かない（`isAuthConfigKey` の語に当たらない）。npm が読む | library は読まない。npm-registry-fetch 17.1.0 の `index.js` 123〜124 行は `opts.noProxy` と `opts.httpsProxy || opts.proxy` を使う |
+| host の `.npmrc` の proxy の項目 | 読まない（`--userconfig`・`--globalconfig`・`--prefix` を一時の dir へ向ける。`credential.ts` 135〜136 行） | 読まない |
+
+- 合う所: env の `HTTPS_PROXY` などは、何も足さずに既存と同じに効く。host の `.npmrc` の proxy は、既存も読んでいないので、読まない。12.8 の 4 の「host の `.npmrc` の proxy の項目だけ読む」案は取り下げる。
+- 秘密の経路: Token は `Authorization` の header で、npmjs への TLS の中を通る。proxy の指定は Token の宛先を変えない。proxy の URL に認証が入っている時の `error` の伏せ方は、確かめていない。
+- 未合意として残るのは、`npm_config_proxy` など 3 つの env を葉が読んで `opts` に渡すか（既存の動きを保つ）だけである（12.11.9 の 5）。直接の CLI の経路の proxy は、設定の読み方（12.11.8）に従う。
+
+#### 12.11.7 private registry の MCP の利用と、#96 との接合
+
+- 明示する事: 葉に `targetBinding: {credentialRef: "npm"}` を付けると、Server は実行引数の意味を見ずに、登録の無い実行を葉を起こす前に `not_registered` で止める（4.1）。MCP から `npm publish` で private registry へ出す既存の使い方（host の `npm login` に依る）は、ここで止まる。**葉の中だけを変えるこの章の案では、3.7 の【決定】「既存の他の registry への publish の機能は廃止しない」を満たせない。** 12.6 の「葉の中だけを変える」は、この点で足りない。
+- 実装の現状: `origin/integration/80-12-3-npm-use` の `packages/superbash/src` に、`targetBinding`・`not_registered`・`credentialRef` の語は 0 件だった（2026-12-31 の `git grep`）。止まるのは仕様（4.1）の上の事で、実装で観察した事ではない。
+- 接合の最小の案【提案・未合意】（新しい I/F は確定しない）:
+  1. Server は、既存の共通の I/F（stdin の JSON、`SUPERBASH_PROJECT_STATE`）の中で、登録済みの資格情報を「在れば渡す」。無い時も葉を起こす。
+  2. 葉は、宛先の registry を確定する（明示の `--registry`、`publishConfig`、scope の registry、既定の順）。
+  3. 確定した registry が npmjs の時だけ、登録済みの資格情報を必須にする。無ければ HTTP 0 件で断り、host の認証へ fallback しない。
+  4. 確定した registry が npmjs でない時は、受けた登録済みの Token を library の `opts` に入れない。`opts` に無い値は送れないので、他の registry への送信は 0 件になる。認証は host の設定のその registry の項目だけを使う。
+- この案が既存の決定と当たる所:
+  - 3.2 の「MCP の経路で、stdin の資格情報が足りない時は必ず失敗にする。host の認証へ fallback しない」（指示 `bb-nao5l7`）。案では、npmjs については保ち、他の registry については host の認証を使う。これは既存の決定の変更で、承認が要る。
+  - 4.1 の `not_registered`。案では、葉を起こす前には止めず、npmjs の時に葉が断る。code の名前と出す所が変わる。
+  - 「在れば渡す」を既存の宣言だけで表せるかは未確認である。`targetBinding` の意味を全部の葉で変えるか、宣言に項目を足すかのどちらかになり、後者は新しい I/F である。`SUPERBASH_PROJECT_STATE` の既存の値で表せるかも確かめていない。
+- 既存の道具の利用可否の表示との差: `tools_list` の `available`・`unavailable_reason` は、toolset の宣言の値で、Server は判定しない（`config.rs` 73〜81 行、`apps.rs` 45 行の説明「実行も認証の判定もしない」。`develop` `6d378b9`）。登録の有無も宛先の registry も映さない。上の案では、publish が通るかは実行の時の registry で決まるので、表示からは分からない。この章は表示を変えない。
+
+#### 12.11.8 直接の CLI の経路と、設定の読み方
+
+- 直接の CLI の経路（env `SUPERBASH_PROJECT_STATE` が無い起動）も、npm CLI・tar CLI を起こさない。host の設定を使う現行の動き（3.2）は残す。
+- 12.4.3 の (b) は @npmcli/config を使う案だった。12.11.2 のとおり、@npmcli/config 8.3.4 からは `child_process` に静的に届く。
+  - C1: @npmcli/config を使う。読んだ範囲では既定の呼び方で届かないが、成果物に子 process を起こす code が入る。
+  - C2: @npmcli/config を使わず、葉が `.npmrc`（project・user）と `npm_config_*` から、要る項目（`registry`、`@scope:registry`、`//host/path:_authToken` など、proxy の 3 項目）だけを読む。npm の設定の解決（`${VAR}` の展開、global の設定、層の順）と細部が違い得る。
+- 「子 process 禁止」を成果物にも当てるなら C2 になる。項目の範囲と、npm との違いの許容は未合意である（12.11.9 の 1）。
+
+#### 12.11.9 未合意点（12.8 を置き換える）
+
+1. 直接の CLI の経路の設定の読み方: C1 か C2 か。C2 の時に読む項目の範囲。
+2. lifecycle script を持つ dir の publish が失敗に変わる事（L1）を受け入れるか。
+3. dir の pack: npm-packlist 8.0.2 に最小の object を渡す案（P1）が成り立つか。成り立たない時の手段。@npmcli/arborist は照合していない。
+4. #96 との接合: 「在れば渡す」の表し方と、`bb-nao5l7` の fail closed を npmjs に限る変更（12.11.7）。
+5. `npm_config_proxy`・`npm_config_https_proxy`・`npm_config_noproxy` を葉が読むか。
+6. 拒否の `error` の文の「npm は起動していない」を変えるか。この章は変えていない。
+7. 配布の形。現行の `packages/commands` は `private: true`、`files` は `.manifest/` と `tools/`、実行時の `dependencies` は無く、`scripts/build.mjs` が esbuild で `bundle: true`・`platform: 'node'`・`format: 'esm'`・`target: 'node18'` の 1 file にする。現行の形に合うのは束ねる方だが、決めていない。CommonJS の依存を ESM に束ねられるか、遅延の `require`、ライセンスの表示、成果物の大きさは確かめていない（build は行っていない）。`dependencies` にする時は、配布物と install の手順が変わる。
+8. `@sigstore/protobuf-specs` を 0.3.2 に固定する手段と、`encoding` を入れない手段（lockfile か `overrides` か）。
+
+#### 12.11.10 この節で行っていない事
+
+- 実装、試験 code、試験の実行、build、push、PR、実の registry への操作、秘密を使う操作。
+- Node 18 での読込み。library の関数の呼出し。B の組の `auth.js`（registry ごとの認証の選び方）の読取り。engines の無い 26 個の確認。
+- 1〜11 章の本文と 12.1〜12.10 の本文の書換え。
