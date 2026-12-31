@@ -48,19 +48,19 @@ node --test tests/register-ui/register-ui.test.mjs
 | UI-07 | 認可待ち・完了・失敗の表示は互いに違う（結果の text は同じにしてある） | #98 E3 |
 | UI-08 | `cancelled`・`expired` で終りの表示へ進む | #88 P-HK-39 |
 | UI-09 | `input_required` の `uri` の画面を同じ共通 App に出し、`register_submit({registrationId, stepId, values})` で返す | #89 T-43・T-44・T-50、#88 P-HK-23・24 |
-| UI-10 | `password` 型の欄の値は `register_submit` の `values` にだけ入り、送った後は画面に残らない | #89 T-53・T-54、#88 P-HK-33〜36・T-47 |
+| UI-10 | `password` 型の欄の値は `register_submit` の `values` にだけ入り、送った後は画面・console に残らない。`invalid_input` の後は同じ `stepId` で入れ直せる | #89 T-53・T-54、#88 P-HK-33〜36・T-47 |
 | UI-11 | `register_status` が `input_required` を返すと、操作無しで追加の入力の画面へ進む | #89 T-52、#88 T-46 |
 | UI-12 | 待ちの間に `action` の URL が替わると、新しい URL の表示を 1 回だけ求める | #89 T-52、#88 P-HK-31 |
 | UI-13 | Host が表示の要求を断っても、別の窓・link・埋込み・Token の欄で代りにしない | #88 P-HK-30、#98 E3 |
 | UI-14 | C3（`openLinks` 有）: 標準の `ui/open-link` を action につき 1 回だけ送り、専用の open・close は送らず、poll と結果の表示は同じ | ADR 0005 C3・F9・A8〜A10 |
-| UI-15 | C2: `available` が `false`・不正の Host では、表示の要求を何も送らず、未対応を表示する | ADR 0005 C2・F5・A11 |
-| UI-16 | C3 で `openLinks` も無い Host: 未対応を表示し、何も送らない | ADR 0005 C3・F9 |
+| UI-15 | C2: `available` が `false`・不正の Host では、表示の要求を何も送らず、未対応を表示する。未対応の表示の後も `register_status` の poll は続き、その後の状態で送信 0・URL の非露出を見る | ADR 0005 C2・F5・A9・A11 |
+| UI-16 | C3 で `openLinks` も無い Host: 未対応を表示し、何も送らない。poll の継続・送信 0・非露出は UI-15 と同じに見る | ADR 0005 C3・F9・A9 |
 | UI-17 | C3 の標準リンクの失敗（`isError: true`・throw）: 失敗を表示し、再試行も代替もせず、poll は続ける | ADR 0005 F13 |
 | UI-18 | 複数の action と古い id: 新しい action ごとに新しい id で開き、各 id の close を 1 回ずつ送り、最後の close は今の id | ADR 0005 F1〜F3 |
 | UI-19 | 専用の open の拒否・busy: 「認可画面を開けない」と表示し、再試行も代替もせず、poll と結果の表示は続ける | ADR 0005 F4・F6・A11 |
 | UI-20 | 利用者の取消と手で閉じた窓: 手で閉じられても開き直さず poll を続け、取消で直前の id の close を送り、取消の後に poll も open も足さない | ADR 0005 F8・F12 |
 | UI-21 | teardown: `ui/resource-teardown` を受けたら、今の id の close を送り、その後は poll も open も足さない | ADR 0005 F7 |
-| UI-22 | open の応答の遅延: 応答が遅い間に完了しても、open は 1 回、close はその id に 1 回で、窓を残さず、遅れた応答で表示が戻らない | ADR 0005 F11・5 章 |
+| UI-22 | open の応答の遅延（8 秒）: 応答を待つ間に完了すると、close が遅延の間に届き（合成 Host の取消の記録にその id があり、open の event が無い）、open は 1 回、close はその id に 1 回で、窓は開かず、遅れた応答で表示が戻らない | ADR 0005 F11・5 章 |
 
 ## 結果（実測。2026-12-31、node v24.16.0、macOS の Google Chrome）
 

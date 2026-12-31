@@ -129,7 +129,8 @@ async function assertNoLeak(h, what) {
 /** 未対応の表示（C2、C3 で openLinks 無し）: Host への表示の要求は 0 件で、通常の認可待ちと違う表示になる。 */
 async function assertUnsupported(h, before, what) {
   await h.waitFor(async () => (await h.view()).text !== before, `${what}: 開始の後の表示の切替`);
-  await sleep(2000);
+  // 未対応の表示の後も poll は続く（ADR 0005 A9）。下の送信 0・非露出は、poll が 2 回進んだ後の状態で見る。
+  await pollMore(h, 2, `${what}: 未対応の表示の後の register_status の繰返し`);
   const st = await h.state();
   const view = await h.view();
   assert.deepEqual(st.displays, [], `${what}: 専用の open を送らない`);
@@ -596,16 +597,26 @@ test('UI-21 teardown: ui/resource-teardown を受けたら、今の id の close
 
 test('UI-22 open の応答の遅延: 応答が遅い間に完了しても、open は 1 回、close はその id に 1 回で、窓を残さず、遅れた応答で表示が戻らない（ADR 0005 F11・5 章）', { timeout: 90000 }, async (t) => {
   needShown('completed', 'UI-05');
-  const h = await open(t, () => scen({ displayDelayMs: 3000, status: [waiting(URL1), ended('completed')] }));
+  // open への応答を 8 秒遅らせ、その間に完了させる。close は、open の応答を待つ間に届かなければならない（F11）。
+  const DELAY = 8000;
+  const h = await open(t, () => scen({ displayDelayMs: DELAY, status: [waiting(URL1), ended('completed')] }));
   await begin(h);
   await h.waitFor(async () => (await h.state()).displays.length >= 1, 'Host への表示の要求');
   await h.setStage(1);
   await h.waitFor(async () => (await h.state()).closes.length >= 1, '完了の時の専用の close の要求', 20000);
+  // close が届いた時点の合成 Host。open の後に届いた close では cancelled は空のままで、open の event が残る。
+  const mid = await h.state();
+  const [midId] = openIds(mid, [URL1], '遅延の間に open を足さない');
+  assert.deepEqual(mid.closes, [{ id: midId }], '遅延の間の close は、その open の id に 1 回');
+  assert.deepEqual(mid.webview.cancelled, [midId], 'close は open の応答を待つ間（遅延中）に届き、その open の取消として記録される');
+  assert.deepEqual(mid.webview.events.filter((e) => e.type === 'open'), [], 'close が届いた時点で、窓は 1 度も開いていない');
   await h.waitFor(async () => names(await h.view()).length === 0, '完了の表示');
-  await sleep(3500);
+  await sleep(DELAY + 1000);
   const st = await h.state();
   const [id] = openIds(st, [URL1], '遅延の間・後に open を足さない');
+  assert.equal(id, midId, '遅延の後も open は同じ 1 件');
   assert.deepEqual(st.closes, [{ id }], 'close は、その open の id に 1 回');
+  assert.deepEqual(st.webview.events, [{ type: 'cancel', id }], '遅れた open は取消として終り、窓は開かない（open の event が無い）');
   assert.equal(st.webview.open, false, '認可の窓が残らない（開く途中の close は取消。開いた後の close は閉じる）');
   assert.equal((await h.view()).text, shown.completed, '遅れた open の応答で、完了の表示が変わらない');
   await assertNoLeak(h, '遅延の後の完了');
