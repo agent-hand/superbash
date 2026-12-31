@@ -197,3 +197,11 @@
 - 検証: 置換は 1 件の一致を assert して行った。`git diff --check` は終了コード 0。build・試験・実行は未実施（docs だけ）。
 - Board への最終報告（bb-ixidb7。PR 提出可否・固定 SHA・残る未検証）は、この追記の時点では未送信。送信した時は下に追記する。
 - 再開の手順: 上の「bb-ixidb7 の反映」の節の手順と同じ。最終報告が未送信なら、`git rev-parse HEAD` の値を固定 SHA として送る。
+
+### 追記: bb-ixidb7 の最終報告の送信（2026-12-31。最新の状態）
+
+- Board `bb-ixidb7` への最終報告を agent-messenger で bantou-board へ送信した（送信の結果は「Message sent」）。報告した固定 SHA は `f9eb4d07a8a88571f87d9c5e16aa07bd57cfb1cc`。この追記の commit はその後に 1 つ乗り、仕様書は変えていない。
+- 報告した内容: PR は提出できる状態（差分は docs の 2 file、`origin/develop` に対して behind 0・ahead 13、`git diff --check` は終了コード 0、remote に同名の branch は無い）。`git merge-tree` は終了コード 128 で失敗し、衝突の確認の結果は得ていない。残る未検証は上の「bb-ixidb7 の反映」の節の一覧と同じ。
+- Board へ確かめた事: PR を出す時、#100 GQ-4 の本文の訂正を同じ PR に入れるか。回答はこの追記の時点で受けていない。
+- 状態: #149 の設計（docs）は反映済み。実装・build・試験（T-1〜T-15）・実 App 作成・実認可・push・PR は行っていない。
+- 再開の手順: `mcp__agent-messenger__check_messages` で Board の回答を読む。push・PR の指示が在れば `git rev-parse HEAD` と `git status --short` を確かめてから行う。
