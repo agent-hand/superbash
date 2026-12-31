@@ -52,7 +52,8 @@
         "version": { "type": "string" },
         "spec": { "$ref": "#/definitions/spec" },
         "subcommands": { "type": "array", "items": { "$ref": "#/definitions/subcommand" } },
-        "register": { "$ref": "#/definitions/register" }
+        "register": { "$ref": "#/definitions/register" },
+        "targetBinding": { "$ref": "#/definitions/targetBinding" }
       },
       "anyOf": [
         { "required": ["spec"] },
@@ -68,7 +69,8 @@
         "description": { "type": "string" },
         "spec": { "$ref": "#/definitions/subspec" },
         "subcommands": { "type": "array", "items": { "$ref": "#/definitions/subcommand" } },
-        "register": { "$ref": "#/definitions/register" }
+        "register": { "$ref": "#/definitions/register" },
+        "targetBinding": { "$ref": "#/definitions/targetBinding" }
       },
       "anyOf": [
         { "required": ["spec"] },
@@ -125,6 +127,16 @@
         }
       }
     },
+    "targetBinding": {
+      "description": "資格情報の受渡しの宣言（葉だけ）。ある葉は、実行の時に 1 行の JSON {credentialRef, credentials} を stdin だけで受け取る（argv・env には入れない）。保存の軸は接続元キー（HTTP header X-Superbash-Project）と解決済みの最上位 command 名だけである。credentialRef は接続と資格情報の要否の宣言で、保存キーでは無い。targetArg は保存先の決定に使わない（ADR 0001 D3、docs/specs/credential-key.md 4.6）",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["credentialRef"],
+      "properties": {
+        "credentialRef": { "type": "string", "minLength": 1 },
+        "targetArg": { "description": "既存の宣言として読むだけである。保存先の選択にも資格情報の読出しにも使わない（ADR 0001 D3）", "type": "string", "minLength": 1 }
+      }
+    },
     "register": {
       "description": "登録画面の宣言。ある要素だけが MCP の道具 register_tool で画面の URI を取れる。MCP の道具 tools_list は宣言の有無で絞らず、宣言の無い要素の利用可否・不可理由を null で返す。available・unavailable_reason は宣言値で、superbash は判定しない。画面の HTML は superbash が screen から作る",
       "type": "object",
@@ -133,7 +145,7 @@
       "properties": {
         "available": { "description": "利用できるか（宣言値）", "type": "boolean" },
         "unavailable_reason": { "description": "利用できない理由（宣言値）", "type": "string" },
-        "credentialRef": { "description": "登録した資格情報の名前。ある時だけ、登録の結果を superbash の共通の保存へ入れる。葉の targetBinding.credentialRef と同じ名前で結ぶ", "type": "string", "minLength": 1 },
+        "credentialRef": { "description": "資格情報を登録する宣言の名前。ある時だけ、登録の結果を superbash の共通の保存へ入れる。保存キーは接続元キーと解決済みの最上位 command 名で、この値は保存キーに使わない。値は最上位 command 名と同じ値を使い、別の command の資格情報は参照しない（ADR 0001 D3、docs/specs/credential-key.md 4.6）", "type": "string", "minLength": 1 },
         "submit": {
           "description": "画面の送信の宣言。ある時だけ、画面の入力値を MCP の道具 register_submit で command へ渡せる。入力値は 1 行の JSON にして葉 command の stdin だけへ渡す（argv・env には入れない）",
           "type": "object",
@@ -160,7 +172,21 @@
                 "properties": {
                   "name": { "type": "string", "minLength": 1 },
                   "label": { "type": "string" },
-                  "type": { "enum": ["text", "password"], "default": "text" },
+                  "type": { "enum": ["text", "password", "select"], "default": "text" },
+                  "options": {
+                    "description": "type が select の欄だけが持つ（select では必須、value は重複不可。他の型では書けない）",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["value", "label"],
+                      "properties": {
+                        "value": { "type": "string" },
+                        "label": { "type": "string" }
+                      }
+                    }
+                  },
                   "required": { "type": "boolean", "default": false },
                   "description": { "type": "string" }
                 }
