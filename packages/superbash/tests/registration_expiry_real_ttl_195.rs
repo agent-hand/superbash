@@ -89,6 +89,17 @@ fn encode(s: &str) -> String {
         .collect()
 }
 
+/// 実際に発行された id と同じ形（同じ文字の集まり・同じ長さ）の、登録の無い合成の id。
+/// 末尾の 1 文字はそのまま、それより前を逆順にする（符号化の種類に依らず、文字種と長さが変わらない）。
+fn same_shape_unknown(id: &str) -> String {
+    let mut v: Vec<char> = id.chars().collect();
+    let n = v.len();
+    if n > 1 {
+        v[..n - 1].reverse();
+    }
+    v.into_iter().collect()
+}
+
 fn form_target(id: &str) -> String {
     format!("{FORM_ROUTE_PREFIX}{id}")
 }
@@ -218,7 +229,13 @@ impl Started {
     /// 期限の後の HTTP と、記録・log の確認（MCP は呼ばない）。
     async fn assert_expired_http(&self, what: &str) {
         let addr = self.st.addr();
-        let same_len_unknown = "0".repeat(self.id.len());
+        // 実際に発行された id と同じ形・同じ長さの、登録の無い合成の値
+        let same_len_unknown = same_shape_unknown(&self.id);
+        assert_eq!(
+            same_len_unknown.len(),
+            self.id.len(),
+            "{what}: 合成の未知 id の長さが実の id と違う"
+        );
         assert_ne!(
             same_len_unknown, self.id,
             "{what}: 合成の未知 id が実の id と同じ"
