@@ -462,3 +462,15 @@ H = `npm-credential-use-http.test.js`（通す側）、R = `npm-credential-use-r
 2. `cd repo/test-108-http/packages/commands && node --test tests/static.test.js tests/npm-registry-fixture.test.js tests/npm-credential-use-http.test.js tests/npm-credential-use-refusals.test.js` で上の件数を再現する。
 3. 可の返信が在れば `publish.test.js` の上の行を合成の受け口へ移す。granular の成功側と HTTP の時間切れの扱いは Board の判断を待つ。
 4. push・PR は Board の指示が在ってから行う。
+
+### 第 8 版の追記（#111 の写しで断る側が落ちる件の中身。上の節より新しい状態）
+
+- commit `a2bf065`（局所。push なし）に、通す側の追加 2 点・静的検査の新しい件・第 8 版の節が入っている。
+- #111 の写し（`/tmp/sb108-chk.Sd2Xbi`）の断る側の log で確認した事実:
+  - 「資格情報の不足・不正（stdin 無し（直接の使用））」は `committed`・`working` の両方で失敗。実際は終了 code 0、stdout は `ok: true`・`registry: null`、stderr は「npm publish: example-pkg@1.0.0 -> npm の設定の registry」。試験の期待は終了 code 1（K-38）。
+  - 「上限（64 KiB）を超える stdin」は `working` だけ失敗。実際は終了 code 1、stderr は「stdin の資格情報を読み切れない（上限の大きさを超えた）」。試験の期待は終了 code 2（K-08）。`committed` の失敗の一覧にこの件は無い。
+  - 起動の印（valid・missing・invalid）が在る時の「stdin 無し・不正な stdin」の 3 件は両方の写しで成功。
+  - `committed` の失敗 23 件: bundleDependencies 3、granular で manifest を読めない tarball 1、ping の 401・403 の 2、ping の 302 の 1、PUT の拒否 7、PUT の 307 の 2、lifecycle hook 6、stdin 無し 1。
+  - `working` の失敗 18 件: ping の 401・403 の 2、PUT の拒否 7、PUT の 307 の 2、lifecycle hook 5（`publish` を除く）、stdin 無し 1、64 KiB 超 1。
+- 未確認: 64 KiB 超の終了 code について、試験の期待（2）と `working` の動き（1）のどちらが固定仕様に合うかは、この追記では仕様の原文を読み直していない。Board の判断を仰ぐ。
+- Board への第 8 版の報告は、この追記の時点でまだ送っていない。
