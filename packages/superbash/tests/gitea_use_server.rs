@@ -41,14 +41,24 @@ type Client = RunningService<RoleClient, ()>;
 const A: &str = "synthetic-access-a-0001";
 const ROOT_ENV: &str = "SUPERBASH_CREDENTIAL_ROOT";
 
-/// 葉を起こす前に、argv と env を `<pkg>/leaf-log.jsonl` へ 1 行で記録する。
+/// 葉を起こす前に、argv と env のキーの一覧・判定の結果（保存の根の有無、合成の A・H を含むか）を
+/// `<pkg>/leaf-log.jsonl` へ 1 行で記録する。env の値は記録しない。
 /// `dispatch/stub-only` がある時は、stdin のレコードの url と token の sha256 だけを記録し、実物の葉を起こさずに終わる。
 const SHIM: &str = r#"#!/usr/bin/env node
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 const here = new URL('.', import.meta.url);
 const log = new URL('../leaf-log.jsonl', here);
-const entry = { argv: process.argv.slice(2), env: process.env };
+// env の値は記録しない（試験と関係の無い host の値を log に残さない）。キーの一覧と判定の結果だけを残す。
+// 合成の A・H（Rust 側と同じ値）は、この file に値がそのまま残らないよう、分けて書く。
+const envHas = (s) => Object.entries(process.env).some(([k, v]) => k.includes(s) || String(v).includes(s));
+const entry = {
+  argv: process.argv.slice(2),
+  envKeys: Object.keys(process.env).sort(),
+  rootEnvPresent: 'SUPERBASH_CREDENTIAL_ROOT' in process.env,
+  envHasA: envHas(['synthetic-access', 'a-0001'].join('-')),
+  envHasH: envHas(['synthetic-hosttrap', 'h-0110'].join('-')),
+};
 if (fs.existsSync(new URL('stub-only', here))) {
   let text = '';
   try { text = fs.readFileSync(0, 'utf8'); } catch {}
@@ -356,13 +366,19 @@ fn assert_leaf_clean(what: &str, s: &Srv, launches: usize) {
     let log = s.leaf_log();
     assert_eq!(log.len(), launches, "{what}: 葉を起こした回数");
     for e in &log {
-        let env = e["env"].as_object().expect("env");
-        assert!(!env.contains_key(ROOT_ENV), "{what}: 葉の env に {ROOT_ENV} がある");
+        assert!(e.get("env").is_none(), "{what}: shim が env の値を記録している");
+        let keys = e["envKeys"].as_array().expect("envKeys");
         assert!(
-            env.contains_key("SUPERBASH_PROJECT_STATE"),
+            !keys.contains(&json!(ROOT_ENV)) && e["rootEnvPresent"] == json!(false),
+            "{what}: 葉の env に {ROOT_ENV} がある"
+        );
+        assert!(
+            keys.contains(&json!("SUPERBASH_PROJECT_STATE")),
             "{what}: 葉の env に SUPERBASH_PROJECT_STATE が無い（shim が葉の env を見ていない）"
         );
-        assert!(!e["env"].to_string().contains(A), "{what}: 葉の env に A がある");
+        assert_eq!(e["envHasA"], json!(false), "{what}: 葉の env に A がある");
+        assert_eq!(e["envHasH"], json!(false), "{what}: 葉の env に H がある");
+        assert!(!e.to_string().contains(A), "{what}: 葉の記録に A がある");
         assert!(!e["argv"].to_string().contains(A), "{what}: 葉の argv に A がある");
     }
     if let Some(p) = find_in_files(&s.runs, A) {
@@ -422,7 +438,7 @@ async fn gu20_registered_record_reaches_leaf_and_gitea() {
 async fn gu21_no_record_is_not_registered_and_leaf_does_not_start() {
     // 合成の host credential（H。実在しない値）。この試験の sandbox の振り分けの file にだけ置く
     //（Board の指示 bb-db4i4f・bb-9tx6nn）。試験の process の env は変えない（他の試験へ伝わらない）。
-    // 葉が起きれば、罠が H を葉の env に置き、shim が leaf-log へ記録する。葉が起きなければ H はどこにも出ない。
+    // 葉が起きれば、罠が H を葉の env に置き、shim が leaf-log へ envHasH（真）を記録する。葉が起きなければ H はどこにも出ない。
     // 小文字だけにする（合成の Gitea は request の先頭を小文字にして記録する）。
     const H: &str = "synthetic-hosttrap-h-0110";
     const H_ENVS: [&str; 3] = ["GITEA_TOKEN", "GITEA_ACCESS_TOKEN", "GIT_PASSWORD"];
@@ -477,7 +493,12 @@ async fn gu21_no_record_is_not_registered_and_leaf_does_not_start() {
             !g.heads().iter().any(|h| h.contains(H)),
             "{what}: H が合成の Gitea に届いた"
         );
-        // H を持つ file は罠の file だけ（葉が起きていれば leaf-log にも H が出る）。
+        // shim は env の値を記録しない。葉が起きて罠が効いていれば、leaf-log の行の envHasH が真になる。
+        assert!(
+            s.leaf_log().iter().all(|e| e["envHasH"] == json!(false)),
+            "{what}: 葉の env に H がある"
+        );
+        // H を持つ file は罠の file だけ。
         let mut found = Vec::new();
         files_with(&sb.root, H, &mut found);
         assert_eq!(found, vec![shim_path.clone()], "{what}: 罠の file の他に H がある");

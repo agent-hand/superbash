@@ -365,6 +365,41 @@ test('GU-10: 引数の誤り（終了 code 2）は、stdin の検査より先で
   assert.equal(ctx.gitCalls().length, 0);
 });
 
+test('GU-10・GU-17: 保存済みの record が在っても、Server の印があり stdin が無い葉は保存を直接読まず invalid_input（終了 code 4）。Gitea への要求は 0、git へ fallback しない', async (t) => {
+  // #96 の差分で旧 publish.test.js から消えた条件の復元。保存は合成（試験が file を直接置く）。登録の処理・製品の保存の読取りは呼ばない。
+  const crypto = require('node:crypto');
+  const ctx = await useSetup(t);
+  // 保存にだけ在る合成の値。葉がこれを使えば、出力か Gitea への要求に出る。
+  const STORED = 'synthetic-stored-SSSSSSSSSSSSSSSS0110';
+  const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+  const root = path.join(ctx.home, 'state', 'superbash', 'credentials');
+  const scopeDir = path.join(root, sha('project:proj-a').slice(0, 32));
+  // (a) #96 の CredentialManager の置き場所（<root>/<scope>/<sha256("gitea")>.json）に、使える形のレコード。
+  const managerRecord = path.join(scopeDir, `${sha('gitea')}.json`);
+  // (b) 旧来の葉の置き場所（<root>/<scope>/gitea/<sha256(protocol://host) の先頭 32 文字>.json）に、旧形式の token。
+  const oldRecord = path.join(scopeDir, 'gitea', `${sha(`http://${ctx.server.host}`).slice(0, 32)}.json`);
+  fs.mkdirSync(path.dirname(oldRecord), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(managerRecord, JSON.stringify(without(ctx.c0({ access_token: STORED }), 'refresh_token')) + '\n', { mode: 0o600 });
+  fs.writeFileSync(oldRecord, JSON.stringify({ token: STORED }), { mode: 0o600 });
+  const saved = [managerRecord, oldRecord].map((p) => [p, fs.readFileSync(p, 'utf8')]);
+  const before = listFiles(ctx.work);
+  // 保存の根を env で渡しても（旧来の受渡し）、渡さなくても同じ。
+  for (const [rootLabel, more] of [['保存の根の env あり', { SUPERBASH_CREDENTIAL_ROOT: root }], ['保存の根の env 無し', {}]]) {
+    for (const [stdinLabel, input] of [['stdin が閉じている', undefined], ['stdin が空', '']]) {
+      for (const [cmd, args] of [[REPO, [`${USER}/x`]], [REL, ['example-org/repo', 'v1']]]) {
+        const name = `保存済み・${rootLabel}・${stdinLabel}（${cmd.slice(1).join(' ')}）`;
+        const r = await ctx.run(cmd, args, { input, more });
+        assertRejected(r, name, { code: 'invalid_input' });
+        assert.equal(ctx.server.requests.length, 0, `${name}: Gitea への要求は 0`);
+        assertClean(ctx, r, name);
+        for (const text of [r.stdout, r.stderr, JSON.stringify(r.json)]) assert.ok(!text.includes(STORED), `${name}: 保存の値が出力に出ている`);
+        assert.deepEqual(listFiles(ctx.work), before, `${name}: 新しい file が無い`);
+        for (const [p, text] of saved) assert.equal(fs.readFileSync(p, 'utf8'), text, `${name}: 保存の内容が変わった`);
+      }
+    }
+  }
+});
+
 test('GU-11・GU-17: credentials.url が --url と scheme・host・port・path のどれかで違えば target_not_allowed。どこへも送らない', async (t) => {
   const ctx = await useSetup(t);
   const other = await H.startFakeGitea({ token: A });
