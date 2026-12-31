@@ -132,8 +132,39 @@ provider へ出す URI:
 | ID | 事項 | 分かっている事 |
 |---|---|---|
 | D-1 | M-1 の `url` の値を誰がどこで与えるか | 既存の供給口は無い（PR #146 の 2.1）。既知の候補は、旧案 A の `server.json`（未合意）、起動の引数（`bb-of67hh` で撤回）、接続の query（`bb-mv8dx1` で不採用）、待ち受けの host・port からの推測（P-HK-14 が禁止）で、今そのまま採れる物は無い。R2 では値が到達できる必要が無くなるので、要件は「provider が受理する」「Host が横取りの対象と見分けられる」の 2 つに減る。これを満たす値の決め方（製品に固定の値を持つか、配備の側が与えるか）は、新しい取決めになるので決めていない |
-| D-2 | Host が横取りの対象の URL をどう知るか | 現行の登録の道具の結果が `callbackUrl` を Host へ見せるかは読んでいない。D-1 と一緒に決まる |
+| D-2 | Host が横取りの対象の URL をどう知るか | 現行の登録の結果（`View`）は `callbackUrl` を Host へ見せない（12 章の P-3）。Host へ出る URL は `action.url`（認可の URL）だけである。見分け方の候補は、(a) `View` に項目を足す（公開 I/F の変更）、(b) Host と本体が同じ固定の値を知る（D-1 の取決め）、(c) Host が `action.url` の中の `redirect_uri` を読む（provider ごとの形に依る。GitHub の Manifest flow は form の POST で、URL の query に戻り先が出ない読み）で、どれも決めていない |
 | D-3 | R2 を採るか | 採る時は #183 に M-2・M-3 を要件として足す。#88 P-HK-14 の「既存の HTTP の設定の明示の値」の文言の直しも要る |
 | D-4 | GitHub の URL の受理の実証を誰がいつ行うか | App の作成を伴うので、この Issue では行えない |
 
 #95 の外の 4 Red と #47/#82 の外の 5 Red は、M-1 と D-1 が決まり実装されるまで Red のままである。試験の条件は弱めない。この session では試験を実行していない。
+
+## 12. 親の読み直し（2026-12-31、`bb-q0r5mf`。8 章の子の報告のうち下の行だけを親が command の出力で見た）
+
+本体の側（local の worktree `repo/impl-47`、`feat/47-registration-with-96` の `17c8370`、`packages/superbash/src`）:
+
+| # | 事実（実測） | 場所 |
+|---|---|---|
+| P-1 | `main.rs` で `Events`・`with_events`・`ConnectionServer` に当たる行は 9 行（import）と 84 行（`ConnectionServer::new(prepare, factory)`）だけである | `main.rs` 9・84 行 |
+| P-2 | `ConnectionServer::new` は `events: Events::new(None)` を持つ。`with_events` は「共有の前にだけ効く。既定は callback URL 無し（callback を待つ登録は失敗に成る）」と書く | `mcp/server.rs` 1047〜1065 行 |
+| P-3 | UI へ返す `View` の field は `registration_id`・`status`・`code`・`step_id`・`screen`・`action_url`・`retry_after_ms` である。`to_json` が出す key は `registrationId`・`status`・`code`・`stepId`・`screen`・`action`（`{type: open, url}`）・`retryAfterMs` で、`callbackUrl` と state は無い。コメントは「秘密（`context`・state・`credentials`・`reason`）を持たない」 | `mcp/registration.rs` 550〜584 行 |
+| P-4 | `begin` の `context` は `registrationId` と `state` を必ず入れ、`callbackUrl` は `events.callback_url()` が在る時だけ入れる | 同 708〜714 行 |
+| P-5 | 葉が `interaction` の `wait: callback` を返し、state が無い時は、登録を閉じる枝へ入る（コメント「callback URL が無設定（state を渡していない）。callback 型は登録失敗」） | 同 819〜832 行 |
+| P-6 | callback の受け口は `parse_callback_query` と `deliver_callback` で、受理なら 200、他は 400 を返す。利用側 repo の query の検査は、path が `CALLBACK_PATH` の時は掛けない | `mcp/http.rs` 207〜214・305 行 |
+
+Host の側（`gh api` の読取り。`unagents/bantou`）:
+
+| # | 事実（実測） | 場所 |
+|---|---|---|
+| P-7 | `main` の head は `458099709d8c8a3d09525692f88d163d9117265d`。PR #212 は open・draft で head は `6c1e280264dea6c3180eb0138c87479c7f15ebfc` | `gh api` の応答 |
+| P-8 | `packages/desktop/src-tauri/src` の直下の file（下の dir は見ていない）で、`on_navigation`・`on_new_window`・`WebviewBuilder`・`credential/callback` は両方の ref で 0 件。`WebviewWindowBuilder` は `workspace.rs` の 1 行（import）と 197 行（`MAIN_WINDOW_LABEL`）だけ | `main` と PR の head |
+| P-9 | `openExternal` は `plugin:shell|open` を呼ぶ | `main` の `packages/desktop/src/tauri/platform.ts` 27・44 行 |
+| P-10 | PR の `mcp-app-host.ts` が `bridge` に置く handler は `onsandboxready`・`oninitialized`・`onsizechange`・`onloggingmessage`・`onrequestdisplaymode`・`oncalltool`・`onreadresource`・`onopenlink` の 8 つ。`onopenlink` は `confirmOpenLink` の後に `openExternal` を呼ぶ | PR の `packages/ui/api/mcp-app-host.ts` 115〜175 行 |
+| P-11 | PR の `packages/center/src/mcp-apps.ts` は、接続の設定を `effectiveRaw` から取り（168 行）、`url: conn.url`（185 行）、`new URL(String(raw.url))`（198 行）、`StreamableHTTPClientTransport(new URL(c.url), …)`（222 行）を持つ。この file に `fetch(` の行は無い | 同 file |
+
+親が見ていない範囲: Host の `src-tauri/src` の下の dir、`packages/ui`・`packages/center` の他の file、Issue #183 の本文、iframe の `sandbox` 属性（H14）、Desktop から Center への呼出し（H13 の行）。これらは 8 章の子の報告のままである。
+
+帰結【読解】:
+
+- 8 章の帰結（Host に既存の I/F が無い）は、親が見た範囲（P-8〜P-11）と矛盾しない。
+- R2 の 4（横取り）には、Host が戻り先の URL を知る事が要る。現行の `View` はそれを出さない（P-3）。したがって R2 は、M-1〜M-3 に加えて D-2 の決定が無いと成立しない。10 章の「本体に新しい endpoint・待ち受け・道具の引数は足さない」は変わらないが、D-2 の (a) を採る時は登録の結果の形（公開 I/F）が変わる。
+- 本体の受け口は、利用側 repo の query 無しで callback を受ける（P-6）ので、M-3 の GET は `conn.url` の origin と `/credential/callback` と横取りした query だけで作れる読みである。要求を送って確かめてはいない。

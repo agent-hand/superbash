@@ -115,3 +115,12 @@
 - 未実証: GitHub が manifest の URL に http・公開の DNS に無い host を受理するか。Center から本体の `/credential/callback` への GET の到達（読解だけ）。Gitea の事前登録無しの経路（#149）。子が読んでいない範囲（仕様書の 8 章の末尾に列挙）。
 - 残作業・阻害要因: T2/E2 は D-1 が未決のため未達。T3/E3（Sam のレビュー）は未実施。PR は出していない（push 禁止）。
 - 再開の手順: `git -C repo/spec-144-r2 log --oneline -3` と `git status --short` で状態を確かめる。Sam・Board の D-1〜D-4 の判断を受けたら、9〜11 章を決定に置き換え、#183 へ M-2・M-3 を伝える。push・PR・PR #146 の扱いは指示が出るまでしない。
+
+### 追補（同じ session。親の読み直しと D-2 の更新。この段が最新）
+
+- 実施: 読取りだけ。local の `repo/impl-47`（`17c8370`）の `main.rs`・`mcp/server.rs`・`mcp/registration.rs`・`mcp/http.rs` の該当行と、`gh api` で `unagents/bantou` の `main` `4580997`・PR #212 `6c1e280` の `src-tauri/src` の直下・`platform.ts`・`mcp-app-host.ts`・`mcp-apps.ts` を grep した。
+- 確認できた事実: 登録の結果（`View`）は `callbackUrl` と state を Host へ出さず、URL は `action.url` だけ（仕様書 12 章の P-3）。Host の側は、親が見た範囲で 8 章と矛盾しない（P-7〜P-11）。
+- 変更ファイル: `docs/specs/callback-url-realization-paths.md`（11 章の D-2 の行の書換えと 12 章の追加）、この文書。
+- 結論の更新: R2 は M-1〜M-3 に加えて D-2 の決定が要る。D-1 と D-2 は決めていない。T2/E2 は未達のまま、T3/E3 は未実施のまま。
+- 未実施: 試験、要求の送信による到達の確認、Host の `src-tauri/src` の下の dir と他の package の読取り、push・PR。
+- 再開の手順は上の節と同じ。判断を受ける項目は D-1〜D-4。
