@@ -60,7 +60,7 @@
 
 ## 補足
 
-- `relay_form.rs` の module doc に、根拠の文書名 `docs/specs/github-app-manifest-registration.md` が 1 行在る（文書名の参照だけ。provider の処理は無い）。この文書は基点の `docs/specs/` に在るかを確かめていない。
+- `relay_form.rs` の module doc に、根拠の文書名 `docs/specs/github-app-manifest-registration.md` が 1 行在る（文書名の参照だけ。provider の処理は無い）。この文書は基点 `9c3ed66` の tree に無い（`git ls-tree -r HEAD docs` で確認。PR 192 の側の文書）。参照の行を残すか消すかは Sam の判断待ち。
 - local の追加物: `.scratch/sb193-base`（基点の detached worktree。`git worktree remove` で消せる）、`.scratch/logs-193/`。
 
 ## 次に再開する手順
