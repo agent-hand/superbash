@@ -282,3 +282,18 @@
 - 事実: repo の既定 branch は `main` で、PR #179 の base は既定 branch ではない。同じ base の PR #123 は closing の参照に #102 を持ち、Issue #102 の timeline に `connected`（2026-12-30T16:44:30Z）が 1 件在る。推測: PR #123 は本文の語ではなく手での紐付けで繋がった物で、PR #179 も同じ操作が要る。この操作は実施していない（未成立）。
 - Issue #102 は OPEN。merge・close はしていない。
 - 残り: PR #179 と Issue #102 の Development の紐付け（PR 側。Board・Sam の判断）、旧 OAuth 試験 53 件の扱い、依存を入れた `npm test`、実機の Gitea、https の `context.base` の直接の観測。
+
+### 指示 bb-ziw8ps の補正: 通信を遮断した直接の観測（追記、2026-12-31 12:21 JST）
+
+- 対象: G-25・G-26・G-34・G-46 の `context.base` の実値の比較と、GP-14 の「どの host へも要求を送らない」の直接の判定。
+- 追加した file（2 つ）: `packages/commands/tests/gitea-direct-pat-guarded.test.js`（6 件）、`packages/commands/tests/helpers/gitea-direct-pat-guard.mjs`（子 process へ `NODE_OPTIONS` の `--import` で入れる preload。`fetch`・`net.Socket` の `connect`・`http`・`https` の `request`/`get` を記録して断り、`GET <base>/api/v1/version` にだけ合成の版 1.23.0 を返す。header・body は記録しない）。
+- 変更した file（1 つ）: `packages/commands/tests/gitea-direct-pat-flow.test.js` の comment 1 行（https の値の観測は guarded の file で行う、という案内）。assert は変えていない。既存の helper・basic・negative・旧 OAuth 試験 2 file・旧 helper・製品は無変更。
+- 観測の形: https の正規化は `begin` の `context.base` を `assert.equal` で直接比べる。loopback で無い http は 5.1 の 2 で送らない決まりなので、http の等価・差異（G-26 の http と https、G-34 の `:80`）は `127.0.0.1` の URL で比べた（9.2 の行の H を loopback に置いた読み替え。この読み替えの可否は Board・Sam の判断が要る）。GP-14 は preload の記録（`loaded` を除く）が 0 件である事を見る。
+- 実測（製品 `d146a54` の worktree `.scratch/sb102-pat-on-d146` に複製。複製は `cmp` で一致）: guarded の 6 件は pass 6・fail 0。新 4 file（basic・flow・negative・guarded）は tests 92・pass 92・fail 0。
+- 実測（旧形式の製品＝この worktree）: guarded の 6 件は pass 0・fail 6（期待 kind=input / failed に対し status=2。旧形式による Red）。
+- 全体の `node --test`（`d146a54`、1 回）: tests 274、pass 217、fail 56、skipped 1、終了 code 1。fail のうち test 名が `G-` で始まる物は 53（旧 OAuth 試験の残存。新 4 file の fail は 0）。他の fail は `tests/argv.test.js`・`tests/citty.test.js`・`tests/publish.test.js` の 3 件（前の章と同じく `node_modules` が無い worktree での実行。依存を入れた状態は未検証）。
+- commit と push: 試験 3 file は `4141418` で、PR #179 の head `test/102-gitea-registration` へ通常の push 済み（`b069283..4141418`、12:19 JST に local と remote の一致、draft・OPEN・変更 7 file を読み戻した）。
+- 経緯: 最初の追記は shell の変数展開の誤り（`set -u` の下で変数名の直後に全角文字）で書込まれず、`4141418` には引継ぎが入っていない。この章はそのやり直しで、別 commit である。
+- 未検証: preload は `fetch`・socket・`http`・`https` を差し替える物で、子 process を起こす経路・DNS だけの問合せは見ていない。GP-09 の時間の長さ、failed の終了 code と `kind`・`reason` 以外の key、依存を入れた `npm test`、実機の Gitea は変わらず未実施。PR #179 の本文は guarded の 2 file をまだ記していない。
+- 残り: PR #179 と Issue #102 の Development の PR 側の紐付け、旧 OAuth 試験 53 件の扱い（Board・Sam の判断）。merge・close はしていない。
+- 再開の手順: `cd .scratch/sb102-pat-on-d146/packages/commands && node --test tests/gitea-direct-pat-*.test.js` で 92 件を再実測できる。Board の返答は `check_messages` で読む。
