@@ -9,7 +9,7 @@ use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -17,6 +17,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::json;
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
+use tokio::sync::Notify;
 
 use crate::config::split_seq;
 use crate::prepared::PreparedToolset;
@@ -38,6 +39,17 @@ pub struct Outcome {
     pub stdout: String,
     pub stderr: String,
     /// shell と同じく、signal で終わった時は 128 + signal
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+}
+
+/// 登録 step の結果。stderr の本文は持たない。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundedOutcome {
+    pub stdout: Vec<u8>,
+    pub stderr_bytes: usize,
+    pub stdout_exceeded: bool,
+    pub stderr_exceeded: bool,
     pub exit_code: Option<i32>,
     pub timed_out: bool,
 }
@@ -71,7 +83,7 @@ pub struct BackgroundRead {
 pub const PROJECT_ENV: &str = "SUPERBASH_PROJECT";
 /// header の状態の env（`valid`・`missing`・`invalid`）。値そのものは入れない。
 pub const PROJECT_STATE_ENV: &str = "SUPERBASH_PROJECT_STATE";
-/// 資格情報の保存の根の env。server が決めた絶対 path だけを渡す（request・args・server の env からは決めない）。
+/// 資格情報の保存の根の env の名前。tool の process へは渡さず、server の env から継いだ値を消すためだけに使う（#89 5.9）。
 pub const CREDENTIAL_ROOT_ENV: &str = "SUPERBASH_CREDENTIAL_ROOT";
 
 /// 資格情報の保存の根を server の環境から決める: `$XDG_STATE_HOME`（絶対 path の時だけ）、
@@ -146,8 +158,10 @@ pub struct Runner {
     seq: AtomicU64,
     /// `--sandbox` の時の方針（command の名前から tool を引く木は `prepared` の定義）
     sandbox: Option<Sandbox>,
-    /// 資格情報の保存の根（server が決めた絶対 path）。無い時は env を渡さず、tool の側が拒否する
-    credential_root: Option<PathBuf>,
+    /// 共通の資格情報の保存（Issue #96）。server が読み書きし、tool の process へは場所を渡さない
+    credentials: Option<Arc<crate::credential::CredentialManager>>,
+    /// 共通の保存の根。sandbox の中の tool からの読取り・書込みを拒否する
+    credential_deny: Option<PathBuf>,
 }
 
 /// `node`・`wrapper`・`package_root` が無い時は明示の誤り（npx・npm でやり直さない）。
@@ -221,14 +235,26 @@ impl Runner {
             runs_dir,
             seq: AtomicU64::new(0),
             sandbox: None,
-            credential_root: None,
+            credentials: None,
+            credential_deny: None,
         }
     }
 
-    /// 資格情報の保存の根を決める（絶対 path。tool の process へ `SUPERBASH_CREDENTIAL_ROOT` で渡す）。
-    pub fn with_credential_root(mut self, root: PathBuf) -> Self {
-        self.credential_root = Some(root);
+    /// 共通の資格情報の保存を渡す（Issue #96）。`root` はその保存の根で、tool の process へは
+    /// env でも渡さず、sandbox の中からは読めず・書けない場所にする。
+    pub fn with_credentials(
+        mut self,
+        manager: Arc<crate::credential::CredentialManager>,
+        root: Option<PathBuf>,
+    ) -> Self {
+        self.credentials = Some(manager);
+        self.credential_deny = root;
         self
+    }
+
+    /// 共通の資格情報の保存（渡されていない時は None）。
+    pub fn credentials(&self) -> Option<&Arc<crate::credential::CredentialManager>> {
+        self.credentials.as_ref()
     }
 
     /// tool の process を sandbox の中で起こす（wrapper に prefix を渡す）。
@@ -245,6 +271,12 @@ impl Runner {
     fn command(&self, name: &str, args_json: &str, project: &ProjectScope) -> Result<Command> {
         let p = &self.prepared;
         check_prepared(p)?;
+        // 相対 path の保存の根は、tool を起こす前に拒否する（同期・background とも、この道を通る）。
+        if let Some(root) = &self.credential_deny
+            && !root.is_absolute()
+        {
+            bail!("資格情報の保存の根が絶対 path でない");
+        }
         let mut c = Command::new(&p.node);
         if let Some(sb) = &self.sandbox {
             // 名前が引けない時は wrapper も引けず、tool を起こさずに使い方の誤りで終わる。
@@ -252,25 +284,12 @@ impl Runner {
                 .first()
                 .and_then(|w| p.commands().iter().find(|c| c.name == *w));
             if let Some(top) = top {
-                // 資格情報は project の scope dir だけ書ける（保存の根の全体は write に入れない）。
-                // sandbox の仕組みは無い path を扱えないことがあるので、渡す前に 0700 で作る。
-                let mut extra = Vec::new();
-                if let (Some(root), ProjectScope::Valid(v)) = (&self.credential_root, project)
-                    && root.is_absolute()
-                {
-                    use std::os::unix::fs::DirBuilderExt;
-                    let dir = credential_scope_dir(root, v);
-                    std::fs::DirBuilder::new()
-                        .recursive(true)
-                        .mode(0o700)
-                        .create(&dir)
-                        .with_context(|| {
-                            format!("資格情報の scope dir を作れない: {}", dir.display())
-                        })?;
-                    extra.push(dir);
-                }
+                // 資格情報の scope dir は sandbox の write に足さない（#89 5.9。葉は保存の根を知らない）。
+                let extra: Vec<PathBuf> = Vec::new();
+                // 共通の保存の根は、tool の process からは読めず・書けない（Issue #96）
+                let deny: Vec<PathBuf> = self.credential_deny.iter().cloned().collect();
                 let prefix: Vec<String> = sb
-                    .prefix_for_with(top.tool_name(), &extra)?
+                    .prefix_for_deny(top.tool_name(), &extra, &deny)?
                     .iter()
                     .map(|a| a.to_string_lossy().into_owned())
                     .collect();
@@ -283,17 +302,143 @@ impl Runner {
             c.env(PROJECT_ENV, v);
         }
         c.env(PROJECT_STATE_ENV, project.state());
-        // 保存の根も server の env からは継がない。server が決めた絶対 path の時だけ渡す。
+        // 保存の根は tool の process へ渡さない（#89 5.9。資格情報は stdin だけで渡す）。
+        // server の env から継いだ値も消す。
         c.env_remove(CREDENTIAL_ROOT_ENV);
-        if let Some(root) = &self.credential_root {
-            if !root.is_absolute() {
-                bail!("資格情報の保存の根が絶対 path でない: {}", root.display());
-            }
-            c.env(CREDENTIAL_ROOT_ENV, root);
-        }
         c.arg(&p.wrapper).arg(name).arg(args_json);
         c.stdin(Stdio::null()).process_group(0);
         Ok(c)
+    }
+
+    /// 登録の葉を起こす。保存の根は渡さず、scope dir も write に足さない（資格情報 I/F 5.5・P-6）。
+    fn command_registration(
+        &self,
+        name: &str,
+        args_json: &str,
+        project: &ProjectScope,
+    ) -> Result<Command> {
+        let p = &self.prepared;
+        check_prepared(p)?;
+        let mut c = Command::new(&p.node);
+        if let Some(sb) = &self.sandbox {
+            let top = split_seq(name)
+                .first()
+                .and_then(|w| p.commands().iter().find(|c| c.name == *w));
+            if let Some(top) = top {
+                // 共通の保存の根は、登録コマンドからも読めず・書けない（Issue #96、T-40）
+                let deny: Vec<PathBuf> = self.credential_deny.iter().cloned().collect();
+                let prefix: Vec<String> = sb
+                    .prefix_for_deny(top.tool_name(), &[], &deny)?
+                    .iter()
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .collect();
+                c.env(SANDBOX_ENV, serde_json::to_string(&prefix)?);
+            }
+        }
+        c.env_remove(PROJECT_ENV);
+        if let ProjectScope::Valid(v) = project {
+            c.env(PROJECT_ENV, v);
+        }
+        c.env(PROJECT_STATE_ENV, project.state());
+        c.env_remove(CREDENTIAL_ROOT_ENV);
+        c.arg(&p.wrapper).arg(name).arg(args_json);
+        c.stdin(Stdio::null()).process_group(0);
+        Ok(c)
+    }
+
+    /// 登録の 1 step。stdout・stderr は byte 上限で切り、超えたら process group を止める。
+    /// stderr の本文は返さない。既存の `run_scoped_stdin` は呼ばない。
+    pub async fn run_registration_bounded(
+        &self,
+        name: &str,
+        args_json: &str,
+        timeout: Duration,
+        project: &ProjectScope,
+        stdin: &[u8],
+        stdout_limit: usize,
+        stderr_limit: usize,
+    ) -> Result<BoundedOutcome> {
+        let mut cmd = self.command_registration(name, args_json, project)?;
+        cmd.stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdin(Stdio::piped());
+        let mut child = cmd.spawn().context("node を起動できない")?;
+        let guard = GroupKill::new(&child);
+        if let Some(mut pipe) = child.stdin.take() {
+            use tokio::io::AsyncWriteExt;
+            let _ = pipe.write_all(stdin).await;
+            let _ = pipe.shutdown().await;
+        }
+
+        let out = Arc::new(Mutex::new(Vec::new()));
+        let err = Arc::new(Mutex::new(Vec::new()));
+        let out_ex = Arc::new(AtomicBool::new(false));
+        let err_ex = Arc::new(AtomicBool::new(false));
+        let notify = Arc::new(Notify::new());
+        let t_out = tokio::spawn(pump_capped(
+            child.stdout.take().unwrap(),
+            out.clone(),
+            stdout_limit,
+            out_ex.clone(),
+            notify.clone(),
+        ));
+        let t_err = tokio::spawn(pump_capped(
+            child.stderr.take().unwrap(),
+            err.clone(),
+            stderr_limit,
+            err_ex.clone(),
+            notify.clone(),
+        ));
+
+        let waited = {
+            let wait = child.wait();
+            tokio::pin!(wait);
+            tokio::time::timeout(timeout, async {
+                loop {
+                    tokio::select! {
+                        status = &mut wait => return Ok(status),
+                        _ = notify.notified() => {
+                            if out_ex.load(Ordering::Relaxed) || err_ex.load(Ordering::Relaxed) {
+                                return Err(());
+                            }
+                        }
+                    }
+                }
+            })
+            .await
+        };
+
+        let (exit, timed_out, exceeded) = match waited {
+            Ok(Ok(status)) => (exit_code(status?), false, false),
+            Ok(Err(())) => {
+                guard.kill();
+                let _ = child.wait().await;
+                (None, false, true)
+            }
+            Err(_) => {
+                guard.kill();
+                let _ = child.wait().await;
+                (None, true, false)
+            }
+        };
+        guard.disarm();
+        let _ = tokio::time::timeout(DRAIN_WAIT, async {
+            let _ = t_out.await;
+            let _ = t_err.await;
+        })
+        .await;
+        let stdout_exceeded = exceeded && out_ex.load(Ordering::Relaxed);
+        let stderr_exceeded = exceeded && err_ex.load(Ordering::Relaxed);
+        let stdout = out.lock().unwrap().clone();
+        let stderr_bytes = err.lock().unwrap().len();
+        Ok(BoundedOutcome {
+            stdout,
+            stderr_bytes,
+            stdout_exceeded,
+            stderr_exceeded,
+            exit_code: exit,
+            timed_out,
+        })
     }
 
     /// 完了するか時間切れまで待ち、その時までの出力を返す。
@@ -382,6 +527,18 @@ impl Runner {
         args_json: &str,
         project: &ProjectScope,
     ) -> Result<Background> {
+        self.start_background_scoped_stdin(name, args_json, project, None)
+            .await
+    }
+
+    /// `start_background_scoped` と同じ。`stdin` がある時は、その bytes を tool の stdin へ書いて閉じる。
+    pub async fn start_background_scoped_stdin(
+        &self,
+        name: &str,
+        args_json: &str,
+        project: &ProjectScope,
+        stdin: Option<&[u8]>,
+    ) -> Result<Background> {
         // 起動できない指定では、job の dir を作る前に誤りで返す。
         check_prepared(&self.prepared)?;
         let millis = SystemTime::now()
@@ -415,8 +572,17 @@ impl Runner {
         let mut cmd = self.command(name, args_json, project)?;
         cmd.stdout(Stdio::from(file.try_clone()?))
             .stderr(Stdio::from(file));
+        if stdin.is_some() {
+            cmd.stdin(Stdio::piped());
+        }
         let mut child = cmd.spawn().context("node を起動できない")?;
         let guard = GroupKill::new(&child);
+        if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
+            use tokio::io::AsyncWriteExt;
+            // 相手が読まずに終わっても誤りにしない（結果は job の状態で見る）
+            let _ = pipe.write_all(bytes).await;
+            let _ = pipe.shutdown().await;
+        }
         write_status(&bg.status, &id, "running", None)?;
 
         let live_status = Arc::new(Mutex::new(json!({
@@ -480,6 +646,31 @@ impl Runner {
             next_offset: offset + n as u64,
             available_bytes,
         })
+    }
+}
+
+async fn pump_capped<R: tokio::io::AsyncRead + Unpin>(
+    mut r: R,
+    into: Arc<Mutex<Vec<u8>>>,
+    limit: usize,
+    exceeded: Arc<AtomicBool>,
+    notify: Arc<Notify>,
+) {
+    let mut buf = [0u8; 8192];
+    while let Ok(n) = r.read(&mut buf).await {
+        if n == 0 {
+            break;
+        }
+        let mut guard = into.lock().unwrap();
+        let room = limit.saturating_sub(guard.len());
+        if n > room {
+            guard.extend_from_slice(&buf[..room]);
+            drop(guard);
+            exceeded.store(true, Ordering::Relaxed);
+            notify.notify_one();
+            break;
+        }
+        guard.extend_from_slice(&buf[..n]);
     }
 }
 

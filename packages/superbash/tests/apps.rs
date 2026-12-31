@@ -90,27 +90,43 @@ async fn register_screens_over_http() {
     assert_eq!(resources[0]["uri"], REGISTER_URI);
     assert_eq!(resources[0]["mimeType"], APP_MIME);
 
-    // 02: tools_list は宣言値どおり。URI は含めない。画面を宣言しない command は出ない
+    // 02: tools_list は宣言値どおり。URI は含めない。register の宣言の有無で絞らない
+    // （仕様 docs/specs/tools-list.md の S-03・S-10・S-11。Issue #85）。
+    // 順序は公開の保証では無い（S-12）ので名前順で比べる。tools_list の試験の本体は tests/tools_list.rs
     let r = call_named(&c, "tools_list", json!({})).await;
     assert!(!is_error(&r), "{}", text(&r));
     let listed = r.structured_content.clone().unwrap();
+    let by_name = |mut v: Vec<Value>| {
+        v.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        v
+    };
     assert_eq!(
-        listed,
-        json!({ "tools": [
-            { "name": "dummy-ready", "description": "何もしないダミー（利用できる宣言）。",
-              "available": true, "unavailable_reason": null },
-            { "name": "dummy-blocked", "description": "何もしないダミー（利用できない宣言）。",
-              "available": false, "unavailable_reason": "ダミーの宣言: 利用できない" },
-            { "name": "dummy nested", "description": "何もしないダミー（入れ子）。",
-              "available": true, "unavailable_reason": null }
-        ]})
+        by_name(listed["tools"].as_array().unwrap().clone()),
+        by_name(vec![
+            json!({ "name": "dummy-ready", "description": "何もしないダミー（利用できる宣言）。",
+                    "available": true, "unavailable_reason": null }),
+            json!({ "name": "dummy-blocked", "description": "何もしないダミー（利用できない宣言）。",
+                    "available": false, "unavailable_reason": "ダミーの宣言: 利用できない" }),
+            json!({ "name": "dummy", "description": "ダミーの群。",
+                    "available": null, "unavailable_reason": null }),
+            json!({ "name": "dummy nested", "description": "何もしないダミー（入れ子）。",
+                    "available": true, "unavailable_reason": null }),
+            json!({ "name": "plain", "description": "登録画面を宣言しないダミー。",
+                    "available": null, "unavailable_reason": null }),
+            json!({ "name": "receive",
+                    "description": "画面の送信を受けるダミー（stdin の JSON を見て終了 code で答える）。",
+                    "available": null, "unavailable_reason": null }),
+        ])
     );
     assert!(!text(&r).contains("ui://"), "{}", text(&r));
     assert_eq!(serde_json::from_str::<Value>(&text(&r)).unwrap(), listed);
     let r = call_named(&c, "tools_list", json!({ "x": 1 })).await;
     assert!(is_error(&r));
 
-    // 03: 02 で得た名前を渡すと URI だけが返る。command ごとに URI が変わる
+    // 03: 02 で得た名前のうち、register を宣言した要素の名前を渡すと URI だけが返る。
+    // command ごとに URI が変わる。tools_list は register を宣言しない要素も返す（仕様 S-03）ので、
+    // 成功の対象は register を宣言した 3 件に限る。宣言しない要素（plain・dummy・receive）は
+    // 下の異常の試験で拒否を確かめる
     let listed_names: Vec<String> = listed["tools"]
         .as_array()
         .unwrap()
@@ -118,7 +134,11 @@ async fn register_screens_over_http() {
         .map(|t| t["name"].as_str().unwrap().to_string())
         .collect();
     let mut uris = Vec::new();
-    for name in &listed_names {
+    for name in ["dummy-ready", "dummy-blocked", "dummy nested"] {
+        assert!(
+            listed_names.iter().any(|n| n == name),
+            "{name} が tools_list に無い: {listed_names:?}"
+        );
         uris.push(register_uri(&c, name).await);
     }
     assert_eq!(
@@ -137,6 +157,7 @@ async fn register_screens_over_http() {
         json!({ "command": "nope" }),
         json!({ "command": "plain" }),
         json!({ "command": "dummy" }),
+        json!({ "command": "receive" }),
         json!({ "command": "dummy-ready", "extra": 1 }),
     ] {
         let r = call_named(&c, "register_tool", bad.clone()).await;

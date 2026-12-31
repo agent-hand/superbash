@@ -1,18 +1,35 @@
 import { defineCommand } from 'citty';
 import { valuesOf } from '../../../lib/argv.ts';
-import { credentialRegister } from '../../lib/register.ts';
-import { runLeaf } from '../../../lib/runtime.ts';
+import { EXIT, UsageError } from '../../../lib/errors.ts';
+import { addSecret } from '../../../lib/runtime.ts';
+import { readStdinText } from '../../../lib/stdin.ts';
+import { handleRegistration, isRegistrationRequest } from '../../lib/registration.ts';
 
 const args = {
-  url: { type: "string", description: "Gitea の URL（必須。http か https。認証情報を入れない）。protocol と host が登録の接続先になる" },
-  stdinJson: { type: "boolean", description: "stdin を 1 行の JSON（{ url, token }）として読む（登録画面の送信の形）。この時は --url を付けない" },
+  stdinJson: { type: "boolean", description: "stdin を 1 行の JSON（登録の要求。op は begin か resume）として読む（必須）" },
 } as const;
 
+// 登録の葉（#45）。stdin の 1 行の JSON（RegistrationRequest）を受け、stdout に 1 行の JSON（RegistrationStep）を返す。
+// - 出力は runLeaf を通さない（伏せ・整形をしない。completed の credentials は Server だけが受ける）。
+// - 要求の形でない stdin では、stdout に何も出さず使い方の誤り（終了 code 2）で終わる。
+// - 保存・配置はしない。
 export const register = defineCommand({
-  meta: { name: "register", description: "Gitea の token を project scope の資格情報に登録する（保存だけ。Gitea の API は呼ばない）。token は stdin で受け、argv・env・出力に載せない。保存先と project は Superbash の server が渡す env で決まり、無い時・型に合わない時は拒否する。" },
+  meta: { name: "register", description: "Gitea の資格情報の登録の 1 step を進める（Superbash の server の登録の経路だけが使う）。stdin の 1 行の JSON（登録の要求）を受け、stdout に 1 行の JSON（次の step）を返す。token の手入力は受けない。保存・配置はしない。" },
   args,
   async run({ args: parsed }) {
     const values = valuesOf(args, parsed);
-    await runLeaf('gitea', (ctx) => credentialRegister(values, ctx));
+    if (values.stdinJson !== true) throw new UsageError('--stdin-json が要る（登録の要求は stdin の 1 行の JSON で受ける）');
+    const raw = (await readStdinText()).replace(/\r?\n$/, '');
+    if (raw === '' || /[\r\n]/.test(raw)) throw new UsageError('stdin が 1 行の JSON でない');
+    let req: unknown;
+    try {
+      req = JSON.parse(raw);
+    } catch {
+      throw new UsageError('stdin が 1 行の JSON でない');
+    }
+    if (!isRegistrationRequest(req)) throw new UsageError('stdin が登録の要求の形でない');
+    const step = await handleRegistration(req, { addSecret });
+    process.stdout.write(JSON.stringify(step) + '\n');
+    process.exitCode = EXIT.OK;
   },
 });

@@ -1,6 +1,7 @@
 //! MCP Apps の画面の提供（Issue #54）。
 //!
-//! - 道具 `tools_list`: 登録画面を宣言した command の名前・概要・利用可否・不可理由（宣言値）を返す。
+//! - 道具 `tools_list`: manifest の command の一覧（名前・概要・利用可否・不可理由。宣言値）を返す。
+//!   `register` の宣言の有無で絞らない（Issue #83、仕様 `docs/specs/tools-list.md`）。
 //! - 道具 `register_tool`: command の名前を受け取り、画面を取る URI だけを返す。
 //! - resource `ui://superbash/register`: 共通 App（公式 App SDK と `mcp-app/register.js`）。
 //! - resource `ui://superbash/register?command=<名前>`: command の画面定義から superbash が作る HTML。
@@ -13,17 +14,24 @@ use std::sync::{Arc, OnceLock};
 use rmcp::model::{CallToolResult, ContentBlock, MetaObject, Tool};
 use serde_json::{Map, Value, json};
 
+use super::registration::{FieldKind, Screen as StepScreen};
 use crate::config::{Command, FieldType, RegisterDef, Resolved, ScreenDef, resolve, split_seq};
 
 pub const TOOLS_LIST: &str = "tools_list";
 pub const REGISTER_TOOL: &str = "register_tool";
 /// 画面の送信を受ける道具（app-only。model には見せない）。
 pub const REGISTER_SUBMIT: &str = "register_submit";
+/// 登録処理の状態を読む道具（app-only）。
+pub const REGISTER_STATUS: &str = "register_status";
+/// 登録処理を取り消す道具（app-only）。
+pub const REGISTER_CANCEL: &str = "register_cancel";
 /// 共通 App の固定 URI。
 pub const REGISTER_URI: &str = "ui://superbash/register";
 /// MCP Apps の HTML の MIME。
 pub const APP_MIME: &str = "text/html;profile=mcp-app";
 const COMMAND_QUERY: &str = "?command=";
+/// 追加入力の画面の URI の query（値は `stepId`）。
+const STEP_QUERY: &str = "?step=";
 
 const APP_HTML: &str = include_str!("../../mcp-app/register.html");
 const APP_JS: &str = include_str!("../../mcp-app/register.js");
@@ -42,7 +50,7 @@ fn object(value: Value) -> Map<String, Value> {
 pub fn tools_list_tool() -> Tool {
     Tool::new(
         TOOLS_LIST,
-        "登録画面を持つ command の一覧を返す。各要素は name（command の名前）・description（概要）・available（利用できるか）・unavailable_reason（利用できない理由。利用できる時は null）。値は toolset の宣言どおりで、実行も認証の判定もしない。name を register_tool の command に渡す。",
+        "manifest のコマンド一覧を返す。各要素は name（command の名前。群の下の要素は、親から子までの名前を空白 1 つでつないだ並び）・description（概要）・available（利用できるかの宣言）・unavailable_reason（利用できない理由の宣言）。値は manifest の宣言どおりで、宣言の無い値は null（未定義）。実行も認証の判定もしない。",
         Arc::new(object(json!({
             "type": "object",
             "properties": {},
@@ -83,9 +91,11 @@ pub fn register_submit_tool() -> Tool {
             "type": "object",
             "properties": {
                 "uri": { "type": "string" },
-                "values": { "type": "object", "additionalProperties": { "type": "string" } }
+                "registrationId": { "type": "string" },
+                "stepId": { "type": "string" },
+                "values": { "type": "object", "additionalProperties": true }
             },
-            "required": ["uri", "values"],
+            "required": ["values"],
             "additionalProperties": false
         }))),
     )
@@ -94,28 +104,53 @@ pub fn register_submit_tool() -> Tool {
     }))))
 }
 
+fn registration_id_tool(name: &'static str, description: &'static str) -> Tool {
+    Tool::new(
+        name,
+        description,
+        Arc::new(object(json!({
+            "type": "object",
+            "properties": { "registrationId": { "type": "string" } },
+            "required": ["registrationId"],
+            "additionalProperties": false
+        }))),
+    )
+    .with_meta(MetaObject(object(json!({
+        "ui": { "resourceUri": REGISTER_URI, "visibility": ["app"] }
+    }))))
+}
+
+pub fn register_status_tool() -> Tool {
+    registration_id_tool(
+        REGISTER_STATUS,
+        "登録処理の現在の状態を返す。registrationId には register_submit が返した値を渡す。結果は状態と画面に出せる値だけで、秘密は返さない。",
+    )
+}
+
+pub fn register_cancel_tool() -> Tool {
+    registration_id_tool(
+        REGISTER_CANCEL,
+        "登録処理を取り消す。registrationId には register_submit が返した値を渡す。終端の登録処理は変えずに現在の状態を返す。",
+    )
+}
+
 // ---- 宣言を引く ----
 
-fn collect<'a>(
-    command: &'a Command,
-    prefix: &str,
-    out: &mut Vec<(String, &'a Command, &'a RegisterDef)>,
-) {
+fn collect<'a>(command: &'a Command, prefix: &str, out: &mut Vec<(String, &'a Command)>) {
     let name = if prefix.is_empty() {
         command.name.clone()
     } else {
         format!("{prefix} {}", command.name)
     };
-    if let Some(register) = &command.register {
-        out.push((name.clone(), command, register));
-    }
+    out.push((name.clone(), command));
     for child in &command.subcommands {
         collect(child, &name, out);
     }
 }
 
-/// 登録画面を宣言した要素（並びの名前・要素・宣言）。定義の順。
-fn entries(commands: &[Command]) -> Vec<(String, &Command, &RegisterDef)> {
+/// manifest が定義する全要素（並びの名前・要素）。定義の順の深さ優先で、群も子も各 1 回。
+/// `register` の宣言の有無では絞らない。
+fn entries(commands: &[Command]) -> Vec<(String, &Command)> {
     let mut out = Vec::new();
     for command in commands {
         collect(command, "", &mut out);
@@ -148,12 +183,14 @@ pub fn call_tools_list(commands: &[Command], args: &Map<String, Value>) -> CallT
     }
     let tools: Vec<Value> = entries(commands)
         .into_iter()
-        .map(|(name, command, register)| {
+        .map(|(name, command)| {
+            // register を宣言しない要素の利用可否・不可理由は null（未定義。true・false を推定しない）
+            let register = command.register.as_ref();
             json!({
                 "name": name,
                 "description": command.description,
-                "available": register.available,
-                "unavailable_reason": register.unavailable_reason,
+                "available": register.map(|r| r.available),
+                "unavailable_reason": register.and_then(|r| r.unavailable_reason.as_deref()),
             })
         })
         .collect();
@@ -175,7 +212,11 @@ pub fn call_register_tool(commands: &[Command], args: &Map<String, Value>) -> Ca
         return error_result("command（string）が必要");
     };
     let Some((name, _)) = find(commands, name) else {
-        let names: Vec<String> = entries(commands).into_iter().map(|e| e.0).collect();
+        let names: Vec<String> = entries(commands)
+            .into_iter()
+            .filter(|(_, command)| command.register.is_some())
+            .map(|(name, _)| name)
+            .collect();
         return error_result(&format!(
             "登録画面の無い command: {}。登録画面を持つ command: [{}]",
             name.trim(),
@@ -195,6 +236,12 @@ pub struct Submission {
     pub command: String,
     pub args_json: String,
     pub stdin: Vec<u8>,
+    /// 検査済みの初期入力（登録処理の `begin` の `input`）。
+    pub input: Map<String, Value>,
+    /// `register.credentialRef` の宣言。無い時は登録処理（v12）を作らない。
+    pub credential_ref: Option<String>,
+    /// 登録を宣言した要素の、解決済みの最上位 command の名前（共通の保存の軸。ADR 0001）
+    pub top_command: String,
 }
 
 /// `register_submit` の引数を確かめ、実行計画を作る。誤りの文に入力値は入れない。
@@ -223,11 +270,19 @@ pub fn plan_submit(commands: &[Command], args: &Map<String, Value>) -> Result<Su
     };
     let fields = &register.screen.fields;
     for (key, value) in values {
-        if !fields.iter().any(|field| &field.name == key) {
+        let Some(field) = fields.iter().find(|field| &field.name == key) else {
             return Err("values に画面に無い欄がある".into());
-        }
-        if !value.is_string() {
+        };
+        let Some(text) = value.as_str() else {
             return Err("values の値は string".into());
+        };
+        // 選択の欄（#182）は候補の value だけを受ける。空は「選んでいない」で、必須の検査が下で拒む
+        // （追加入力の画面の `validate_values` の select と同じ意味）。誤りの文に値は入れない。
+        if field.ty == FieldType::Select
+            && !text.is_empty()
+            && !field.options.iter().any(|option| option.value == text)
+        {
+            return Err("values に候補に無い値がある".into());
         }
     }
     for field in fields.iter().filter(|field| field.required) {
@@ -240,8 +295,16 @@ pub fn plan_submit(commands: &[Command], args: &Map<String, Value>) -> Result<Su
         }
     }
     let words = split_seq(&submit.command);
-    if !matches!(resolve(commands, &words), Resolved::Leaf { .. }) {
+    let Resolved::Leaf { top, .. } = resolve(commands, &words) else {
         return Err("送信先の command が葉では無い".into());
+    };
+    // 保存の軸は解決で実際に通った最上位 command の名前（ADR 0001）。
+    // 資格情報を保存する登録は、宣言した要素と送信先が同じ最上位に属する時だけ受ける。
+    let top_command = top.name.clone();
+    if register.credential_ref.is_some()
+        && split_seq(&name).first().copied() != Some(top_command.as_str())
+    {
+        return Err("送信先の command が別の最上位 command に属する".into());
     }
     let mut stdin =
         serde_json::to_vec(values).map_err(|_| "values を直列化できない".to_string())?;
@@ -250,7 +313,29 @@ pub fn plan_submit(commands: &[Command], args: &Map<String, Value>) -> Result<Su
         command: words.join(" "),
         args_json: Value::Object(submit.args.clone()).to_string(),
         stdin,
+        input: values.clone(),
+        credential_ref: register.credential_ref.clone(),
+        top_command,
     })
+}
+
+/// `register.credentialRef` を宣言した command が 1 つでもあるか（登録処理の道具を一覧に出す条件）。
+pub fn has_credential_ref(commands: &[Command]) -> bool {
+    entries(commands).into_iter().any(|(_, node)| {
+        node.register
+            .as_ref()
+            .is_some_and(|register| register.credential_ref.is_some())
+    })
+}
+
+/// 送信先の command（空白 1 つでつないだ並び）の固定引数。宣言が無ければ `{}`。
+pub fn submit_args_json(commands: &[Command], command: &str) -> String {
+    entries(commands)
+        .into_iter()
+        .filter_map(|(_, node)| node.register.as_ref()?.submit.as_ref())
+        .find(|submit| split_seq(&submit.command).join(" ") == command)
+        .map(|submit| Value::Object(submit.args.clone()).to_string())
+        .unwrap_or_else(|| "{}".to_string())
 }
 
 /// 送信の結果。成否と終了 code だけを返す（command の出力は返さない）。
@@ -328,6 +413,75 @@ fn decode(text: &str) -> Option<String> {
 /// command の画面を取る URI。
 pub fn screen_uri(name: &str) -> String {
     format!("{REGISTER_URI}{COMMAND_QUERY}{}", encode(name))
+}
+
+/// 追加入力の画面を取る URI（`stepId` だけから作る。画面定義・`context` は入れない）。
+pub fn step_uri(step_id: &str) -> String {
+    format!("{REGISTER_URI}{STEP_QUERY}{}", encode(step_id))
+}
+
+/// 追加入力の画面の URI なら `stepId` を返す（`step_uri` が作る形だけ）。
+pub fn step_of(uri: &str) -> Option<String> {
+    let value = uri.strip_prefix(REGISTER_URI)?.strip_prefix(STEP_QUERY)?;
+    let step_id = decode(value)?;
+    (!step_id.is_empty()).then_some(step_id)
+}
+
+/// 登録コマンドが返した画面定義から、追加入力の HTML を作る（全 command で共通。command ごとの分岐は無い）。
+/// 定義の文字列はすべて `esc` を通し、script は入れない。形は `screen_html` と同じで、
+/// 選択の欄は `<select name>`（複数は `multiple`）と `<option value>` にする。
+pub fn step_html(screen: &StepScreen) -> String {
+    let mut h = String::new();
+    h.push_str("<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n");
+    h.push_str("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\">\n");
+    h.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    let _ = writeln!(h, "<title>{}</title>", esc(&screen.title));
+    h.push_str("<style>\nbody { margin: 12px; font-family: system-ui, sans-serif; font-size: 14px; }\nh1 { font-size: 18px; margin: 0 0 8px; }\n.field { margin: 12px 0; }\nlabel { display: block; font-weight: 600; margin-bottom: 4px; }\ninput, select { box-sizing: border-box; width: 100%; padding: 6px; }\n</style>\n</head>\n<body>\n");
+    let _ = writeln!(h, "<h1 id=\"title\">{}</h1>", esc(&screen.title));
+    h.push_str("<form id=\"fields\" autocomplete=\"off\" data-submit=\"1\">\n");
+    for (i, field) in screen.fields.iter().enumerate() {
+        let required = if field.required { " required" } else { "" };
+        h.push_str("<div class=\"field\">\n");
+        let _ = writeln!(h, "<label for=\"field-{i}\">{}</label>", esc(&field.label));
+        match field.kind {
+            FieldKind::Select | FieldKind::Multiselect => {
+                let multiple = if field.kind == FieldKind::Multiselect {
+                    " multiple"
+                } else {
+                    ""
+                };
+                let _ = writeln!(
+                    h,
+                    "<select id=\"field-{i}\" name=\"{}\"{multiple}{required}>",
+                    esc(&field.name)
+                );
+                for (value, label) in &field.options {
+                    let _ = writeln!(
+                        h,
+                        "<option value=\"{}\">{}</option>",
+                        esc(value),
+                        esc(label)
+                    );
+                }
+                h.push_str("</select>\n");
+            }
+            FieldKind::Text | FieldKind::Password => {
+                let ty = if field.kind == FieldKind::Password {
+                    "password"
+                } else {
+                    "text"
+                };
+                let _ = writeln!(
+                    h,
+                    "<input id=\"field-{i}\" name=\"{}\" type=\"{ty}\"{required}>",
+                    esc(&field.name)
+                );
+            }
+        }
+        h.push_str("</div>\n");
+    }
+    h.push_str("</form>\n</body>\n</html>\n");
+    h
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -420,13 +574,6 @@ fn esc(text: &str) -> String {
     out
 }
 
-fn input_type(ty: FieldType) -> &'static str {
-    match ty {
-        FieldType::Text => "text",
-        FieldType::Password => "password",
-    }
-}
-
 /// 画面定義から HTML を作る（全 command で共通の処理。command ごとの分岐は無い）。
 /// 定義の文字列はすべて `esc` を通し、script は入れない。CSP でも script と送信を止める。
 pub fn screen_html(screen: &ScreenDef) -> String {
@@ -453,13 +600,38 @@ fn screen_html_with(screen: &ScreenDef, submit: bool) -> String {
     for (i, field) in screen.fields.iter().enumerate() {
         h.push_str("<div class=\"field\">\n");
         let _ = writeln!(h, "<label for=\"field-{i}\">{}</label>", esc(&field.label));
-        let _ = writeln!(
-            h,
-            "<input id=\"field-{i}\" name=\"{}\" type=\"{}\"{}>",
-            esc(&field.name),
-            input_type(field.ty),
-            if field.required { " required" } else { "" }
-        );
+        let required = if field.required { " required" } else { "" };
+        match field.ty {
+            // 単一選択（#182）。形は追加入力の画面（`step_html`）の select と同じ
+            FieldType::Select => {
+                let _ = writeln!(
+                    h,
+                    "<select id=\"field-{i}\" name=\"{}\"{required}>",
+                    esc(&field.name)
+                );
+                for option in &field.options {
+                    let _ = writeln!(
+                        h,
+                        "<option value=\"{}\">{}</option>",
+                        esc(&option.value),
+                        esc(&option.label)
+                    );
+                }
+                h.push_str("</select>\n");
+            }
+            FieldType::Text | FieldType::Password => {
+                let ty = if field.ty == FieldType::Password {
+                    "password"
+                } else {
+                    "text"
+                };
+                let _ = writeln!(
+                    h,
+                    "<input id=\"field-{i}\" name=\"{}\" type=\"{ty}\"{required}>",
+                    esc(&field.name)
+                );
+            }
+        }
         if let Some(description) = &field.description {
             let _ = writeln!(h, "<p class=\"hint\">{}</p>", esc(description));
         }
@@ -545,6 +717,79 @@ mod tests {
     }
 
     #[test]
+    fn step_uri_and_html() {
+        use crate::mcp::registration::{FieldKind, InputField, Screen};
+        let uri = step_uri("ab12");
+        assert_eq!(uri, "ui://superbash/register?step=ab12");
+        assert_eq!(step_of(&uri).as_deref(), Some("ab12"));
+        // command の画面の URI としては読まない
+        assert_eq!(parse_uri(&uri), None);
+        for bad in [
+            REGISTER_URI,
+            "ui://superbash/register?step=",
+            "ui://superbash/register?step=a&x=1",
+            "ui://superbash/register?step=%2f",
+            "ui://superbash/register?command=a",
+            "ui://superbash/other?step=a",
+        ] {
+            assert_eq!(step_of(bad), None, "{bad}");
+        }
+        let field =
+            |name: &str, label: &str, kind, required, options: &[(&str, &str)]| InputField {
+                name: name.into(),
+                label: label.into(),
+                kind,
+                required,
+                options: options
+                    .iter()
+                    .map(|(v, l)| (v.to_string(), l.to_string()))
+                    .collect(),
+            };
+        let screen = Screen {
+            title: "<script>alert(1)</script>".into(),
+            fields: vec![
+                field(
+                    "perm",
+                    "<b>権限</b>",
+                    FieldKind::Select,
+                    true,
+                    &[("p\"1", "<i>読取</i>"), ("p2", "書込")],
+                ),
+                field(
+                    "scopes",
+                    "範囲",
+                    FieldKind::Multiselect,
+                    false,
+                    &[("s1", "S1"), ("s2", "S2")],
+                ),
+                field("note", "メモ", FieldKind::Text, false, &[]),
+                field("pw", "パスワード", FieldKind::Password, true, &[]),
+            ],
+        };
+        let html = step_html(&screen);
+        assert!(!html.contains("<script"), "{html}");
+        assert!(!html.contains("<b>"), "{html}");
+        assert!(!html.contains("<i>"), "{html}");
+        assert!(html.contains("<h1 id=\"title\">&lt;script&gt;alert(1)&lt;/script&gt;</h1>"));
+        assert!(html.contains("<form id=\"fields\" autocomplete=\"off\" data-submit=\"1\">"));
+        assert!(html.contains("<label for=\"field-0\">&lt;b&gt;権限&lt;/b&gt;</label>"));
+        assert!(
+            html.contains("<select id=\"field-0\" name=\"perm\" required>"),
+            "{html}"
+        );
+        assert!(html.contains("<option value=\"p&quot;1\">&lt;i&gt;読取&lt;/i&gt;</option>"));
+        assert!(html.contains("<option value=\"p2\">書込</option>"));
+        assert!(
+            html.contains("<select id=\"field-1\" name=\"scopes\" multiple>"),
+            "{html}"
+        );
+        assert!(html.contains("<option value=\"s2\">S2</option>"));
+        assert!(html.contains("<input id=\"field-2\" name=\"note\" type=\"text\">"));
+        assert!(html.contains("<input id=\"field-3\" name=\"pw\" type=\"password\" required>"));
+        assert_eq!(html.matches("<div class=\"field\">").count(), 4);
+    }
+
+    #[test]
     fn uri_round_trip_and_rejects() {
         let uri = screen_uri("grp leaf");
         assert_eq!(uri, "ui://superbash/register?command=grp%20leaf");
@@ -582,7 +827,9 @@ mod tests {
             list.structured_content.unwrap(),
             json!({ "tools": [
                 { "name": "alpha", "description": "A", "available": false, "unavailable_reason": "未登録" },
-                { "name": "grp leaf", "description": null, "available": true, "unavailable_reason": null }
+                { "name": "grp", "description": null, "available": null, "unavailable_reason": null },
+                { "name": "grp leaf", "description": null, "available": true, "unavailable_reason": null },
+                { "name": "plain", "description": null, "available": null, "unavailable_reason": null }
             ]})
         );
 
@@ -635,5 +882,192 @@ mod tests {
         assert!(html.contains("<p class=\"hint\">&#39;q&#39;</p>"));
         assert!(html.contains("<input id=\"field-1\" name=\"user\" type=\"text\">"));
         assert!(html.contains("default-src 'none'"));
+    }
+
+    /// 資格情報を保存する登録は、宣言した要素と送信先が同じ最上位 command の時だけ受ける（ADR 0001）。
+    #[test]
+    fn submit_top_command_is_resolved_top_and_other_top_is_refused() {
+        let cs: Vec<Command> = serde_json::from_value(json!([
+            {
+                "name": "one",
+                "tool": "t",
+                "register": {
+                    "available": true,
+                    "credentialRef": "one",
+                    "screen": { "title": "1" },
+                    "submit": { "command": "one reg" }
+                },
+                "subcommands": [ { "name": "reg", "spec": { "usage": "t one reg" } } ]
+            },
+            {
+                "name": "two",
+                "tool": "t",
+                "register": {
+                    "available": true,
+                    "credentialRef": "two",
+                    "screen": { "title": "2" },
+                    "submit": { "command": "one reg" }
+                },
+                "subcommands": [ { "name": "leaf", "spec": { "usage": "t two leaf" } } ]
+            },
+            {
+                "name": "three",
+                "tool": "t",
+                "register": {
+                    "available": true,
+                    "screen": { "title": "3" },
+                    "submit": { "command": "one reg" }
+                },
+                "subcommands": [ { "name": "leaf", "spec": { "usage": "t three leaf" } } ]
+            }
+        ]))
+        .unwrap();
+        let plan = |name: &str| {
+            plan_submit(
+                &cs,
+                &object(json!({ "uri": screen_uri(name), "values": {} })),
+            )
+        };
+
+        // 同じ最上位: 保存の軸は解決で通った最上位の名前
+        assert_eq!(
+            plan("one").ok().map(|s| (s.top_command, s.command)),
+            Some(("one".to_string(), "one reg".to_string()))
+        );
+        // credentialRef を宣言した登録が別の最上位の葉へ送る事は拒否する
+        assert_eq!(
+            plan("two").err().as_deref(),
+            Some("送信先の command が別の最上位 command に属する")
+        );
+        // credentialRef の無い登録（保存しない経路）は従来のまま
+        assert_eq!(
+            plan("three").ok().map(|s| (s.credential_ref, s.command)),
+            Some((None, "one reg".to_string()))
+        );
+    }
+}
+
+/// 初期画面の選択の欄（#182）: HTML と `register_submit` の値の検査。
+#[cfg(test)]
+mod initial_select_182_tests {
+    use super::*;
+
+    fn commands() -> Vec<Command> {
+        serde_json::from_value(json!([
+            {
+                "name": "pick",
+                "tool": "t",
+                "register": {
+                    "available": true,
+                    "screen": {
+                        "title": "選択",
+                        "fields": [
+                            {
+                                "name": "registryType", "label": "<b>種別</b>", "type": "select",
+                                "required": true, "description": "'h'",
+                                "options": [
+                                    { "value": "npmjs", "label": "npmjs" },
+                                    { "value": "private-registry", "label": "Private <i>Registry</i>" },
+                                    { "value": "q\"x", "label": "Q" }
+                                ]
+                            },
+                            { "name": "registry", "label": "URL" },
+                            { "name": "opt", "label": "任意", "type": "select", "options": [{ "value": "a", "label": "A" }] },
+                            { "name": "pw", "label": "PW", "type": "password" }
+                        ]
+                    },
+                    "submit": { "command": "pick reg" }
+                },
+                "subcommands": [ { "name": "reg", "spec": { "usage": "t pick reg" } } ]
+            }
+        ]))
+        .unwrap()
+    }
+
+    fn plan(values: Value) -> Result<Submission, String> {
+        let args = json!({ "uri": screen_uri("pick"), "values": values });
+        plan_submit(&commands(), args.as_object().unwrap())
+    }
+
+    #[test]
+    fn initial_screen_renders_single_select_with_escaped_options() {
+        let html = read(&commands(), &screen_uri("pick")).unwrap();
+        for want in [
+            "<form id=\"fields\" autocomplete=\"off\" data-submit=\"1\">",
+            "<label for=\"field-0\">&lt;b&gt;種別&lt;/b&gt;</label>",
+            "<select id=\"field-0\" name=\"registryType\" required>",
+            "<option value=\"npmjs\">npmjs</option>",
+            "<option value=\"private-registry\">Private &lt;i&gt;Registry&lt;/i&gt;</option>",
+            "<option value=\"q&quot;x\">Q</option>",
+            "</select>\n<p class=\"hint\">&#39;h&#39;</p>",
+            "<input id=\"field-1\" name=\"registry\" type=\"text\">",
+            "<select id=\"field-2\" name=\"opt\">",
+            "<input id=\"field-3\" name=\"pw\" type=\"password\">",
+            "content=\"default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\"",
+        ] {
+            assert!(html.contains(want), "{want} が無い:\n{html}");
+        }
+        for banned in ["<script", "<b>", "<i>", "multiple", "field-4"] {
+            assert!(!html.contains(banned), "{banned} がある:\n{html}");
+        }
+        assert_eq!(html.matches("<option ").count(), 4);
+    }
+
+    #[test]
+    fn submit_accepts_only_declared_option_values() {
+        // 候補の値は、他の欄と同じ形（string）のまま stdin と input へ入る
+        let values = json!({ "registryType": "private-registry", "registry": "https://r.example" });
+        let Ok(ok) = plan(values.clone()) else {
+            panic!("候補の値が拒まれた");
+        };
+        assert_eq!(Value::Object(ok.input.clone()), values);
+        assert_eq!(ok.stdin.last(), Some(&b'\n'));
+        assert_eq!(serde_json::from_slice::<Value>(&ok.stdin).unwrap(), values);
+        assert!(plan(json!({ "registryType": "npmjs" })).is_ok());
+        assert!(plan(json!({ "registryType": "q\"x" })).is_ok());
+        // 必須で無い選択の欄は、空（選んでいない）と候補の値を受ける
+        assert!(plan(json!({ "registryType": "npmjs", "opt": "" })).is_ok());
+        assert!(plan(json!({ "registryType": "npmjs", "opt": "a" })).is_ok());
+
+        let err = |values: Value| plan(values).err();
+        // 候補に無い値（文に値は出ない）
+        for bad in [
+            json!({ "registryType": "SYNTH-other" }),
+            json!({ "registryType": "NPMJS" }),
+            json!({ "registryType": "npmjs " }),
+            json!({ "registryType": "npmjs", "opt": "SYNTH-z" }),
+        ] {
+            let e = err(bad.clone()).unwrap_or_else(|| panic!("{bad} が通った"));
+            assert_eq!(e, "values に候補に無い値がある", "{bad}");
+        }
+        // 配列・数は string で無い
+        for bad in [
+            json!({ "registryType": ["npmjs"] }),
+            json!({ "registryType": 1 }),
+            json!({ "registryType": null }),
+        ] {
+            assert_eq!(
+                err(bad.clone()).as_deref(),
+                Some("values の値は string"),
+                "{bad}"
+            );
+        }
+        // 必須の選択の欄の欠け・空
+        for bad in [
+            json!({}),
+            json!({ "registryType": "" }),
+            json!({ "registry": "x" }),
+        ] {
+            assert_eq!(
+                err(bad.clone()).as_deref(),
+                Some("必須の欄が空: registryType"),
+                "{bad}"
+            );
+        }
+        // 画面に無い欄は今までどおり
+        assert_eq!(
+            err(json!({ "registryType": "npmjs", "other": "x" })).as_deref(),
+            Some("values に画面に無い欄がある")
+        );
     }
 }

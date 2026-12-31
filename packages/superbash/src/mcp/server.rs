@@ -17,7 +17,13 @@ use serde_json::{Map, Value, json};
 
 use super::apps;
 use super::exec::{MAX_BACKGROUND_BYTES, Outcome, ProjectScope, Runner, resolve_timeout};
+use super::registration::{
+    Applied, Job, NewRegistration, Polled, Registry as Registrations, STEP_STDERR_LIMIT,
+    STEP_STDOUT_LIMIT, StepError, StoreJob, View, code, parse_step,
+};
+use super::registration_events::Events;
 use crate::config::{Command, PositionalDef, Resolved, resolve, split_seq};
+use crate::credential::{ScopeId as Scope, registration_of, without_registration};
 
 pub const TOOL_NAME: &str = "superbash-command";
 
@@ -30,13 +36,66 @@ struct Inner {
     /// 実行できる command（toolconfig.json の並び順）
     commands: Vec<Command>,
     runner: Runner,
+    /// 登録処理の記録（memory だけ）
+    registry: Registrations,
+    /// 登録 step 1 回の実行の上限
+    step_timeout: std::time::Duration,
+}
+
+/// 登録 step 1 回の実行の上限の既定（10 分）。
+pub const DEFAULT_STEP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// 登録の道具を呼んだ側。owner は接続、scope_id は資格情報の scope。
+struct Caller {
+    owner: String,
+    scope_id: String,
+    /// 要求の接続先 Host（HTTP の要求で無い時は None）。登録開始の時の callback URL の導出にだけ使う（Issue #177）
+    host: Option<String>,
 }
 
 impl SuperbashServer {
     pub fn new(commands: Vec<Command>, runner: Runner) -> Self {
         SuperbashServer {
-            inner: Arc::new(Inner { commands, runner }),
+            inner: Arc::new(Inner {
+                commands,
+                runner,
+                registry: Registrations::default(),
+                step_timeout: DEFAULT_STEP_TIMEOUT,
+            }),
         }
+    }
+
+    /// callback の route と同じ `Events` を登録の記録へ渡す（Issue #50）。共有の前にだけ効く。
+    pub fn with_events(mut self, events: Events) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.registry = Registrations::default().with_events(events);
+        }
+        self
+    }
+
+    /// 登録 step の実行の上限を変える（試験用の内部の入口。公開設定では無い）。共有の前にだけ効く。
+    pub fn with_step_timeout(mut self, timeout: std::time::Duration) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.step_timeout = timeout;
+        }
+        self
+    }
+
+    /// 登録処理の期限を変える（`#[cfg(test)]` の内部 fixture。#82 の crate 内試験用）。共有の前にだけ効く。
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn with_registration_ttl(mut self, ttl: std::time::Duration) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.registry = Registrations::new(ttl);
+        }
+        self
+    }
+
+    /// 登録処理の記録が見る clock を進める（`#[cfg(test)]` の内部 fixture。#82 の crate 内試験用）。
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn advance_registration_clock(&self, by: std::time::Duration) {
+        self.inner.registry.advance(by);
     }
 
     fn tool(&self) -> Tool {
@@ -139,12 +198,122 @@ impl SuperbashServer {
         }
     }
 
-    /// 登録画面の送信（app-only の道具）。入力値は stdin だけで command へ渡し、command の出力は返さない。
-    async fn submit(&self, args: &Map<String, Value>, project: &ProjectScope) -> CallToolResult {
+    /// 登録画面の送信（app-only の道具）。初期の送信（uri・values）と追加入力（registrationId・stepId・values）を受ける。
+    /// 入力値は stdin だけで登録コマンドへ渡し、登録コマンドの出力は返さない。
+    async fn submit(
+        &self,
+        args: &Map<String, Value>,
+        project: &ProjectScope,
+        caller: &Caller,
+    ) -> CallToolResult {
+        let registry = &self.inner.registry;
+        if args.contains_key("registrationId") {
+            if args
+                .keys()
+                .any(|k| !matches!(k.as_str(), "registrationId" | "stepId" | "values"))
+            {
+                return code_result(code::INVALID_INPUT);
+            }
+            let (Some(id), Some(step_id), Some(Value::Object(values))) = (
+                args.get("registrationId").and_then(Value::as_str),
+                args.get("stepId").and_then(Value::as_str),
+                args.get("values"),
+            ) else {
+                return code_result(code::INVALID_INPUT);
+            };
+            return match registry.resume_input(id, &caller.owner, step_id, values) {
+                Ok(job) => self.run_step(job, project).await,
+                Err(code) => code_result(code),
+            };
+        }
         let plan = match apps::plan_submit(&self.inner.commands, args) {
             Ok(plan) => plan,
-            Err(message) => return error_result(&message),
+            // 仮: credentialRef を宣言した command の無い toolset では、従来の形（文だけ。structuredContent 無し）で断る
+            // （既存の試験 tests/apps.rs と #82 の assert_refused の両立。仕様の確認が要る）。
+            Err(message) if !apps::has_credential_ref(&self.inner.commands) => {
+                return error_result(&message);
+            }
+            Err(message) => return rejected(code::INVALID_INPUT, &message),
         };
+        if let Some(credential_ref) = plan.credential_ref.clone() {
+            // 仕様 6.4 規則 2（Issue #194）: 葉を起こす前に既存の record を読み、`registration` だけを渡す。
+            // record 無し以外の読取りの失敗は、登録の開始を失敗にする（葉を起こさない）。
+            let existing = match self.existing_registration(&caller.scope_id, &plan.top_command) {
+                Ok(existing) => existing,
+                Err(code) => return code_result(code),
+            };
+            let new = NewRegistration {
+                owner: caller.owner.clone(),
+                scope_id: caller.scope_id.clone(),
+                command: plan.command,
+                top_command: plan.top_command,
+                credential_ref,
+                input: plan.input,
+                // 直接 HTTP の時だけ、登録開始の要求の接続先 Host から作る（Issue #177）。作れない時は None のまま。
+                callback_url: registry.events().direct_port().and_then(|port| {
+                    caller
+                        .host
+                        .as_deref()
+                        .and_then(|host| super::http::host_callback_url(host, port))
+                }),
+            };
+            return match registry.create_with_existing(new, existing) {
+                Ok(job) => self.run_step(job, project).await,
+                Err(_) => code_result(code::REGISTRATION_FAILED),
+            };
+        }
+        // credentialRef の宣言が無い画面は、従来の送信（成否だけを返す）のまま。
+        self.submit_plain(&plan, project).await
+    }
+
+    /// 登録の開始で葉へ渡す、既存の record の最上位の `registration`（Issue #194、仕様 6.4 規則 2）。
+    /// record 無し・`registration` の無い旧 record は None（現行の `begin`）。token 等の他の欄は返さない。
+    /// record 無し以外の読取りの失敗（壊れた file 等）は誤りの code を返す。
+    /// 保存の実体・接続元キーが無い時は None のまま進める（保存の段で従来どおり `store_failed` になる）。
+    fn existing_registration(
+        &self,
+        scope_id: &str,
+        top_command: &str,
+    ) -> Result<Option<Value>, &'static str> {
+        let (Some(manager), Some(name)) = (
+            self.inner.runner.credentials(),
+            scope_id.strip_prefix("project:"),
+        ) else {
+            return Ok(None);
+        };
+        match manager.get(&Scope::Project(name.to_string()), top_command) {
+            Ok(record) => Ok(registration_of(&record)),
+            Err(crate::credential::CredentialError::NotRegistered) => Ok(None),
+            Err(e) => Err(e.code()),
+        }
+    }
+
+    /// 接続元キー（header）が無い接続からの `register_submit`。
+    /// 登録処理（追加入力の再送・credentialRef を宣言した画面）は `scope_unbound` で断る。
+    /// credentialRef を宣言しない画面の従来の送信は、接続元キーを使わないので通す。
+    async fn submit_unbound(
+        &self,
+        args: &Map<String, Value>,
+        project: &ProjectScope,
+    ) -> CallToolResult {
+        if args.contains_key("registrationId") {
+            return code_result(code::SCOPE_UNBOUND);
+        }
+        match apps::plan_submit(&self.inner.commands, args) {
+            Ok(plan) if plan.credential_ref.is_none() => self.submit_plain(&plan, project).await,
+            Err(message) if !apps::has_credential_ref(&self.inner.commands) => {
+                error_result(&message)
+            }
+            _ => code_result(code::SCOPE_UNBOUND),
+        }
+    }
+
+    /// 従来の送信（credentialRef の宣言が無い画面）。成否と終了 code だけを返す。
+    async fn submit_plain(
+        &self,
+        plan: &apps::Submission,
+        project: &ProjectScope,
+    ) -> CallToolResult {
         let run = self
             .inner
             .runner
@@ -165,7 +334,104 @@ impl SuperbashServer {
         }
     }
 
-    async fn call(&self, args: Map<String, Value>, project: &ProjectScope) -> CallToolResult {
+    /// 登録コマンドを 1 回起こし、結果を記録へ反映する。出力は返さない。
+    async fn run_step(&self, job: Job, project: &ProjectScope) -> CallToolResult {
+        let registry = &self.inner.registry;
+        let args_json = apps::submit_args_json(&self.inner.commands, &job.command);
+        let run = self
+            .inner
+            .runner
+            .run_registration_bounded(
+                &job.command,
+                &args_json,
+                self.inner.step_timeout,
+                project,
+                &job.stdin(),
+                STEP_STDOUT_LIMIT,
+                STEP_STDERR_LIMIT,
+            )
+            .await;
+        let step = match run {
+            Ok(outcome) => parse_step(&outcome),
+            Err(_) => Err(StepError::ExitCode),
+        };
+        match registry.apply(&job.registration_id, step) {
+            Applied::View(view) => view_result(&view),
+            Applied::Gone => code_result(code::NOT_FOUND),
+            Applied::Store(store) => {
+                let failure = self.store(&store).err();
+                match registry.finish_store(&store.registration_id, failure) {
+                    Some(view) => view_result(&view),
+                    None => code_result(code::NOT_FOUND),
+                }
+            }
+        }
+    }
+
+    /// `completed` の target を確かめて保存する。保存は 1 回だけ、ここからだけ呼ぶ。
+    fn store(&self, job: &StoreJob) -> Result<(), &'static str> {
+        // 仮: 初期入力の `target` と応答の target が違えば登録失敗（照合する欄の決め方は仕様の確認が要る）。
+        let mismatch = job
+            .input
+            .get("target")
+            .and_then(Value::as_str)
+            .is_some_and(|want| want != job.target);
+        if mismatch {
+            return Err(code::REGISTRATION_FAILED);
+        }
+        // 保存の実体は server の共通の CredentialManager（#96）。scope は登録の開始の時に決めた物を使う。
+        let Some(manager) = self.inner.runner.credentials() else {
+            return Err(code::STORE_FAILED);
+        };
+        // 保存の軸は接続元キーと、登録を宣言した要素の最上位 command 名だけ（ADR 0001）。
+        // `completed.target` は保存キーに使わない。MCP セッションは scope にしない。
+        let Some(name) = job.scope_id.strip_prefix("project:") else {
+            return Err(code::STORE_FAILED);
+        };
+        let scope = Scope::Project(name.to_string());
+        manager
+            .put(
+                &scope,
+                &job.top_command,
+                &Value::Object(job.credentials.clone()),
+            )
+            .map_err(|e| e.code())
+    }
+
+    /// `register_status`。poll の時刻に達していれば登録コマンドを起こす。
+    async fn status(
+        &self,
+        args: &Map<String, Value>,
+        project: &ProjectScope,
+        caller: &Caller,
+    ) -> CallToolResult {
+        let Some(id) = only_registration_id(args) else {
+            return code_result(code::INVALID_INPUT);
+        };
+        match self.inner.registry.poll(id, &caller.owner) {
+            Ok(Polled::View(view)) => view_result(&view),
+            Ok(Polled::Job(job)) => self.run_step(job, project).await,
+            Err(code) => code_result(code),
+        }
+    }
+
+    /// `register_cancel`。
+    fn cancel(&self, args: &Map<String, Value>, caller: &Caller) -> CallToolResult {
+        let Some(id) = only_registration_id(args) else {
+            return code_result(code::INVALID_INPUT);
+        };
+        match self.inner.registry.cancel(id, &caller.owner) {
+            Ok(view) => view_result(&view),
+            Err(code) => code_result(code),
+        }
+    }
+
+    async fn call(
+        &self,
+        args: Map<String, Value>,
+        project: &ProjectScope,
+        scope: Result<Scope, &'static str>,
+    ) -> CallToolResult {
         match args.get("action") {
             None => {}
             Some(Value::String(action)) if action == "execute" => {}
@@ -180,8 +446,8 @@ impl SuperbashServer {
         let words = split_seq(name);
         let name = words.join(" ");
         let name = name.as_str();
-        match resolve(&self.inner.commands, &words) {
-            Resolved::Leaf { .. } => {}
+        let (binding, top_name) = match resolve(&self.inner.commands, &words) {
+            Resolved::Leaf { top, node, .. } => (node.target_binding.as_ref(), top.name.as_str()),
             Resolved::Group(g) => {
                 return error_result(&format!(
                     "{name} は子を持つ群で、呼べるのは葉だけ。子を指して: [{}]",
@@ -206,11 +472,40 @@ impl SuperbashServer {
                     leaves.join(", ")
                 ));
             }
-        }
+        };
         let args_json = match args.get("args") {
             None | Some(Value::Null) => "{}".to_string(),
             Some(v @ Value::Object(_)) => v.to_string(),
             Some(_) => return error_result("args は JSON の object"),
+        };
+        // `targetBinding` のある葉は、起こす前に資格情報を読み、stdin の 1 行の JSON で渡す（Issue #96）。
+        // 読めない時は葉を起こさない。argv・env には入れない。
+        let stdin: Option<Vec<u8>> = match binding {
+            None => None,
+            Some(b) => {
+                let scope = match scope {
+                    Ok(s) => s,
+                    Err(code) => return credential_error(code, "資格情報の scope を決められない"),
+                };
+                let Some(manager) = self.inner.runner.credentials() else {
+                    return credential_error("not_registered", "資格情報が登録されていない");
+                };
+                // 保存の軸は接続元キーと最上位 command 名だけ（ADR 0001）。実行引数は使わない。
+                match manager.get(&scope, top_name) {
+                    Ok(credentials) => {
+                        let mut bytes = json!({
+                            "credentialRef": b.credential_ref,
+                            // 登録専用の欄（最上位の `registration`）は通常の実行の葉へ渡さない（Issue #194、仕様 6.4 規則 1）。
+                            "credentials": without_registration(credentials),
+                        })
+                        .to_string()
+                        .into_bytes();
+                        bytes.push(b'\n');
+                        Some(bytes)
+                    }
+                    Err(e) => return credential_error(e.code(), "資格情報を読めない"),
+                }
+            }
         };
         let background = args
             .get("run_in_background")
@@ -220,7 +515,7 @@ impl SuperbashServer {
 
         if background {
             return match runner
-                .start_background_scoped(name, &args_json, project)
+                .start_background_scoped_stdin(name, &args_json, project, stdin.as_deref())
                 .await
             {
                 Ok(bg) => {
@@ -248,7 +543,10 @@ impl SuperbashServer {
                 None => return error_result("timeout はミリ秒の整数"),
             },
         };
-        match runner.run_scoped(name, &args_json, timeout, project).await {
+        match runner
+            .run_scoped_stdin(name, &args_json, timeout, project, stdin.as_deref())
+            .await
+        {
             Ok(o) => outcome_result(o),
             Err(e) => error_result(&format!("実行できない: {e:#}")),
         }
@@ -275,6 +573,102 @@ fn project_scope(context: &RequestContext<RoleServer>) -> ProjectScope {
 
 fn error_result(msg: &str) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(msg)])
+}
+
+/// 登録の道具を呼んだ側を決める。header が型に合わなければ `scope_invalid`、
+/// header が無ければ `scope_unbound`（MCP セッションの有無に依らない。ADR 0001）。
+/// owner は登録状態の相関に使う接続（MCP セッション。無ければ scope）で、保存の scope には使わない。
+fn caller(
+    context: &RequestContext<RoleServer>,
+    project: &ProjectScope,
+) -> Result<Caller, &'static str> {
+    let session = context
+        .extensions
+        .get::<Parts>()
+        .and_then(|parts| parts.headers.get("mcp-session-id"))
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let scope_id = match project {
+        ProjectScope::Invalid => return Err(code::SCOPE_INVALID),
+        ProjectScope::Valid(name) => format!("project:{name}"),
+        // 接続元キーは接続の時に指定する header だけ（ADR 0001）。MCP セッションへは落とさない。
+        ProjectScope::Missing => return Err(code::SCOPE_UNBOUND),
+    };
+    let owner = session.unwrap_or_else(|| scope_id.clone());
+    let host = context.extensions.get::<Parts>().and_then(request_host);
+    Ok(Caller {
+        owner,
+        scope_id,
+        host,
+    })
+}
+
+/// 要求の接続先 Host。Host header（1 個だけの時）を使い、無ければ URI の authority（rmcp の Host の確かめと同じ順）。
+/// `Forwarded`・`X-Forwarded-*` は読まない。Host header が複数・読めない時は None。
+fn request_host(parts: &Parts) -> Option<String> {
+    let mut hosts = parts.headers.get_all(axum::http::header::HOST).iter();
+    match (hosts.next(), hosts.next()) {
+        (Some(host), None) => host.to_str().ok().map(str::to_string),
+        (None, _) => parts.uri.authority().map(|a| a.as_str().to_string()),
+        _ => None,
+    }
+}
+
+fn only_registration_id(args: &Map<String, Value>) -> Option<&str> {
+    if args.len() != 1 {
+        return None;
+    }
+    args.get("registrationId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+}
+
+/// 登録処理の状態の結果。秘密を持たない `View` だけから作る。
+fn view_result(view: &View) -> CallToolResult {
+    let mut result = CallToolResult::success(vec![ContentBlock::text(view.status.as_str())]);
+    let mut body = view.to_json();
+    if let (Some(step_id), Value::Object(m)) = (&view.step_id, &mut body) {
+        // 入力待ちの結果は {registrationId, status, stepId, uri}（P-HK-39）。
+        // 画面定義は結果へ載せず、URI の HTML（resources/read）で渡す。
+        m.remove("screen");
+        m.insert("uri".into(), json!(apps::step_uri(step_id)));
+    }
+    result.structured_content = Some(body);
+    result
+}
+
+/// 断る時の結果。固定 code だけを返す。
+fn code_result(code: &'static str) -> CallToolResult {
+    rejected(code, "")
+}
+
+fn rejected(code: &'static str, detail: &str) -> CallToolResult {
+    let text = if detail.is_empty() {
+        code.to_string()
+    } else {
+        format!("{code}: {detail}")
+    };
+    let mut result = CallToolResult::error(vec![ContentBlock::text(text)]);
+    result.structured_content = Some(json!({ "code": code }));
+    result
+}
+
+/// 資格情報の scope を決める（ADR 0001）。接続元キーは project の header だけ。
+/// header が無ければ `scope_unbound`、不正なら `scope_invalid`。MCP の session の ID へは落とさない。
+fn credential_scope(project: &ProjectScope) -> Result<Scope, &'static str> {
+    match project {
+        ProjectScope::Valid(v) => Ok(Scope::Project(v.to_string())),
+        ProjectScope::Missing => Err("scope_unbound"),
+        _ => Err("scope_invalid"),
+    }
+}
+
+/// 実行の時の資格情報の受渡し（#96）の誤り。`structuredContent.code` に code だけを入れる（値・path は入れない）。
+fn credential_error(code: &str, msg: &str) -> CallToolResult {
+    let mut r = CallToolResult::error(vec![ContentBlock::text(format!("{msg}（{code}）"))]);
+    r.structured_content = Some(json!({ "code": code }));
+    r
 }
 
 fn outcome_result(o: Outcome) -> CallToolResult {
@@ -471,9 +865,16 @@ impl ServerHandler for SuperbashServer {
     async fn read_resource(
         &self,
         request: ReadResourceRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
-        match apps::read(&self.inner.commands, &request.uri) {
+        // 追加入力の画面は、入力待ちの stepId を開始した接続が読む時だけ返す（他は知らない URI と同じ扱い）。
+        let step_html = apps::step_of(&request.uri).and_then(|step_id| {
+            let project = project_scope(&context);
+            let caller = caller(&context, &project).ok()?;
+            let screen = self.inner.registry.step_screen(&step_id, &caller.owner)?;
+            Some(apps::step_html(&screen))
+        });
+        match step_html.or_else(|| apps::read(&self.inner.commands, &request.uri)) {
             Some(html) => Ok(ReadResourceResult::new(vec![
                 ResourceContents::text(html, request.uri).with_mime_type(apps::APP_MIME),
             ])
@@ -490,12 +891,19 @@ impl ServerHandler for SuperbashServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        Ok(ListToolsResult::with_all_items(vec![
+        let mut tools = vec![
             self.tool(),
             apps::tools_list_tool(),
             apps::register_tool(),
             apps::register_submit_tool(),
-        ]))
+        ];
+        // 仮: 登録処理の道具は、credentialRef を宣言した command がある toolset の時だけ出す
+        // （基点の 4 つだけを見る既存の試験と T-49 の両立。仕様の確認が要る）。
+        if apps::has_credential_ref(&self.inner.commands) {
+            tools.push(apps::register_status_tool());
+            tools.push(apps::register_cancel_tool());
+        }
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     async fn call_tool(
@@ -505,14 +913,31 @@ impl ServerHandler for SuperbashServer {
     ) -> Result<CallToolResponse, McpError> {
         let args = request.arguments.unwrap_or_default();
         let name: &str = &request.name;
-        if name == apps::REGISTER_SUBMIT {
+        if matches!(
+            name,
+            apps::REGISTER_SUBMIT | apps::REGISTER_STATUS | apps::REGISTER_CANCEL
+        ) {
             let project = project_scope(&context);
-            return Ok(self.submit(&args, &project).await.into());
+            let caller = match caller(&context, &project) {
+                Ok(caller) => caller,
+                // header が無い時も、接続元キーを使わない従来の送信だけは通す（登録処理は中で scope_unbound）。
+                Err(c) if c == code::SCOPE_UNBOUND && name == apps::REGISTER_SUBMIT => {
+                    return Ok(self.submit_unbound(&args, &project).await.into());
+                }
+                Err(code) => return Ok(code_result(code).into()),
+            };
+            let result = match name {
+                apps::REGISTER_SUBMIT => self.submit(&args, &project, &caller).await,
+                apps::REGISTER_STATUS => self.status(&args, &project, &caller).await,
+                _ => self.cancel(&args, &caller),
+            };
+            return Ok(result.into());
         }
         match name {
             TOOL_NAME => {
                 let project = project_scope(&context);
-                Ok(self.call(args, &project).await.into())
+                let scope = credential_scope(&project);
+                Ok(self.call(args, &project, scope).await.into())
             }
             apps::TOOLS_LIST => Ok(apps::call_tools_list(&self.inner.commands, &args).into()),
             apps::REGISTER_TOOL => Ok(apps::call_register_tool(&self.inner.commands, &args).into()),
@@ -606,6 +1031,8 @@ struct Registry {
     prepare: Arc<dyn Prepare>,
     runner: RunnerFactory,
     servers: Mutex<Servers>,
+    /// 外部認可イベントの相関（全 toolset で 1 つ。callback の route と同じ物）
+    events: Events,
 }
 
 impl Registry {
@@ -647,7 +1074,8 @@ impl Registry {
                         None,
                     )
                 })?;
-                let server = SuperbashServer::new(prepared.commands().to_vec(), runner);
+                let server = SuperbashServer::new(prepared.commands().to_vec(), runner)
+                    .with_events(self.events.clone());
                 servers.by_key.insert(prepared.key.clone(), server.clone());
                 server
             }
@@ -675,9 +1103,23 @@ impl ConnectionServer {
                 prepare,
                 runner,
                 servers: Mutex::new(Servers::default()),
+                events: Events::new(None),
             }),
             pinned: Arc::default(),
         }
+    }
+
+    /// 外部認可イベントの相関を差し替える（`Bound::with_events` と同じ物を渡す。Issue #50）。
+    /// 共有の前にだけ効く。既定は callback URL 無し（callback を待つ登録は失敗に成る）。
+    pub fn with_events(mut self, events: Events) -> Self {
+        if let Some(registry) = Arc::get_mut(&mut self.registry) {
+            registry.events = events;
+        }
+        self
+    }
+
+    pub fn events(&self) -> &Events {
+        &self.registry.events
     }
 
     /// 新しい session 用（準備済みの物は共有し、覚えた指定は持ち越さない）。
@@ -779,6 +1221,21 @@ impl ServerHandler for ConnectionServer {
         server.call_tool(request, context).await
     }
 }
+
+/// #82 の独立試験のうち、crate の内側でしか観測できない物（put の回数など）。本体は #82 が書く。
+#[cfg(test)]
+#[path = "register_v12_internal_tests.rs"]
+mod register_v12_internal_tests;
+
+/// #95 の独立試験のうち、crate の内側でしか組めない物（同じ `Events` の共有と callback URL の明示注入）。
+#[cfg(test)]
+#[path = "registration_events_internal_tests.rs"]
+mod registration_events_internal_tests;
+
+/// #95 の期限の独立試験（T-22・T-25・T-26。試験用の clock と期限の内部 fixture）。
+#[cfg(test)]
+#[path = "registration_expiry_internal_tests.rs"]
+mod registration_expiry_internal_tests;
 
 #[cfg(test)]
 mod connection_tests {
