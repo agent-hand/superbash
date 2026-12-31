@@ -310,7 +310,6 @@ type RegistrationRequest =
 type RegistrationStep =
   | { kind: "input"; screen: { title: string; fields: InputField[]; submitLabel?: string }; context: unknown }   // submitLabel は #230
   | { kind: "interaction"; url: string;
-      userCode?: string;   // #230。wait が poll の時だけ
       wait: { type: "callback" } | { type: "poll"; retryAfterMs: number };
       context: unknown }
   | { kind: "pending"; retryAfterMs: number; context: unknown }
@@ -329,13 +328,13 @@ type StartContext = { registrationId: string; state: string; callbackUrl?: strin
 - 共通側は宣言だけを見る。command・provider の名前で表示を分けない。
 - 初期画面の定義（`register.screen`）には足さない。
 
-認可待ちの確認の文字（#230。Sam の判断 bb-41dn9n）:
+登録の途中の保存（#230）:
 
-- `userCode` は、利用者が公式の認可の画面へ手で入れる短い確認の文字である。token ではない。
-- `wait` が `poll` の `interaction` だけが持てる。英数字と `-` の 1〜32 文字。合わない時は登録失敗とする。
-- Server は、待つ間だけ app-only の道具の結果の `action.userCode` に載せる。共通 App は認可待ちの表示に出し、次の段・終りで消す。
-- 認可の結果を問い合わせる為の秘密（device code など）は `context` にだけ入れ、`userCode` に入れない。
-- 待ちを続ける時は、個別コマンドは同じ `url` と `userCode` の `interaction` を返す。`pending` を返すと、表示は消える。
+- `input`・`interaction`・`pending` の応答は、最上位に省略できる `registration`（空でない object）を持てる。登録の完了を待たずに残す必要が在る、登録専用の値だけを入れる。token など、利用の時の値を入れない。
+- Server は、次の段を画面へ出す前に保存する。保存のキーは今までと同じ（接続元キーと最上位 command の 1 件）。record が在れば最上位の `registration` だけを替え、他の欄は変えない。
+- 保存に失敗した時、`completed`・`failed` の応答に在る時、形が違う時、`password` 型の欄の値を含む時は、登録失敗とする。
+- `registration` だけの record は未登録として扱う。設定一覧は未登録と示し、通常の実行は `not_registered` で断る。次の登録の開始では、`existing` として葉へ渡す。
+- Server は中身を解釈しない。画面・道具の結果・log へ出さない。
 
 - 登録専用の子 process は、型付きの 1 行の JSON を stdin で受け、1 行の JSON を stdout へ返す。process の中で、`op` から内部の `beginRegistration`・`completeRegistration` を呼び分ける。
 - Server は、exit code・timeout・出力の大きさ・schema を検査し、異常の時は秘密を含まないエラーに変換する。

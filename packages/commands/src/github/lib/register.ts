@@ -2,7 +2,7 @@
 // - stdin の 1 行の JSON（RegistrationRequest）を読み、stdout へ 1 行の JSON（RegistrationStep）を返す。
 // - stdin に検査に通る RegistrationRequest が無い時は、context・credentials を出さずに使い方の誤りで終わる（通常の実行との境界）。
 // - 保存・配置をしない。引数・env・file から値を受けない。token・PAT の入力を受けない。
-// - App の設定は持たない。初回は GitHub App Manifest flow で作り、再認可は要求の existing.registration.app だけから受ける。
+// - App の設定は持たない。初回は GitHub App Manifest flow で作り、再認可は要求の existing.registration だけから受ける。
 // - completed の credentials は Server へ渡す値なので、stdout では伏せない。stderr と誤りの message には値を出さない。
 
 import { EXIT, UsageError } from '../../lib/errors.ts';
@@ -20,13 +20,6 @@ export const GITHUB_ENDPOINTS: Endpoints = { web: 'https://github.com', api: 'ht
  */
 export const MANIFEST_HOME = 'https://github.com/agent-hand/superbash';
 
-/**
- * 対象の一覧の取得に使う製品の GitHub App の client_id（公開の値。App は Organization agent-hand の所有。ADR 0006）。
- * client secret・private key は作らず、ここにも他の所にも置かない。
- * App をまだ作っていないので値が無い。無い間は一覧を出さず、従来の入力（機能と所有者の名前）で始める。
- */
-export const LOOKUP_CLIENT_ID: string | undefined = undefined;
-
 export interface RegistrationOptions {
   /** GitHub の宛先の基点（web・api）。 */
   endpoints?: Endpoints;
@@ -34,7 +27,6 @@ export interface RegistrationOptions {
   fetch?: typeof fetch;
   random?: () => Buffer;
   addSecret?: (v: unknown) => void;
-  lookupClientId?: string;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -50,7 +42,6 @@ export function createGithubRegistration(opts: RegistrationOptions) {
     ...(opts.fetch ? { fetch: opts.fetch } : {}),
     ...(opts.random ? { random: opts.random } : {}),
     ...(opts.addSecret ? { addSecret: opts.addSecret } : {}),
-    ...(opts.lookupClientId ? { lookupClientId: opts.lookupClientId } : {}),
   };
   return {
     /**
@@ -74,8 +65,6 @@ export interface RegisterIo {
   fetch?: typeof fetch;
   now?: () => number;
   random?: () => Buffer;
-  /** 合成 fixture 用。本番の入口は渡さない。 */
-  lookupClientId?: string;
 }
 
 /** stdin の内容から要求を取り出す。誤りの message に入力の内容は入れない。 */
@@ -95,10 +84,8 @@ export function requestOf(text: string): Record<string, unknown> {
 export async function credentialRegister(io: RegisterIo): Promise<{ exitCode: number; step: Step }> {
   const text = await (io.readInput ?? (() => readStdinText()))();
   const req = requestOf(text);
-  const lookupClientId = io.lookupClientId ?? LOOKUP_CLIENT_ID;
   const reg = createGithubRegistration({
     addSecret: io.addSecret,
-    ...(lookupClientId ? { lookupClientId } : {}),
     // endpoints の注入は合成 fixture 用。home を渡さない注入でも、manifest の url は既定値にする。
     endpoints: { home: MANIFEST_HOME, ...(io.endpoints ?? GITHUB_ENDPOINTS) },
     ...(io.fetch ? { fetch: io.fetch } : {}),

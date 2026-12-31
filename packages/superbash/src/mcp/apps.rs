@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 
 use super::registration::{FieldKind, Screen as StepScreen};
 use crate::config::{resolve, split_seq, Command, FieldType, RegisterDef, Resolved, ScreenDef};
-use crate::credential::{CredentialError, CredentialManager, ScopeId};
+use crate::credential::{is_registered, CredentialError, CredentialManager, ScopeId};
 
 pub const TOOLS_LIST: &str = "tools_list";
 pub const REGISTER_TOOL: &str = "register_tool";
@@ -254,7 +254,9 @@ pub fn credential_status(
         return CREDENTIAL_UNKNOWN;
     };
     match manager.get(&ScopeId::Project(project.to_string()), top_command) {
-        Ok(_) => CREDENTIAL_REGISTERED,
+        Ok(record) if is_registered(&record) => CREDENTIAL_REGISTERED,
+        // 登録の途中の値だけの record（Issue #230）
+        Ok(_) => CREDENTIAL_UNREGISTERED,
         Err(CredentialError::NotRegistered) => CREDENTIAL_UNREGISTERED,
         Err(CredentialError::StoreFailed) => CREDENTIAL_UNKNOWN,
     }

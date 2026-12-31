@@ -19,11 +19,11 @@ use super::apps;
 use super::exec::{MAX_BACKGROUND_BYTES, Outcome, ProjectScope, Runner, resolve_timeout};
 use super::registration::{
     Applied, Job, NewRegistration, Polled, Registry as Registrations, STEP_STDERR_LIMIT,
-    STEP_STDOUT_LIMIT, StepError, StoreJob, View, code, parse_step,
+    STEP_STDOUT_LIMIT, StepError, StoreJob, View, checkpoint_of, code, parse_step,
 };
 use super::registration_events::Events;
 use crate::config::{Command, PositionalDef, Resolved, resolve, split_seq};
-use crate::credential::{ScopeId as Scope, registration_of, without_registration};
+use crate::credential::{ScopeId as Scope, is_registered, registration_of, without_registration};
 
 pub const TOOL_NAME: &str = "superbash-command";
 
@@ -352,7 +352,13 @@ impl SuperbashServer {
             )
             .await;
         let step = match run {
-            Ok(outcome) => parse_step(&outcome),
+            // 途中保存の値が在れば、次の段を記録・画面へ出す前に保存する。失敗は登録失敗（Issue #230）。
+            Ok(outcome) => parse_step(&outcome).and_then(|step| {
+                if let Some(registration) = checkpoint_of(&outcome)? {
+                    self.checkpoint(&job, &registration)?;
+                }
+                Ok(step)
+            }),
             Err(_) => Err(StepError::ExitCode),
         };
         match registry.apply(&job.registration_id, step) {
@@ -366,6 +372,31 @@ impl SuperbashServer {
                 }
             }
         }
+    }
+
+    /// 登録の途中の、登録専用の値だけの保存（Issue #230）。token 等の他の欄は変えない。
+    /// 走行中に取り消されていても保存する（provider の側に作った物を、次の登録で使い続けるため）。
+    fn checkpoint(&self, job: &Job, registration: &Value) -> Result<(), StepError> {
+        let (Some(manager), Some(name)) = (
+            self.inner.runner.credentials(),
+            job.scope_id.strip_prefix("project:"),
+        ) else {
+            return Err(StepError::Checkpoint);
+        };
+        if self
+            .inner
+            .registry
+            .checkpoint_holds_secret(&job.registration_id, registration)
+        {
+            return Err(StepError::Checkpoint);
+        }
+        manager
+            .put_registration(
+                &Scope::Project(name.to_string()),
+                &job.top_command,
+                registration,
+            )
+            .map_err(|_| StepError::Checkpoint)
     }
 
     /// `completed` の target を確かめて保存する。保存は 1 回だけ、ここからだけ呼ぶ。
@@ -492,6 +523,9 @@ impl SuperbashServer {
                 };
                 // 保存の軸は接続元キーと最上位 command 名だけ（ADR 0001）。実行引数は使わない。
                 match manager.get(&scope, top_name) {
+                    Ok(credentials) if !is_registered(&credentials) => {
+                        return credential_error("not_registered", "資格情報が登録されていない");
+                    }
                     Ok(credentials) => {
                         let mut bytes = json!({
                             "credentialRef": b.credential_ref,

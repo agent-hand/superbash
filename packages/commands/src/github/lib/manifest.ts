@@ -16,22 +16,14 @@ export type Call = (url: string, init: RequestInit) => Promise<{ status: number;
 const LEVEL: Record<string, number> = { read: 1, write: 2, admin: 3 };
 const CODE = /^[A-Za-z0-9_-]{1,200}$/;
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
-const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v !== '';
 
-/** App の名前: `superbash-` + 乱数 8 桁の hex（node:crypto の randomBytes(4)）。random を引数で差し替えられる。 */
-export function manifestName(random?: () => Buffer): string {
+/** App の名前: `superbash-` + 乱数 8 桁の hex（node:crypto の randomBytes(4)）。random を引数で差し替えられる。一覧用の App は `superbash-list-`。 */
+export function manifestName(random?: () => Buffer, prefix = 'superbash-'): string {
   const bytes = (random ? random() : crypto.randomBytes(4)).subarray(0, 4);
-  return `superbash-${bytes.toString('hex')}`;
-}
-
-/** 所有者の入力。undefined・空文字は個人。合う文字列だけ org。それ以外は受け付けない。 */
-export function ownerOf(value: unknown): { org: string | null } | undefined {
-  if (value === undefined || value === '') return { org: null };
-  if (typeof value === 'string' && OWNER.test(value)) return { org: value };
-  return undefined;
+  return `${prefix}${bytes.toString('hex')}`;
 }
 
 /** manifest の object。欄は 8 つだけ。callback は 3 か所とも同じ値。default_events と hook_attributes は付けない。 */

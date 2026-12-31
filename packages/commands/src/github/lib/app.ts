@@ -29,12 +29,34 @@ export function appOf(v: unknown): AppFromManifest | undefined {
   return { slug, clientId, clientSecret, ownerLogin };
 }
 
-export type Existing = { kind: 'none' } | { kind: 'app'; app: AppFromManifest } | { kind: 'invalid' };
+/**
+ * 一覧用の App の設定（#230、ADR 0006）。利用者個人の所有・非公開・権限なし。
+ * 作った直後に registration.discovery へ保存し、同じ接続元の登録のやり直しで使い続ける（App を増やさないため）。
+ */
+export interface Discovery {
+  slug: string;
+  clientId: string;
+  clientSecret: string;
+}
+
+export function discoveryOf(v: unknown): Discovery | undefined {
+  if (!isObject(v)) return undefined;
+  const { slug, clientId, clientSecret } = v;
+  if (typeof slug !== 'string' || !SLUG.test(slug) || !isToken(clientId) || !isToken(clientSecret)) return undefined;
+  return { slug, clientId, clientSecret };
+}
+
+export type Existing =
+  | { kind: 'none' }
+  | { kind: 'app'; app: AppFromManifest; discovery?: Discovery }
+  | { kind: 'discovery'; discovery: Discovery }
+  | { kind: 'invalid' };
 
 /**
  * begin の要求から既存の App を読む。
  * - 要求に自分の欄 existing が無い → none（初回の経路）。
- * - existing.registration.app が正しい形 → app（再認可）。
+ * - existing.registration.app が正しい形 → app（再認可）。discovery が在れば一緒に返す（completed へ入れ直すため）。
+ * - app が無く discovery が正しい形 → discovery（一覧用の App を使い、初回をやり直す）。
  * - existing が在るがそれ以外 → invalid（破損。初回へ移らない）。
  * existing の他の欄（古い token 等）は読まない・返さない。
  */
@@ -43,14 +65,21 @@ export function existingOf(req: Record<string, unknown>): Existing {
   const existing = req.existing;
   if (!isObject(existing) || !Object.hasOwn(existing, 'registration')) return { kind: 'invalid' };
   const registration = existing.registration;
-  if (!isObject(registration) || !Object.hasOwn(registration, 'app')) return { kind: 'invalid' };
+  if (!isObject(registration)) return { kind: 'invalid' };
+  const saved = Object.hasOwn(registration, 'discovery');
+  const discovery = saved ? discoveryOf(registration.discovery) : undefined;
+  if (saved && !discovery) return { kind: 'invalid' };
+  if (!Object.hasOwn(registration, 'app')) return discovery ? { kind: 'discovery', discovery } : { kind: 'invalid' };
   const app = appOf(registration.app);
-  return app ? { kind: 'app', app } : { kind: 'invalid' };
+  return app ? { kind: 'app', app, ...(discovery ? { discovery } : {}) } : { kind: 'invalid' };
 }
 
 /** completed.credentials.registration に入れる値。入力の object を共有しない。 */
-export function registrationOf(app: AppFromManifest): { app: AppFromManifest } {
-  return { app: { slug: app.slug, clientId: app.clientId, clientSecret: app.clientSecret, ownerLogin: app.ownerLogin } };
+export function registrationOf(app: AppFromManifest, discovery?: Discovery): { app: AppFromManifest; discovery?: Discovery } {
+  return {
+    app: { slug: app.slug, clientId: app.clientId, clientSecret: app.clientSecret, ownerLogin: app.ownerLogin },
+    ...(discovery ? { discovery: { ...discovery } } : {}),
+  };
 }
 
 export type InstallationMatch = { kind: 'none' } | { kind: 'one'; id: number } | { kind: 'many' };

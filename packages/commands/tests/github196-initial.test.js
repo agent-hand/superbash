@@ -22,8 +22,16 @@ const resume = (w, type, payload, context, n) => handleRegistration({
   op: 'resume', event: { type, ...payload }, context, start: fx.start(n),
 }, w.deps);
 
+/** 一覧で対象を選び終えた所（操作を選ぶ画面）。一覧の取得は github-lookup-230.test.js で見る（#230）。 */
+const chosen = (w) => {
+  const { type, id, login } = w.account;
+  return handleRegistration({
+    op: 'resume', event: { type: 'input', values: { owner: `${type}:${id}` } }, context: { v: 2, phase: 'owner', owners: [{ type, id, login }] }, start: fx.start(1),
+  }, w.deps);
+};
+
 /**
- * 順 1〜upto を通す。s[n] が順 n の応答。failed・completed の後は進めない。
+ * 順 1（操作の画面）〜upto を通す。s[n] が順 n の応答。failed・completed の後は進めない。
  * o.before[n] は順 n の要求の直前に呼ぶ（合成の応答を途中で変える）。
  */
 async function walk(w, upto, o = {}) {
@@ -36,7 +44,7 @@ async function walk(w, upto, o = {}) {
     if (o.before && o.before[n]) await o.before[n]();
     s.push(await make(prev, n));
   };
-  await next(() => begin(w));
+  await next(() => chosen(w));
   await next((p, n) => resume(w, 'input', { values: o.values ?? w.values }, p.context, n));
   await next((p, n) => resume(w, 'callback', { params: o.manifest ?? { code: fx.MCODE, state: 'state-2' } }, p.context, n));
   await next((p, n) => resume(w, 'callback', { params: o.setup ?? { installation_id: '77', setup_action: 'install', state: 'state-3' } }, p.context, n));
@@ -119,17 +127,19 @@ function assertVerifierHidden(steps, verifier) {
 
 // 4 章 順 1・6 章 begin。旧 C01〜C03（App 設定が無いと begin で failed）は廃止: 初回は App 設定を読まない。
 // 残るのは callbackUrl が無い時と宛先が無い時の app_config_missing だけ（6 章）。
-test('4章 順1・6章 begin［旧 C01〜C03 の置換］: App 設定が無くても begin は input。app_config_missing は callbackUrl か宛先が無い時だけ', async () => {
+test('4章 順1・6章 begin［旧 C01〜C03 の置換］: App 設定が無くても begin は一覧用の App の form（#230）。app_config_missing は callbackUrl か宛先が無い時だけ', async () => {
   const w = fx.world();
   const s1 = await begin(w);
-  assert.equal(s1.kind, 'input');
-  assert.deepEqual(s1.context, { v: 2, phase: 'features' });
-  assert.deepEqual(s1.screen.fields.map((f) => f.name), ['features', 'owner']);
-  assert.deepEqual(sorted(s1.screen.fields[0].options.map((x) => x.value)), BOTH);
-  // 1 章 1: token の手入力は無い。
-  assert.equal(s1.screen.fields.some((f) => f.type === 'password'), false);
+  assert.equal(s1.kind, 'interaction');
+  assert.deepEqual(s1.context, { v: 2, phase: 'discovery-manifest' });
+  assert.equal(s1.url, `${fx.WEB}/settings/apps/new?state=state-1`);
   assert.equal(w.calls.length, 0);
   assertHidden(s1);
+  const s2 = await chosen(w);
+  assert.deepEqual(s2.screen.fields.map((f) => f.name), ['features']);
+  assert.deepEqual(sorted(s2.screen.fields[0].options.map((x) => x.value)), BOTH);
+  assert.equal(w.calls.length, 0);
+  assertHidden(s2);
 
   assert.deepEqual(await begin(w, { registrationId: 'r196a', state: 'state-1' }), fail('app_config_missing'));
   const bare = fx.world();
@@ -192,19 +202,21 @@ for (const c of [
 // 4 章「権限」（最小権限）・5.1（組織名は英数字とハイフンだけ）。
 test('4章 権限・5.1［新規］: default_permissions は選んだ機能の最小。機能・所有者の不正は failed で、form を返さない', async () => {
   const w = fx.world();
-  const s1 = await begin(w);
+  const s1 = await chosen(w);
   const perms = async (features) => {
-    const got = await resume(w, 'input', { values: { features, owner: '' } }, s1.context, 2);
+    const got = await resume(w, 'input', { values: { features } }, s1.context, 2);
     assert.equal(got.kind, 'interaction');
     return JSON.parse(got.post.fields.manifest).default_permissions;
   };
   assert.deepEqual(await perms(['repo.create']), { administration: 'write', metadata: 'read' });
   assert.deepEqual(await perms(['release.create']), { contents: 'write', metadata: 'read' });
   for (const features of [[], ['nope'], ['repo.create', 'nope'], undefined]) {
-    assert.deepEqual(await resume(w, 'input', { values: { features, owner: '' } }, s1.context, 2), fail('invalid_feature_selection'));
+    assert.deepEqual(await resume(w, 'input', { values: { features } }, s1.context, 2), fail('invalid_feature_selection'));
   }
+  // 所有者は一覧で選んだ物だけ。画面の値では受けず、形の違う context も断る（#230）。
+  assert.equal((await resume(w, 'input', { values: { features: ['repo.create'], owner: 'Synth-Org' } }, s1.context, 2)).kind, 'failed');
   for (const owner of ['a/b', 'a b', '../x', 'a?b', 'a#b', 7]) {
-    const got = await resume(w, 'input', { values: { features: ['repo.create'], owner } }, s1.context, 2);
+    const got = await resume(w, 'input', { values: { features: ['repo.create'] } }, { ...s1.context, owner: { ...s1.context.owner, login: owner } }, 2);
     assert.equal(got.kind, 'failed', String(owner));
     assertHidden(got);
   }
@@ -684,7 +696,7 @@ for (const [label, input] of [
   });
 }
 
-test('5.5［旧 C01〜C03 の置換・K01］: 合成 HOME の begin → 1 行の JSON の input。credentials を出力せず保存の場所へ書かない', (t) => {
+test('5.5［旧 C01〜C03 の置換・K01］: 合成 HOME の begin → 1 行の JSON の interaction（#230）。credentials を出力せず保存の場所へ書かない', (t) => {
   const home = cliMakeTmp('github-register-cli-');
   try {
     const before = cliListAll(home);
@@ -701,11 +713,13 @@ test('5.5［旧 C01〜C03 の置換・K01］: 合成 HOME の begin → 1 行の
     const step = JSON.parse(lines[0]);
     const after = cliListAll(home);
     t.diagnostic('K01 observed: ' + JSON.stringify({ kind: step.kind, status: r.status, stdoutContainsState: r.stdout.includes(request.context.state), stderrContainsState: r.stderr.includes(request.context.state), before, after }));
-    assert.equal(step.kind, 'input', '現行の begin は input を返す');
+    assert.equal(step.kind, 'interaction', 'begin は一覧用の App の form を返す');
+    assert.equal(new URL(step.url).searchParams.get('state'), request.context.state);
     assert.doesNotMatch(r.stdout, /credentials/, 'stdout に credentials を出さない');
     assert.doesNotMatch(r.stderr, /credentials/, 'stderr に credentials を出さない');
-    // 旧 CLI 試験 83 行（bb-a3qrv4 の追加）: state を出力しない。
-    assert.ok(!r.stdout.includes(request.context.state) && !r.stderr.includes(request.context.state), 'state を出力しない');
+    // 旧 CLI 試験 83 行（bb-a3qrv4 の追加）: state は GitHub へ渡す url の 1 か所だけに在る。
+    assert.equal(r.stdout.split(request.context.state).length, 2, 'state は url だけ');
+    assert.ok(!r.stderr.includes(request.context.state), 'state を stderr へ出力しない');
     assert.deepEqual(after, before, 'K01: 個別コマンドは保存の場所へ書かない');
   } finally {
     cliRmTmp(home);

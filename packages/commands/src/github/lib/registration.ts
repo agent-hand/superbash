@@ -9,13 +9,13 @@
 // - failed の reason は固定の語だけ。URL・入力の値・GitHub の応答の文を入れない。
 // - pem・webhook_secret は保持しない。client_secret は context と completed.credentials.registration.app にだけ入れる。
 // - host の gh・git の認証を使わない。PAT・token の入力欄を作らない。
-// - 製品の GitHub App の client_id（deps.lookupClientId）が在る時だけ、初回を「認可 → 対象 → 操作」の順で始める（#230、ADR 0006）。
-//   無い時は従来の入力（機能と所有者の名前）のまま。一覧用の token は lookup.ts の中で捨て、ここへ来ない。
+// - 初回は、一覧用の App（接続元ごとに 1 つ）で所属を読み、「対象 → 操作」を選ばせてから操作用の App を作る（#230、ADR 0006）。
+//   一覧用の App の設定は作った直後の step の registration で共通側へ渡し、やり直しで使い続ける。その token は使った直後に失効させる。
 
 import crypto from 'node:crypto';
-import { appOf, existingOf, holds, installationFor, ownerMatches, registrationOf, type AppFromManifest, type InstallationMatch } from './app.ts';
-import { deviceOf, deviceUrl, ownerIn, ownerLabel, ownerValue, pollDevice, startDevice, type Device, type LookupIo, type Owner } from './lookup.ts';
-import { buildManifest, convertManifest, installUrl, manifestAction, manifestName, ownerOf } from './manifest.ts';
+import { appOf, discoveryOf, existingOf, holds, installationFor, ownerMatches, registrationOf, type AppFromManifest, type Discovery, type InstallationMatch } from './app.ts';
+import { lookupOwners, ownerIn, ownerLabel, ownerValue, type Owner } from './lookup.ts';
+import { buildManifest, convertManifest, installUrl, manifestAction, manifestName } from './manifest.ts';
 
 export const REASONS = [
   'invalid_input',
@@ -51,12 +51,19 @@ interface Cfg {
   api_version: string;
 }
 
-type Phase = 'lookup' | 'owner' | 'operations' | 'features' | 'manifest' | 'setup' | 'oauth' | 'confirm';
+type Phase = 'discovery-choice' | 'discovery-manifest' | 'discovery-oauth' | 'owner' | 'operations' | 'manifest' | 'setup' | 'oauth' | 'confirm';
 
 export type Step =
   | { kind: 'input'; screen: { title: string; fields: any[]; submitLabel?: string }; context: Record<string, unknown> }
-  | { kind: 'interaction'; url: string; post?: { fields: Record<string, string> }; wait: { type: 'callback' }; context: Record<string, unknown> }
-  | { kind: 'interaction'; url: string; userCode: string; wait: { type: 'poll'; retryAfterMs: number }; context: Record<string, unknown> }
+  | {
+      kind: 'interaction';
+      url: string;
+      post?: { fields: Record<string, string> };
+      wait: { type: 'callback' };
+      context: Record<string, unknown>;
+      /** 次へ進む前に共通側が保存する登録専用の値（一覧用の App の設定だけ）。 */
+      registration?: { discovery: Discovery };
+    }
   | { kind: 'completed'; target: string; credentials: Record<string, unknown> }
   | { kind: 'failed'; reason: Reason };
 
@@ -69,8 +76,6 @@ export interface Deps {
   random?: () => Buffer;
   /** 得た秘密（token・client_secret など）を伏せる対象へ入れる。 */
   addSecret?: (v: unknown) => void;
-  /** 一覧用の製品の GitHub App の client_id（公開の値。ADR 0006）。無い時は一覧を出さない。 */
-  lookupClientId?: string;
 }
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -238,27 +243,43 @@ function appIn(ctx: Record<string, unknown>, deps: Deps): AppFromManifest | unde
   return app;
 }
 
-/** ユーザー認可の URL（PKCE）。client は App の設定から取る。 */
-function authorize(cfg: Cfg, app: AppFromManifest, start: { state: string; callbackUrl: string }, rest: Record<string, unknown>): Step {
+/** ユーザー認可の URL（PKCE）。 */
+function authorizeUrl(cfg: Cfg, clientId: string, start: { state: string; callbackUrl: string }) {
   const code_verifier = base64url(crypto.randomBytes(48));
   const query = new URLSearchParams({
-    client_id: app.clientId,
+    client_id: clientId,
     redirect_uri: start.callbackUrl,
     state: start.state,
     code_challenge: challengeOf(code_verifier),
     code_challenge_method: 'S256',
   });
+  return { url: `${cfg.web}/login/oauth/authorize?${query.toString()}`, code_verifier };
+}
+
+/** 操作用の App の認可。client は App の設定から取る。 */
+function authorize(cfg: Cfg, app: AppFromManifest, start: { state: string; callbackUrl: string }, rest: Record<string, unknown>): Step {
+  const { url, code_verifier } = authorizeUrl(cfg, app.clientId, start);
   return {
     kind: 'interaction',
-    url: `${cfg.web}/login/oauth/authorize?${query.toString()}`,
+    url,
     wait: { type: 'callback' },
     context: { v: CONTEXT_VERSION, phase: 'oauth', ...rest, app: registrationOf(app).app, code_verifier, redirect_uri: start.callbackUrl },
   };
 }
 
+/** 認可の code を token に替える。 */
+function exchange(deps: Deps, cfg: Cfg, app: { clientId: string; clientSecret: string }, code: string, redirect_uri: string, code_verifier: string) {
+  return call(deps, `${cfg.web}/login/oauth/access_token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+    body: new URLSearchParams({ client_id: app.clientId, client_secret: app.clientSecret, code, redirect_uri, code_verifier }).toString(),
+  });
+}
+
 /**
  * 順 1（初回）と R1（再認可）。
- * existing が無い → 利用機能と App の所有者を求める。existing.registration.app が正しい → 同じ App の認可へ。
+ * existing が無い → 一覧用の App を作る form を返す。discovery だけが在る → それを使うか作り直すかを選ばせる（勝手に作り直さない）。
+ * existing.registration.app が正しい → 同じ App の認可へ（一覧へは進まない）。
  * existing が在って形が違う → invalid_input で止まる（App を作らない）。
  */
 async function begin(req: Record<string, unknown>, deps: Deps): Promise<Step> {
@@ -271,75 +292,149 @@ async function begin(req: Record<string, unknown>, deps: Deps): Promise<Step> {
   if (!cfg) return failed('app_config_missing');
   const callbackUrl = callbackOf(context.callbackUrl);
   if (callbackUrl === undefined) return failed('app_config_missing');
+  if (!isText(context.state)) return failed('invalid_input');
+  const start = { state: context.state, callbackUrl };
   if (existing.kind === 'app') {
     deps.addSecret?.(existing.app.clientSecret);
-    if (!isText(context.state)) return failed('invalid_input');
-    return authorize(cfg, existing.app, { state: context.state, callbackUrl }, { reauth: true });
+    if (existing.discovery) deps.addSecret?.(existing.discovery.clientSecret);
+    return authorize(cfg, existing.app, start, { reauth: true, ...(existing.discovery ? { discovery: existing.discovery } : {}) });
   }
-  const lookup = lookupIo(cfg, deps);
-  if (lookup) {
-    const device = await startDevice(lookup);
-    return 'reason' in device ? failed(device.reason) : waitDevice(cfg, device);
+  if (existing.kind === 'discovery') {
+    deps.addSecret?.(existing.discovery.clientSecret);
+    return chooseDiscovery('GitHub の登録を続ける', existing.discovery);
   }
+  return createDiscovery(deps, cfg, start);
+}
+
+/**
+ * 保存済みの一覧用の App を使うか、作り直すかを利用者に選ばせる。
+ * GitHub で消された事を葉は確実に知れないので、作り直すのは利用者が明示で選んだ時だけ（ADR 0006 D4）。
+ */
+function chooseDiscovery(title: string, discovery: Discovery): Step {
   return {
     kind: 'input',
     screen: {
-      title: 'GitHub で利用する機能',
+      title,
       fields: [
         {
-          name: 'features',
-          label: '利用する機能',
-          type: 'multiselect',
+          name: 'app',
+          label: `一覧用 App（${discovery.slug}）`,
+          type: 'select',
           required: true,
-          options: Object.entries(FEATURES).map(([value, f]) => ({ value, label: f.label })),
-        },
-        {
-          name: 'owner',
-          label: 'App を所有する組織の名前（空なら自分の account）',
-          type: 'text',
-          required: false,
+          display: 'list',
+          options: [
+            { value: 'reuse', label: '作成済みの App を使う' },
+            { value: 'recreate', label: 'App を作り直す（GitHub で削除した時だけ）' },
+          ],
         },
       ],
+      submitLabel: 'GitHub へ進む',
     },
-    context: { v: CONTEXT_VERSION, phase: 'features' },
+    context: { v: CONTEXT_VERSION, phase: 'discovery-choice', discovery },
   };
 }
 
-/** 一覧の取得の口。client_id が無い時は undefined（一覧を出さない）。 */
-function lookupIo(cfg: Cfg, deps: Deps): LookupIo | undefined {
-  if (!isText(deps.lookupClientId)) return undefined;
-  return {
-    call: (url, init) => call(deps, url, init),
-    get: (token, pathAndQuery) => apiGet(deps, cfg, token, pathAndQuery),
-    web: cfg.web,
-    clientId: deps.lookupClientId,
-    now: deps.now ?? Date.now,
-    ...(deps.addSecret ? { addSecret: deps.addSecret } : {}),
-  };
+function resumeDiscoveryChoice(req: Record<string, unknown>, ctx: Record<string, unknown>, event: Record<string, unknown>, deps: Deps): Step {
+  const start = startOf(req.start);
+  if ('reason' in start) return failed(start.reason);
+  const discovery = discoveryOf(ctx.discovery);
+  if (!discovery) return failed('invalid_input');
+  const cfg = configOf(deps);
+  if (!cfg) return failed('app_config_missing');
+  const values = isObject(event.values) ? event.values : {};
+  if (!Object.keys(values).every((k) => k === 'app')) return failed('invalid_input');
+  if (values.app === 'reuse') return authorizeDiscovery(deps, cfg, discovery, start);
+  return values.app === 'recreate' ? createDiscovery(deps, cfg, start) : failed('invalid_input');
 }
 
-/** 一覧用の認可を待つ。待つ間は同じ url と userCode を返し続ける（画面の code を消さないため）。 */
-function waitDevice(cfg: Cfg, device: Device): Step {
+/** 一覧用の App を作る form。保存済みの設定は、新しい App が出来て途中保存されるまで変わらない。 */
+function createDiscovery(deps: Deps, cfg: Cfg, start: { state: string; callbackUrl: string }): Step {
+  if (cfg.home === undefined) return failed('app_config_missing');
+  const { callbackUrl } = start;
+  const manifest = buildManifest({ name: manifestName(deps.random, 'superbash-list-'), url: cfg.home, callbackUrl, permissions: {} });
   return {
     kind: 'interaction',
-    url: deviceUrl(cfg.web),
-    userCode: device.userCode,
-    wait: { type: 'poll', retryAfterMs: device.intervalMs },
-    context: { v: CONTEXT_VERSION, phase: 'lookup', device },
+    url: manifestAction(cfg.web, null, start.state),
+    post: { fields: { manifest: JSON.stringify(manifest) } },
+    wait: { type: 'callback' },
+    context: { v: CONTEXT_VERSION, phase: 'discovery-manifest' },
   };
 }
 
-/** 一覧用の認可の結果を確かめ、済んでいれば対象の一覧を出す（1 つ選ぶ）。 */
-async function resumeLookup(ctx: Record<string, unknown>, deps: Deps): Promise<Step> {
-  const device = deviceOf(ctx.device);
-  if (!device) return failed('invalid_input');
-  deps.addSecret?.(device.deviceCode);
+/** 一覧用の App の認可。install はしない。 */
+function authorizeDiscovery(deps: Deps, cfg: Cfg, discovery: Discovery, start: { state: string; callbackUrl: string }): Extract<Step, { kind: 'interaction' }> {
+  deps.addSecret?.(discovery.clientSecret);
+  const { url, code_verifier } = authorizeUrl(cfg, discovery.clientId, start);
+  return {
+    kind: 'interaction',
+    url,
+    wait: { type: 'callback' },
+    context: { v: CONTEXT_VERSION, phase: 'discovery-oauth', discovery, code_verifier, redirect_uri: start.callbackUrl },
+  };
+}
+
+/** 一覧用の App の設定を受け、共通側に保存させてから認可へ進む。 */
+async function resumeDiscoveryManifest(req: Record<string, unknown>, event: Record<string, unknown>, deps: Deps): Promise<Step> {
+  const start = startOf(req.start);
+  if ('reason' in start) return failed(start.reason);
+  const params = event.params;
+  if (!isObject(params)) return failed('callback_invalid');
   const cfg = configOf(deps);
-  const lookup = cfg && lookupIo(cfg, deps);
-  if (!cfg || !lookup) return failed('app_config_missing');
-  const got = await pollDevice(lookup, device);
-  if (got.kind === 'failed') return failed(got.reason);
-  if (got.kind === 'wait') return waitDevice(cfg, got.device);
+  if (!cfg) return failed('app_config_missing');
+  const got = await convertManifest({
+    call: (url, init) => call(deps, url, init),
+    api: cfg.api,
+    apiVersion: cfg.api_version,
+    code: params.code,
+    required: {},
+    ...(deps.addSecret ? { addSecret: deps.addSecret } : {}),
+  });
+  if ('reason' in got) return failed(got.reason);
+  const discovery = discoveryOf(got.app);
+  if (!discovery) return failed('exchange_failed');
+  return { ...authorizeDiscovery(deps, cfg, discovery, start), registration: { discovery } };
+}
+
+/** 一覧用の認可の code を替え、一覧を読み、認可を取り消してから対象を選ばせる。 */
+async function resumeDiscoveryOauth(ctx: Record<string, unknown>, event: Record<string, unknown>, deps: Deps): Promise<Step> {
+  const discovery = discoveryOf(ctx.discovery);
+  const { code_verifier, redirect_uri } = ctx;
+  if (!discovery || !isText(code_verifier) || !isText(redirect_uri)) return failed('invalid_input');
+  deps.addSecret?.(discovery.clientSecret);
+  const params = event.params;
+  if (!isObject(params)) return failed('callback_invalid');
+  if (params.error !== undefined) return failed('authorization_denied');
+  if (!isText(params.code)) return failed('callback_invalid');
+  const cfg = configOf(deps);
+  if (!cfg) return failed('app_config_missing');
+  const ex = await exchange(deps, cfg, discovery, params.code, redirect_uri, code_verifier);
+  // App の値が通らない（消された・secret が無効）。理由を示して選び直させる。自動では試さない・作り直さない。
+  if (ex && (ex.status === 404 || (isObject(ex.data) && ex.data.error === 'incorrect_client_credentials'))) {
+    return chooseDiscovery('一覧用 App を使えない（GitHub で削除された可能性がある）', discovery);
+  }
+  if (!ex || ex.status !== 200 || !isObject(ex.data) || !isText(ex.data.access_token)) return failed('exchange_failed');
+  deps.addSecret?.(ex.data.access_token);
+  if (isText(ex.data.refresh_token)) deps.addSecret?.(ex.data.refresh_token);
+  const basic = Buffer.from(`${discovery.clientId}:${discovery.clientSecret}`).toString('base64');
+  deps.addSecret?.(basic);
+  const owners = await lookupOwners(
+    {
+      get: (token, pathAndQuery) => apiGet(deps, cfg, token, pathAndQuery),
+      revoke: (access_token) =>
+        call(deps, `${cfg.api}/applications/${encodeURIComponent(discovery.clientId)}/grant`, {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Basic ${basic}`,
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json',
+            'X-GitHub-Api-Version': cfg.api_version,
+          },
+          body: JSON.stringify({ access_token }),
+        }),
+    },
+    ex.data.access_token,
+  );
+  if (!owners) return failed('verification_failed');
   return {
     kind: 'input',
     screen: {
@@ -351,12 +446,12 @@ async function resumeLookup(ctx: Record<string, unknown>, deps: Deps): Promise<S
           type: 'select',
           required: true,
           display: 'list',
-          options: got.owners.map((o) => ({ value: ownerValue(o), label: ownerLabel(o) })),
+          options: owners.map((o) => ({ value: ownerValue(o), label: ownerLabel(o) })),
         },
       ],
       submitLabel: '次へ',
     },
-    context: { v: CONTEXT_VERSION, phase: 'owner', owners: got.owners },
+    context: { v: CONTEXT_VERSION, phase: 'owner', owners, discovery },
   };
 }
 
@@ -384,7 +479,7 @@ function resumeOwner(ctx: Record<string, unknown>, event: Record<string, unknown
       ],
       submitLabel: 'GitHub の設定画面へ進む',
     },
-    context: { v: CONTEXT_VERSION, phase: 'operations', owner },
+    context: { v: CONTEXT_VERSION, phase: 'operations', owner, ...carried(ctx) },
   };
 }
 
@@ -398,25 +493,16 @@ function resumeOperations(req: Record<string, unknown>, ctx: Record<string, unkn
   if (!Object.keys(values).every((k) => k === 'features')) return failed('invalid_input');
   const features = featuresOf(values.features);
   if (!features) return failed('invalid_feature_selection');
-  return manifestStep(deps, start, features, owner.type === 'User' ? null : owner.login, { owner_id: owner.id });
+  return manifestStep(deps, start, features, owner.type === 'User' ? null : owner.login, { owner_id: owner.id, ...carried(ctx) });
 }
 
-/** 一覧で選んだ対象の id を次の段へ運ぶ。一覧を通らない経路では何も足さない。 */
-const ownerCarry = (ctx: Record<string, unknown>): Record<string, unknown> => (ctx.owner_id === undefined ? {} : { owner_id: ctx.owner_id });
+/** 選んだ対象の id と一覧用の App の設定を、次の段へ運ぶ。無い物は足さない。 */
+const carried = (ctx: Record<string, unknown>): Record<string, unknown> => ({
+  ...(ctx.owner_id === undefined ? {} : { owner_id: ctx.owner_id }),
+  ...(ctx.discovery === undefined ? {} : { discovery: ctx.discovery }),
+});
 
-/** 順 2: 選んだ機能から最小の権限を作り、manifest と form の宛先を返す。App はまだ無い。 */
-async function resumeFeatures(req: Record<string, unknown>, event: Record<string, unknown>, deps: Deps): Promise<Step> {
-  const start = startOf(req.start);
-  if ('reason' in start) return failed(start.reason);
-  const values = isObject(event.values) ? event.values : {};
-  const features = featuresOf(values.features);
-  if (!features) return failed('invalid_feature_selection');
-  const owner = ownerOf(values.owner);
-  if (!owner) return failed('invalid_input');
-  return manifestStep(deps, start, features, owner.org, {});
-}
-
-/** manifest の form を返す。org が null の時は個人。 */
+/** 順 2: 選んだ操作の最小の権限で manifest の form を返す。org が null の時は個人。App はまだ無い。 */
 function manifestStep(deps: Deps, start: { state: string; callbackUrl: string }, features: string[], org: string | null, rest: Record<string, unknown>): Step {
   const cfg = configOf(deps);
   if (!cfg || cfg.home === undefined) return failed('app_config_missing');
@@ -461,7 +547,7 @@ async function resumeManifest(req: Record<string, unknown>, ctx: Record<string, 
     kind: 'interaction',
     url: installUrl(cfg.web, app.slug, start.state),
     wait: { type: 'callback' },
-    context: { v: CONTEXT_VERSION, phase: 'setup', features, app, ...ownerCarry(ctx) },
+    context: { v: CONTEXT_VERSION, phase: 'setup', features, app, ...carried(ctx) },
   };
 }
 
@@ -478,7 +564,7 @@ async function resumeSetup(req: Record<string, unknown>, ctx: Record<string, unk
   const installation_id = Number(params.installation_id);
   const cfg = configOf(deps);
   if (!cfg) return failed('app_config_missing');
-  return authorize(cfg, app, start, { ...carry(plan), installation_id, ...ownerCarry(ctx) });
+  return authorize(cfg, app, start, { ...carry(plan), installation_id, ...carried(ctx) });
 }
 
 interface Verified {
@@ -581,18 +667,7 @@ async function resumeOauth(req: Record<string, unknown>, ctx: Record<string, unk
   if (!cfg) return failed('app_config_missing');
 
   const now = deps.now ?? Date.now;
-  const body = new URLSearchParams({
-    client_id: app.clientId,
-    client_secret: app.clientSecret,
-    code: params.code,
-    redirect_uri,
-    code_verifier,
-  });
-  const ex = await call(deps, `${cfg.web}/login/oauth/access_token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-    body: body.toString(),
-  });
+  const ex = await exchange(deps, cfg, app, params.code, redirect_uri, code_verifier);
   const received = now();
   if (!ex || ex.status !== 200 || !isObject(ex.data) || !isText(ex.data.access_token)) return failed('exchange_failed');
   const t = ex.data;
@@ -616,7 +691,7 @@ async function resumeOauth(req: Record<string, unknown>, ctx: Record<string, unk
         kind: 'interaction',
         url: installUrl(cfg.web, app.slug, start.state),
         wait: { type: 'callback' },
-        context: { v: CONTEXT_VERSION, phase: 'setup', reauth: true, app },
+        context: { v: CONTEXT_VERSION, phase: 'setup', reauth: true, app, ...carried(ctx) },
       };
     }
     installation_id = found.id;
@@ -659,6 +734,7 @@ async function resumeOauth(req: Record<string, unknown>, ctx: Record<string, unk
       // 再認可は候補だけを持つ（登録する機能は確認の入力で決まる）。初回は順 1 で選んだ機能。
       ...(plan.features === null ? { reauth: true, candidates: v.features } : { features: v.features }),
       app,
+      ...(ctx.discovery === undefined ? {} : { discovery: ctx.discovery }),
       installation_id,
       account_id: v.account.id,
       target,
@@ -680,6 +756,8 @@ async function resumeConfirm(ctx: Record<string, unknown>, event: Record<string,
   const app = appIn(ctx, deps);
   const { installation_id, account_id, target, access_token, access_token_expires_at, refresh_token, refresh_token_expires_at } = ctx;
   if (!app || !isId(installation_id) || !isId(account_id) || !isText(target)) return failed('invalid_input');
+  const discovery = ctx.discovery === undefined ? undefined : discoveryOf(ctx.discovery);
+  if (ctx.discovery !== undefined && !discovery) return failed('invalid_input');
   if (!isText(access_token) || !isText(refresh_token)) return failed('invalid_input');
   if (typeof access_token_expires_at !== 'number' || typeof refresh_token_expires_at !== 'number') return failed('invalid_input');
   deps.addSecret?.(access_token);
@@ -725,7 +803,7 @@ async function resumeConfirm(ctx: Record<string, unknown>, event: Record<string,
       features,
       verifiedAt: rfc3339(verifiedAt),
       // 登録の時だけ使う値（仕様 6.3・6.4）。共通側は利用の時にこの欄を除く。
-      registration: registrationOf(app),
+      registration: registrationOf(app, discovery),
     },
   };
 }
@@ -745,10 +823,9 @@ export function isRegistrationRequest(req: unknown): req is Record<string, unkno
 /** 画面へ出る所（screen・url・post）に client_secret が現れる step は返さない（仕様 6.4 の非露出の自己検査）。 */
 function guarded(step: Step): Step {
   if (step.kind !== 'input' && step.kind !== 'interaction') return step;
-  const app = appOf(step.context.app);
-  if (!app) return step;
-  const shown = step.kind === 'input' ? step.screen : [step.url, 'post' in step ? step.post : null];
-  return holds(shown, app.clientSecret) ? failed('invalid_input') : step;
+  const shown = step.kind === 'input' ? step.screen : [step.url, step.post ?? null];
+  const secrets = [appOf(step.context.app)?.clientSecret, discoveryOf(step.context.discovery)?.clientSecret];
+  return secrets.some((s) => s !== undefined && holds(shown, s)) ? failed('invalid_input') : step;
 }
 
 async function route(req: Record<string, unknown>, deps: Deps): Promise<Step> {
@@ -756,16 +833,20 @@ async function route(req: Record<string, unknown>, deps: Deps): Promise<Step> {
   const event = req.event;
   if (!isObject(event)) return failed('invalid_input');
   if (event.type === 'input') {
+    const choice = contextOf(req.context, 'discovery-choice');
+    if (choice) return resumeDiscoveryChoice(req, choice, event, deps);
     const owner = contextOf(req.context, 'owner');
     if (owner) return resumeOwner(owner, event);
     const operations = contextOf(req.context, 'operations');
     if (operations) return resumeOperations(req, operations, event, deps);
-    if (contextOf(req.context, 'features')) return resumeFeatures(req, event, deps);
     const confirm = contextOf(req.context, 'confirm');
     if (confirm) return resumeConfirm(confirm, event, deps);
     return failed('invalid_input');
   }
   if (event.type === 'callback') {
+    if (contextOf(req.context, 'discovery-manifest')) return resumeDiscoveryManifest(req, event, deps);
+    const discovery = contextOf(req.context, 'discovery-oauth');
+    if (discovery) return resumeDiscoveryOauth(discovery, event, deps);
     const manifest = contextOf(req.context, 'manifest');
     if (manifest) return resumeManifest(req, manifest, event, deps);
     const setup = contextOf(req.context, 'setup');
@@ -774,11 +855,7 @@ async function route(req: Record<string, unknown>, deps: Deps): Promise<Step> {
     if (oauth) return resumeOauth(req, oauth, event, deps);
     return failed('invalid_input');
   }
-  // poll は一覧用の認可の待ちだけが使う。
-  if (event.type === 'poll') {
-    const lookup = contextOf(req.context, 'lookup');
-    if (lookup) return resumeLookup(lookup, deps);
-  }
+  // poll は GitHub では使わない。
   return failed('invalid_input');
 }
 

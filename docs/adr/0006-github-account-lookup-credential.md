@@ -1,147 +1,154 @@
-# ADR 0006: GitHub の対象一覧は、agent-hand が所有する製品の GitHub App の device flow で取る
+# ADR 0006: GitHub の対象一覧は、接続元ごとに 1 つの一覧用 App で取り、App の設定だけを残す
 
-- 状態: 方向は確認済み（指示 bb-1cr9pu）。App の登録設定（6 章）は承認待ち。App は未作成で、本番では無効
+- 状態: 方式は指示済み（bb-6iwbif）。実際の GitHub では未確認（7 章）。App は作っていない
 - 対象 Issue: #230
 - 記録日: 2027-01-01（同日に改訂。経緯は 8 章）
 - 関連: ADR 0001（保存キー）、`docs/specs/github-app-manifest-registration.md`（以下「登録仕様」）、`docs/specs/credential-interface.md` 5.4
 
 ## 1. 前提
 
-1. 製品の App は Organization `agent-hand` が所有する。個人が所有する App を製品で共用しない。
-2. 製品で共有するのは、公開の値の `client_id` だけである。client secret・private key は作らず、配らない。
-3. 利用者の token と操作の対象は、接続元キーと最上位 command `github` の 1 件に閉じる。同じ利用者でも、別の接続元では改めて認可する。
+1. 製品で共通の App を作らない。配布物に `client_id`・secret を入れない。
+2. App は、登録の流れの中で作る。利用者に、事前の App 登録や GitHub の設定画面での編集・削除を求めない。
+3. App と token は、接続元キーと最上位 command `github` の 1 件に閉じる。同じ利用者でも、別の接続元と共有しない。
 4. 画面は、対象を 1 つ選ぶ → 操作を複数選ぶ → GitHub の画面、の順とする。
-5. 登録済みの接続元の再登録は、今までどおり操作用 App の再認可とする。
-6. 利用者に、GitHub の管理画面での編集や削除を求めない。
+5. 公開の App や、選んでいない操作の権限を持つ App を使わない。
+6. 登録済みの接続元の再登録は、今までどおり操作用 App の再認可とする。
 
 ## 2. 決定
 
-### D1. 一覧用は、権限を持たない製品の GitHub App とする
+### D1. 一覧用と操作用の 2 つの App を使う
 
-| | GitHub App（採用） | OAuth App |
+| | 一覧用 App | 操作用 App |
 |---|---|---|
-| 要る権限 | なし。[`GET /user/memberships/orgs`](https://docs.github.com/en/rest/orgs/members?apiVersion=2026-03-10) は「does not require any permissions」 | `read:org`（所属の他に project・team も読める） |
-| Organization の制限 | OAuth App の制限の対象ではない | 新しい Organization は、[OAuth App の制限が既定で有効](https://docs.github.com/en/organizations/managing-oauth-access-to-your-organizations-data/about-oauth-app-access-restrictions) |
-| 未確認の事 | install していない Organization が全て出るか（7 章） | 制限している Organization が出るか |
+| 用途 | 所属の一覧を読む | repository・release の作成 |
+| 所有者 | 登録する利用者個人 | 選んだ対象 |
+| 権限 | なし（`default_permissions` は空） | 選んだ操作の最小権限 |
+| 公開 | 非公開 | 非公開 |
+| install | しない | 対象の account に行う |
+| 名前 | `superbash-list-<乱数>` | `superbash-<乱数>` |
 
-install は要らない。公式に「An app does not need to be installed in order for a user to authorize the app.」とある。
+1 つの App で済ませる公式の手段は見つからない。App の権限の変更は設定画面だけで、非公開の App は所有者の account にしか install できない。
 
-### D2. device flow を使う
+根拠（公式）:
 
-device flow は `client_id` だけで token を得られる。web flow は code の交換に client secret が必須なので、使わない。
+- 所属の一覧 `GET /user/memberships/orgs` は、GitHub App の user token で使え、権限が要らない。
+- 利用者は、App を install しなくても認可できる。
 
-公式は、device flow を CLI・IoT・headless 以外では有効にしない事を勧めている。Superbash は headless の server・CLI が認可を仲介するので、この範囲として採る。
+### D2. 一覧用 App の設定は、作った直後に保存して使い続ける
 
-### D3. 一覧用の token は保存しない
+GitHub に App を消す API は無い。忘れると、やり直す度に別の App が増える。そこで `slug`・`clientId`・`clientSecret` だけを、作った直後に record の `registration.discovery` へ保存する。
 
-- 使う場面が初回の登録だけなので、一覧を読み終えた葉の process の中で捨てる。`context`・`completed`・record に入れない。
-- 取消の API は client secret が要るので、葉からは取り消せない。捨てた token は、GitHub の側では最長 8 時間有効である。App に権限が無いので、repository の操作には使えない。
-- record の形と保存キーは変えない。
+```ts
+registration: {
+  discovery?: { slug: string; clientId: string; clientSecret: string };
+  app?: { slug: string; clientId: string; clientSecret: string; ownerLogin: string };
+}
+```
 
-### D4. 実際の操作は、選んだ対象が所有する操作用 App に絞る
+- 登録の途中の保存は、共通の口（`credential-interface.md` 5.4 の「登録の途中の保存」）を使う。
+- `registration` だけの record は未登録として扱う。
+- 登録の完了の時も、再認可の時も、同じ値を残す。
+- 通常の実行には `registration` ごと渡さない（既存の規則）。
+- pem・webhook secret・一覧用の token・候補の一覧は保存しない。
 
-- 対象と操作を選んだ後、その対象の所有で、選んだ操作の最小権限だけを持つ非公開の App を Manifest で作る（登録仕様のまま）。
-- 通常の実行が使うのは、この操作用 App の token だけである。製品の App の token は使わない。
-- よって GitHub の側でも、選んだ対象と選んだ操作の権限に絞られる。製品の App に操作の権限を足さない。
-- 操作用 App の secret は、今と同じく、その接続元の record の登録専用の欄だけに在る。
+### D3. 一覧用の token は、一覧を読んだ直後に失効させる
 
-### D5. 確認の文字は汎用の欄 `userCode` で出す
+`DELETE /applications/{client_id}/grant` で認可を取り消す。公式によると、その利用者のその App の token は全て消える。3 回まで試し、204 が返らなければ登録を止める。一覧を読み切れなかった時も、取り消してから止める。
 
-device flow では、利用者が公式の画面へ短い確認の文字を入れる。`interaction` の省略できる `userCode`（形は `credential-interface.md` 5.4）を、共通 App が認可待ちの画面に出す。device code は `context` にだけ入れる。
+取消の要求は、認証に一覧用 App の `clientId`・`clientSecret` の Basic 認証を使い、本文に `access_token` を入れる。どちらの値も、接続元の record と登録の葉の process の中だけに在る。配布物には入らない。
 
-GitHub の画面の開き方は変えない。専用の認可 WebView を持つ Host では WebView、標準の `openLinks` だけの Host では link を使う（ADR 0005）。`userCode` は Host へ渡さず、登録の画面に出すので、どちらの Host でも同じに動く。
+### D4. 一覧用 App の作り直しは、利用者が明示で選んだ時だけ
 
-### D6. `client_id` が無い間は従来の画面のまま
+GitHub で App が消された事を、葉が確実に知る公式の方法は見つからない。自動で作り直すと、消されていない App を増やし得る。
 
-`LOOKUP_CLIENT_ID` に値が無い間、登録は従来の入力（機能と所有者の名前）で始まる。値を入れた時から 3 章の流れになる。
+- 保存済みの一覧用 App が在る時、登録の開始で「作成済みの App を使う」「App を作り直す（GitHub で削除した時だけ）」を選ばせる。
+- code の交換で App の値が通らない時（`incorrect_client_credentials`、404）は、「一覧用 App を使えない」と示して同じ選択を出す。自動では試し直さない。
+- 認可の画面が GitHub の 404 で止まった時は、葉に何も届かない。利用者が取り消して登録を始め直すと、同じ選択が出る。
+- 作り直した時、保存済みの設定は、新しい App が出来た時に初めて置き換わる。
 
-## 3. 流れ（record が無い初回）
+## 3. 流れ（操作用 App の無い初回）
 
 | 順 | 画面 | `phase` | 内容 |
 |---|---|---|---|
-| 1 | GitHub | `lookup` | `POST <web>/login/device/code`（`client_id` だけ）。利用者は `<web>/login/device` でログインし、`userCode` を入れて製品の App を認可する |
-| 2 | 待ち | `lookup` | `POST <web>/login/oauth/access_token`（`client_id`・`device_code`・`grant_type`）。待つ間は同じ `url`・`userCode` を返す |
-| 3 | Superbash | `owner` | `GET /user` と `GET /user/memberships/orgs?state=active` の全 page を読み、個人と Organization の一覧から 1 つ選ばせる |
-| 4 | Superbash | `operations` | 選んだ対象を見出しに出し、操作を複数選ばせる |
-| 5 | GitHub | `manifest`〜`oauth` | 選んだ対象の所有で操作用 App を作り、install と認可をする（登録仕様 4 章の順 3〜5） |
-| 6 | Superbash | `confirm` | 登録の対象を確かめて完了する。record を 1 件保存する |
+| 1 | GitHub | `discovery-manifest` | ログインし、一覧用 App を作る。**`registration.discovery` が在れば、代わりに D4 の選択を出す** |
+| 2 | GitHub | `discovery-oauth` | 設定を保存してから、一覧用 App を認可する（PKCE） |
+| 3 | なし | | code を token に替え、`GET /user` と所属の全 page を読み、認可を取り消す |
+| 4 | Superbash | `owner` | 個人と Organization の一覧から 1 つ選ぶ |
+| 5 | Superbash | `operations` | 選んだ対象を見出しに出し、操作を複数選ぶ |
+| 6 | GitHub | `manifest`〜`oauth` | 選んだ対象の所有で操作用 App を作り、install と認可をする（登録仕様 4 章の順 3〜5） |
+| 7 | Superbash | `confirm` | 対象を確かめて完了する |
 
 - 候補は id で見分ける。選んだ対象の id と、install 先の account の id が違えば登録しない。
-- 途中で取消・失敗・期限切れになった時は何も保存せず、既存の record は変わらない。
+- App の作成の画面では、公式の仕様で利用者のクリックが要る。
+- GitHub の画面の開き方は、今までの `interaction` のまま（ADR 0005）。
 
-再認可（`registration.app` が在る）は登録仕様 4.2 のままで、一覧にも製品の App の認可にも進まない。
+再認可（`registration.app` が在る）は登録仕様 4.2 のままで、一覧にも一覧用の認可にも進まない。
 
-## 4. 期限と失敗
+## 4. App が残る条件
+
+**増えない条件**: 一覧用 App は、接続元ごとに 1 つ。やり直しでも、完了の後の再登録でも、利用者が作り直しを選ばない限り作らない。
+
+**使わない App が GitHub に残る場合**:
+
+1. GitHub が App を作った後、設定を保存する前に止まった（通信の失敗、保存の失敗、process の停止）。
+2. 操作用 App を作った後、登録の完了の前にやめた。操作用 App は完了の時にだけ保存する（既存の動き）ので、やり直すともう 1 つ作る。
+3. Superbash の record を消した。
+4. GitHub で消していないのに、利用者が作り直しを選んだ。
+
+どれも Superbash からは消せない。App は 1 account 100 個までなので、一覧用 App の分だけで、1 人あたり接続元 100 件ほどが上限になる。
+
+2 を減らすには操作用 App も途中で保存すればよい。ただし今の規則では、保存した App が在ると必ずその App の再認可になり、対象を選び直せなくなる。このため、この ADR では変えない。
+
+## 5. 失敗と切断
 
 | 事 | 動き |
 |---|---|
-| `authorization_pending` | 同じ間隔で待つ |
-| `slow_down` | 応答の新しい間隔で待つ。無ければ 5 秒足す。共通側の上限（30 秒）を超える時は `exchange_failed` |
-| 利用者の拒否（`access_denied`） | `authorization_denied` |
-| code の期限切れ | `token_expired`。自動でやり直さない |
-| `device_flow_disabled`・`incorrect_client_credentials` | `app_config_missing` |
-| scope の付いた token が返った | `permission_missing`（GitHub App の token の scope は常に空。公式） |
-| 一覧を読み切れない・形が違う | `verification_failed`。途中までの一覧や、個人だけの一覧に見せかけない |
+| 一覧用 App の設定を保存できない | 登録失敗。次の画面へ進まない |
+| 途中で取り消した・期限切れになった | 一覧用 App の設定は残る。次は D4 の選択から始まる |
+| 一覧用 App が GitHub で消されていた | D4 のとおり、示して選ばせる |
+| 認可を断った | `authorization_denied` |
+| code の交換の失敗 | `exchange_failed` |
+| 一覧を読み切れない、認可を取り消せない | `verification_failed`。途中までの一覧を出さない |
 | 所属が 0 件 | 個人だけの一覧を出す |
+| code の交換の後、取消の前に process が止まった | token は最長 8 時間で切れる。権限は無く、保存もしない |
+| 保存した `discovery` の形が違う | `invalid_input`。App を作り直さない |
+| 接続先の URL が変わった | App に登録した戻り先と合わず、認可が失敗する（操作用 App と同じ既存の制約） |
 
-応答の `refresh_token` は使わずに捨てる。
+接続をやめる時の処理は、次の 4 つを分ける。**今の Superbash に登録を解除する機能は無い。** 追加はこの ADR に含めない。
 
-## 5. 検証（全て合成。実 GitHub は使わない）
-
-`packages/commands/tests/github-lookup-230.test.js` で、次を確かめる。
-
-- 送る値が `client_id` だけで、scope と client secret が無い事。
-- 4 章の失敗の全て。複数 page・0 件・途中の失敗。
-- 候補に無い対象・操作、余分な値、改変した `context` の拒否。
-- 個人・Organization のそれぞれで、ログインから登録の完了まで。選んだ対象の送り先と、最小の権限。
-- 一覧用の token が、画面・結果・record・操作用の API の要求に無い事。
-- install 先の id の違い、再認可、`client_id` が無い時の従来の動き。
-
-`userCode` と一覧の表示は、`registration.rs` の単体試験と `register-ui` の UI-25〜UI-27 で確かめる。
-
-## 6. 製品の GitHub App の登録設定（承認待ち・未作成）
-
-作る場所: Organization `agent-hand` の Settings → Developer settings → GitHub Apps → New GitHub App
-
-| 項目 | 設定 | 理由 |
+| 処理 | 一覧用 App | 操作用 App |
 |---|---|---|
-| GitHub App name | `Superbash` | 34 文字以内で、GitHub 全体で一意（公式）。使われていた時は `Superbash by agent-hand` |
-| Description | `Superbash の GitHub 登録で、対象の個人・Organization の一覧を読むために使う` | 任意 |
-| Homepage URL | `https://github.com/agent-hand/superbash` | 必須 |
-| Callback URL | 空 | device flow では無視される（公式） |
-| Expire user authorization tokens | 有効 | 捨てた token を 8 時間で切らせる |
-| Request user authorization during installation | 無効 | install しない |
-| **Enable Device Flow** | **有効** | 必須 |
-| Setup URL | 空 | install しない |
-| Webhook の Active | 無効 | 使わない |
-| **Permissions** | **全て No access** | 所属一覧に権限は要らない |
-| **Where can this GitHub App be installed?** | **Any account** | 「Only on this account」だと、`agent-hand` の member しか認可できない（公式） |
-| client secret・private key | **作らない** | device flow では不要 |
+| ローカルの停止（record を使わない・消す） | 通常の実行には元から渡らない | record を消せば実行できなくなる。token は GitHub の側で有効なまま |
+| token の失効 | 使う度に済んでいる | 同じ API で可能（未実装） |
+| install の解除 | install していない | **できない**。解除の API は App の秘密鍵が要り、保存していない。利用者が GitHub で行う |
+| App の登録の削除 | **できない**（API が無い） | **できない**（同じ） |
 
-- 作成の後に要る値は、公開の `client_id` 1 つだけである。
-- 設定する所は `packages/commands/src/github/lib/register.ts` の `LOOKUP_CLIENT_ID` の 1 か所。`npm run build` で配布物へ写す。
-- 「Any account」なので、誰でもこの App を install できる。権限が無いので、install されても得られる access は無い。
-- `client_id` は公開の値なので、他人が同じ値で認可の画面を出せる。得られるのは、認可した本人の所属の一覧などに限られる。
+## 6. 検証（全て合成。実 GitHub は使わない）
 
-## 7. 実際の GitHub で確かめる事
+- `packages/commands/tests/github-lookup-230.test.js`: 初回・やり直し・再認可、途中保存の値、取消の順と再試行、一覧の全 page と失敗、候補の検査、個人・Organization の完了まで、2 つの App の値が混ざらない事。
+- `packages/superbash/tests/registration_checkpoint_230.rs`: 途中保存、取消の後の再利用、別の接続元への非公開、未登録の扱い、利用中の資格情報の維持、誤った値の拒否。
 
-1. **App を install していない Organization が、一覧に全て出るか。** API の説明は「Lists all of the authenticated user's organization memberships」だが、別の資料には「The app can only access resources in an account where it is installed.」とある。どちらが優先かの記載は無い。非公開の所属と、SAML SSO のある Organization も含めて確かめる。
-2. 出ない時は、OAuth App の `read:org` に替える判断が要る。替える時の変更は、`scope` の送信と検査、6 章の設定に限られる。
-3. 選んだ Organization に App を作れるかは、GitHub の画面で決まる。API の `role` は App manager を区別しないので、候補を除くのには使わない。
+## 7. 実際の GitHub で確かめるまで成立と言えない事
+
+1. **App を install していない Organization が、一覧に全て出るか。** API の説明は「Lists all of the authenticated user's organization memberships」だが、別の資料には「The app can only access resources in an account where it is installed.」とある。
+2. 権限が空の Manifest を GitHub が受け付けるか。
+3. 認可を取り消した後、同じ App で認可し直せるか。
+4. 消された App の code の交換が、D4 の 2 つの応答のどちらかを返すか。他の応答なら `exchange_failed` で止まり、登録を始め直すと D4 の選択が出る。
 
 ## 8. 経緯（どれも採らない）
 
 | 案 | 採らない理由 |
 |---|---|
-| OAuth App と `read:org` | 権限が広く、OAuth App の制限を受ける。7 章の 1 が成り立たない時の代わりとして残す |
-| 個人が所有する App の共用 | 製品が個人の account に結び付く |
-| 接続元ごとに一覧用 App を作る | App を API で消せず、利用者の account に残り続ける |
-| 公開 App の install 画面で対象を選ぶ | App が両方の操作の権限を持つ |
+| OAuth App または GitHub App を製品で共用し、`client_id` を配布する | 本人の判断で中止 |
+| 外部の設定で `client_id` を受ける | 事前の App 登録が要り、接続元の間で共用できてしまう |
+| 公開 App の install 画面で対象を選ぶ | App が公開になり、両方の操作の権限を持つ |
 
 ## 9. 出典
 
-- [Registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
-- [Generating a user access token for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
+- [Registering a GitHub App from a manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)
+- [List organization memberships for the authenticated user](https://docs.github.com/en/rest/orgs/members?apiVersion=2026-03-10)
 - [Authenticating with a GitHub App on behalf of a user](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user)
+- [Delete an app authorization](https://docs.github.com/en/rest/apps/oauth-applications)
+- [Deleting a GitHub App](https://docs.github.com/en/apps/maintaining-github-apps/deleting-a-github-app)
 - [Making a GitHub App public or private](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private)
-- [Best practices for creating a GitHub App](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/best-practices-for-creating-a-github-app)
+- [Registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)

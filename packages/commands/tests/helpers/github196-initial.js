@@ -107,7 +107,7 @@ function world(o = {}) {
     inst,
     repos,
     target: login.toLowerCase(),
-    values: { features, owner: org ? login : '' },
+    values: { features },
     installations(list) {
       table[KEY.inst] = { status: 200, data: { installations: list } };
     },

@@ -72,14 +72,6 @@ let tornDown = false;
 let failures = 0;
 let waitingShown = false;
 
-// 認可待ちの間、利用者が公式の画面へ入れる確認の文字（action の userCode。Issue #230）を出す。無ければ消す。
-const showUserCode = (code) => {
-  const nodes = typeof code === "string" && code ? [el("p", "開いた画面で、次のコードを入力する"), el("p", code)] : [];
-  if (nodes.length > 0) nodes[1].className = "user-code";
-  screenEl.replaceChildren(...nodes);
-  screenEl.hidden = nodes.length === 0;
-};
-
 const showStatus = (message, cancellable = false) => {
   target = null;
   waitingShown = false;
@@ -375,7 +367,6 @@ const applyStatus = async (result) => {
       showStatus(WAITING, true);
       waitingShown = true;
     }
-    showUserCode(s.action?.userCode);
     requestDisplay(s.action);
     poll(gen);
     return true;

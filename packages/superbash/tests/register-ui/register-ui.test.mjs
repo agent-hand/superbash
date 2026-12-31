@@ -756,35 +756,3 @@ test('UI-26 表示の宣言が無い画面: 選択欄・button の文字は前�
   view = await h.view();
   assert.deepEqual(visible(view).map((f) => [f.tag, f.type, f.name]), [['select', 'select-one', 'owner']]);
 });
-
-test('UI-27 認可待ちの確認の文字: action の userCode を待つ間だけ出し、同じ action では開き直さず、次の画面・終りで消す（Issue #230）', { timeout: 60000 }, async (t) => {
-  const CODE = 'WDJB-MJHT';
-  const withCode = () => res({ registrationId: REG, status: 'waiting', action: { type: 'open', url: URL1, userCode: CODE } });
-  const h = await open(t, () => ({
-    toolResult,
-    resources: { [URI0]: initialScreen(), [STEP1_URI]: listScreen('select', 'owner') },
-    submit: [withCode(), waiting(URL2)],
-    status: [withCode(), inputRequired(STEP1, STEP1_URI), waiting(URL2), ended('completed')],
-  }));
-  await begin(h);
-  await h.waitFor(async () => (await h.view()).text.includes(CODE), '確認の文字の表示');
-  await pollMore(h, 2, '同じ action の繰返し');
-  let view = await h.view();
-  assert.ok(view.text.includes(CODE), '待つ間は出し続ける');
-  assert.deepEqual(names(view), [], '確認の文字の表示に入力の欄は無い');
-  assert.equal(submitVisible(view), false);
-  openIds(await h.state(), [URL1]);
-  assert.equal(JSON.stringify((await h.state()).displays).includes(CODE), false, 'Host への表示の要求に確認の文字を入れない');
-  await h.setStage(1);
-  await h.waitFor(async () => names(await h.view()).includes('owner'), '一覧の画面への切替');
-  assert.equal(await h.appContains(CODE), false, '次の画面に確認の文字が残らない');
-  assert.equal(await h.clickOn('#screen input[value="v1"]'), 'clicked');
-  await h.setStage(2);
-  assert.equal(await h.click(), 'clicked');
-  await h.waitFor(async () => (await h.state()).displays.length >= 2, '次の認可の表示の要求');
-  assert.equal(await h.appContains(CODE), false, 'userCode の無い待ちでは出さない');
-  await h.setStage(3);
-  await h.waitFor(async () => (await h.view()).text.includes('登録が完了した'), '完了の表示');
-  assert.equal(await h.appContains(CODE), false);
-  assert.equal(h.consoleLog.filter((l) => l.includes(CODE)).length, 0);
-});
