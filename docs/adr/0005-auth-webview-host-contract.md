@@ -99,6 +99,12 @@ App が見る 3 つの場合:
 | C2 | `{available: false}`、または key があって `available` が不正 | 表示の要求を送らない。未対応を表示する。`ui/open-link` へ代替しない（A11） |
 | C3 | key が無い | `hostCapabilities.openLinks` があれば、標準の `ui/open-link` を使ってよい（A8）。意味は標準のままで、外部の窓を閉じる事は保証しない（A10）。`openLinks` も無ければ、未対応を表示し、何も送らない（送信 0） |
 
+### 追記（2027-01-01、#240）: 外部の入口と C1〜C3
+
+- Host へ渡す `url` は、`--callback-base-url` が在る時、中継 form ではその path の前置きを含む URL になる（ADR 0004 の 7）。method・params・検査は変わらない。
+- C1〜C3 の分け方と、C1・C2 で標準のリンクへ代替しない規則（A6・A11）は変えない。専用の open の拒否・失敗でも、これまでどおり代替しない。
+- 専用の WebView を持たない Host の環境で標準のリンクを使わせるには、Host がその環境で `auth-webview` の key を示さない（C3）。`available: false` は「代替もしない」の意味のまま残す。どちらを示すかは Host の判断で、Superbash は Host の名前で分けない。
+
 ## 5. 決定: request
 
 どちらも App から Host への JSON-RPC の request で、成功の結果は空の object `{}` である。

@@ -13,7 +13,8 @@ use serde_json::{Map, Value, json};
 
 use crate::mcp::exec::BoundedOutcome;
 use crate::mcp::registration_events::{
-    Due, Event, EventError, Events, FORM_PATH_PREFIX, MAX_POST_FIELDS_BYTES, Next, PostForm, Wait,
+    CALLBACK_PATH, Due, Event, EventError, Events, FORM_PATH_PREFIX, MAX_POST_FIELDS_BYTES, Next,
+    PostForm, Wait,
 };
 
 /// 登録 step の stdout の JSON 全体の上限（改行を含む）。
@@ -404,18 +405,11 @@ fn take_post(
     Ok(Some(out))
 }
 
-/// callback URL から `scheme://authority` だけを切る。path・query・fragment は捨てる。
-fn callback_origin(url: &str) -> Option<String> {
-    let (scheme, rest) = if let Some(rest) = url.strip_prefix("https://") {
-        ("https", rest)
-    } else {
-        ("http", url.strip_prefix("http://")?)
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if authority.is_empty() || authority.contains('@') {
-        return None;
-    }
-    Some(format!("{scheme}://{authority}"))
+/// 中継 page の URL。登録に固定した callback URL と同じ入口（末尾の固定の route を除いた、path の前置きを含む部分）の下に作る
+/// （ADR 0004 の 7）。固定の route で終わらない・URL として読めない callback URL では作らない（推測で補わない）。
+fn form_url(callback_url: &str, form_id: &str) -> Option<String> {
+    let base = callback_url.strip_suffix(CALLBACK_PATH)?;
+    valid_url(base).then(|| format!("{base}{FORM_PATH_PREFIX}{form_id}"))
 }
 
 fn valid_url(u: &str) -> bool {
@@ -941,17 +935,17 @@ impl Registry {
         resumed: bool,
         now: Instant,
     ) -> Result<(), EventError> {
-        let Some(origin) = rec.callback_url.as_deref().and_then(callback_origin) else {
-            return self
-                .close_events(id, owner, resumed, now)
-                .and(Err(EventError::Internal));
-        };
-        match self.events.attach_form(id, owner, form, now) {
-            Ok(form_id) => {
-                rec.action_url = Some(format!("{origin}{FORM_PATH_PREFIX}{form_id}"));
+        let url = self
+            .events
+            .attach_form(id, owner, form, now)
+            .ok()
+            .and_then(|form_id| form_url(rec.callback_url.as_deref()?, &form_id));
+        match url {
+            Some(url) => {
+                rec.action_url = Some(url);
                 Ok(())
             }
-            Err(_) => self
+            None => self
                 .close_events(id, owner, resumed, now)
                 .and(Err(EventError::Internal)),
         }
@@ -1615,6 +1609,39 @@ mod tests {
         assert!(job.request.get("start").is_none());
         // 起動中の二重の送信は通らない。
         assert!(reg.resume_input(&id, "conn-a", &step_id, &values).is_err());
+    }
+
+    /// 中継 page と callback は、同じ外部の入口（path の前置きを含む）の下に在る（Issue #240）。
+    #[test]
+    fn form_url_shares_the_entry_of_the_callback_url() {
+        for base in [
+            "http://127.0.0.1:7391",
+            "http://[::1]:7391",
+            "https://sb.example.com",
+            "https://sb.example.com/tools",
+            "https://sb.example.com/api/mcp-auth/x-1",
+            // 前置きの中に固定の route と同じ文字が在っても、除くのは末尾の 1 つだけ
+            "https://sb.example.com/credential/callback",
+        ] {
+            assert_eq!(
+                form_url(&format!("{base}{CALLBACK_PATH}"), "id1").as_deref(),
+                Some(format!("{base}/credential/form/id1").as_str()),
+                "{base}"
+            );
+        }
+        for bad in [
+            "",
+            "https://sb.example.com",
+            "https://sb.example.com/tools",
+            "https://sb.example.com/credential/callback/",
+            "https://sb.example.com/credential/callback?a=1",
+            "ftp://sb.example.com/credential/callback",
+            "https:///credential/callback",
+            "https://u:p@sb.example.com/credential/callback",
+            "/credential/callback",
+        ] {
+            assert_eq!(form_url(bad, "id1"), None, "{bad}");
+        }
     }
 
     #[test]
