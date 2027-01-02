@@ -79,6 +79,18 @@ test('RA-02 宣言の無い form は、画面遷移でも送らない。Continue
   isManual(await raw((await begin('manual')).url, { headers: NAVIGATION }));
 });
 
+for (const [name, what] of [['noallow', '静的な許しが無い'], ['elsewhere', '許した origin と違う宛先の']]) {
+  test(`RA-12 葉が autoSubmit: true を返しても、${what}登録は手動の page で、POST 0 回`, OPTS, async (t) => {
+    const { url } = await begin(name);
+    const p = await tab(t, opener.url('go', url));
+    await waitFor(async () => (await p.evaluate('document.body?.innerText ?? ""')).includes('Continue to finish'), '手動の page');
+    await sleep(1000);
+    assert.equal(relay.sink.hits.length, 0);
+    assert.equal(await p.evaluate('document.querySelectorAll("script").length'), 0);
+    assert.equal(await p.evaluate('document.forms[0].action.split("/apps/")[0]'), name === 'noallow' ? relay.sink.url : relay.sink.other);
+  });
+}
+
 test('RA-03 欄の名前が form や document の名前と重なっても、1 回送る', OPTS, async (t) => {
   const { url } = await begin('clobber');
   await tab(t, opener.url('go', url));

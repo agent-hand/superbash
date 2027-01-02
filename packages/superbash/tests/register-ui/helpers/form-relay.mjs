@@ -28,7 +28,7 @@ const listen = async (server) => {
 };
 
 // 合成の登録コマンド。command の名前で、返す form を変える。
-const LEAF = (sink) => `#!/usr/bin/env node
+const LEAF = (sink, other) => `#!/usr/bin/env node
 'use strict';
 let buf = '';
 process.stdin.on('data', (d) => { buf += d; });
@@ -38,15 +38,17 @@ process.stdin.on('end', () => {
   const state = (req.start ?? req.context).state;
   const form = (auto, fields = { manifest: 'SYNTH-' + name }) => ({ kind: 'interaction', url: ${JSON.stringify(sink)} + '/apps/new?state=' + state, post: { fields }, ...(auto ? { autoSubmit: true } : {}), wait: { type: 'callback' }, context: { name } });
   let out;
-  if (name === 'manual') out = form(false);
+  if (name === 'elsewhere') out = { ...form(true), url: ${JSON.stringify(other)} + '/apps/new?state=' + state };
+  else if (name === 'manual') out = form(false);
   else if (name === 'clobber') out = form(true, { submit: 'v1', querySelector: 'v2', forms: 'v3' });
   else if (name === 'asks' && req.op === 'begin') out = { kind: 'input', context: {}, screen: { title: '追加の入力', fields: [{ name: 'owner', label: '対象', type: 'text', required: true }] } };
   else out = form(true);
   process.stdout.write(JSON.stringify(out) + '\\n');
 });
 `;
-const command = (name) => ({
+const command = (name, origin) => ({
   name,
+  ...(origin ? { autoSubmitOrigin: origin } : {}),
   description: `合成の command（${name}）。`,
   tool: 'reg-cli',
   register: { available: true, credentialRef: name, screen: { title: `${name} の登録`, fields: [] }, submit: { command: `${name} ${name}-reg` } },
@@ -67,7 +69,7 @@ async function startSink(work) {
     });
   });
   const port = await listen(server);
-  return { hits, port, url: `https://127.0.0.1:${port}`, stop: () => { server.closeAllConnections(); server.close(); } };
+  return { hits, port, url: `https://127.0.0.1:${port}`, other: `https://127.0.0.2:${port}`, stop: () => { server.closeAllConnections(); server.close(); } };
 }
 
 /** superbash と合成の宛先を起動する。 */
@@ -94,10 +96,12 @@ export async function startRelay() {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     writeFileSync(path.join(dir, file), text);
   };
+  // 合成の宛先は、ここで明示に許す。noallow は許しが無く、elsewhere は許した origin と違う宛先（host の名前だけ違う同じ sink）を返す。
+  const commands = [...['auto', 'manual', 'clobber', 'asks', 'elsewhere'].map((n) => command(n, sink.url)), command('noallow')];
   publish('tools', (d) => {
-    put(d, '.manifest/toolconfig.json', JSON.stringify({ name: 'relay-214-tools', description: '中継 form の試験用の合成の toolset', owner: { name: 'example' }, tools: { 'reg-cli': { entry: 'main.js' } }, commands: ['auto', 'manual', 'clobber', 'asks'].map(command) }));
+    put(d, '.manifest/toolconfig.json', JSON.stringify({ name: 'relay-214-tools', description: '中継 form の試験用の合成の toolset', owner: { name: 'example' }, tools: { 'reg-cli': { entry: 'main.js' } }, commands: commands }));
     put(d, 'package.json', JSON.stringify({ name: 'relay-214-tools', version: '0.1.0', files: ['.manifest/', 'tools/'] }));
-    put(d, 'tools/reg-cli/main.js', LEAF(sink.url));
+    put(d, 'tools/reg-cli/main.js', LEAF(sink.url, sink.other));
     chmodSync(path.join(d, 'tools/reg-cli/main.js'), 0o755);
   });
   // 実際の github の葉（commit 済みの dist）

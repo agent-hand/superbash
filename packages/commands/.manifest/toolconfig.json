@@ -594,6 +594,7 @@
           ]
         }
       ],
+      "autoSubmitOrigin": "https://github.com",
       "register": {
         "available": true,
         "credentialRef": "github",

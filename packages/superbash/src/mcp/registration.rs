@@ -589,6 +589,8 @@ struct Record {
     /// 登録を宣言した要素の最上位 command の名前（保存の軸。ADR 0001）
     top_command: String,
     credential_ref: String,
+    /// 中継 form を自動で送ってよい宛先の origin（toolset の静的な宣言。ADR 0008）
+    auto_submit_origin: Option<String>,
     input: Map<String, Value>,
     /// この登録の callback URL。登録開始の時に決めて固定する（後の要求では作り直さない。Issue #177）。
     /// 無い登録の callback 待ちは登録失敗。
@@ -743,6 +745,11 @@ impl Job {
     }
 }
 
+/// 宛先の origin が、静的に許した origin と完全に一致するか。許しが無い・origin を作れない時は false。
+fn origin_allowed(allowed: Option<&str>, action: &str) -> bool {
+    allowed.is_some_and(|a| super::relay_form::https_origin(action).as_deref() == Some(a))
+}
+
 /// 新しい登録処理の材料。`input` は検査済みの初期入力。
 pub struct NewRegistration {
     pub owner: String,
@@ -751,6 +758,8 @@ pub struct NewRegistration {
     /// 登録を宣言した要素の最上位 command の名前（保存の軸。ADR 0001）
     pub top_command: String,
     pub credential_ref: String,
+    /// 登録を宣言した要素の `autoSubmitOrigin`（ADR 0008）
+    pub auto_submit_origin: Option<String>,
     pub input: Map<String, Value>,
     /// 登録開始の要求の接続先 Host から作った callback URL（直接 HTTP の時。Issue #177）。
     /// `Events` に server 単位の明示の値が在る時は、そちらを使う。
@@ -895,6 +904,7 @@ impl Registry {
             command: new.command,
             top_command: new.top_command,
             credential_ref: new.credential_ref,
+            auto_submit_origin: new.auto_submit_origin,
             input: new.input,
             callback_url,
             candidate_state: Some(state),
@@ -1061,8 +1071,15 @@ impl Registry {
                                             fields,
                                         };
                                         // 自動で送ってよいのは、画面の送信（register_submit）から
-                                        // 直接起こした step の form だけ（ADR 0008）
-                                        let form = (form, auto_submit && !resumed);
+                                        // 直接起こした step の form で、宛先の origin が静的な宣言と
+                                        // 一致する物だけ（ADR 0008）。葉の応答だけでは自動にしない
+                                        let allowed = auto_submit
+                                            && !resumed
+                                            && origin_allowed(
+                                                rec.auto_submit_origin.as_deref(),
+                                                &form.action,
+                                            );
+                                        let form = (form, allowed);
                                         self.bind_form(id, &owner, rec, form, resumed, now)
                                     }
                                     (Err(e), _) => Err(e),
@@ -1388,6 +1405,7 @@ mod tests {
             command: "probe reg".into(),
             top_command: "probe".into(),
             credential_ref: "probe".into(),
+            auto_submit_origin: None,
             input,
             callback_url: None,
         }
@@ -1793,6 +1811,32 @@ mod tests {
         assert_eq!(got.action, ACTION);
         assert_eq!(got.fields, vec![("login".to_string(), SECRET.to_string())]);
         assert_eq!(reg.events().take_form(form_id, Instant::now()), None);
+    }
+
+    #[test]
+    fn origin_must_match_the_static_declaration_exactly() {
+        const A: Option<&str> = Some("https://provider.example");
+        for ok in ["", "/", "/apps/new?state=s", "?q", "#f"] {
+            assert!(origin_allowed(A, &format!("https://provider.example{ok}")));
+        }
+        for bad in [
+            "https://other.example/apps/new",
+            "https://provider.example.other.example/",
+            "https://sub.provider.example/",
+            "https://provider.example:443/",
+            "https://provider.example:8443/",
+            "https://provider.example@other.example/",
+            "https://provider.example\\@other.example/",
+            "https://provider.example\t.other.example/",
+            "https://PROVIDER.example/",
+            "http://provider.example/",
+            "https:///provider.example/",
+            "not a url",
+        ] {
+            assert!(!origin_allowed(A, bad), "{bad}");
+        }
+        assert!(!origin_allowed(None, "https://provider.example/"));
+        assert!(!origin_allowed(None, "not a url"));
     }
 
     #[test]
