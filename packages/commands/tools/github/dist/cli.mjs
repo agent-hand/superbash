@@ -1342,6 +1342,7 @@ function createDiscovery(deps, cfg, start) {
     kind: "interaction",
     url: manifestAction(cfg.web, null, start.state),
     post: { fields: { manifest: JSON.stringify(manifest) } },
+    autoSubmit: true,
     wait: { type: "callback" },
     context: { v: CONTEXT_VERSION, phase: "discovery-manifest" }
   };
@@ -1486,6 +1487,7 @@ function manifestStep(deps, start, features, org, rest) {
     kind: "interaction",
     url: manifestAction(cfg.web, org, start.state),
     post: { fields: { manifest: JSON.stringify(manifest) } },
+    autoSubmit: true,
     wait: { type: "callback" },
     context: { v: CONTEXT_VERSION, phase: "manifest", features, ...rest }
   };

@@ -53,6 +53,7 @@
         "spec": { "$ref": "#/definitions/spec" },
         "subcommands": { "type": "array", "items": { "$ref": "#/definitions/subcommand" } },
         "register": { "$ref": "#/definitions/register" },
+        "autoSubmitOrigin": { "$ref": "#/definitions/autoSubmitOrigin" },
         "targetBinding": { "$ref": "#/definitions/targetBinding" }
       },
       "anyOf": [
@@ -70,12 +71,18 @@
         "spec": { "$ref": "#/definitions/subspec" },
         "subcommands": { "type": "array", "items": { "$ref": "#/definitions/subcommand" } },
         "register": { "$ref": "#/definitions/register" },
+        "autoSubmitOrigin": { "$ref": "#/definitions/autoSubmitOrigin" },
         "targetBinding": { "$ref": "#/definitions/targetBinding" }
       },
       "anyOf": [
         { "required": ["spec"] },
         { "required": ["subcommands"], "properties": { "subcommands": { "minItems": 1 } } }
       ]
+    },
+    "autoSubmitOrigin": {
+      "description": "この要素の登録が返す中継 form を、自動で送ってよい宛先の origin 1 つ（完全一致）。register の在る要素だけが持つ。無い時は利用者が押す。docs/adr/0008-relay-form-auto-submit.md",
+      "type": "string",
+      "pattern": "^https://[a-z0-9.-]+(:[0-9]+)?$"
     },
     "subspec": {
       "description": "下の要素の spec（spec.subcommand は持てない）",

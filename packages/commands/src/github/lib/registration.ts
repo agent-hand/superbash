@@ -59,6 +59,8 @@ export type Step =
       kind: 'interaction';
       url: string;
       post?: { fields: Record<string, string> };
+      /** 中継 page を自動で送ってよい（docs/adr/0008-relay-form-auto-submit.md）。送信から直接起きた段かは共通側が見る。 */
+      autoSubmit?: true;
       wait: { type: 'callback' };
       context: Record<string, unknown>;
       /** 次へ進む前に共通側が保存する登録専用の値（一覧用の App の設定だけ）。 */
@@ -356,6 +358,7 @@ function createDiscovery(deps: Deps, cfg: Cfg, start: { state: string; callbackU
     kind: 'interaction',
     url: manifestAction(cfg.web, null, start.state),
     post: { fields: { manifest: JSON.stringify(manifest) } },
+    autoSubmit: true,
     wait: { type: 'callback' },
     context: { v: CONTEXT_VERSION, phase: 'discovery-manifest' },
   };
@@ -516,6 +519,7 @@ function manifestStep(deps: Deps, start: { state: string; callbackUrl: string },
     kind: 'interaction',
     url: manifestAction(cfg.web, org, start.state),
     post: { fields: { manifest: JSON.stringify(manifest) } },
+    autoSubmit: true,
     wait: { type: 'callback' },
     context: { v: CONTEXT_VERSION, phase: 'manifest', features, ...rest },
   };

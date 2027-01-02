@@ -202,6 +202,14 @@ fn entries(commands: &[Command]) -> Vec<(String, &Command)> {
 
 /// 名前（空白で区切った並び）から宣言を引く。返す名前は空白を 1 つに揃えた物。
 fn find<'a>(commands: &'a [Command], name: &str) -> Option<(String, &'a RegisterDef)> {
+    find_node(commands, name).map(|(name, register, _)| (name, register))
+}
+
+/// `find` と同じ。宣言した要素も返す。
+fn find_node<'a>(
+    commands: &'a [Command],
+    name: &str,
+) -> Option<(String, &'a RegisterDef, &'a Command)> {
     let words = split_seq(name);
     let node = match resolve(commands, &words) {
         Resolved::Leaf { node, .. } => node,
@@ -210,7 +218,7 @@ fn find<'a>(commands: &'a [Command], name: &str) -> Option<(String, &'a Register
     };
     node.register
         .as_ref()
-        .map(|register| (words.join(" "), register))
+        .map(|register| (words.join(" "), register, node))
 }
 
 // ---- 道具の処理 ----
@@ -359,6 +367,8 @@ pub struct Submission {
     pub input: Map<String, Value>,
     /// `register.credentialRef` の宣言。無い時は登録処理（v12）を作らない。
     pub credential_ref: Option<String>,
+    /// 登録を宣言した要素の `autoSubmitOrigin`（ADR 0008）
+    pub auto_submit_origin: Option<String>,
     /// 登録を宣言した要素の、解決済みの最上位 command の名前（共通の保存の軸。ADR 0001）
     pub top_command: String,
 }
@@ -377,8 +387,8 @@ pub fn plan_submit(commands: &[Command], args: &Map<String, Value>) -> Result<Su
     let Some(Target::Screen(name)) = parse_uri(uri) else {
         return Err("画面の URI では無い".into());
     };
-    let register = match find(commands, &name) {
-        Some((canonical, register)) if canonical == name => register,
+    let (register, node) = match find_node(commands, &name) {
+        Some((canonical, register, node)) if canonical == name => (register, node),
         _ => return Err("登録画面の無い command".into()),
     };
     let Some(submit) = &register.submit else {
@@ -434,6 +444,7 @@ pub fn plan_submit(commands: &[Command], args: &Map<String, Value>) -> Result<Su
         stdin,
         input: values.clone(),
         credential_ref: register.credential_ref.clone(),
+        auto_submit_origin: node.auto_submit_origin.clone(),
         top_command,
     })
 }

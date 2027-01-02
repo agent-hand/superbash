@@ -248,6 +248,7 @@ impl SuperbashServer {
                 command: plan.command,
                 top_command: plan.top_command,
                 credential_ref,
+                auto_submit_origin: plan.auto_submit_origin,
                 input: plan.input,
                 // 直接 HTTP の時だけ、登録開始の要求の接続先 Host から作る（Issue #177）。作れない時は None のまま。
                 callback_url: registry.events().direct_port().and_then(|port| {
