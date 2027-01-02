@@ -108,7 +108,8 @@ test('RA-04 画面遷移で無い要求は 400 で、id を消費しない', OPT
     Purpose: { headers: { purpose: 'prefetch' } },
     iframe: { headers: { ...NAVIGATION, 'sec-fetch-dest': 'iframe' } },
     fetch: { headers: { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' } },
-    'mode だけ違う': { headers: { 'sec-fetch-mode': 'cors' } },
+    'mode だけ違う（dest は document）': { headers: { ...NAVIGATION, 'sec-fetch-mode': 'cors' } },
+    'mode が cors で Sec-Purpose が在る': { headers: { 'sec-fetch-mode': 'cors', 'sec-purpose': 'prefetch' } },
   })) {
     assert.equal((await raw(url, o)).status, 400, what);
   }
@@ -117,9 +118,21 @@ test('RA-04 画面遷移で無い要求は 400 で、id を消費しない', OPT
 });
 
 test('RA-05 画面遷移と確かめられない（header が無い・片方だけ）時は、手動の page', OPTS, async () => {
-  for (const headers of [{}, { 'sec-fetch-mode': 'navigate' }, { 'sec-fetch-dest': 'document' }]) {
+  for (const headers of [{}, { 'sec-fetch-mode': 'navigate' }, { 'sec-fetch-dest': 'document' }, { 'sec-fetch-mode': 'cors' }]) {
     isManual(await raw((await begin('auto')).url, { headers }));
   }
+});
+
+test('RA-13 Node の fetch（Sec-Fetch-Mode: cors だけを自分で付ける）で中継しても、github の手動の page が開く。id は 1 回で消費', OPTS, async () => {
+  const { url } = await begin('github');
+  const r = await fetch(url, { headers: { accept: 'text/html' } });
+  const body = await r.text();
+  assert.equal(r.status, 200);
+  assert.ok(body.includes('<button type="submit">Continue</button>'));
+  assert.ok(!body.includes('<script'));
+  assert.equal(r.headers.get('content-security-policy'), MANUAL_CSP('https://github.com'));
+  assert.equal((await raw(url, { headers: NAVIGATION })).status, 400, '2 回目');
+  assert.equal(relay.sink.hits.length, 0);
 });
 
 for (const kind of ['embed', 'fetch', 'prefetch', 'prerender']) {

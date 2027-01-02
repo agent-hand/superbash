@@ -28,11 +28,13 @@ GitHub App の作成は、GitHub の公式の画面へ `manifest` を POST し�
 | 要求 | 応答 | id |
 |---|---|---|
 | 決定 4 の条件を全部満たす | 自動の page | 消費する |
-| `HEAD`、`Sec-Purpose`・`Purpose` が在る、`Sec-Fetch-Mode`・`Sec-Fetch-Dest` が別の値（iframe・fetch など） | 400 | 消費しない |
-| 上のどれでも無いが、`Sec-Fetch-Mode` か `Sec-Fetch-Dest` が無い（確かめられない） | 手動の page（これまでと同じ） | 消費する |
+| `HEAD`、`Sec-Purpose`・`Purpose` が在る、`Sec-Fetch-Dest` が別の値、または `Sec-Fetch-Dest` が在って `Sec-Fetch-Mode` が別の値（browser の prefetch・iframe・fetch など） | 400 | 消費しない |
+| 上のどれでも無いが、`Sec-Fetch-Mode` か `Sec-Fetch-Dest` が無い（確かめられない。`Sec-Fetch-Dest` が無い時は `Sec-Fetch-Mode` の値を問わない） | 手動の page（これまでと同じ） | 消費する |
 | 知らない・期限切れ・取消済み・消費済みの id | 400 | 変わらない |
 
 確かめられない要求を自動にしない。header を落とす中継の後ろでは、手動の page が出る。
+
+`Sec-Fetch-Dest` の無い要求を断らないのは、旧い契約を保つため。Node の `fetch` は `Sec-Fetch-Mode: cors` だけを自分で付ける（v24.16.0 で確認）。これを断ると、Node で動く既存の Bantou の Center から、手動の page も開けない。この要求は、#193 の時と同じく 1 回の `GET` で id を消費する。browser の fetch は `Sec-Fetch-Dest` も送るので、断り、id は残る。
 
 ## 確かめられる事と、確かめられない事
 
@@ -56,6 +58,6 @@ GitHub App の作成は、GitHub の公式の画面へ `manifest` を POST し�
 
 ## 影響
 
-- Bantou の Web の中継（2027-01-02 の `c3d42998`）は、browser の header を渡さず、CSP に `script-src 'none'` を重ねる。この経路では手動の page が出る。自動にするには、中継の側の変更が要る。
+- Bantou の Web の中継（2027-01-02 の `c3d42998`）は、browser の header を渡さず（Node で動く Center では `Sec-Fetch-Mode: cors` だけが付く）、CSP に `script-src 'none'` を重ねる。この経路では手動の page が出る。自動にするには、中継の側の変更が要る。
 - `http` の入口（loopback 以外）では、browser が Fetch Metadata を送らないので、手動の page が出る。
 - 自動の page の URL を実 browser で開くと、すぐに POST が出る。試験では宛先を合成の物にする。

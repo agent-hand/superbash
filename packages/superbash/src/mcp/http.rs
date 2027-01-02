@@ -232,6 +232,8 @@ fn form_id_ok(id: &str) -> bool {
 }
 
 /// 中継 page への要求の種類（ADR 0008）。header が同じ名前で複数在る時は、全部が合う時だけ合うと読む。
+/// `Sec-Fetch-Dest` の無い要求は、`Sec-Fetch-Mode` の値に関わらず Unknown（手動）。Node の fetch は
+/// `Sec-Fetch-Mode: cors` だけを自分で付けるので、断ると、それで中継する Host から手動の page も開けない。
 fn form_request(method: &Method, headers: &HeaderMap) -> FormRequest {
     let is = |name: &str, want: &str| {
         let mut values = headers.get_all(name).iter().peekable();
@@ -243,8 +245,8 @@ fn form_request(method: &Method, headers: &HeaderMap) -> FormRequest {
     if method != Method::GET
         || headers.contains_key("sec-purpose")
         || headers.contains_key("purpose")
-        || mode == Some(false)
         || dest == Some(false)
+        || (dest.is_some() && mode == Some(false))
     {
         FormRequest::NotNavigation
     } else if mode.is_some() && dest.is_some() {
@@ -908,11 +910,30 @@ mod form_tests {
         assert_eq!(of(&Method::GET, &NAV[1..]), FormRequest::Unknown);
         assert_eq!(of(&Method::HEAD, &NAV), FormRequest::NotNavigation);
         assert_eq!(of(&Method::HEAD, &[]), FormRequest::NotNavigation);
+        // Dest が無ければ、Mode の値に関わらず手動（Node の fetch は cors だけを付ける）
+        for mode in ["cors", "no-cors", "navigate"] {
+            let p = [("sec-fetch-mode", mode)];
+            assert_eq!(of(&Method::GET, &p), FormRequest::Unknown, "{mode}");
+        }
+        // 両方在って片方でも違えば断る
+        for (mode, dest) in [
+            ("cors", "document"),
+            ("navigate", "iframe"),
+            ("cors", "empty"),
+        ] {
+            let p = [("sec-fetch-mode", mode), ("sec-fetch-dest", dest)];
+            assert_eq!(
+                of(&Method::GET, &p),
+                FormRequest::NotNavigation,
+                "{mode} {dest}"
+            );
+        }
+        let p = [NAV[0], NAV[1], ("sec-fetch-mode", "cors")];
+        assert_eq!(of(&Method::GET, &p), FormRequest::NotNavigation);
         for extra in [
             ("sec-purpose", "prefetch"),
             ("sec-purpose", "prefetch;prerender"),
             ("purpose", "prefetch"),
-            ("sec-fetch-mode", "cors"),
             ("sec-fetch-dest", "iframe"),
         ] {
             let p = [NAV[0], NAV[1], extra];
