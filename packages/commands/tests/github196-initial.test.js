@@ -177,6 +177,8 @@ for (const c of [
     assert.deepEqual(step.wait, { type: 'callback' });
     assert.deepEqual(Object.keys(step.post), ['fields']);
     assert.deepEqual(Object.keys(step.post.fields), ['manifest']);
+    // #214（ADR 0008）: 宣言は最上位に置く。post の中に足すと、0.7.5 までの server は登録を失敗にする。
+    assert.equal(step.autoSubmit, true);
     const m = JSON.parse(step.post.fields.manifest);
     // default_events・hook_attributes は付けない（5 章）。
     assert.deepEqual(Object.keys(m).sort(), ['callback_urls', 'default_permissions', 'name', 'public', 'redirect_url', 'request_oauth_on_install', 'setup_url', 'url']);

@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use axum::extract::{ConnectInfo, Path, Request};
-use axum::http::{StatusCode, Uri, header};
+use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -22,7 +22,7 @@ use tokio::net::TcpListener;
 
 use super::registration_events::{
     CALLBACK_HTML_OK, CALLBACK_HTML_REJECTED, CALLBACK_PATH, Delivered, Events, FORM_PATH_PREFIX,
-    parse_callback_query,
+    FormRequest, parse_callback_query,
 };
 use super::relay_form::{self, FORM_CSP_REJECTED, FORM_HTML_REJECTED};
 use super::server::{ConnectionServer, SuperbashServer, repo_from_uri};
@@ -231,9 +231,33 @@ fn form_id_ok(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
+/// 中継 page への要求の種類（ADR 0008）。header が同じ名前で複数在る時は、全部が合う時だけ合うと読む。
+fn form_request(method: &Method, headers: &HeaderMap) -> FormRequest {
+    let is = |name: &str, want: &str| {
+        let mut values = headers.get_all(name).iter().peekable();
+        values.peek()?;
+        Some(values.all(|v| v.as_bytes() == want.as_bytes()))
+    };
+    let mode = is("sec-fetch-mode", "navigate");
+    let dest = is("sec-fetch-dest", "document");
+    if method != Method::GET
+        || headers.contains_key("sec-purpose")
+        || headers.contains_key("purpose")
+        || mode == Some(false)
+        || dest == Some(false)
+    {
+        FormRequest::NotNavigation
+    } else if mode.is_some() && dest.is_some() {
+        FormRequest::Navigation
+    } else {
+        FormRequest::Unknown
+    }
+}
+
 /// 中継 page（`GET /credential/form/<id>`。Issue #193）。
 /// 待ちが有効で、まだ消費しておらず、action が https の時だけ 200。他は全て同じ 400（受けた値は埋め込まない）。
-fn form_response(events: &Events, id: &str, now: Instant) -> Response {
+/// 自動で送る page は、葉が宣言した form への画面遷移の要求にだけ返す（ADR 0008）。
+fn form_page(events: &Events, id: &str, request: FormRequest, now: Instant) -> Response {
     let rejected = (
         StatusCode::BAD_REQUEST,
         [
@@ -248,10 +272,15 @@ fn form_response(events: &Events, id: &str, now: Instant) -> Response {
     if !form_id_ok(id) {
         return rejected;
     }
-    let Some(form) = events.take_form(id, now) else {
+    let Some((form, auto)) = events.take_form_for(id, request, now) else {
         return rejected;
     };
-    let Some(page) = relay_form::render(&form) else {
+    let page = if auto {
+        relay_form::render_auto(&form)
+    } else {
+        relay_form::render(&form)
+    };
+    let Some(page) = page else {
         return rejected;
     };
     let Ok(csp) = header::HeaderValue::from_str(&page.csp) else {
@@ -347,9 +376,12 @@ impl Bound {
             )
             .route(
                 &form_path,
-                axum::routing::get(move |Path(id): Path<String>| async move {
-                    form_response(&form_events, &id, Instant::now())
-                }),
+                axum::routing::get(
+                    move |method: Method, Path(id): Path<String>, headers: HeaderMap| async move {
+                        let request = form_request(&method, &headers);
+                        form_page(&form_events, &id, request, Instant::now())
+                    },
+                ),
             )
             .layer(
             axum::middleware::from_fn(
@@ -847,6 +879,80 @@ mod form_tests {
         )
         .unwrap();
         (ev, now)
+    }
+
+    /// 種類を確かめられない要求（header が無い）への応答。
+    fn form_response(events: &Events, id: &str, now: Instant) -> Response {
+        form_page(events, id, FormRequest::Unknown, now)
+    }
+
+    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (name, value) in pairs {
+            h.append(*name, header::HeaderValue::from_static(value));
+        }
+        h
+    }
+
+    const NAV: [(&str, &str); 2] = [
+        ("sec-fetch-mode", "navigate"),
+        ("sec-fetch-dest", "document"),
+    ];
+
+    #[test]
+    fn form_request_needs_every_navigation_mark() {
+        let of = |m: &Method, p: &[(&'static str, &'static str)]| form_request(m, &headers(p));
+        assert_eq!(of(&Method::GET, &NAV), FormRequest::Navigation);
+        assert_eq!(of(&Method::GET, &[]), FormRequest::Unknown);
+        assert_eq!(of(&Method::GET, &NAV[..1]), FormRequest::Unknown);
+        assert_eq!(of(&Method::GET, &NAV[1..]), FormRequest::Unknown);
+        assert_eq!(of(&Method::HEAD, &NAV), FormRequest::NotNavigation);
+        assert_eq!(of(&Method::HEAD, &[]), FormRequest::NotNavigation);
+        for extra in [
+            ("sec-purpose", "prefetch"),
+            ("sec-purpose", "prefetch;prerender"),
+            ("purpose", "prefetch"),
+            ("sec-fetch-mode", "cors"),
+            ("sec-fetch-dest", "iframe"),
+        ] {
+            let p = [NAV[0], NAV[1], extra];
+            assert_eq!(
+                of(&Method::GET, &p),
+                FormRequest::NotNavigation,
+                "{extra:?}"
+            );
+            assert_eq!(
+                of(&Method::GET, &[extra]),
+                FormRequest::NotNavigation,
+                "{extra:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn auto_form_page_and_manual_fallback() {
+        let (ev, now) = waiting();
+        let id = ev
+            .attach_form_with("reg-1", "conn-a", sample(), true, now)
+            .unwrap();
+        assert_rejected(form_page(&ev, &id, FormRequest::NotNavigation, now));
+        let r = form_page(&ev, &id, FormRequest::Navigation, now);
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(r.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert!(body(r).contains("<script>"));
+        assert_rejected(form_page(&ev, &id, FormRequest::Navigation, now));
+
+        let (ev, now) = waiting();
+        let id = ev
+            .attach_form_with("reg-1", "conn-a", sample(), true, now)
+            .unwrap();
+        let r = form_page(&ev, &id, FormRequest::Unknown, now);
+        assert_eq!(
+            r.headers()[header::CONTENT_SECURITY_POLICY],
+            "default-src 'none'; form-action https://example.test"
+        );
+        assert_eq!(body(r), relay_form::render(&sample()).unwrap().html);
     }
 
     fn sample() -> PostForm {

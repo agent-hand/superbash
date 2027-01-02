@@ -329,6 +329,8 @@ pub enum Step {
         context: Value,
         /// 中継する form の名前と値。無い時は None（従来の open action）。
         post: Option<Vec<(String, String)>>,
+        /// 中継する form を自動で送ってよいという葉の宣言（ADR 0008）。`post` が無い時は常に false。
+        auto_submit: bool,
     },
     Pending {
         retry_after_ms: u64,
@@ -505,6 +507,7 @@ pub fn parse_step(o: &BoundedOutcome) -> Result<Step, StepError> {
                 url: url.to_string(),
                 wait,
                 context: take_context(obj)?,
+                auto_submit: post.is_some() && obj.get("autoSubmit") == Some(&Value::Bool(true)),
                 post,
             })
         }
@@ -931,13 +934,13 @@ impl Registry {
         id: &str,
         owner: &str,
         rec: &mut Record,
-        form: PostForm,
+        (form, auto_submit): (PostForm, bool),
         resumed: bool,
         now: Instant,
     ) -> Result<(), EventError> {
         let url = self
             .events
-            .attach_form(id, owner, form, now)
+            .attach_form_with(id, owner, form, auto_submit, now)
             .ok()
             .and_then(|form_id| form_url(rec.callback_url.as_deref()?, &form_id));
         match url {
@@ -1027,6 +1030,7 @@ impl Registry {
                 wait,
                 context,
                 post,
+                auto_submit,
             }) => {
                 rec.context = context;
                 rec.status = Status::Waiting;
@@ -1056,6 +1060,9 @@ impl Registry {
                                             action: url,
                                             fields,
                                         };
+                                        // 自動で送ってよいのは、画面の送信（register_submit）から
+                                        // 直接起こした step の form だけ（ADR 0008）
+                                        let form = (form, auto_submit && !resumed);
                                         self.bind_form(id, &owner, rec, form, resumed, now)
                                     }
                                     (Err(e), _) => Err(e),
@@ -1786,6 +1793,26 @@ mod tests {
         assert_eq!(got.action, ACTION);
         assert_eq!(got.fields, vec![("login".to_string(), SECRET.to_string())]);
         assert_eq!(reg.events().take_form(form_id, Instant::now()), None);
+    }
+
+    #[test]
+    fn auto_submit_needs_true_and_post() {
+        let auto = |extra: &str| {
+            let step = parse_step(&outcome(&format!(
+                r#"{{"kind":"interaction","url":"https://login.example/s","wait":{{"type":"callback"}},"context":{{}}{extra}}}"#
+            )));
+            let Ok(Step::Interaction { auto_submit, .. }) = step else {
+                panic!("interaction で無い: {extra}");
+            };
+            auto_submit
+        };
+        const POST: &str = r#","post":{"fields":{"a":"b"}}"#;
+        assert!(auto(&format!(r#"{POST},"autoSubmit":true"#)));
+        assert!(!auto(POST));
+        assert!(!auto(r#","autoSubmit":true"#));
+        for v in ["false", "null", "1", r#""true""#, "{}"] {
+            assert!(!auto(&format!(r#"{POST},"autoSubmit":{v}"#)), "{v}");
+        }
     }
 
     #[test]

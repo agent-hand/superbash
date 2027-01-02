@@ -70,6 +70,7 @@
 { kind: 'interaction';
   url: string;                       // form の action（GitHub の公式 URL。state を含む）
   post?: { fields: Record<string, string> };  // 在る時だけ中継 page を使う
+  autoSubmit?: true;                 // #214。post が在る時だけ意味を持つ（ADR 0008）
   wait: { type: 'callback' };
   context: Record<string, unknown> }
 ```
@@ -78,8 +79,8 @@
 
 - `Step::Interaction` に `post: Option<Map<String,String>>` を足す。`post` が無い時の動作は現行のまま。
 - `post` が在る時、共通側は `url` と `fields` を登録レコードに持ち、画面へ渡す `action.url` を **自分の中継 URL** に差し替える: `<callback URL と同じ origin>/credential/form/<推測できない 1 回用の id>`。origin は ADR 0004 で固定した callback URL から作る（新しい設定を足さない）。
-- `GET /credential/form/<id>`: 待機中の登録の id の時だけ 200。固定の HTML（`<form method="post" action="<url>">` と hidden の欄、送信ボタン 1 つ）を返す。値は HTML escape する。script で自動送信しない（A の「click」に合わせる）。header は callback と同じ（`no-store`・`no-referrer`）。未知・期限切れ・取消済みは同じ 400。
-- 中継 page は App の画面（`register.html`）とは別の HTTP の文書である。App の画面の CSP（C-14 の `form-action 'none'`）は変えない。中継 page 自身の CSP は `default-src 'none'; form-action <url の origin>` とする（【提案】）。
+- `GET /credential/form/<id>`: 待機中の登録の id の時だけ 200。固定の HTML（`<form method="post" action="<url>">` と hidden の欄、送信ボタン 1 つ）を返す。値は HTML escape する。script で自動送信しない（A の「click」に合わせる）。【#214 で改訂】葉が `autoSubmit: true` を宣言し、ADR 0008 の条件を全部満たす時だけ、固定の script で自動で送る。他は手で押す。header は callback と同じ（`no-store`・`no-referrer`）。未知・期限切れ・取消済みは同じ 400。
+- 中継 page は App の画面（`register.html`）とは別の HTTP の文書である。App の画面の CSP（C-14 の `form-action 'none'`）は変えない。中継 page 自身の CSP は `default-src 'none'; form-action <url の origin>` とする（【提案】）。【#214】自動の page だけ、script の sha256 と `frame-ancestors 'none'` を足す（ADR 0008）。
 - 検査: `url` は現行の `valid_url`。`fields` は名前・値とも文字列、合計の大きさに上限を置く（値は実装の初回タスクで決める）。
 - 中継 page に秘密は無い（manifest は公開してよい宣言、`state` は callback で照合する値）。`post` の内容は model・MCP の結果・log に出さない（`context` と同じ扱い）。
 
@@ -99,7 +100,7 @@
 |---|---|
 | 持ち主 | その `interaction` を返した登録レコード 1 件。id から引けるのはその登録の `url` と `fields` だけ |
 | state との関係 | id は state と別の乱数（128 bit 以上）。id を知っていても callback の照合は通らない。callback は現行どおり state だけで照合する（C-5・C-11） |
-| 期限 | その step の待ちが有効な間だけ。登録の期限（C-13）、取消、次の step への置換え、callback の受領で無効になる。最初の `GET` の成功で消費し、2 回目は 400 |
+| 期限 | その step の待ちが有効な間だけ。登録の期限（C-13）、取消、次の step への置換え、callback の受領で無効になる。最初の `GET` の成功で消費し、2 回目は 400。【#214】自動で送ってよい form への、画面遷移で無い要求（prefetch・HEAD・iframe・fetch）は 400 で、消費しない（ADR 0008） |
 | 非露出 | id と `fields` は model・MCP の結果の本文・log・stderr に出さない。画面へ渡す `action.url` にだけ入る。中継 page の応答は `no-store`・`no-referrer` |
 | 外部の宛先 | form の `action` は `https` だけ。中継 page の CSP の `form-action` はその origin 1 つに限る。宛先の origin を葉の宣言と照らすかは実装の設計で決める |
 
@@ -117,7 +118,7 @@ sequenceDiagram
   S->>L: resume(input)
   L-->>S: interaction(url=apps/new?state, post{manifest}) ctx phase=manifest
   U->>S: GET /credential/form/id
-  U->>G: POST manifest（利用者が押す）
+  U->>G: POST manifest（#214: 条件を満たせば自動。他は利用者が押す。ADR 0008）
   G-->>U: Create GitHub App の画面
   G->>S: GET callback?code&state
   S->>L: resume(callback{code})
