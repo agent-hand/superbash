@@ -68,6 +68,21 @@ export function buildAppHtml() {
   return html.replace('__SUPERBASH_APP_MODULE__', () => `${sdk}\n{\nconst SuperbashSdkApp = ${appClass};\n${theme}\n${js}}\n`);
 }
 
+/** src/mcp/apps.rs の build_settings_html と同じ組立て（設定メニュー。Issue #214 の試験が使う）。 */
+export function buildSettingsHtml() {
+  const sdkRaw = readFileSync(path.join(APP_DIR, 'vendor', 'ext-apps-app-with-deps.js'), 'utf8');
+  const start = sdkRaw.lastIndexOf('export{');
+  const end = start + sdkRaw.slice(start).indexOf('}') + 1;
+  const names = sdkRaw.slice(start + 7, end - 1).split(',').map((s) => s.trim());
+  const exported = (pub) => names.map((i) => (i === pub ? i : i.endsWith(` as ${pub}`) ? i.slice(0, -(pub.length + 4)) : null)).find(Boolean);
+  const sdk = sdkRaw.slice(0, start) + sdkRaw.slice(end);
+  const js = readFileSync(path.join(APP_DIR, 'register.js'), 'utf8').replace('__SUPERBASH_VERSION__', '0.0.0-test');
+  const settingsJs = readFileSync(path.join(APP_DIR, 'settings.js'), 'utf8');
+  const html = readFileSync(path.join(APP_DIR, 'settings.html'), 'utf8');
+  const bindings = `const SuperbashBaseApp = ${exported('App')};\nconst SuperbashSdkTheme = { applyDocumentTheme: ${exported('applyDocumentTheme')}, applyHostStyleVariables: ${exported('applyHostStyleVariables')} };\n`;
+  return html.replace('__SUPERBASH_APP_MODULE__', () => `${sdk}\n{\n${bindings}${settingsJs}\n{\n${js}}\n}\n`);
+}
+
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /**
@@ -115,6 +130,8 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><title>synthetic host</t
   H.teardown = () => { post({ jsonrpc: '2.0', id: 'host-teardown-1', method: 'ui/resource-teardown', params: {} }); return true; };
   // Host のテーマの変更の通知（Issue #226。標準の ui/notifications/host-context-changed。変わった項目だけを渡す）。
   H.contextChanged = (params) => { post({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params }); return true; };
+  // 別の tool result（別の command の登録画面）を共通 App へ送る（Issue #214 A の試験。世代の変更の模型）。
+  H.toolResult = (params) => { post({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params }); return true; };
   H.userClose = () => {
     const W = H.webview;
     if (!W.open) return false;
@@ -145,6 +162,8 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><title>synthetic host</t
       else if (p.name === 'register_status') { H.counts.status++; r = scenario.status[Math.min(H.stage, scenario.status.length - 1)] || null; }
       else if (p.name === 'register_cancel') { H.counts.cancel++; r = scenario.cancel || null; }
       if (!r) return fail(m.id, -32602, 'unknown tool or no result');
+      // submitDelayMs: register_submit の応答を遅らせる（Issue #214。応答待ちの間の再押下の試験）
+      if (p.name === 'register_submit' && scenario.submitDelayMs > 0) return void setTimeout(() => reply(m.id, r), scenario.submitDelayMs);
       return reply(m.id, r);
     }
     if (m.method === scenario.externalOpenMethod) {
@@ -152,9 +171,15 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><title>synthetic host</t
       // params はそのまま記録する（url だけである事を試験が見る）。C1・C2 では 1 件も無い事、C3 で openLinks がある時は action につき 1 件である事を試験が見る。
       H.external.push({ ...p });
       if (!scenario.openLinks) return fail(m.id, -32601, 'Method not found');
-      if (scenario.externalReply === 'isError') return reply(m.id, { isError: true });
-      if (scenario.externalReply === 'throw') return fail(m.id, -32000, 'refused');
-      return reply(m.id, {});
+      // externalReply: 'never' は応答しない（Host の画面遷移が終らない時の模型）。externalDelayMs は応答を遅らせる（Issue #214 A）
+      if (scenario.externalReply === 'never') return;
+      const answer = () => {
+        if (scenario.externalReply === 'isError') return reply(m.id, { isError: true });
+        if (scenario.externalReply === 'throw') return fail(m.id, -32000, 'refused');
+        return reply(m.id, {});
+      };
+      if (scenario.externalDelayMs > 0) return void setTimeout(answer, scenario.externalDelayMs);
+      return answer();
     }
     if (m.method === scenario.displayMethod) {
       // params はそのまま記録する（{ id, url } だけである事を試験が見る）。
@@ -268,8 +293,8 @@ const VIEW = `JSON.stringify((() => {
  *   capability?: hostCapabilities.experimental['auth-webview'] の値。既定 { available: true }（C1）。{ available: false }・不正な値（C2）。null は key 無し（C3）
  *   openLinks?: true（既定。Host が標準の openLinks の能力を示す）か false / externalReply?: 'ok'（既定）・'isError'（結果 isError: true）・'throw'（JSON-RPC の error）
  */
-export async function openHost(makeScenario) {
-  const appHtml = buildAppHtml();
+export async function openHost(makeScenario, { settings = false } = {}) {
+  const appHtml = settings ? buildSettingsHtml() : buildAppHtml();
   const unexpected = [];
   let scenario = {};
   const http = createServer((req, res) => {
@@ -282,7 +307,7 @@ export async function openHost(makeScenario) {
   });
   await new Promise((r) => http.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${http.address().port}`;
-  scenario = { sandbox: JUNCTION.sandbox, displayMethod: JUNCTION.displayMethod, displayCapability: JUNCTION.displayCapability, externalOpenMethod: JUNCTION.externalOpenMethod, closeMethod: JUNCTION.closeMethod, capability: { available: true }, openLinks: true, displayReply: 'ok', displayDelayMs: 0, externalReply: 'ok', resources: {}, submit: [], status: [], ...makeScenario(base) };
+  scenario = { sandbox: JUNCTION.sandbox, displayMethod: JUNCTION.displayMethod, displayCapability: JUNCTION.displayCapability, externalOpenMethod: JUNCTION.externalOpenMethod, closeMethod: JUNCTION.closeMethod, capability: { available: true }, openLinks: true, displayReply: 'ok', displayDelayMs: 0, externalReply: 'ok', externalDelayMs: 0, submitDelayMs: 0, resources: {}, submit: [], status: [], ...makeScenario(base) };
 
   const prof = mkdtempSync(path.join(os.tmpdir(), 'superbash-register-ui-'));
   let ch = null;
@@ -376,6 +401,8 @@ export async function openHost(makeScenario) {
       setStage: (n) => evalIn(`window.__host.stage = ${Number(n)}`, {}),
       /** Host から共通 App へ ui/resource-teardown の request を送る（F7） */
       teardown: () => evalIn('window.__host.teardown()', {}),
+      /** Host から共通 App へ別の tool result を送る（Issue #214 A。別の command への切替の模型） */
+      sendToolResult: (params) => evalIn(`window.__host.toolResult(${JSON.stringify(params)})`, {}),
       /** 利用者が認可の窓を手で閉じた事にする（F12。共通 App へは何も知らせない）。開いていた時 true */
       userClose: () => evalIn('window.__host.userClose()', {}),
       /** Host のテーマの変更を共通 App へ知らせる（Issue #226。変わった項目だけを渡す） */
@@ -389,6 +416,8 @@ export async function openHost(makeScenario) {
       },
       /** 共通 App の文書のテーマの状態（html の data-theme・style と、効いた色） */
       theme: async () => JSON.parse(await evalIn(THEME, ctx)),
+      /** 共通 App の文書で式を評価する（Issue #214 の試験。連打など、1 回の評価で複数の操作をする時に使う） */
+      evalInApp: (expression) => evalIn(expression, ctx),
       /** selector の button を押す。'clicked'・'none'・'hidden'・'disabled' を返す */
       clickOn: (selector) => evalIn(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b) return 'none'; if (!(b.offsetWidth || b.offsetHeight || b.getClientRects().length)) return 'hidden'; if (b.disabled) return 'disabled'; b.click(); return 'clicked'; })()`, ctx),
       view: async () => JSON.parse(await evalIn(VIEW, ctx)),

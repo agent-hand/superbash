@@ -71,6 +71,8 @@ let generation = 0;
 let tornDown = false;
 let failures = 0;
 let waitingShown = false;
+// register_submit の応答を待っている間は true（二重の送信を防ぐ）
+let submitting = false;
 
 const showStatus = (message, cancellable = false) => {
   target = null;
@@ -201,7 +203,9 @@ const buildScreen = (htmlText) => {
 };
 
 // uri の画面を読んで出す。nextTarget は、その画面の送り先。
-const loadScreen = async (uri, nextTarget, gen) => {
+// auto は、一覧の登録の click に由来する時だけ true（Issue #214）。次が全部そろう時だけ、送信を 1 回自動で行う:
+// 初期画面（送り先が uri）・送信を宣言している（data-submit）・実入力の欄が 0 個。追加の入力の画面では行わない。
+const loadScreen = async (uri, nextTarget, gen, auto = false) => {
   const cancellable = typeof nextTarget.registrationId === "string";
   // 読む間は、前の画面から送れないようにする（前の画面への送信の結果が、次の画面を上書きしないため）
   target = null;
@@ -228,13 +232,18 @@ const loadScreen = async (uri, nextTarget, gen) => {
     resultEl.textContent = "";
     statusEl.hidden = true;
     screenEl.hidden = false;
+    if (auto && canSubmit && typeof nextTarget.uri === "string" && screenEl.querySelectorAll("#fields .field").length === 0) {
+      void submitCurrent();
+    }
   } catch (error) {
     if (gen === generation) showStatus(error?.message ?? error, cancellable);
   }
 };
 
 // register_tool の結果（初期画面の URI）を受けた時。前の登録の表示・繰返しは捨てる。
-const showScreen = async (result) => {
+// origin は、この処理を呼んだ側の印。一覧の登録の click（settings.js）だけが { userClick: true } を渡す。
+// Host の toolresult は 1 つの引数しか渡さないので、Host の結果からは自動の送信にならない。
+const showScreen = async (result, origin) => {
   if (tornDown) return;
   const gen = ++generation;
   registrationId = "";
@@ -248,7 +257,7 @@ const showScreen = async (result) => {
     showStatus("register_tool の結果に URI が無い");
     return;
   }
-  await loadScreen(uri, { uri }, gen);
+  await loadScreen(uri, { uri }, gen, origin?.userClick === true);
 };
 
 // 認可の公式の画面の表示を Host へ求める（各 action につき 1 度）。契約は ADR 0005（#206）。
@@ -279,9 +288,12 @@ const endDisplay = () => {
     // 閉じる要求を送れなくても、何もしない
   }
 };
+// 標準の ui/open-link を送った時だけ、その応答が settle（成功・isError・reject・SDK の timeout）する Promise を返す。
+// 呼び出し側（applyStatus）は、これが settle するまで register_status の poll を始めない
+// （Host の画面遷移の応答が遅い間に別の tools/call を出すと、遷移が失効するため）。それ以外は null（待たずに poll する）。
 const requestDisplay = (action) => {
   const url = action?.type === "open" ? action.url : null;
-  if (tornDown || typeof url !== "string" || url === shownUrl) return;
+  if (tornDown || typeof url !== "string" || url === shownUrl) return null;
   // 次の action: 前の action の表示を終えてから求める
   endDisplay();
   shownUrl = url;
@@ -299,7 +311,7 @@ const requestDisplay = (action) => {
   if (experimental !== null && typeof experimental === "object" && Object.hasOwn(experimental, AUTH_WEBVIEW_CAPABILITY)) {
     if (experimental[AUTH_WEBVIEW_CAPABILITY]?.available !== true) {
       fail(DISPLAY_UNSUPPORTED);
-      return;
+      return null;
     }
     const id = `auth-${seq}`;
     authId = id;
@@ -313,19 +325,24 @@ const requestDisplay = (action) => {
     } catch {
       failed();
     }
-    return;
+    return null;
   }
   if (!capabilities?.openLinks) {
     fail(DISPLAY_UNSUPPORTED);
-    return;
+    return null;
   }
   const failed = () => fail(DISPLAY_FAILED);
   try {
-    app.openLink({ url }).then((result) => {
-      if (result?.isError) failed();
-    }, failed);
+    // 成功・isError・reject のどれでも、表示を済ませてから resolve する（reject しない）
+    return app.openLink({ url }).then(
+      (result) => {
+        if (result?.isError) failed();
+      },
+      failed,
+    );
   } catch {
     failed();
+    return null;
   }
 };
 
@@ -367,8 +384,12 @@ const applyStatus = async (result) => {
       showStatus(WAITING, true);
       waitingShown = true;
     }
-    requestDisplay(s.action);
-    poll(gen);
+    const settled = requestDisplay(s.action);
+    // 標準の open-link の応答が settle するまで poll しない。その間に取消・片付け・別の画面（世代の変更）があれば、poll も表示の更新もしない
+    if (settled === null) poll(gen);
+    else void settled.then(() => {
+      if (gen === generation && !tornDown) poll(gen);
+    });
     return true;
   }
   if (s.status === "input_required") {
@@ -389,8 +410,8 @@ const applyStatus = async (result) => {
   return false;
 };
 
-submitEl.addEventListener("click", async () => {
-  if (!target || tornDown) return;
+const submitCurrent = async () => {
+  if (!target || tornDown || submitting) return;
   const sendTo = target;
   const gen = generation;
   const fields = Array.from(screenEl.querySelectorAll("#fields .field > input[name], #fields .field > select[name], #fields .choices"));
@@ -402,6 +423,7 @@ submitEl.addEventListener("click", async () => {
     missing.focus();
     return;
   }
+  submitting = true;
   const values = {};
   for (const field of fields) {
     if (field.className === "choices") {
@@ -431,13 +453,15 @@ submitEl.addEventListener("click", async () => {
   if (ok) for (const field of fields) if (field.tagName === "SELECT") field.selectedIndex = -1;
   submitEl.disabled = false;
   cancelEl.disabled = false;
+  submitting = false;
   // 待つ間に別の画面へ替わっていたら、この結果は捨てる
   if (gen !== generation) return;
   if (result && (await applyStatus(result))) return;
   // status の無い結果（入力の誤りなど）: 同じ画面のまま、結果の文だけを出す
   resultEl.textContent = (result && textOf(result)) || (ok ? "登録した" : "登録できなかった");
   resultEl.hidden = false;
-});
+};
+submitEl.addEventListener("click", () => void submitCurrent());
 
 cancelEl.addEventListener("click", async () => {
   const id = registrationId;
@@ -463,8 +487,8 @@ cancelEl.addEventListener("click", async () => {
   resultEl.hidden = false;
 });
 
-app.addEventListener("toolresult", (result) => {
-  void showScreen(result);
+app.addEventListener("toolresult", (result, origin) => {
+  void showScreen(result, origin);
 });
 // Host がこの View を片付ける時（ui/resource-teardown）: 専用の WebView を開いていれば close を送る
 // 世代を進めて既存の poll・遅れた結果を無効にする。以後は open も道具の呼出もしない（ADR 0005 F7）

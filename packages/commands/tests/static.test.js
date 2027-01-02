@@ -131,7 +131,9 @@ test('宛先を持たない: src/ と tools/ の code と manifest に、設定 
   // 許すのは下の file の、完全に一致する行だけ（各 file 1 回まで）。22ee95c が許した旧い .npmrc の書込みの key（AUTH_KEY の行）の例外は入れない（S1）。
   // 他の file・他の行・他の書き方は今まで通り落ちる。
   const distLine = 'var NPMJS_REGISTRY = "https://registry.npmjs.org/";';
+  // #214（ADR 0008）: github の登録の form を自動で送ってよい宛先の origin。manifest の、完全に一致する 1 行だけ。
   const allowedLines = {
+    '.manifest/toolconfig.json': ['      "autoSubmitOrigin": "https://github.com",'],
     'src/npm/lib/credential.ts': ["const NPMJS_REGISTRY = 'https://registry.npmjs.org/';"],
     'tools/npm/dist/cli.mjs': [distLine],
     'tools/npm/dist/main.mjs': [distLine],

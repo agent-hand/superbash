@@ -91,7 +91,8 @@ const openRegister = (name) => {
   for (const button of settingsItemsEl.querySelectorAll("button")) button.disabled = true;
   settingsEl.hidden = true;
   registerViewEl.hidden = false;
-  registerToolResult({ content: [{ type: "text", text: uri }], structuredContent: { uri } });
+  // 利用者が一覧の登録を click した事に由来する印（{ userClick: true }）を付ける。register.js は、入力の欄が無い画面でだけ、これを見て送信を 1 回行う（Issue #214）
+  registerToolResult({ content: [{ type: "text", text: uri }], structuredContent: { uri } }, { userClick: true });
 };
 
 // open_settings の結果を一覧として出す。

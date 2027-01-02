@@ -55,6 +55,17 @@ impl fmt::Debug for PostForm {
     }
 }
 
+/// 中継 page への要求の種類（ADR 0008）。自動で送ってよい form の扱いだけが、これで変わる。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormRequest {
+    /// browser の最上位の画面遷移と確かめられた。
+    Navigation,
+    /// 確かめられない（header が無い）。
+    Unknown,
+    /// 画面遷移で無い（prefetch・HEAD・iframe・fetch など）。
+    NotNavigation,
+}
+
 /// step が返した待ち方。
 #[derive(Clone, PartialEq, Eq)]
 pub enum Wait {
@@ -168,7 +179,8 @@ enum Phase {
     AwaitCallback {
         state: String,
         /// 中継 form。1 回用 id と組。最初の取出しで `None` に戻す。phase が替わると無効。
-        form: Option<(String, PostForm)>,
+        /// 3 つ目は、自動で送ってよいか（ADR 0008）。
+        form: Option<(String, PostForm, bool)>,
     },
     CallbackReady {
         params: Vec<(String, String)>,
@@ -502,11 +514,13 @@ impl Events {
 
     /// callback を待つ登録（`Phase::AwaitCallback`）に form を結び付け、新しい 1 回用 id を返す。
     /// id は callback の state とは別の乱数。同じ待ちに再度呼ぶと、前の id は無効になる。
-    pub fn attach_form(
+    /// `auto_submit` は、自動で送ってよい form か（ADR 0008）。
+    pub fn attach_form_with(
         &self,
         registration_id: &str,
         owner: &str,
         form: PostForm,
+        auto_submit: bool,
         now: Instant,
     ) -> Result<String, EventError> {
         let mut recs = self.lock();
@@ -521,26 +535,55 @@ impl Events {
             return Err(EventError::OutOfOrder);
         };
         let id = random_state()?;
-        *slot = Some((id.clone(), form));
+        *slot = Some((id.clone(), form, auto_submit));
         Ok(id)
     }
 
     /// 1 回用 id で form を取り出す。待ちが有効な間の最初の 1 回だけ `Some`。
     /// state と callback 待ちは残す。合わない id では何も変えない。
-    pub fn take_form(&self, id: &str, now: Instant) -> Option<PostForm> {
+    /// 2 つ目は、自動の page を返してよいか。自動で送ってよい form への画面遷移で無い要求は、取り出さずに断る（ADR 0008）。
+    pub fn take_form_for(
+        &self,
+        id: &str,
+        request: FormRequest,
+        now: Instant,
+    ) -> Option<(PostForm, bool)> {
         if id.is_empty() {
             return None;
         }
         let mut recs = self.lock();
         let found = recs.values_mut().find(|r| {
-            matches!(&r.phase, Phase::AwaitCallback { form: Some((fid, _)), .. } if same(fid, id))
+            matches!(&r.phase, Phase::AwaitCallback { form: Some((fid, ..)), .. } if same(fid, id))
         });
         let rec = found?;
         self.expire(rec, now);
         let Phase::AwaitCallback { form: slot, .. } = &mut rec.phase else {
             return None;
         };
-        slot.take().map(|(_, form)| form)
+        if request == FormRequest::NotNavigation && matches!(slot, Some((_, _, true))) {
+            return None;
+        }
+        slot.take()
+            .map(|(_, form, auto)| (form, auto && request == FormRequest::Navigation))
+    }
+
+    /// 試験用: 手で押す form を結ぶ。
+    #[cfg(test)]
+    pub(crate) fn attach_form(
+        &self,
+        registration_id: &str,
+        owner: &str,
+        form: PostForm,
+        now: Instant,
+    ) -> Result<String, EventError> {
+        self.attach_form_with(registration_id, owner, form, false, now)
+    }
+
+    /// 試験用: 種類を確かめられない要求として取り出す。
+    #[cfg(test)]
+    pub(crate) fn take_form(&self, id: &str, now: Instant) -> Option<PostForm> {
+        self.take_form_for(id, FormRequest::Unknown, now)
+            .map(|(form, _)| form)
     }
 }
 
@@ -1156,6 +1199,68 @@ mod tests {
         assert_ne!(first, second);
         assert_eq!(ev.take_form(&first, t), None);
         assert_eq!(ev.take_form(&second, t), Some(post_form()));
+    }
+
+    #[test]
+    fn auto_form_is_auto_only_for_navigation() {
+        let t = Instant::now();
+        for (auto, request, want) in [
+            (true, FormRequest::Navigation, true),
+            (true, FormRequest::Unknown, false),
+            (false, FormRequest::Navigation, false),
+            (false, FormRequest::Unknown, false),
+            (false, FormRequest::NotNavigation, false),
+        ] {
+            let ev = events();
+            open_callback(&ev, t);
+            let id = ev
+                .attach_form_with(ID, OWNER, post_form(), auto, t)
+                .unwrap();
+            assert_eq!(
+                ev.take_form_for(&id, request, t),
+                Some((post_form(), want)),
+                "{auto} {request:?}"
+            );
+            assert_eq!(ev.take_form_for(&id, request, t), None);
+        }
+    }
+
+    #[test]
+    fn auto_form_is_not_consumed_by_non_navigation() {
+        let ev = events().with_deadline(ms(100));
+        let t = Instant::now();
+        open_callback(&ev, t);
+        let id = ev
+            .attach_form_with(ID, OWNER, post_form(), true, t)
+            .unwrap();
+        for _ in 0..2 {
+            assert_eq!(ev.take_form_for(&id, FormRequest::NotNavigation, t), None);
+        }
+        assert_eq!(
+            ev.take_form_for(&id, FormRequest::Navigation, t),
+            Some((post_form(), true))
+        );
+    }
+
+    #[test]
+    fn expired_or_cancelled_auto_form_is_none() {
+        let ev = events().with_deadline(ms(100));
+        let t = Instant::now();
+        open_callback(&ev, t);
+        let id = ev
+            .attach_form_with(ID, OWNER, post_form(), true, t)
+            .unwrap();
+        assert_eq!(
+            ev.take_form_for(&id, FormRequest::Navigation, t + ms(100)),
+            None
+        );
+        let ev = events();
+        open_callback(&ev, t);
+        let id = ev
+            .attach_form_with(ID, OWNER, post_form(), true, t)
+            .unwrap();
+        assert_eq!(ev.cancel(ID, OWNER, t), Cancel::Cancelled);
+        assert_eq!(ev.take_form_for(&id, FormRequest::Navigation, t), None);
     }
 
     #[test]

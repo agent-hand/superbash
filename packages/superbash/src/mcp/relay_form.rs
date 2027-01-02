@@ -4,6 +4,11 @@
 //! 根拠: `docs/specs/github-app-manifest-registration.md` 3.2・3.3。
 
 pub const FORM_HTML_REJECTED: &str = "<!doctype html><html><head><meta charset=\"utf-8\"><title>superbash</title></head><body><p>This form link is not valid.</p></body></html>";
+/// 自動で送る page の固定の script（ADR 0008）。値を持たない。最上位の画面で、prerender の途中で無い時だけ送る。
+/// 欄の名前が form の method を隠しても動くよう、prototype の submit を呼ぶ。変えたら AUTO_SUBMIT_SHA256 も変える。
+const AUTO_SUBMIT_SCRIPT: &str = "if(window.top===window.self&&document.prerendering!==true){document.querySelector(\"button\").disabled=true;HTMLFormElement.prototype.submit.call(document.forms[0])}";
+/// 上の script の CSP の hash（sha256 の base64）。
+const AUTO_SUBMIT_SHA256: &str = "cytxaE+UVJEWtKzan2hICgZ3B1+neBxFGR0aku6tBE4=";
 /// 断る時の CSP。
 pub const FORM_CSP_REJECTED: &str = "default-src 'none'; form-action 'none'";
 
@@ -68,6 +73,19 @@ pub fn render(form: &super::registration_events::PostForm) -> Option<Page> {
     Some(Page {
         html,
         csp: format!("default-src 'none'; form-action {origin}"),
+    })
+}
+
+/// 自動で送る中継 page。手動の page に固定の script を足し、CSP でその script だけを許す（ADR 0008）。
+pub fn render_auto(form: &super::registration_events::PostForm) -> Option<Page> {
+    let page = render(form)?;
+    let html = page.html.strip_suffix("</body></html>")?;
+    Some(Page {
+        html: format!("{html}<script>{AUTO_SUBMIT_SCRIPT}</script></body></html>"),
+        csp: format!(
+            "{}; script-src 'sha256-{AUTO_SUBMIT_SHA256}'; frame-ancestors 'none'",
+            page.csp
+        ),
     })
 }
 
@@ -155,6 +173,50 @@ mod tests {
         assert!(!page.html.contains("onload"));
         assert!(!page.html.contains("onsubmit"));
         assert!(!page.html.contains("autofocus"));
+    }
+
+    /// sha256 の base64（試験だけで使う）。
+    fn sha256_base64(s: &str) -> String {
+        use sha2::{Digest, Sha256};
+        const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in Sha256::digest(s.as_bytes()).chunks(3) {
+            let n = (u32::from(c[0]) << 16)
+                | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+                | u32::from(*c.get(2).unwrap_or(&0));
+            for i in 0..4 {
+                let sextet = (n >> (18 - 6 * i)) & 63;
+                out.push(if i <= c.len() {
+                    char::from(T[sextet as usize])
+                } else {
+                    '='
+                });
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn auto_page_is_manual_page_plus_one_hashed_script() {
+        let form = PostForm {
+            action: "https://example.test/continue?a=1&b=2".to_string(),
+            fields: vec![(
+                "x".to_string(),
+                "</body></html><script>1</script>".to_string(),
+            )],
+        };
+        let manual = render(&form).unwrap();
+        let auto = render_auto(&form).unwrap();
+        let script = format!("<script>{AUTO_SUBMIT_SCRIPT}</script>");
+        assert_eq!(auto.html.matches("<script").count(), 1);
+        assert_eq!(auto.html.replace(&script, ""), manual.html);
+        assert_eq!(AUTO_SUBMIT_SHA256, sha256_base64(AUTO_SUBMIT_SCRIPT));
+        assert_eq!(
+            auto.csp,
+            format!(
+                "default-src 'none'; form-action https://example.test; script-src 'sha256-{AUTO_SUBMIT_SHA256}'; frame-ancestors 'none'"
+            )
+        );
     }
 
     #[test]

@@ -69,6 +69,14 @@ pub struct Command {
     /// `tools_list` は宣言の有無で絞らず、宣言の無い要素の利用可否・不可理由を null で返す（Issue #83）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub register: Option<RegisterDef>,
+    /// この要素の登録が返す中継 form を、自動で送ってよい宛先の origin（ADR 0008）。無い時は手で押す。
+    /// `register` の中に置かない: 0.7.5 までの server は `register` の未知の key で toolset 全体を読めなくなる。
+    #[serde(
+        default,
+        rename = "autoSubmitOrigin",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub auto_submit_origin: Option<String>,
     /// 実行する側の宣言（credential-interface.md 5.3、P-12）。葉だけが持つ。
     #[serde(
         default,
@@ -454,6 +462,14 @@ fn validate_registration(cfg: &ToolConfig) -> Result<()> {
             if let Some(r) = &c.register {
                 check_field_options(&here, &r.screen.fields)?;
             }
+            if let Some(origin) = &c.auto_submit_origin {
+                if c.register.is_none() {
+                    bail!("command {here} は register が無いので autoSubmitOrigin を持てない");
+                }
+                if !is_https_origin(origin) {
+                    bail!("command {here} の autoSubmitOrigin が https の origin 1 つで無い");
+                }
+            }
             if let Some(tb) = &c.target_binding {
                 if c.is_group() {
                     bail!("command {here} は群なので targetBinding を持てない");
@@ -475,6 +491,22 @@ fn validate_registration(cfg: &ToolConfig) -> Result<()> {
     }
     let mut refs = Vec::new();
     walk(&cfg.commands, "", &mut refs)
+}
+
+/// `https://host` か `https://host:port` だけ（小文字。path・末尾の `/`・userinfo・wildcard は不可）。
+fn is_https_origin(s: &str) -> bool {
+    let Some(authority) = s.strip_prefix("https://") else {
+        return false;
+    };
+    let (host, port) = match authority.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (authority, None),
+    };
+    !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+        && port.is_none_or(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// 初期画面の欄の候補の検査（#182）。追加入力の画面（`mcp::registration` の `parse_screen`）と同じ意味:
@@ -602,6 +634,42 @@ mod tests {
             .map(|(k, _)| k)
             .collect();
         assert_eq!(keys, ["zeta", "alpha", "mid"]);
+    }
+
+    #[test]
+    fn auto_submit_origin_is_one_https_origin_on_register() {
+        const REGISTER: &str = r#""register":{"available":true,"screen":{"title":"t"}},"#;
+        let with = |register: &str, value: &str| {
+            parse(&OK.replace(
+                r#""tool":"x","#,
+                &format!(r#""tool":"x",{register}"autoSubmitOrigin":{value},"#),
+            ))
+        };
+        assert_eq!(parse(OK).unwrap().commands[0].auto_submit_origin, None);
+        for ok in ["https://provider.example", "https://127.0.0.1:8443"] {
+            let c = with(REGISTER, &format!("\"{ok}\"")).unwrap();
+            assert_eq!(c.commands[0].auto_submit_origin.as_deref(), Some(ok));
+        }
+        for bad in [
+            "",
+            "*",
+            "https://",
+            "https://*.provider.example",
+            "http://provider.example",
+            "https://provider.example/",
+            "https://provider.example/apps",
+            "https://user@provider.example",
+            "https://Provider.example",
+            "https://provider.example:",
+            "https://provider.example:x",
+            "https://a.example https://b.example",
+        ] {
+            assert!(with(REGISTER, &format!("\"{bad}\"")).is_err(), "{bad}");
+        }
+        for bad in ["true", "1", r#"["https://provider.example"]"#] {
+            assert!(with(REGISTER, bad).is_err(), "{bad}");
+        }
+        assert!(with("", r#""https://provider.example""#).is_err());
     }
 
     #[test]
